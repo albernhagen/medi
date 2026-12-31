@@ -5,6 +5,7 @@
 // ADR-0032); the action revalidates, so the page comes back with the new switch. Escape or Cancel
 // closes the editor without saving, and focus goes back to the button.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
+import { useOpenForm } from "../reload/open-forms";
 import type { ApiArea } from "./areas";
 import {
   editorRows,
@@ -124,6 +125,7 @@ export function ElevationsEditor({
   const [focus, setFocus] = useState<"button" | "first" | null>(null);
   const button = useRef<HTMLButtonElement | null>(null);
   const first = useRef<HTMLInputElement | null>(null);
+  useOpenForm(open);
 
   useEffect(() => {
     if (focus === "button") button.current?.focus();

@@ -252,18 +252,6 @@ export function leadSentence(rows: readonly CompareRow[]): string | null {
   return only ? `${only}.` : null;
 }
 
-/** The time the page fetched its data, such as "9:41 AM MST", in the given time zone. */
-export function fetchTimeText(iso: string, timeZone?: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-    ...(timeZone ? { timeZone } : {}),
-  });
-}
-
 /** What a cell says when its row's glance didn't load. */
 export const ROW_FAILED_MESSAGE = "Didn't load";
 

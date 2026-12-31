@@ -4,9 +4,10 @@
 import type { ReactNode } from "react";
 import { EmptyState, TooManyRequestsState } from "../../components/states";
 import { ADMIN_PATH } from "../admin/admin";
+import { DataAge } from "../reload/data-age";
 import { AreaChoiceProvider } from "./area-choice";
 import { AreaNotice, HEADING_ID } from "./area-rows";
-import type { AreasResult } from "./areas";
+import { AREA_LIMIT, type AreasResult } from "./areas";
 import { AreasTable } from "./areas-table";
 import type { Glances } from "./loaded-glances";
 
@@ -38,8 +39,6 @@ export interface SavedAreasProps {
   result: AreasResult;
   /** Each area's glance by area id, asked for on the server (MEDI-135, MEDI-293). */
   glances?: Glances | undefined;
-  /** When the server asked for the glances, ISO 8601. */
-  fetchedAt: string;
   /** The page's one sentence when the weather stopped at the daily limit, rendered on the server. */
   notice?: ReactNode;
 }
@@ -49,12 +48,12 @@ export interface SavedAreasProps {
  * then), and the status line that announces a delete made on a forecast page. Rename and Delete
  * are on each area's forecast page (MEDI-317).
  */
-export function SavedAreas({ result, glances, fetchedAt, notice }: SavedAreasProps) {
+export function SavedAreas({ result, glances, notice }: SavedAreasProps) {
   const areas = result.ok ? result.areas : [];
   return (
     <>
       {areas.length > 0 ? (
-        <AreasTable areas={areas} glances={glances ?? {}} fetchedAt={fetchedAt} notice={notice} />
+        <AreasTable areas={areas} glances={glances ?? {}} notice={notice} />
       ) : (
         <NoRows result={result} />
       )}
@@ -72,22 +71,35 @@ export function AdminLink() {
   );
 }
 
-/** The dashboard page: the map, then the saved areas; side by side above 1000 px. */
+/**
+ * The dashboard page: when its data was loaded with the Refresh button and the count of areas, the
+ * map, then the saved areas; the last two side by side above 1000 px.
+ */
 export function AreasView({
+  fetchedAt,
   footer,
   map,
   ...props
 }: SavedAreasProps & {
+  /** When the server asked for the glances, ISO 8601. */
+  fetchedAt: string;
   /** The avalanche zone map with the areas as pins (MEDI-323), rendered on the server. */
   map?: ReactNode;
   /** Shown under the table, such as the owner's link to the Admin page. */
   footer?: ReactNode;
 }) {
+  const { result } = props;
+  const count = result.ok ? result.areas.length : 0;
   return (
     <main className="areas">
       <h1 id={HEADING_ID} tabIndex={-1}>
         Areas
       </h1>
+      <DataAge
+        loadedAt={fetchedAt}
+        failed={!result.ok}
+        more={count > 0 ? `${count} of ${AREA_LIMIT} areas.` : undefined}
+      />
       <AreaChoiceProvider>
         <div className="areas-columns">
           <div className="areas-map-column">{map}</div>

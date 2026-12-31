@@ -23,6 +23,7 @@ Open <https://medi.andybernhagen.com> first. The sign-in page is enough: you can
   - `/welcome` has the logo and a sign-in link.
   - Sign-in leads on to Areas or the page you came from. Already signed in, it also shows the logo and the page links.
 - Links to other sites, such as an avalanche center, are outside the app. The phone or browser opens them in its own view, with a way back.
+- The app has no reload button. The Areas and forecast pages have a Refresh button instead, and load their data again when you open the app and it is more than 15 minutes old ([refresh-page-data.md](refresh-page-data.md)).
 - It needs a connection. There are no offline pages or notifications.
 
 To remove it, delete the icon as for any app.
@@ -32,6 +33,7 @@ To remove it, delete the icon as for any app.
 1. Install Medi on an iPhone with a notch, from the prod site, and open it from its icon. No browser bars show, and the icon is the white bars and M on black.
 2. Press "Sign in with Google" and finish. You should land on Areas inside the app, with no browser bars.
 3. The clock and notch don't cover Medi's logo, and the home bar doesn't cover the Forecast and Areas links. Turn the phone sideways and look again.
+4. Open a forecast, scroll down and move the snow stake. Go to the home screen for 20 minutes, then open Medi again. The time under the heading changes to now, and the page and the stake stay where they were.
 
 ## Architecture
 

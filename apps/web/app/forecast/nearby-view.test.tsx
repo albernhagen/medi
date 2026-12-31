@@ -122,6 +122,57 @@ describe("the station table's rows", () => {
     expect(byId("station-1234-depth")!.textContent).toContain("44″ on Mon, Dec 28");
   });
 
+  describe("when the page's data is loaded again (MEDI-647)", () => {
+    // New rows, as a reload gives them.
+    const reload = (next = [...rows]) =>
+      show(<StationTable rows={next} pointElevationFeet={10_500} loadDepth={load} />);
+    const later = (): SnowDepthResult => {
+      const body = JSON.stringify(depthBody()).replaceAll("Invented Mesa", "Invented Mesa again");
+      return { ok: true, depth: toApiSnowDepth(JSON.parse(body))! };
+    };
+
+    it("GivenAnOpenRow_ThenItsDepthsAreAskedForOnceAndTheOldChartStaysUntilThen", async () => {
+      await page.press(button("Invented Mesa"));
+      let answer: (result: SnowDepthResult) => void = () => {};
+      load.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      await reload();
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(byId("station-1234-depth")!.textContent).toContain("44″ on Mon, Dec 28");
+      await act(async () => answer(later()));
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(byId("station-1234-depth")!.textContent).toContain("Invented Mesa again");
+    });
+
+    it("GivenAClosedRowOpenedBefore_ThenItAsksAgainWhenOpened", async () => {
+      await page.press(button("Invented Mesa"));
+      await page.press(button("Invented Mesa"));
+      await reload();
+      expect(load).toHaveBeenCalledTimes(1);
+      load.mockResolvedValue(later());
+      await page.press(button("Invented Mesa"));
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(byId("station-1234-depth")!.textContent).toContain("Invented Mesa again");
+    });
+
+    it("GivenAnAnswerFromBeforeTheReload_ThenItDoesntReplaceTheNewOne", async () => {
+      let answer: (result: SnowDepthResult) => void = () => {};
+      load.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      await page.press(button("Invented Mesa"));
+      load.mockResolvedValue(later());
+      await reload();
+      await act(async () => answer(depth()));
+      expect(byId("station-1234-depth")!.textContent).toContain("Invented Mesa again");
+    });
+
+    it("GivenTheOpenStationIsGone_ThenItsRowIsClosedAndNothingIsAsked", async () => {
+      await page.press(button("Invented Mesa"));
+      await reload(rows.slice(1));
+      await reload();
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(byId("station-1234-depth")).toBeUndefined();
+    });
+  });
+
   it("GivenTheRateLimit_ThenSaysHowLongToWait", async () => {
     load.mockResolvedValue({ ok: false, failure: "rate_limited", retryAfterSeconds: 40 });
     await page.press(button("Invented Mesa"));

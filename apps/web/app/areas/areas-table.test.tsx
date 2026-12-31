@@ -3,12 +3,15 @@ import { join } from "node:path";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AreaChoiceProvider } from "./area-choice";
 import type { ApiArea } from "./areas";
 import { AreasTable, SnowpackCredit } from "./areas-table";
 import { AreasView, SavedAreas } from "./areas-view";
 import type { ApiGlance, GlanceResult } from "./glance";
+
+// The line with the data's age reads the app router, which only Next.js mounts (MEDI-647).
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
 const FETCHED = "2026-12-30T16:05:00Z";
@@ -81,7 +84,7 @@ const streamed = async (node: ReactNode) => {
 describe("AreasTable", () => {
   it("GivenSavedAreas_WhenRendered_ThenOneTableWithTheEightColumnsInOrder", async () => {
     const html = await streamed(
-      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} fetchedAt={FETCHED} />,
+      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} />,
     );
     expect(html.split("<table").length - 1).toBe(1);
     const headers = [...html.matchAll(/<th scope="col"[^>]*>(.*?)<\/th>/g)].map((m) =>
@@ -101,7 +104,7 @@ describe("AreasTable", () => {
 
   it("GivenNoChosenSort_WhenRendered_ThenEveryHeaderIsAButtonAndAreaCarriesAriaSortAscending", async () => {
     const html = await streamed(
-      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} fetchedAt={FETCHED} />,
+      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} />,
     );
     expect(html.split('<button type="button" class="sort-button">').length - 1).toBe(8);
     expect(html.match(/aria-sort="[^"]*"/g)).toEqual(['aria-sort="ascending"']);
@@ -121,7 +124,6 @@ describe("AreasTable", () => {
       <AreasTable
         areas={[area("a1", "Mesa Lakes")]}
         glances={{ a1: ok({ ...glance, avalanche }) }}
-        fetchedAt={FETCHED}
       />,
     );
     expect(html.match(/<strong class="glance-warning">([^<]*)/)?.[1] ?? null).toBe(words);
@@ -130,13 +132,7 @@ describe("AreasTable", () => {
 
   it("GivenALoadedArea_WhenRendered_ThenItsRowShowsEveryColumnsNumbers", async () => {
     const text = plain(
-      await streamed(
-        <AreasTable
-          areas={[area("a1", "Mesa Lakes")]}
-          glances={{ a1: ok() }}
-          fetchedAt={FETCHED}
-        />,
-      ),
+      await streamed(<AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} />),
     );
     for (const part of [
       "Mesa Lakes",
@@ -162,16 +158,18 @@ describe("AreasTable", () => {
     expect(text).not.toMatch(/mph|High 24°/);
   });
 
-  it("GivenTheLead_WhenRendered_ThenShowsTheFetchTimeAndTheCount", async () => {
+  it("GivenThePage_WhenRendered_ThenOneLineUnderTheHeadingHasTheTimeTheCountAndRefresh", async () => {
     const html = await streamed(
-      <AreasTable
-        areas={[area("a1", "Mesa Lakes"), area("a2", "Skyway")]}
+      <AreasView
+        result={{ ok: true, areas: [area("a1", "Mesa Lakes"), area("a2", "Skyway")] }}
         glances={{ a1: ok(), a2: ok() }}
         fetchedAt={FETCHED}
       />,
     );
-    expect(plain(html)).toContain("Fetched 4:05 PM UTC. 2 of 25 areas.");
-    expect(html).toContain(`<time dateTime="${FETCHED}">`);
+    // The server doesn't know the viewer's time zone, so the first paint names UTC (MEDI-647).
+    expect(plain(html)).toMatch(/^Areas\s*Updated 4:05 PM UTC\. 2 of 25 areas\.Refresh/);
+    expect(html.split(`<time dateTime="${FETCHED}">`)).toHaveLength(2);
+    expect(plain(html)).not.toContain("Fetched");
   });
 
   it("GivenAreasStillLoading_WhenRendered_ThenEachRowIsAPlaceholderWithTheSameThreeLines", () => {
@@ -179,7 +177,6 @@ describe("AreasTable", () => {
       <AreasTable
         areas={[area("a1", "Mesa Lakes"), area("a2", "Skyway")]}
         glances={{ a1: never(), a2: never() }}
-        fetchedAt={FETCHED}
       />,
     );
     expect(html.split('<tr class="area-loading">').length - 1).toBe(2);
@@ -192,7 +189,7 @@ describe("AreasTable", () => {
 
   it("GivenAnAreaWithNoGlanceComing_WhenRendered_ThenItsRowSaysItDidntLoadAndNothingWaitsOnIt", () => {
     const html = renderToStaticMarkup(
-      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{}} fetchedAt={FETCHED} />,
+      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{}} />,
     );
     expect(html).toContain('<tr class="area-failed">');
     expect(html).not.toContain("skeletons");
@@ -203,7 +200,6 @@ describe("AreasTable", () => {
       <AreasTable
         areas={[area("a1", "Mesa Lakes"), area("a2", "Skyway")]}
         glances={{ a1: Promise.resolve({ ok: false }), a2: ok() }}
-        fetchedAt={FETCHED}
       />,
     );
     const failed = /<tr class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
@@ -214,7 +210,7 @@ describe("AreasTable", () => {
 
   it("GivenTheTable_WhenRendered_ThenTheColumnButtonsAreThereAndSnowIsChosen", async () => {
     const html = await streamed(
-      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} fetchedAt={FETCHED} />,
+      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} />,
     );
     expect(html).toContain('role="group" aria-label="Columns to show"');
     expect(html).toContain('<button type="button" aria-pressed="true">Snow</button>');
@@ -236,7 +232,6 @@ describe("AreasTable", () => {
         <AreasTable
           areas={[area("a1", "Mesa Lakes")]}
           glances={{ a1: ok({ ...glance, snowpack: early }) }}
-          fetchedAt={FETCHED}
         />,
       ),
     );
@@ -250,11 +245,7 @@ describe("AreasTable", () => {
     delete older.snowpack;
     for (const g of [{ ...glance, snowpack: null }, older]) {
       const html = await streamed(
-        <AreasTable
-          areas={[area("a1", "Mesa Lakes")]}
-          glances={{ a1: ok(g) }}
-          fetchedAt={FETCHED}
-        />,
+        <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok(g) }} />,
       );
       const cell = /<td class="col-snowpack">(.*?)<\/td>/.exec(html)?.[1] ?? "";
       expect(plain(cell)).toBe("–");
@@ -278,7 +269,6 @@ describe("AreasTable", () => {
       <AreasTable
         areas={[area("a1", "Mesa Lakes"), area("a2", "Revelstoke")]}
         glances={{ a1: ok(), a2: ok({ ...glance, snowpack: bc }) }}
-        fetchedAt={FETCHED}
       />,
     );
     const cells = html.match(/<td class="col-snowpack">.*?<\/td>/g) ?? [];
@@ -321,7 +311,6 @@ describe("AreasTable", () => {
       <AreasTable
         areas={[area("a1", "Mesa Lakes")]}
         glances={{ a1: ok({ ...glance, avalanche: { ...expired, warning } }) }}
-        fetchedAt={FETCHED}
       />,
     );
     expect(html.match(/<strong class="glance-warning">([^<]*)/)?.[1] ?? null).toBe(words);
@@ -337,7 +326,6 @@ describe("SavedAreas with the table", () => {
       <SavedAreas
         result={{ ok: true, areas: [area("a1", "Mesa Lakes")] }}
         glances={{ a1: ok() }}
-        fetchedAt={FETCHED}
       />,
     );
     const table = /<table[^]*<\/table>/.exec(html)?.[0] ?? "";
@@ -349,9 +337,7 @@ describe("SavedAreas with the table", () => {
   });
 
   it("GivenNoAreas_WhenRendered_ThenNoTableAndTheEmptyState", () => {
-    const html = renderToStaticMarkup(
-      <SavedAreas result={{ ok: true, areas: [] }} fetchedAt={FETCHED} />,
-    );
+    const html = renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [] }} />);
     expect(html).not.toContain("<table");
     expect(plain(html)).toContain("No areas yet");
   });
@@ -364,7 +350,7 @@ describe("the table and the map's pins (MEDI-322)", () => {
   it("GivenAChosenArea_WhenRendered_ThenOnlyItsRowIsMarked", async () => {
     const html = await streamed(
       <AreaChoiceProvider first={{ id: "a2", by: "map" }}>
-        <AreasTable areas={two} glances={{ a1: ok(), a2: ok() }} fetchedAt={FETCHED} />
+        <AreasTable areas={two} glances={{ a1: ok(), a2: ok() }} />
       </AreaChoiceProvider>,
     );
     expect(rows(html).filter((row) => row.includes('aria-current="true"'))).toHaveLength(1);
@@ -372,9 +358,7 @@ describe("the table and the map's pins (MEDI-322)", () => {
   });
 
   it("GivenNoChoiceYet_WhenRendered_ThenNoRowIsMarkedAndEachHasAShowOnMapButton", async () => {
-    const html = await streamed(
-      <AreasTable areas={two} glances={{ a1: ok(), a2: ok() }} fetchedAt={FETCHED} />,
-    );
+    const html = await streamed(<AreasTable areas={two} glances={{ a1: ok(), a2: ok() }} />);
     expect(html).not.toContain("aria-current");
     const buttons = html.match(/<button type="button" class="show-on-map">.*?<\/button>/g) ?? [];
     expect(buttons.map(plain)).toEqual(["Show Mesa Lakes on map", "Show Skyway on map"]);
@@ -383,11 +367,7 @@ describe("the table and the map's pins (MEDI-322)", () => {
   it("GivenEveryGlanceIsAlreadyHere_WhenRendered_ThenTheRowsNeedNoScriptToShow", () => {
     // /areas-table waits for the glances on the server, so a plain render holds every number.
     const html = renderToStaticMarkup(
-      <AreasTable
-        areas={two}
-        glances={{ a1: { ok: true, glance }, a2: { ok: false } }}
-        fetchedAt={FETCHED}
-      />,
+      <AreasTable areas={two} glances={{ a1: { ok: true, glance }, a2: { ok: false } }} />,
     );
     expect(plain(html)).toContain("6.0–14.0″");
     expect(plain(html)).toContain("gets the most snow over 7 days");

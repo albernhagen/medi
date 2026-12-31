@@ -4,7 +4,6 @@ import {
   areaFacts,
   DEFAULT_SORT,
   elevationLines,
-  fetchTimeText,
   freezingAgainstArea,
   freezingText,
   leadSentence,
@@ -471,12 +470,6 @@ describe("cell words", () => {
   it("GivenElevationAndCenter_ThenTheAreaCellsQuietLine", () => {
     expect(areaFacts(glance())).toBe("10,318 ft, CAIC");
     expect(areaFacts(glance({}, { centerShortName: "" }, { elevationFeet: null }))).toBe("");
-  });
-
-  it("GivenAFetchTime_ThenTheTimeInTheZone", () => {
-    expect(fetchTimeText("2026-12-30T16:05:00Z", "UTC")).toBe("4:05 PM UTC");
-    expect(fetchTimeText("2026-12-30T16:05:00Z", "America/Denver")).toBe("9:05 AM MST");
-    expect(fetchTimeText("not a time", "UTC")).toBe("");
   });
 });
 

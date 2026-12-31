@@ -32,6 +32,11 @@ vi.mock("next/headers", () => ({
       name === "medi_session" && session.token ? { name, value: session.token } : undefined,
   }),
 }));
+// The line with the data's age reads the app router, which only Next.js mounts (MEDI-647).
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {} }),
+}));
 
 const forecast = sampleForecast();
 /** Within the hour after the sample's fetch time, so the page doesn't call the data old. */
@@ -78,6 +83,8 @@ describe("ForecastPage and its area header slot", () => {
   ])("GivenTheApi %s_WhenBothRender_ThenThePageSaysSoAndTheHeaderIsEmpty", async (_name, api) => {
     const { page, area, title } = await render(api);
     expect(page).toContain("didn&#x27;t load");
+    // The message keeps the Refresh button, and the line doesn't claim new data (MEDI-647).
+    expect(page).toMatch(/^Forecast\s*Tried [\d:]+ [AP]M UTCRefresh/);
     expect(area).toBeNull();
     expect(title).toBe("Forecast | Medi");
   });
@@ -87,6 +94,8 @@ describe("ForecastPage and its area header slot", () => {
       Promise.resolve(new Response(JSON.stringify(sampleForecast()))),
     );
     expect(page).toContain("Grand Mesa");
+    // One line under the heading's facts says when the page's data was loaded (MEDI-647).
+    expect(page.match(/Updated [\d:]+ [AP]M UTCRefresh/g)).toHaveLength(1);
     expect(area?.props.area.name).toBe("Grand Mesa");
     expect(title).toBe("Grand Mesa | Medi");
   });

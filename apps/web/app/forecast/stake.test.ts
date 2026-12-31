@@ -5,6 +5,7 @@ import {
   dayCells,
   dayDate,
   dayRangeText,
+  hourAfterReload,
   hourAt,
   hourLabel,
   hourLabelParts,
@@ -79,6 +80,16 @@ describe("stake start", () => {
     });
     const { weekday, dateTime } = hourLabelParts("2026-12-30T23:00:00-07:00");
     expect(`${weekday} ${dateTime}`).toBe(hourLabel("2026-12-30T23:00:00-07:00"));
+  });
+});
+
+describe("hourAfterReload (MEDI-647)", () => {
+  const times = ["2026-12-31T00:00", "2026-12-31T01:00", "2026-12-31T02:00"];
+
+  it("GivenTheHourIsStillThere_ThenItsNewPlace_AndElseTheStart", () => {
+    expect(hourAfterReload("2026-12-31T01:00", times, 2)).toBe(1);
+    expect(hourAfterReload("2026-12-30T01:00", times, 2)).toBe(2);
+    expect(hourAfterReload(undefined, times, 2)).toBe(2);
   });
 });
 

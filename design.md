@@ -395,6 +395,10 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - Pressing, focusing or hovering it shows its numbers in one line: "0.8″ of water at about 14 to 1 makes 11″ of snow". The line opens under the word on the raised colour with a 1 px rule and the 6 px radius, no shadow, 14 px, over what follows, never wider than its card or column. Escape, moving on or a press elsewhere closes it.
 - The same line is the word's accessible description.
 
+**Data age and Refresh (MEDI-647)**
+
+- One line under the page's heading on Areas and the forecast: "Updated 6:55 AM" in quiet text, in the viewer's time zone, with a quiet button, Refresh, at least 44 px tall, beside it. It wraps at 360 px. While the data loads the button reads "Refreshing…" and is dimmed; the page behind it stays. A reason not to refresh is one sentence under the line.
+
 **Sources**
 
 - Each quoted block shows the source's name, when it was issued or when it expires, and a link to the original page. The link is for checking the text, not for finishing it: the full text is on the page.
