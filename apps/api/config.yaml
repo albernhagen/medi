@@ -2,3 +2,51 @@
 
 server:
   port: 8080
+
+# The places whose forecasts cmd/benchmark records once a day, for good (docs/features/benchmark-sites.md).
+# Each station measures the water the forecasts are scored against, the main one first. At most 6 sites.
+# Changing an id starts a new series.
+benchmark:
+  sites:
+    - id: red-mountain-pass
+      name: Red Mountain Pass, CO
+      latitude: 37.898
+      longitude: -107.713
+      elevationMeters: 3358
+      timeZone: America/Denver
+      stations:
+        - network: SNOTEL
+          id: "713:CO:SNTL"
+    - id: alta
+      name: Alta, UT
+      latitude: 40.588
+      longitude: -111.638
+      elevationMeters: 2600
+      timeZone: America/Denver
+      stations:
+        - network: SNOTEL
+          id: "1308:UT:SNTL"
+        - network: SNOTEL
+          id: "766:UT:SNTL"
+    - id: jackson-hole
+      # Halfway up the ski area at Teton Village.
+      name: Jackson Hole, WY
+      latitude: 43.592
+      longitude: -110.849
+      elevationMeters: 2550
+      timeZone: America/Denver
+      stations:
+        - network: SNOTEL
+          id: "689:WY:SNTL"
+        - network: SNOTEL
+          id: "1082:WY:SNTL"
+    - id: rogers-pass
+      # The highway summit, the same point as the Rogers Pass forecast scores.
+      name: Rogers Pass, BC
+      latitude: 51.3009
+      longitude: -117.5195
+      elevationMeters: 1330
+      timeZone: America/Vancouver
+      stations:
+        - network: BC snow station
+          id: 2A34P

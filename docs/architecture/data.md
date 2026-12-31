@@ -8,7 +8,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `places/{placeId}`: one named point that saved areas point at, shared by all users. Written by the API, the only reader too (ADR-0135).
 - `summaries/{shareKey}`: one AI summary per forecast point, time zone and avalanche zone, with a hash of its inputs. It is replaced when the inputs change and it is at least 6 hours old, or sooner when a new day starts or its avalanche forecast expires or is replaced. It holds no avoid list: that is built from the center's forecast when served. Written by the API (ADR-0084).
 - `claudeCalls/{YYYY-MM-DD}`: the day's Claude requests, so the daily cap holds across restarts and instances. Written by the API and the video job (ADR-0079).
-- `openMeteoAnswers/{sha256}`: saved Open-Meteo forecast answers. Written by the API and the digest job (ADR-0115).
+- `openMeteoAnswers/{sha256}`: saved Open-Meteo forecast answers. Written by the API, the digest job and the `benchmark` command (ADR-0115).
 - `apiOpenMeteoCalls/{YYYY-MM-DD}`: the API's Open-Meteo calls for the day. Written by the API (ADR-0115).
 - `digestOpenMeteoCalls/{YYYY-MM-DD}`: the day's Open-Meteo calls across all digest runs. Written by the digest job (ADR-0103).
 - `backfillOpenMeteoCalls/{YYYY-MM-DD}`: the backfill's share of the digest's calls for the day. Written by the digest job (ADR-0182).
@@ -21,6 +21,8 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `videoSummaryRuns/{videoId}`: a hash of the saved points the video was written for, so later runs look up no places. Written by the video job (ADR-0189).
 - `videoSummaryCalls/{YYYY-MM-DD}`: the day's Claude requests for video summaries, at most 15, which `claudeCalls` counts too. Written by the video job (ADR-0189).
 - `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days. Never expires. Written by the `forecastcheck` job from saved forecasts (ADR-0167).
+- `forecastRecords/benchmark_{site}_{date}`: what each model and ensemble forecast for one benchmark site on one date, for 0 to 14 days ahead. Never expires. Written by the `benchmark` command (ADR-0237).
+- `benchmarkOpenMeteoCalls/{YYYY-MM-DD}`: the `benchmark` command's Open-Meteo calls for the day, at most 450. Written by that command (ADR-0237).
 - `forecastBackfill/{point}`: the past water forecasts for one rounded point; the document existing means the point is done. Written by the digest job (ADR-0182).
 - `measuredWater/{triplet}_{date}`: the water one SNOTEL or British Columbia snow station gained in a day. Written by the digest job (ADR-0148, ADR-0178).
 - `measuredWaterRuns/{date}`: the days already recorded in `measuredWater`. Written by the digest job (ADR-0148).
