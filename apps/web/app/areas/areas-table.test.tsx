@@ -8,7 +8,7 @@ import { AreaChoiceProvider } from "./area-choice";
 import type { ApiArea } from "./areas";
 import { AreasTable, SnowpackCredit } from "./areas-table";
 import { AreasView, SavedAreas } from "./areas-view";
-import type { ApiGlance, ApiSnowRange, GlanceResult } from "./glance";
+import type { ApiGlance, ApiGlanceDay, ApiSnowRange, GlanceResult } from "./glance";
 
 // The line with the data's age reads the app router, which only Next.js mounts (MEDI-647).
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
@@ -32,6 +32,23 @@ const snow = (average: number, low: number, high: number, modelsSplit = false): 
   modelsSplit,
 });
 
+/** A day of weather and wind, each value with its likely range (MEDI-641). */
+const day = (date: string, high: number, gust: number): ApiGlanceDay => ({
+  date,
+  highF: { average: high, likely: { low: high - 2, high: high + 2 } },
+  lowF: { average: high - 12, likely: null },
+  sky: "Partly cloudy",
+  gust: {
+    average: gust,
+    likely: { low: gust - 6, high: gust + 6 },
+    peakHour: 14,
+    windFromDeg: 270,
+  },
+  windMph: { average: 11.6, likely: null },
+  freezingFt: { average: 9420, likely: { low: 8960, high: 9810 } },
+});
+const days = [day("2026-12-30", 21, 32), day("2026-12-31", 25, 41), day("2027-01-01", 28, 18)];
+
 const glance: ApiGlance = {
   elevationFeet: 10318,
   station: {
@@ -50,6 +67,7 @@ const glance: ApiGlance = {
     next24h: snow(0.44, 0.2, 0.7),
     next3d: snow(4, 2, 6),
     next7d: snow(9.8, 6.4, 14, true),
+    days,
   },
   avalanche: {
     status: "rated",
@@ -99,12 +117,13 @@ const ok = (g: ApiGlance = glance): Promise<GlanceResult> =>
 const never = () => new Promise<GlanceResult>(() => {});
 
 const streamed = async (node: ReactNode) => {
-  const { prelude } = await prerender(node);
+  // The rows in their places: past React's usual size a loaded row is sent apart from the page.
+  const { prelude } = await prerender(node, { progressiveChunkSize: Infinity });
   return new Response(prelude).text();
 };
 
 describe("AreasTable", () => {
-  it("GivenSavedAreas_WhenRendered_ThenOneTableWithTheSevenColumnsInOrder", async () => {
+  it("GivenSavedAreas_WhenRendered_ThenOneTableWithEveryColumnInOrder", async () => {
     const html = await streamed(
       <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} />,
     );
@@ -120,6 +139,13 @@ describe("AreasTable", () => {
       "Next 24 h",
       "3 days",
       "7 days",
+      "Weather Today",
+      "Weather Tomorrow",
+      "Weather In 2 days",
+      "Freezing level",
+      "Wind Today",
+      "Wind Tomorrow",
+      "Wind In 2 days",
     ]);
   });
 
@@ -127,7 +153,7 @@ describe("AreasTable", () => {
     const html = await streamed(
       <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} />,
     );
-    expect(html.split('<button type="button" class="sort-button">').length - 1).toBe(7);
+    expect(html.split('<button type="button" class="sort-button">').length - 1).toBe(14);
     expect(html.match(/aria-sort="[^"]*"/g)).toEqual(['aria-sort="ascending"']);
     expect(html).toMatch(
       /<th scope="col" role="columnheader" class="col-area" aria-sort="ascending"><button[^>]*>Area/,
@@ -176,8 +202,7 @@ describe("AreasTable", () => {
       expect(text).toContain(part);
     }
     expect(text.split("Models split")).toHaveLength(2);
-    // Wind, temperature and freezing level are on each area's own page, not here.
-    expect(text).not.toMatch(/mph|High 24°|Freezing|same|more elevation|Good snow/);
+    expect(text).not.toMatch(/same|more elevation|Good snow/);
   });
 
   it("GivenKnownDanger_WhenRendered_ThenABandForTheRowAndANumberedChipWithItsWordEachDay", async () => {
@@ -305,8 +330,8 @@ describe("AreasTable", () => {
       />,
     );
     expect(html.split('<tr role="row" class="area-loading">').length - 1).toBe(2);
-    // Six placeholder cells a row, each with the cell's three-line box.
-    expect(html.split('class="cell-lines skeletons"').length - 1).toBe(12);
+    // Thirteen placeholder cells a row, each with the cell's three-line box.
+    expect(html.split('class="cell-lines skeletons"').length - 1).toBe(26);
     // The names show while the numbers load, and the lead sentence keeps its space.
     expect(plain(html)).toContain("Mesa Lakes");
     expect(html).toContain("areas-sentence skeletons");
@@ -329,7 +354,7 @@ describe("AreasTable", () => {
     );
     const failed = /<tr role="row" class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
     expect(plain(failed)).toContain("Mesa Lakes");
-    expect(failed.split("Didn&#x27;t load").length - 1).toBe(6);
+    expect(failed.split("Didn&#x27;t load").length - 1).toBe(13);
     expect(plain(html)).toContain("likely 6–14″");
   });
 
@@ -338,9 +363,14 @@ describe("AreasTable", () => {
       <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} />,
     );
     expect(html).toContain('role="group" aria-label="Columns to show"');
-    expect(html).toContain('<button type="button" aria-pressed="true">Snow</button>');
-    expect(html).toContain('<button type="button" aria-pressed="false">Snowpack</button>');
-    expect(html.split("aria-pressed")).toHaveLength(3);
+    const buttons = [...html.matchAll(/aria-pressed="(\w+)">([^<]*)</g)].map((m) => [m[2], m[1]]);
+    expect(buttons).toEqual([
+      ["Snow", "true"],
+      ["Safety", "false"],
+      ["Weather", "false"],
+      ["Wind", "false"],
+      ["Snowpack", "false"],
+    ]);
     expect(html).toContain('<table class="areas-table" role="table" data-group="snow">');
   });
 
@@ -445,6 +475,102 @@ describe("AreasTable", () => {
     expect(plain(html)).toContain("No new avalanche forecast since Mon, Dec 28.");
     expect(plain(html)).not.toMatch(/expired/i);
     expect(html).not.toContain("danger-swatch-");
+  });
+});
+
+describe("the Weather and Wind columns (MEDI-641)", () => {
+  const render = (g: ApiGlance) =>
+    renderToStaticMarkup(
+      <AreasTable
+        areas={[area("a1", "Mesa Lakes")]}
+        glances={{ a1: { ok: true, glance: g } }}
+        allOpen
+      />,
+    );
+  /** Each cell of a group in the first row: what shows and, where it differs, what is heard. */
+  const cells = (html: string, group: string) => {
+    const first = /<tbody[^>]*><tr.*?<\/tr>/.exec(html)![0];
+    return [...first.matchAll(new RegExp(`<td role="cell" class="col-${group}">(.*?)</td>`, "g"))];
+  };
+  const shown = (cell: string) =>
+    plain(cell.replace(/<span class="visually-hidden">.*?<\/span>/g, "|"));
+
+  it("GivenThreeDays_WhenRendered_ThenAWeatherCellForEachAndOneFreezingLevel", () => {
+    expect(cells(render(glance), "weather").map((m) => shown(m[1]!))).toEqual([
+      "Partly cloudy21° / 9°|high likely 19–23°|",
+      "Partly cloudy25° / 13°|high likely 23–27°|",
+      "Partly cloudy28° / 16°|high likely 26–30°|",
+      "9,400 ftlikely 9,000–9,800|",
+    ]);
+  });
+
+  it("GivenThreeDays_WhenRendered_ThenAWindCellForEach", () => {
+    expect(cells(render(glance), "wind").map((m) => shown(m[1]!))).toEqual([
+      "gusts 32 mph W, 2 PM|likely 26–38|wind 12 mph",
+      "gusts 41 mph W, 2 PM|likely 35–47|wind 12 mph",
+      "gusts 18 mph W, 2 PM|likely 12–24|wind 12 mph",
+    ]);
+  });
+
+  it("GivenARange_WhenRead_ThenTheScreenReaderHearsWordsAndNotTheMarks", () => {
+    const [cell] = cells(render(glance), "weather")[0]!.slice(1);
+    expect(cell).toContain('<span class="visually-hidden">high likely 19 to 23°F</span>');
+    expect(cell).toMatch(/<span aria-hidden="true"><span class="cell-part">high likely/);
+  });
+
+  it("GivenARowHasLoaded_WhenRendered_ThenTheThirdDayIsNamedByItsWeekday", () => {
+    const heads = [...render(glance).matchAll(/<th scope="col"[^>]*>(.*?)<\/th>/g)].map(
+      (m) => m[1]!,
+    );
+    expect(heads.filter((h) => h.includes("heading-group")).map(plain)).toEqual([
+      "Weather Today",
+      "Weather Tomorrow",
+      "Weather Fri",
+      "Wind Today",
+      "Wind Tomorrow",
+      "Wind Fri",
+    ]);
+  });
+
+  it("GivenAMissingValue_WhenRendered_ThenADashWithWordsAndTheOtherCellsKeepTheirs", () => {
+    const [today, tomorrow, third] = days;
+    const html = render({
+      ...glance,
+      weather: {
+        ...glance.weather,
+        days: [
+          { ...today!, highF: null, lowF: null, sky: null },
+          { ...tomorrow!, gust: null },
+          third!,
+        ],
+      },
+    });
+    const weather = cells(html, "weather").map((m) => m[1]!);
+    expect(shown(weather[0]!)).toBe("–|");
+    expect(weather[0]).toContain('<span class="visually-hidden">no data</span>');
+    expect(shown(weather[1]!)).toContain("25° / 13°");
+    const wind = cells(html, "wind").map((m) => shown(m[1]!));
+    expect(wind[0]).toContain("gusts 32 mph");
+    expect(wind[1]).toBe("–|wind 12 mph");
+    expect(plain(html)).toContain("likely 6–14″");
+  });
+
+  it("GivenAnyDay_WhenRendered_ThenNoDangerColourInAWeatherOrWindCell", () => {
+    const html = render(glance);
+    const both = [...cells(html, "weather"), ...cells(html, "wind")];
+    expect(both).toHaveLength(7);
+    for (const [cell] of both) expect(cell).not.toContain("danger");
+  });
+
+  it("GivenAnotherElevation_WhenRendered_ThenItsWeatherIsADashAndItsWindAndFreezingLevelTheSame", () => {
+    const rows = render(three).match(/<tr role="row" class="area-elevation">.*?<\/tr>/g)!;
+    const text = (group: string) =>
+      [...rows[0]!.matchAll(new RegExp(`class="col-${group}">(.*?)</td>`, "g"))].map((m) =>
+        shown(m[1]!),
+      );
+    expect(text("weather")).toEqual(["–|", "–|", "–|", "same"]);
+    expect(text("wind")).toEqual(["same", "same", "same"]);
+    expect(rows[0]).toContain("not worked out for this elevation");
   });
 });
 
@@ -611,20 +737,25 @@ describe("an area's other elevations as rows (MEDI-637)", () => {
   });
 });
 
-describe("table where seven columns don't fit", () => {
+describe("the column groups by the table's width", () => {
   const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
   const container = (query: string) =>
     css.split(`@container (${query}) {`)[1]?.split("\n}")[0] ?? "";
 
-  it("GivenANarrowTable_WhenStyled_ThenTheButtonsChooseAGroupAndTheDangerMovesUnderTheName", () => {
-    const narrow = container("max-width: 1040px");
-    expect(narrow).toMatch(/\.areas-groups \{\s*display: flex;/);
-    expect(narrow).toMatch(/\.area-danger \{\s*display: grid;/);
-    expect(narrow).toContain(".areas-table .col-safety,");
-    for (const group of ["snow", "snowpack"]) {
-      expect(narrow).toContain(`.areas-table:not([data-group="${group}"]) .col-${group}`);
+  it("GivenAnyWidth_WhenStyled_ThenTheButtonsShowAndChooseTheGroup", () => {
+    expect(css).toMatch(/\n\.areas-groups \{\s*display: flex;/);
+    for (const group of ["snow", "weather", "wind"]) {
+      expect(css).toContain(`\n.areas-table:not([data-group="${group}"]) .col-${group},`);
     }
-    expect(css).toMatch(/\.areas-groups \{\s*display: none;/);
+  });
+
+  it("GivenANarrowTable_WhenStyled_ThenTheDangerIsUnderTheNameOrInTheSafetyGroupNeverBoth", () => {
+    const narrow = container("max-width: 1040px");
+    const notSafety = '.areas-table:not([data-group="safety"])';
+    expect(narrow).toMatch(/\.area-danger \{\s*display: grid;/);
+    expect(narrow).toContain(`${notSafety} .area-danger {`);
+    expect(narrow).toContain(`${notSafety} .col-safety,`);
+    expect(narrow).toContain('.areas-table:not([data-group="snowpack"]) .col-snowpack {');
     expect(css).toMatch(/\n\.area-danger \{\s*display: none;/);
   });
 
@@ -647,7 +778,7 @@ describe("table where seven columns don't fit", () => {
   });
 
   // MEDI-614: with the wider danger column, every column fits only with tighter cells.
-  it("GivenAllSevenColumns_WhenStyled_ThenTheCellsSidesAreTighter", () => {
+  it("GivenAWideTable_WhenStyled_ThenTheCellsSidesAreTighter", () => {
     expect(container("min-width: 1041px")).toMatch(
       /\.areas-table th,\s*\.areas-table td \{\s*padding-inline: var\(--space-1\);/,
     );

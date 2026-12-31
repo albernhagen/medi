@@ -168,6 +168,7 @@ type HourlyForecast struct {
 	// NBM and RRFS, whose own snowfall is kept (ADR-0109).
 	SnowRatio float64
 	// SnowRatioSource says where SnowRatio came from: NBM's own ratio, Medi's temperature and warm wind rule or the default.
+	// When the forecast is Derived, it says where the ratio started before it was changed for the temperature.
 	SnowRatioSource     SnowRatioSource
 	FreezingLevelHeight ModelValues[float64]
 	Temperature         ModelValues[types.Temperature]

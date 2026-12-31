@@ -156,11 +156,14 @@ type WeatherHourly struct {
 	// Times are the start of each hour, local to the point, with their UTC offset (RFC 3339).
 	Times []string `json:"times" example:"2026-02-19T00:00:00-07:00"`
 	// SnowRatio is the inches of snow per inch of water Medi used for each hour, one per time. Every model's
-	// snowfall but NBM's is its water times this ratio, in place of Open-Meteo's fixed 7; NBM keeps its own.
+	// snowfall but NBM's and RRFS's is its water times this ratio, in place of Open-Meteo's fixed 7. Those two
+	// keep the snowfall they send; when derived is true, it is changed for the temperature at this elevation.
 	SnowRatio []float64 `json:"snowRatio" example:"12"`
 	// SnowRatioSource says where each hour's snowRatio came from, one per time: "nbm" (NBM's own ratio for a
 	// cold, wet 6-hour block), "temperature" (from the models' median temperature, up to 6 lower when warm
-	// wind blows about 400 m above the point) or "default" (12, with no temperature).
+	// wind blows about 400 m above the point) or "default" (12, with no temperature). When derived is true it
+	// names where the ratio started, at the place's own elevation, before it was changed for the temperature at
+	// this one: with "nbm" the ratio is no longer NBM's own.
 	SnowRatioSource []string             `json:"snowRatioSource" enums:"nbm,temperature,default" example:"nbm"`
 	Models          []WeatherHourlyModel `json:"models"`
 }

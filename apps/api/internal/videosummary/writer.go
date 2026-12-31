@@ -846,20 +846,3 @@ func unspoken(text, transcript string) string {
 	}
 	return ""
 }
-
-// Calls counts each request in the video summaries' own daily count and then in the shared one, so they
-// stay inside both MaxDailyCalls and the cap every Claude request shares.
-type Calls struct {
-	Own, Shared summary.CallCounter
-}
-
-var _ summary.CallCounter = Calls{}
-
-// Take records one call in both counts. A call the shared count refuses stays in the own count, which
-// only makes the own cap stricter that day.
-func (c Calls) Take(ctx context.Context, day string, limit int) (int, error) {
-	if n, err := c.Own.Take(ctx, day, min(limit, MaxDailyCalls)); err != nil {
-		return n, err
-	}
-	return c.Shared.Take(ctx, day, limit)
-}

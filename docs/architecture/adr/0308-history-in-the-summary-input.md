@@ -1,6 +1,6 @@
 ---
 title: The AI summary's input holds the last 7 days, for change over time only
-status: proposed
+status: proposed; where the history is joined to the summary (`cmd/api`) changed by ADR-0313 (`internal/history`, for the API and the digest)
 date: 2026-12-31
 ---
 

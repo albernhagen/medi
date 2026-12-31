@@ -22,13 +22,13 @@ Open-Meteo's snowfall assumes 7 inches of snow per inch of water for every model
 
 `GET /weather/forecast` also reads the point's stored station fit through the `StationFits` port in `internal/weather` and returns each model's water times its factor, and the snow it makes at the same ratio, beside the raw values; `GET /weather/probabilities` reads the same port and returns each day's snow chances again with each ensemble member's water multiplied by its parent model's factor ([ADR-0219](../adr/0219-terrain-adjusted-snow-chances.md), [feature](../../features/ensemble-terrain-correction.md)); until a fit store exists the port's only adapter, `NoStationFits`, has none ([ADR-0183](../adr/0183-adjusted-water-in-the-forecast-answer.md)).
 
-With `elevationFeet`, both routes work the answer out at another elevation from the stored forecast and ensembles at the point's own, shifting temperature and rerunning the rain or snow split and the ratio, with no Open-Meteo call for the other elevation; a saved area holds up to three elevations on its Firestore document ([ADR-0161](../adr/0161-derived-elevation-forecast.md), [feature](../../features/area-elevations.md)).
+With `elevationFeet`, both routes work the answer out at another elevation from the stored forecast and ensembles at the point's own, shifting temperature and changing the rain or snow split, the ratio and the snowfall for it, with no Open-Meteo call for the other elevation; a saved area holds up to three elevations on its Firestore document ([ADR-0161](../adr/0161-derived-elevation-forecast.md), [ADR-0317](../adr/0317-another-elevation-starts-from-the-places-own-snow.md), [feature](../../features/area-elevations.md)).
 
 ## Canadian town forecast
 
 `GET /weather/town-forecast` is the Canadian counterpart of `GET /weather/discussion`: for a point whose offline time zone is Canadian, it returns Environment Canada's nearest town forecast and the alerts whose area holds the point, each with its own status and cache, plus a link to Avalanche Canada's Mountain Weather Forecast ([ADR-0053](../adr/0053-environment-canada-town-forecast.md), [feature](../../features/town-forecast.md)).
 
-For a Canadian point, `/forecast` calls `GET /weather/town-forecast` once the forecast is in and streams the alerts into its Overview and the town forecast into the discussion's place in Weather. It also asks when a failed forecast leaves the country unknown and NWS doesn't cover the point, so a warning still shows ([feature](../../features/town-forecast-page.md)).
+For a Canadian point, `/forecast` calls `GET /weather/town-forecast` once the forecast is in, in every view, because the answer says if there is a Discussion tab ([ADR-0315](../adr/0315-forecasters-have-their-own-area-page-tabs.md)). It streams the alerts into Overview and Avalanche, and shows the town forecast in Discussion, where a US point has the NWS discussion. It also asks when a failed forecast leaves the country unknown and NWS doesn't cover the point, so a warning still shows ([feature](../../features/town-forecast-page.md)).
 
 ## US weather warnings
 

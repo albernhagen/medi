@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import process from "node:process";
+import { setTimeout as wait } from "node:timers/promises";
 import { URL } from "node:url";
 import { answerFor } from "./answers.mjs";
 
@@ -11,6 +12,9 @@ const port = Number(process.argv[2]);
 
 /** Alert choices saved through PUT, by token and then area id, so one test's saves aren't another's. */
 const saved = new Map();
+
+/** This token gets the avalanche forecast late, so a test sees the page before the rating. */
+const SLOW_DANGER = { token: "slow-danger", ms: 2_500 };
 
 /** Devices signed up for notifications, by token. None is ever sent one. */
 const devices = new Map();
@@ -67,6 +71,7 @@ async function answer(request, path, query, token) {
   if (request.method !== "GET") {
     return { status: 405, body: { error: "GET only", code: "get_only" } };
   }
+  if (token === SLOW_DANGER.token && path === "/avalanche/forecast") await wait(SLOW_DANGER.ms);
   const found = answerFor({ path, query, token });
   return path === "/areas/alert-choices" ? withSaved(found, token) : found;
 }

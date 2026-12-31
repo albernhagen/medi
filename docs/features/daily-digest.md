@@ -16,7 +16,7 @@ A Go command sends each invited user with at least one saved area one email. It 
 - If the account lookup, the areas read or the send fails for one person, the command logs it and goes on with the rest. It exits with code 1 when anything failed.
 - With Resend, the run stops after 3 sends fail in a row and prints `Stopped after 3 failed sends in a row`, so a failing provider can't use up the day's 50 sends. Resend's "already sent" answer is not a failure.
 - The run stops itself after 9 minutes, under the job's 10. The people it had not reached count as failed, so the printed counts add up to the invited total.
-- If one area's forecast can't be read, the email still goes: that area says so in one sentence. A missing or unreadable summary leaves the summary section out.
+- If one area's forecast can't be read, the email still goes: that area says so in one sentence. A missing or failed summary leaves the summary section out.
 - More than 100 invited emails stops the run before anything is sent.
 
 ## The record of each run
@@ -61,7 +61,7 @@ MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
   go run ./cmd/digest -project demo-medi -avalanche-samples
 ```
 
-The forecasts come from the same live sources as the API (Open-Meteo, avalanche.org, Avalanche Canada, NWS, Environment Canada, USGS, OpenStreetMap), so the command reads the API's settings: `MEDI_APP_USERAGENT` is required, and `MEDI_APP_ENVIRONMENT=local` lets it use the emulators. Each saved point costs one round of forecast calls per run, however many people saved it, within a cap of 60 points a run and 1,500 weighted Open-Meteo calls a UTC day for all digest runs together. That daily total is kept in Firestore (`digestOpenMeteoCalls/{YYYY-MM-DD}`), so the morning's 9 runs share it; if it can't be read or written, no Open-Meteo call is made. It reads stored summaries and never calls Claude.
+The forecasts come from the same live sources as the API (Open-Meteo, avalanche.org, Avalanche Canada, NWS, Environment Canada, USGS, OpenStreetMap), so the command reads the API's settings: `MEDI_APP_USERAGENT` is required, and `MEDI_APP_ENVIRONMENT=local` lets it use the emulators. Each saved point costs one round of forecast calls per run, however many people saved it, within a cap of 60 points a run and 1,500 weighted Open-Meteo calls a UTC day for all digest runs together. That daily total is kept in Firestore (`digestOpenMeteoCalls/{YYYY-MM-DD}`), so the morning's 9 runs share it; if it can't be read or written, no Open-Meteo call is made. With `MEDI_ANTHROPIC_APIKEY` set it also makes missing summaries ([Summaries](#summaries)), which are real, paid Claude requests; without the key it sends only stored ones.
 
 It prints, for example, `Sent 1 of 2 invited in project demo-medi through 127.0.0.1:1025; 1 had no saved areas, 0 had every area's daily email off, 0 already had today's, 0 waiting for a forecast, 0 failed.` A run past the cutoff that sent without a forecast adds `1 sent past the cutoff without an avalanche forecast, with a note.` Waiting is not a failure: the exit code stays 0. Run it again the same day and it sends nothing. To send again locally, delete the `digestSent` collection in the emulator UI at http://localhost:4000/firestore.
 
@@ -79,24 +79,36 @@ The prod Cloud Run job runs the same binary from the API image: `/app/digest -pr
 
 For a project that is not `demo-` the command:
 
-- reads Firestore (invites, saved areas, sent records, summaries, the two daily counts) and looks up Firebase Auth accounts with the job's service account token from the metadata server;
+- reads Firestore (invites, saved areas, sent records, summaries, past days, the daily counts) and looks up Firebase Auth accounts with the job's service account token from the metadata server;
 - sends through Resend, at most 50 a UTC day ([ADR-0088](../architecture/adr/0088-resend-mailer-with-a-firestore-daily-cap.md));
 - builds every link from `MEDI_PUBLIC_URL`;
 - reads the forecasts in its own process, as the API does.
 
 Settings, all from the environment:
 
-| Setting                 | Needed for a real project | What it is                                                           |
-| ----------------------- | ------------------------- | -------------------------------------------------------------------- |
-| `MEDI_AUTH_PROJECTID`   | yes                       | The Firebase project; must be the same as `-project`                 |
-| `MEDI_RESEND_APIKEY`    | yes                       | The Resend API key (a secret)                                        |
-| `MEDI_DIGEST_FROM`      | yes                       | The sender, such as `Medi <digest@example.com>`                      |
-| `MEDI_PUBLIC_URL`       | yes                       | The portal's https address alone, no path; every link starts with it |
-| `MEDI_APP_USERAGENT`    | yes                       | The User-Agent for the forecast sources                              |
-| `MEDI_CAIC_OWNEREMAIL`  | no                        | Checked as the API checks it; not used since MEDI-472                |
-| `MEDI_ANTHROPIC_APIKEY` | no                        | Not used: the digest reads stored summaries and never calls Claude   |
+| Setting                 | Needed for a real project | What it is                                                                                             |
+| ----------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `MEDI_AUTH_PROJECTID`   | yes                       | The Firebase project; must be the same as `-project`                                                   |
+| `MEDI_RESEND_APIKEY`    | yes                       | The Resend API key (a secret)                                                                          |
+| `MEDI_DIGEST_FROM`      | yes                       | The sender, such as `Medi <digest@example.com>`                                                        |
+| `MEDI_PUBLIC_URL`       | yes                       | The portal's https address alone, no path; every link starts with it                                   |
+| `MEDI_APP_USERAGENT`    | yes                       | The User-Agent for the forecast sources                                                                |
+| `MEDI_CAIC_OWNEREMAIL`  | no                        | Checked as the API checks it; not used since MEDI-472                                                  |
+| `MEDI_ANTHROPIC_APIKEY` | no                        | Claude's API key, for missing [summaries](#summaries) (a secret); without it only stored ones are sent |
 
 It refuses `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST`, `-smtp` and `-from`. A missing or bad setting sends nothing and exits 2 with a message that names the setting but not its value, such as `digest: set MEDI_DIGEST_FROM, the sender, such as Medi <digest@example.com>. Nothing was sent.` It prints `... in project <id> through Resend; ...`.
+
+## Summaries
+
+The email used to show only a summary the API had stored, so an area nobody opened since the last avalanche forecast had an old one or none. Now the run asks for each area's summary right before it sends (MEDI-782, [ADR-0313](../architecture/adr/0313-digest-makes-missing-summaries.md)), by the same rules as a page view ([shared summaries](shared-summaries.md)).
+
+- **A usable stored summary costs nothing.** Otherwise Claude makes one, when the area's avalanche forecast is current or none is expected. It is stored, so the area's page shows it too.
+- **One request at most for each summary a run.** People and places with the same forecast point and avalanche zone share it. A failed request is not repeated in the run.
+- **Only for an email about to be sent.** A person who waits for an avalanche forecast, or for an area that could not be read, costs no request. Nor does an area with its email off. A quiet area does, though its summary shows only on its page.
+- **At most 20 Claude requests a UTC day** for all runs together, inside the 40 that everything shares ([call budget](claude-call-budget.md)). They are counted in `digestSummaryCalls/{YYYY-MM-DD}`.
+- **At most 4 minutes a run**, reading the last 7 days for the summaries included, and never the run's last minute. Emails can go out that much later.
+- **A failure changes nothing else.** When Claude fails, a limit is reached or the answer fails its check, the email shows the stored summary if it is under 24 hours old and its avalanche forecast is still current, or no Summary section. The log says `a new summary was not made or not stored` with the reason, and the exit code stays the same.
+- **Without `MEDI_ANTHROPIC_APIKEY`** the run logs once that it makes no new summaries, and sends the stored ones.
 
 ## The email
 
@@ -118,7 +130,7 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
    - **Bottom line**: the center's bottom line (Avalanche Canada's highlights for a Canadian area), quoted as plain text after the API's sanitizer, cut at 400 characters at a word with a line saying it continues.
    - **Problems**: one line each, with likelihood and size in words, such as `Wind Slab: likely, small to large (size 1 to 2)`. Size 1 is small, 2 large, 3 very large, 4 and 5 historic; a half size takes the word above it.
    - The center, zone and expiry time in the area's time zone; a link to the center's forecast; and **Avalanche forecast in Medi**, a link to the area's forecast page at its avalanche section (`#avalanche`).
-   - **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none.
+   - **Summary**: the area's AI summary, made from its current avalanche forecast ([how it is made or found](#summaries)). Left out when there is none.
    - **What Chris Tomer says**: the stored takeaway from his newest video, then its labelled lines (Storms, How much, How sure he is, What changed, Wind and temperature), only those with content, as on the page. When the takeaway could not be checked, the lines come alone. Then the video's date and link. Left out when there is none ([how it is made](tomer-video-summary.md)).
    - **Weather**: today and the next 2 days, one line each, such as `Mon Dec 28: 2.0–9.0″ of snow (Light), gusts 35 to 52 mph from W`: the lowest and highest model, the word for the kind of snow, and the wind direction most models give. The word is the forecast page's for that day ([how it is picked](forecast-water-and-snow-math.md), MEDI-426); a day with under 0.5″ of average snow and no rain has none. The overview table shows neither the word nor a ratio. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one. The email never shows a day or total past day 7 (`MaxEmailDays`), and makes no ensemble calls; tests guard both (MEDI-342, [days 8 to 14](long-range-chances.md)).
    - **Alerts**: every weather alert's title on one line, or a sentence when they could not be read or were not checked: Environment Canada's alerts for a Canadian area, the [NWS warnings and watches](us-weather-warnings.md) for a US one. An NWS avalanche warning is left out when the center's own is in effect. The Canadian text is in Medi; the US text is on the NWS forecast page linked under the weather.
@@ -135,7 +147,7 @@ The footer opens with **Choose what Medi sends you**, a link to the portal's Not
 
 The table's snow, notes and danger are the [area glance](area-glance.md)'s (MEDI-293, MEDI-638), from the same code. The command builds the same today service the API's Areas page uses, over the forecast cache its weather service fills, and asks it after the area's summary bundle, so it reads the forecast just fetched, the one the block's Weather lines come from, and costs no Open-Meteo call. Only when that forecast failed does the glance try its own call, from a quarter of the digest's daily cap. When the glance fails, the row's snow shows dashes, with no rain, thaw or good-snow label, and the email still goes. The danger comes from the avalanche service the summary bundle asks (`avalanche.Glance`), asked right before the bundle, so one of the two is always served from the cache and it costs no call.
 
-**Default elevation** (MEDI-652, [area elevations](area-elevations.md)): when the user picked a default elevation other than the place's own, the table's snow, rain or thaw note and good-snow label, and the block's Weather lines, are worked out at it. The point is still read once however many people saved it, and the run keeps that forecast until it ends, up to 60 points, since the Open-Meteo memory cache holds only 20. Each area's default is worked out from it (`cmd/digest/elevations.go`), with no Open-Meteo call. When it is out of range for the point, or the point has no forecast, that area's weather is all at the place's own elevation. Danger, gusts, alerts and the stored summary are the point's at every default, so the summary's snow can differ from the table's.
+**Default elevation** (MEDI-652, [area elevations](area-elevations.md)): when the user picked a default elevation other than the place's own, the table's snow, rain or thaw note and good-snow label, and the block's Weather lines, are worked out at it. The point is still read once however many people saved it, and the run keeps that forecast until it ends, up to 60 points, since the Open-Meteo memory cache holds only 20. Each area's default is worked out from it (`cmd/digest/elevations.go`), with no Open-Meteo call. When it is out of range for the point, or the point has no forecast, that area's weather is all at the place's own elevation. Danger, gusts, alerts and the AI summary are the point's at every default, so the summary's snow can differ from the table's.
 
 The layout follows `design.md`: white ground, ink text, 1 px rules, the five danger colours only with a rating's number and word, Sofia Sans with system fonts as fallback, nothing smaller than 14 px. Styles are inline. No element has a fixed width over 375 px, so it fits a phone; a test checks this. The email is light only.
 
@@ -233,6 +245,6 @@ The email no longer quotes the NWS discussion, Environment Canada's town forecas
 - `apps/api/internal/digest/smtpmail`: sends over SMTP to Mailpit, as `multipart/alternative` when there is HTML.
 - `apps/api/internal/digest/firestoresent`: claims and releases the sent records in Firestore.
 - `apps/api/cmd/digest/avalanche.go`: adapts `internal/avalanche` to the digest's `AvalancheSource` port.
-- `apps/api/cmd/digest`: the command; reads the invite list and saved areas, each with its daily email choice (`areas.go`), through the existing Firestore adapters, and adapts `summary.Builder` and `summary.Latest` to the digest's `Conditions` port (`forecasts.go`, which also maps the bundle's avalanche text to the full forecast and the problems, and the area glance to the overview table's snow, notes and danger).
+- `apps/api/cmd/digest`: the command; reads the invite list and saved areas, each with its daily email choice (`areas.go`), through the existing Firestore adapters, and adapts `summary.Builder` and the shared `summary.Service` (`summaries.go`) to the digest's `Conditions` port (`forecasts.go`, which also maps the bundle's avalanche text to the full forecast and the problems, and the area glance to the overview table's snow, notes and danger).
 
 Security: [docs/security/daily-digest.md](../security/daily-digest.md).

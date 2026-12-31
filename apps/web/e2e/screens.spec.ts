@@ -3,7 +3,7 @@
 // fails. How a screen looks is never compared with anything.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { SESSION_COOKIE } from "../app/sign-in/session";
 import { keepInside } from "./outside-hosts";
 import { scrollToMap } from "./scroll-to-map";
@@ -91,6 +91,24 @@ async function settle(page: Page, maps: number) {
   });
 }
 
+/** The page's width against the window's: the page must never scroll sideways. */
+async function expectNoSidewaysScroll(page: Page, when: string) {
+  const width = await page.evaluate(() => ({
+    content: document.documentElement.scrollWidth,
+    window: window.innerWidth,
+  }));
+  expect.soft(width.content, `${when} scrolls sideways`).toBeLessThanOrEqual(width.window);
+}
+
+/** Saves a full-page screenshot beside the test's own files and in the flat folder. */
+async function saveScreenshot(page: Page, name: string, testInfo: TestInfo) {
+  const file = `${name}-${testInfo.project.name}.png`;
+  const saved = testInfo.outputPath(file);
+  await page.screenshot({ path: saved, fullPage: true });
+  mkdirSync(SCREENSHOTS, { recursive: true });
+  copyFileSync(saved, join(SCREENSHOTS, file));
+}
+
 /** The controls that show and are under 44 px tall. A checkbox counts by its label, which is pressed. */
 function shortControls(page: Page): Promise<string[]> {
   return page.evaluate(() =>
@@ -127,23 +145,55 @@ for (const screen of SCREENS) {
     await settle(page, screen.maps);
 
     await expect.soft(page.getByRole("heading", { level: 1 })).toHaveText(screen.heading);
-    const width = await page.evaluate(() => ({
-      content: document.documentElement.scrollWidth,
-      window: window.innerWidth,
-    }));
-    expect.soft(width.content, "the page scrolls sideways").toBeLessThanOrEqual(width.window);
+    await expectNoSidewaysScroll(page, "the page");
     if (screen.tallControls) {
       expect.soft(await shortControls(page), "controls under 44 px tall").toEqual([]);
     }
 
-    const file = `${screen.name}-${testInfo.project.name}.png`;
-    const saved = testInfo.outputPath(file);
-    await page.screenshot({ path: saved, fullPage: true });
-    mkdirSync(SCREENSHOTS, { recursive: true });
-    copyFileSync(saved, join(SCREENSHOTS, file));
+    await saveScreenshot(page, screen.name, testInfo);
 
     expect.soft(refused, "requests to outside services").toEqual([]);
     expect.soft(errors, "errors in the browser's console").toEqual([]);
+  });
+}
+
+// The Areas table's column buttons (MEDI-641): the first headings each one shows after Area.
+const COLUMN_BUTTONS = [
+  ["Safety", ["Danger today, tomorrow"]],
+  ["Weather", ["Weather Today", "Weather Tomorrow", /^Weather \w{3}$/, "Freezing level"]],
+  ["Wind", ["Wind Today", "Wind Tomorrow", /^Wind \w{3}$/]],
+  ["Snowpack", ["Snowpack"]],
+  ["Snow", ["Last 24 h", "Next 24 h", "3 days", "7 days"]],
+] as const;
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`GivenTheAreasPageIn_${colorScheme}_WhenEachColumnButtonIsPressed_ThenItsColumnsFit`, async ({
+    page,
+    context,
+    baseURL,
+  }, testInfo) => {
+    await keepInside(context, baseURL!);
+    await context.addCookies([{ name: SESSION_COOKIE, value: "browser-test", url: baseURL! }]);
+    await page.emulateMedia({ colorScheme });
+    await page.goto(AREAS.path);
+    await settle(page, AREAS.maps);
+    for (const [name, headings] of COLUMN_BUTTONS) {
+      await page
+        .getByRole("group", { name: "Columns to show" })
+        .getByRole("button", { name, exact: true })
+        .click();
+      await expect.soft(page.getByRole("columnheader"), name).toHaveText(["Area▲", ...headings]);
+      await expectNoSidewaysScroll(page, name);
+      const table = await page.locator(".areas-table-wrap").evaluate((wrap) => ({
+        content: wrap.scrollWidth,
+        box: wrap.clientWidth,
+      }));
+      expect
+        .soft(table.content, `${name}'s table scrolls in its box`)
+        .toBeLessThanOrEqual(table.box);
+      const theme = colorScheme === "dark" ? "-dark" : "";
+      await saveScreenshot(page, `areas-${name.toLowerCase()}${theme}`, testInfo);
+    }
   });
 }
 

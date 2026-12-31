@@ -2,7 +2,8 @@
  * Lengths of snow, water and snow depth as Medi writes them (MEDI-424). The API sends inches; this
  * module is the one place that turns them into text, so a later setting can switch the written
  * values to metric by changing the system passed in. docs/features/length-units.md lists what a
- * metric switch still needs beyond this module (round chart scales and thresholds).
+ * metric switch still needs beyond this module (round chart scales and thresholds). The Areas
+ * table's temperatures and wind are at the end, in °F and mph only (MEDI-641).
  *
  * Imperial: the double prime, no space, once after a range: 35″, 0.5″, 9–15″.
  * Metric: centimetres with a space (89 cm, 23–38 cm); water in millimetres (11 mm).
@@ -107,6 +108,36 @@ export function lengthRange(low: number, high: number, options: LengthOptions = 
   const l = lengthNumber(low, options);
   const h = lengthNumber(high, options);
   return (l === h ? h : `${l}–${h}`) + unitSuffix(options);
+}
+
+/**
+ * A range of whole numbers with no unit: "19–23", or "-5 to 3" below zero, where a dash would read as
+ * another minus sign. When both ends round the same, one number: "21".
+ */
+function wholeRange(low: number, high: number): string {
+  const l = Math.round(low);
+  const h = Math.round(high);
+  return l === h ? `${h}` : l < 0 ? `${l} to ${h}` : `${l}–${h}`;
+}
+
+/** A temperature in whole °F: "21°". */
+export function temperature(fahrenheit: number): string {
+  return `${Math.round(fahrenheit)}°`;
+}
+
+/** A temperature range with the mark once: "19–23°", "-5 to 3°". */
+export function temperatureRange(low: number, high: number): string {
+  return `${wholeRange(low, high)}°`;
+}
+
+/** A wind speed in whole mph: "32 mph". */
+export function speed(mph: number): string {
+  return `${Math.round(mph)} mph`;
+}
+
+/** The numbers of a wind range, for under a speed that has the unit: "26–38". */
+export function speedRange(low: number, high: number): string {
+  return wholeRange(low, high);
 }
 
 /** Unit words a screen reader should say for each written unit. */

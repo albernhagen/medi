@@ -1,7 +1,7 @@
 // The NWS forecast discussion, every section word for word (design.md, Forecast discussion), under
-// "What the weather office says" (MEDI-290). The key messages show, or the first section when there
-// are none; the rest opens in place behind "Read the full discussion", a native <details>, so it
-// works without scripts. The live page streams it in on its own (MEDI-90): the forecast shows while
+// "What the weather office says" (MEDI-290). The key messages come first, or the first section when
+// there are none; the rest is under "Read the full discussion", a native <details> that starts open,
+// since the reader chose this view (MEDI-757). The live page streams it in on its own (MEDI-90): the forecast shows while
 // it loads, and a failure shows in this section only.
 import { Suspense, type ReactNode } from "react";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
@@ -93,7 +93,7 @@ export function DiscussionText({ discussion }: { discussion: DiscussionView }) {
       </p>
       {shown ? <Part section={shown} /> : null}
       {rest.length > 0 ? (
-        <details className="read-more">
+        <details className="read-more" open>
           <summary>Read the full discussion</summary>
           <div className="read-more-body">
             {rest.map((section, i) => (

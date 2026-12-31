@@ -21,7 +21,9 @@ import { AreaNav } from "./area-nav";
 import "./area-nav.css";
 import { HowToRead } from "./how-to-read";
 import "./overview.css";
+import type { AreaTab } from "./area-tabs";
 import { chooseDay } from "./area-view";
+import { ForecasterLink } from "./overview-view";
 import { AREA_VIEWS, showsSection, type AreaView } from "./page-sections";
 import { SourcesDisclosure } from "./sources-disclosure";
 import { MoreForecasts, SourceLine } from "./sources-view";
@@ -142,22 +144,25 @@ export function FailureMessage({
 
 /**
  * The forecasters' words (MEDI-290): in the Avalanche view the AI suggestions, what the center says
- * and the public reports; in the Weather view what the weather office says (or, for a Canadian point,
- * the town forecast). Each streams in on its own. When none has anything to show the block is empty,
- * and CSS hides it.
+ * and the public reports; in the Discussion view what the weather office says (or, for a Canadian
+ * point, the town forecast); in the Tomer view what Chris Tomer says. Each streams in on its own. When
+ * none has anything to show the block is empty, and CSS hides it.
  */
 function Forecasters({
   avalancheText,
   discussion,
+  videoSummary,
 }: {
   avalancheText: ReactNode;
   discussion: ReactNode;
+  videoSummary: ReactNode;
 }) {
-  if (!avalancheText && !discussion) return null;
+  if (!avalancheText && !discussion && !videoSummary) return null;
   return (
     <div className="forecast-wrap forecasters">
       {avalancheText}
       {discussion}
+      {videoSummary}
     </div>
   );
 }
@@ -184,7 +189,7 @@ export function NoPointMessage({ badPoint }: { badPoint: boolean }) {
 /** What the sub nav needs, the same in every state of the page. */
 interface AreaNavProps {
   shown: AreaView;
-  tabs: readonly AreaView[];
+  tabs: readonly AreaTab[];
   query: string;
   danger: ReactNode;
 }
@@ -214,6 +219,7 @@ function Ask({
   avalanche,
   avalancheText,
   discussion,
+  videoSummary,
   lower,
   sources,
 }: {
@@ -224,6 +230,7 @@ function Ask({
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
   discussion?: ReactNode;
+  videoSummary?: ReactNode;
   lower?: ReactNode;
   sources?: ReactNode;
 }) {
@@ -248,7 +255,11 @@ function Ask({
         {alerts}
         {avalanche ? <div className="forecast-wrap forecast-top">{avalanche}</div> : null}
         {children}
-        <Forecasters avalancheText={avalancheText} discussion={discussion} />
+        <Forecasters
+          avalancheText={avalancheText}
+          discussion={discussion}
+          videoSummary={videoSummary}
+        />
         {lower ? <div className="forecast-wrap forecast-lower">{lower}</div> : null}
       </div>
       {sources ? (
@@ -341,6 +352,7 @@ interface Parts {
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
   discussion?: ReactNode;
+  videoSummary?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
   rightNowSnow?: ReactNode;
@@ -366,6 +378,7 @@ export function LiveForecast({
   avalanche,
   avalancheText,
   discussion,
+  videoSummary,
   sources,
   probabilities,
   rightNowSnow,
@@ -470,10 +483,12 @@ export function LiveForecast({
         </p>
       ) : null}
       {aiSummary}
-      <p className="link-line">
-        <ViewLink query={nav.query} view="weather" section="hourly">
+      <p className="link-line link-row">
+        <ViewLink query={nav.query} view="charts" section="hourly">
           Hour by hour, by elevation and by model
         </ViewLink>
+        <ForecasterLink {...nav} view="discussion" />
+        <ForecasterLink {...nav} view="tomer" />
       </p>
     </section>
   ) : null;
@@ -572,7 +587,11 @@ export function LiveForecast({
           </div>
         ) : null}
 
-        <Forecasters avalancheText={avalancheText} discussion={discussion} />
+        <Forecasters
+          avalancheText={avalancheText}
+          discussion={discussion}
+          videoSummary={videoSummary}
+        />
 
         {snowpackLine}
       </div>
@@ -646,14 +665,14 @@ export function LiveForecast({
  * streams in for the view shown, and null for the rest:
  * - `alerts`: on Overview a line for each warning in effect, in the Avalanche view the weather
  *   warnings' full text.
- * - `discussion` (Weather): the weather office's words or the town forecast, then what Chris Tomer
- *   says.
+ * - `discussion` (Discussion): the weather office's words or the town forecast.
+ * - `videoSummary` (Tomer): what Chris Tomer says.
  * - `avalanche`: the danger, short on Overview and in full in the Avalanche view.
  * - `avalancheText` (Avalanche): the AI suggestions, the center's words and the public reports.
  * - `aiSummary`, `snowpackLine` and `rightNowSnow` (Overview): a saved area's AI summary (MEDI-186),
  *   the season's percent of normal (MEDI-476) and the snow on the ground (MEDI-299), with
  *   `rightNowStation` for that reading's time (MEDI-756).
- * - `probabilities` (Weather): the ensemble answer the snow field waits for on its own.
+ * - `probabilities` (Charts): the ensemble answer the snow field waits for on its own.
  * - `nearby` and `seasonSnowpack` (Snowpack): the stations and places (MEDI-306), and the season.
  * - `accuracy` (History): the forecast accuracy table (MEDI-346).
  * Every view has `sources`, the streamed lines in Sources for what it asked for (MEDI-425), and the
@@ -666,7 +685,7 @@ export function ForecastScreen({
   state,
   now,
   shown = "overview",
-  tabs = AREA_VIEWS,
+  tabs = AREA_VIEWS.map((view) => ({ view, has: true })),
   query = "",
   day = null,
   danger = null,
@@ -677,7 +696,7 @@ export function ForecastScreen({
   state: ForecastState;
   now: Date;
   shown?: AreaView;
-  tabs?: readonly AreaView[];
+  tabs?: readonly AreaTab[];
   query?: string;
   day?: string | null;
   danger?: ReactNode;
@@ -685,8 +704,9 @@ export function ForecastScreen({
   dataAge?: ReactNode;
 }) {
   const nav = { shown, tabs, query, danger };
-  const { alerts, avalanche, avalancheText, discussion, sources } = parts;
-  const streamed = { nav, dataAge, alerts, avalanche, avalancheText, discussion, sources };
+  const { alerts, avalanche, avalancheText, discussion, videoSummary, sources } = parts;
+  const words = { avalancheText, discussion, videoSummary };
+  const streamed = { nav, dataAge, alerts, avalanche, ...words, sources };
   switch (state.status) {
     case "form":
       return (

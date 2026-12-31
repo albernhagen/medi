@@ -376,7 +376,7 @@ describe("ForecastPage with the AI summary", () => {
   });
 
   it("GivenASavedArea_WhenThePageOpens_ThenWhatChrisTomerSaysWithItsLineInSources", async () => {
-    const { text, urls } = await render(39.11539, "weather");
+    const { text, urls } = await render(39.11539, "tomer");
     expect(urls.filter((url) => url.endsWith("/areas/a1/video-summary"))).toHaveLength(1);
     expect(text).toContain("What Chris Tomer says");
     expect(text).toContain("Invented snow for the high country.");

@@ -150,6 +150,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           next24h: { average: 1.9, likely: { low: 1.4, high: 2.3 }, modelsSplit: false },
           next3d: { average: 6.4, likely: { low: 5.2, high: 7.6 }, modelsSplit: true },
           next7d: null,
+          days: [],
         },
         avalanche: {
           status: "rated",
@@ -333,6 +334,76 @@ describe("the fields the table can do without (MEDI-637)", () => {
       const glance = toApiGlance({ ...answer, weather: { ...answer.weather, next3d } });
       expect(glance?.weather.next3d).toEqual({ average: 6, likely: null, modelsSplit: false });
     }
+  });
+});
+
+describe("the glance's three days (MEDI-640, MEDI-641)", () => {
+  const range = (average: number, likelyLow: number, likelyHigh: number) => ({
+    average,
+    likelyLow,
+    likelyHigh,
+  });
+  const day = {
+    date: "2026-12-26",
+    high: range(-1.5, -4, 2),
+    low: range(-11.2, -14, -8),
+    sky: { word: "Partly cloudy", agree: 5, models: 7 },
+    gust: { ...range(34, 28, 41), peaksAt: "2026-12-26T14:00:00-07:00", windFromDeg: 270 },
+    wind: range(12, 9, 15),
+    freezing: range(7400, 6800, 8000),
+  };
+  const read = (days: unknown) =>
+    toApiGlance({ ...answer, weather: { ...answer.weather, days } })?.weather.days;
+  const EMPTY = {
+    date: "",
+    highF: null,
+    lowF: null,
+    sky: null,
+    gust: null,
+    windMph: null,
+    freezingFt: null,
+  };
+
+  it("GivenADay_WhenRead_ThenEveryValueAndTheGustsHourOnTheAreasClock", () => {
+    expect(read([day])).toEqual([
+      {
+        date: "2026-12-26",
+        highF: { average: -1.5, likely: { low: -4, high: 2 } },
+        lowF: { average: -11.2, likely: { low: -14, high: -8 } },
+        sky: "Partly cloudy",
+        gust: { average: 34, likely: { low: 28, high: 41 }, peakHour: 14, windFromDeg: 270 },
+        windMph: { average: 12, likely: { low: 9, high: 15 } },
+        freezingFt: { average: 7400, likely: { low: 6800, high: 8000 } },
+      },
+    ]);
+  });
+
+  it("GivenAnOlderApiOrNoList_WhenRead_ThenNoDaysAndNeverMoreThanThree", () => {
+    for (const days of [undefined, null, "Friday", { 0: day }]) expect(read(days)).toEqual([]);
+    expect(read([day, day, day, day])).toHaveLength(3);
+  });
+
+  it("GivenAValueLeftOut_WhenRead_ThenItIsNullAndTheDaysKeepTheirPlaces", () => {
+    const [first, second] = read([{ date: "2026-12-26" }, day])!;
+    expect(first).toEqual({ ...EMPTY, date: "2026-12-26" });
+    expect(second?.highF?.average).toBe(-1.5);
+  });
+
+  it("GivenAMalformedValue_WhenRead_ThenOnlyThatValueGoes", () => {
+    expect(read(["today", null])).toEqual([EMPTY, EMPTY]);
+    for (const [odd, want] of [
+      [{ date: "tomorrow" }, { date: "" }],
+      [{ date: "2026-13-45" }, { date: "" }],
+      [{ sky: { word: "<b>Hail</b>" } }, { sky: null }],
+      [{ high: { ...day.high, average: "21" } }, { highF: null }],
+      [{ high: range(20, 25, 15) }, { highF: { average: 20, likely: null } }],
+      [{ wind: range(-3, 1, 2) }, { windMph: null }],
+      [{ gust: { ...day.gust, average: -1 } }, { gust: null }],
+    ] as const) {
+      expect(read([{ ...day, ...odd }])).toEqual([{ ...read([day])![0], ...want }]);
+    }
+    const gust = read([{ ...day, gust: { ...day.gust, peaksAt: "2 PM", windFromDeg: 900 } }]);
+    expect(gust?.[0]?.gust).toMatchObject({ average: 34, peakHour: null, windFromDeg: null });
   });
 });
 

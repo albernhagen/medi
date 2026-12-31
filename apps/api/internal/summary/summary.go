@@ -54,6 +54,25 @@ type CallCounter interface {
 	Take(ctx context.Context, day string, limit int) (int, error)
 }
 
+// CallShare is the CallCounter of one feature that may use only part of the shared daily cap. It counts each
+// request in the feature's own daily count and then in the shared one.
+type CallShare struct {
+	Own, Shared CallCounter
+	// Max is the most requests a UTC day the feature may make.
+	Max int
+}
+
+var _ CallCounter = CallShare{}
+
+// Take records one call in both counts. A call the shared count refuses stays in the own count, which only
+// makes the own cap stricter that day.
+func (c CallShare) Take(ctx context.Context, day string, limit int) (int, error) {
+	if n, err := c.Own.Take(ctx, day, min(limit, c.Max)); err != nil {
+		return n, err
+	}
+	return c.Shared.Take(ctx, day, limit)
+}
+
 // Summarizer writes one summary. It returns ErrNotConfigured, ErrNoSummary, ErrUnavailable or
 // ErrLimitReached (possibly wrapped) when there is no summary to show.
 type Summarizer interface {

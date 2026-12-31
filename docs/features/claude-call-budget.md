@@ -7,6 +7,7 @@ Medi sends at most `MEDI_ANTHROPIC_DAILYCAP` requests to Claude per UTC day (def
 - Once the day's requests reach the cap, no summary is written until midnight UTC. The summarizer returns `summary.ErrLimitReached`, whose message says "daily limit reached", so the page can show a plain message instead of a summary. No route calls the summarizer yet; the endpoint ticket (MEDI-185) connects the count and this setting, and the page shows that message.
 - `cmd/summarize`, run by hand, has its own count: one request and its retry per run, not in the day's count.
 - Summaries of Chris Tomer's video use at most 15 of the day's requests ([ADR-0189](../architecture/adr/0189-video-summaries-per-county.md)).
+- Summaries the daily email makes before it is sent use at most 20 ([ADR-0313](../architecture/adr/0313-digest-makes-missing-summaries.md), [daily digest](daily-digest.md#summaries)). On a day when the video and the email both use their whole share, 5 are left for page views.
 - A retry after a failed request counts as a request.
 - A restart, a deploy or a second Cloud Run instance does not reset the count.
 - If the count can't be read or written in Firestore, Medi sends nothing and the summarizer returns `summary.ErrUnavailable`.
@@ -41,13 +42,14 @@ Cost per request is `input_tokens` times the model's input price plus `output_to
 Other lines:
 
 - `msg="Claude answered with an error"` (warn): `status`, `reason`, `model`, `calls_today`. `reason` is Anthropic's error type in fixed words, and says when the account has no credit left. Claude billed no tokens.
-- `msg="Claude request not made: daily limit reached"` (warn): `calls_today`, `daily_cap`.
+- `msg="Claude request not made: daily limit reached"` (warn): `calls_today`, `daily_cap`. When a feature's own share is used up, `calls_today` is that share's count (15 for the video, 20 for the email).
 - `msg="Claude request not made: the daily call count could not be read"` (error): the Firestore error, without its URL.
 
 ## How it works
 
 - `apps/api/internal/summary/summary.go`: the `CallCounter` port. `Take(ctx, day, limit)` records one call on a UTC day unless `limit` are recorded, and returns the day's count.
+- `CallShare`, in the same file: the counter for a feature with a daily share of its own. It counts each request in the feature's count and then in the shared one. The video uses the collection `videoSummaryCalls`, the daily email `digestSummaryCalls`.
 - `apps/api/internal/summary/firestorecalls`: the Firestore adapter. Each UTC day is the document `claudeCalls/{YYYY-MM-DD}` with an integer field `count`. `Take` reads it and writes the new count in one transaction through `internal/firestorerest`, so two requests at once can't both take the last call: Firestore refuses one commit and its retry sees the new count. A new day is a new document, so the count starts at zero at midnight UTC. Old documents stay; each is a few bytes.
-- `apps/api/internal/providers/anthropic/client.go`: `Options.Counter` and `Options.DailyCap`. Each try, the first and the retry, calls `Take` before it sends anything.
+- `apps/api/internal/providers/anthropic/client.go`: `Options.Counter` and `Options.DailyCap`. Each try, the first and the retry, calls `Take` before it sends anything. `Options.NoRetry`, which the daily email sets, leaves the second try out.
 - `apps/api/internal/summary/summarytest`: `Counter`, an in-memory fake with the same rules, for tests.
 - Tests: `client_test.go` (the cap until midnight UTC, the retry counted, the default cap, no request when the count can't be read, the log line), `firestorecalls_test.go` (counting, the new day, many calls at once, Firestore failures, bad documents) and `firestorecalls_integration_test.go` (calls at once at the cap and the new day, against the Firestore emulator: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go test -tags integration ./internal/summary/firestorecalls/` with `docker compose up -d firebase-emulators`).
