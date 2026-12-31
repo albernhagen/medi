@@ -34,7 +34,8 @@ const sofiaSemiCondensed = localFont({
 export const metadata: Metadata = {
   title: "Medi",
   description: "Mountain weather and avalanche forecasts.",
-  // Medi is private: search engines should not list even the sign-in page (MEDI-413).
+  // Medi is private: search engines should list no page, not even sign-in (MEDI-413). Only the
+  // public page, /welcome, overrides this (ADR-0243).
   robots: { index: false, follow: false },
   // Opened from an iPhone's home screen (ADR-0212). "default" keeps the clock and battery readable
   // on a white page; the see-through style always writes them in white.

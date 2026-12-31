@@ -4,11 +4,11 @@ The Next.js app in `apps/web`: what stands in front of every page, the frame rou
 
 ## In front of every page
 
-A check in front of every route sends a visitor without a session to `/sign-in` ([ADR-0143](../adr/0143-the-whole-web-portal-needs-sign-in.md)).
+A check in front of every route sends a visitor without a session to `/sign-in` ([ADR-0143](../adr/0143-the-whole-web-portal-needs-sign-in.md)). The home address goes to `/welcome` instead.
 
 A web app manifest and icons, open without a session, let people install the portal as an app ([ADR-0212](../adr/0212-install-as-app.md), [feature](../../features/install-as-app.md)).
 
-`/welcome` is a static marketing page behind the same check: it uses only sample data kept in the repo and calls neither the API nor an outside host ([feature](../../features/welcome-page.md)).
+`/welcome` is the one public page, a static marketing page ([ADR-0243](../adr/0243-public-marketing-page.md)): it uses only sample data kept in the repo, gets no cookie, and calls neither the API nor an outside host ([feature](../../features/welcome-page.md)). `/robots.txt` blocks nothing, and every other page says `noindex`.
 
 The same check sends an enforced content security policy on every answer: scripts only from Medi or with a fresh per-request nonce, and no outside host but `tiles.openfreemap.org` for the Areas map's tiles and fonts, `elevation-tiles-prod.s3.amazonaws.com` for its shaded terrain, and `accounts.google.com` as the sign-in form's redirect ([ADR-0169](../adr/0169-content-security-policy.md), [ADR-0180](../adr/0180-terrain-tiles-host.md), [security](../../security/content-security-policy.md)).
 

@@ -86,7 +86,7 @@ flowchart LR
 
 Solid lines exist today. Dotted lines are the developer's own access to the tools, or planned wiring. The web server calls the Auth emulator only to sign a test account in and to renew its session (`apps/web/proxy.ts`, [ADR-0223](adr/0223-session-renewal-with-a-refresh-cookie.md)); the API reads the invite list from the Firestore emulator; the digest command and the API's welcome emails send mail to Mailpit. In emulator mode the API checks the emulator's unsigned tokens itself and doesn't fetch Google's keys.
 
-Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers. `apps/web` is the Next.js web portal (App Router).
+Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers. `apps/web` is the Next.js web portal (App Router). All of it needs sign-in but the marketing page at `/welcome` ([ADR-0243](adr/0243-public-marketing-page.md)).
 
 How each part works is in [`components/`](components/), one short file per area of the system, such as `daily-email.md` or `avalanche.md`.
 
