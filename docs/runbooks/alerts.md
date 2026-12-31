@@ -4,7 +4,7 @@ What each email from Google Cloud means and what to do. Everything here is done 
 
 In the [Google Cloud console](https://console.cloud.google.com), pick Medi's project at the top first.
 
-The owner's page `/admin` shows, under Status, when each daily job last finished, whether it worked and how much of each daily cap is used ([what it says](../features/admin-status.md)). It doesn't show why a job failed: that is in the logs below.
+The owner's page `/admin` shows, under Status, when the morning email, the forecast check and the video job last finished, whether they worked and how much of four daily caps is used ([what it says](../features/admin-status.md)). It doesn't show why a job failed: that is in the logs below.
 
 ## The site is down
 

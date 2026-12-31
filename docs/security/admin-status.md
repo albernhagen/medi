@@ -19,6 +19,4 @@ Covers `GET /admin/status`, the Admin page's Status section and the `jobRuns` co
 
 ## Open risks
 
-| ID         | Risk                                                                                                          | Severity | Status | Owner | Mitigation / next step                                                                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| R-MEDI-609 | The page can say a job worked for up to 26 hours after its schedule stops, so the owner may trust it too long | low      | open   | Andy  | Accept: the line always shows when the last run finished. An alert email reports a failed run of any job and, for the morning email, no good run in 23 hours |
+- [R-MEDI-609](risks/R-MEDI-609.md): the page can say a job worked for up to 26 hours after its schedule stops.

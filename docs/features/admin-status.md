@@ -4,7 +4,7 @@ MEDI-609, [ADR-0258](../architecture/adr/0258-each-daily-job-records-its-last-ru
 
 ## Product
 
-The owner's Admin page (`/admin`, [who sees it](invites.md)) has a Status section under Invites. It says in words whether Medi's daily jobs work and how close it is to its daily caps, so the owner needn't wait for an alert email or open Google Cloud.
+The owner's Admin page (`/admin`, [who sees it](invites.md)) has a Status section under Invites. It says in words whether three of Medi's daily jobs work and how close Medi is to four of its daily caps, so the owner needn't wait for an alert email or open Google Cloud.
 
 **Daily jobs:** the morning email, the forecast check ([forecast records](forecast-records.md)) and Chris Tomer's video. Each line is one of:
 
@@ -19,6 +19,8 @@ The owner's Admin page (`/admin`, [who sees it](invites.md)) has a Status sectio
 Only the last run counts, with no history. The morning email and the video job run several times each morning, so a later run that works replaces one that failed. A morning email run that only waits for an avalanche forecast worked. A video run that finds the day's Gemini requests used up shows as failed, because the newest video is still missing.
 
 A run that can't start, because a setting is missing or wrong, or that is killed outright leaves no record. The page then keeps the run before it, and says the job is late after 26 hours. The alert email comes sooner.
+
+**Not shown:** the daily recording of forecasts at the benchmark sites ([benchmark sites](benchmark-sites.md)) and its own cap of 450 Open-Meteo calls. MEDI-609 asked for the three jobs and four caps on this page only, so a quiet page says nothing about that recording.
 
 **Used today:** the day's use against each cap, and when the day ends (midnight UTC, with the Denver time).
 
