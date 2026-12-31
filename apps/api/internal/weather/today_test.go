@@ -514,6 +514,35 @@ func TestGetToday_GivenAnotherElevation_ThenEveryValueThatDependsOnHeightIsForIt
 	}
 }
 
+// The Areas table's rows for one place, from the recorded eight-model answer: each higher elevation has at least
+// as much snow in every window, on average and at both ends of the likely range.
+func TestGetToday_GivenSeveralElevations_ThenTheHigherOneNeverHasLessLikelySnow(t *testing.T) {
+	r := recordedAnswer(t)
+	// NBM misses an hour of water inside the first window: it must count at every elevation or at none.
+	r.Hourly.PrecipitationNcepNbmConus[30] = nil
+	const own = 9000
+	today, err := todayAt(r, snapshotNow, own, []float64{5000, 7000, 8500, 9500, 11000, 14000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := []ElevationToday{today.AtElevations[0], today.AtElevations[1], today.AtElevations[2], {Feet: own, Today: *today},
+		today.AtElevations[3], today.AtElevations[4], today.AtElevations[5]}
+	for i := 1; i < len(rows); i++ {
+		low, high := rows[i-1], rows[i]
+		for name, w := range map[string][2]*SnowRange{
+			"today": {low.Snow, high.Snow}, "24 hours": {low.Next24h, high.Next24h}, "3 days": {low.Next3d, high.Next3d}, "7 days": {low.Next7d, high.Next7d},
+		} {
+			a, b := w[0], w[1]
+			if a == nil || b == nil {
+				t.Fatalf("%s: no snow range at %v or %v ft", name, low.Feet, high.Feet)
+			}
+			if a.Models != b.Models || b.Average < a.Average-1e-9 || b.LikelyLow < a.LikelyLow-1e-9 || b.LikelyHigh < a.LikelyHigh-1e-9 {
+				t.Errorf("%s: %v ft has %+v, less than %+v at %v ft", name, high.Feet, *b, *a, low.Feet)
+			}
+		}
+	}
+}
+
 func TestGetToday_GivenNoOtherElevations_ThenNoElevationRanges(t *testing.T) {
 	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: rainAnswer(8)}).GetToday(todayPoint)
 	if err != nil {

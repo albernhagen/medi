@@ -745,6 +745,14 @@ func TestProbabilityService_GivenARainMemberAtThePass_When1500FeetUp_ThenItsWate
 	}
 }
 
+// Open-Meteo rounds a member's water and snowfall apart, so in a light hour the snow water can be over the water.
+func TestMovedMemberSnowfall_GivenSnowWaterOverTheWater_WhenColder_ThenNoSnowIsLost(t *testing.T) {
+	got := movedMemberSnowfall([]*float64{ptr(0.028)}, []*float64{ptr(0.003)}, -3, []float64{20})
+	if !near(*got[0], 0.028) {
+		t.Errorf("snowfall 3°F colder = %v, want the member's own 0.028", *got[0])
+	}
+}
+
 func TestProbabilityService_GivenAnElevationOutOfRange_ThenErrElevationOutOfRangeAndNoCall(t *testing.T) {
 	provider := &stubEnsembleProvider{}
 	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, nil, slog.New(slog.DiscardHandler))

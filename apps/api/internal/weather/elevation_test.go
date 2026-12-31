@@ -1,8 +1,11 @@
 package weather
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -248,7 +251,17 @@ func TestGetForecastAtElevation_GivenConditions_ThenFeelsLikeMovesAndHumiditySta
 	}
 }
 
-func TestMovedSnowShare_GivenEachCase_ThenOnlyAddsSnowGoingColderAndOnlyTakesItGoingWarmer(t *testing.T) {
+// oneHour is one hour of GFS at temperature °F with 1 in of water, share of it snow.
+func oneHour(share, temperature float64) *openmeteo.ForecastAPIResponse {
+	r := &openmeteo.ForecastAPIResponse{Timezone: "America/Denver"}
+	r.Hourly.Time = []string{"2026-12-29T00:00"}
+	r.Hourly.Temperature2MGfsSeamless = filled(1, temperature)
+	r.Hourly.PrecipitationGfsSeamless = filled(1, 1)
+	r.Hourly.SnowfallGfsSeamless = filled(1, share*OpenMeteoSnowRatio)
+	return r
+}
+
+func TestDerivedSnowColumns_GivenEachSplit_ThenOnlyAddsSnowGoingColderAndOnlyTakesItGoingWarmer(t *testing.T) {
 	cases := []struct {
 		name            string
 		share, from, to float64
@@ -260,10 +273,280 @@ func TestMovedSnowShare_GivenEachCase_ThenOnlyAddsSnowGoingColderAndOnlyTakesItG
 		{"snow at 34°F turns to rain at 40°F", 1, 34, 40, 0},
 		{"half way down the ramp halves", 1, 32, 35, 0.5},
 		{"same temperature keeps the model's split", 0.4, 34, 34, 0.4},
+		{"more snow water than water stays when colder", 1.2, 25, 20, 1.2},
 	}
 	for _, c := range cases {
-		if got := movedSnowShare(c.share, c.from, c.to); !near(got, c.want) {
-			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		columns, _, _ := derivedSnowColumns(oneHour(c.share, c.from), c.to-c.from)
+		for _, m := range columns {
+			if m.model != ModelGfsSeamless {
+				continue
+			}
+			if snow, _, ok := splitWater(false, m.hourly, 0); !ok || !near(snow, c.want) {
+				t.Errorf("%s: snow water %v, want %v", c.name, snow, c.want)
+			}
 		}
+	}
+}
+
+// recordedAnswer is the recorded eight-model answer.
+func recordedAnswer(t *testing.T) *openmeteo.ForecastAPIResponse {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/openmeteo_forecast_response.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r openmeteo.ForecastAPIResponse
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatal(err)
+	}
+	return &r
+}
+
+// redMountainArchive is Open-Meteo's archive of NBM and GFS at Red Mountain Pass, 2026-10-31 to 2026-12-29, with
+// GFS's air aloft (docs/features/snow-ratio-fit-data.md). The archive has no rain column for NBM: its water
+// counts as snow when it sends snowfall and as rain when it does not.
+func redMountainArchive(t *testing.T) *openmeteo.ForecastAPIResponse {
+	t.Helper()
+	data := loadFitData(t)
+	i := slices.IndexFunc(data.Points, func(p fitPoint) bool { return p.ID == "red-mountain-pass" })
+	if i < 0 {
+		t.Fatal("no Red Mountain Pass in the fit data")
+	}
+	p := data.Points[i]
+	r := &openmeteo.ForecastAPIResponse{Timezone: "UTC", Elevation: p.Elevation, UpperAir: &openmeteo.UpperAirAPIResponse{}}
+	h := &r.Hourly
+	h.Time = data.Time
+	h.Temperature2MNcepNbmConus, h.PrecipitationNcepNbmConus, h.SnowfallNcepNbmConus = p.NBM["temperature_2m"], p.NBM["precipitation"], p.NBM["snowfall"]
+	h.RainNcepNbmConus = make([]*float64, len(h.Time))
+	for i := range h.Time {
+		snow, snowOK := valueAt(h.SnowfallNcepNbmConus, i)
+		water, waterOK := valueAt(h.PrecipitationNcepNbmConus, i)
+		if !snowOK || !waterOK {
+			continue
+		}
+		if snow > 0 {
+			water = 0
+		}
+		h.RainNcepNbmConus[i] = &water
+	}
+	// GFS at the point: NBM's water, all of it snow, so there is a model without its own snowfall too.
+	h.Temperature2MGfsSeamless, h.PrecipitationGfsSeamless = p.GFS["temperature_2m"], h.PrecipitationNcepNbmConus
+	h.SnowfallGfsSeamless = scaled(h.PrecipitationNcepNbmConus, OpenMeteoSnowRatio)
+	r.UpperAir.Hourly = openmeteo.EnsembleHourly{Time: data.Time, Columns: map[string][]*float64{}}
+	for name, column := range p.GFS {
+		r.UpperAir.Hourly.Columns[name] = column
+	}
+	return r
+}
+
+// oddAnswer is one day of the shapes the recorded answers lack, under warm wind: NBM snowfall with no water, with
+// little water and in an hour it calls rain, a rain or water value missing, water rounded below the snow
+// water, and a model with no temperature.
+func oddAnswer() *openmeteo.ForecastAPIResponse {
+	r := warmWindAnswer(1)
+	h := &r.Hourly
+	for i := range h.Time {
+		h.Temperature2MGfsSeamless[i] = ptr(22 + float64(i)) // 22°F to 45°F
+	}
+	h.PrecipitationGfsSeamless[2], h.PrecipitationGfsSeamless[3] = nil, ptr(0)
+	h.PrecipitationGfsSeamless[4] = ptr(0.09)
+	h.SnowfallGfsSeamless[12], h.SnowfallGfsSeamless[13] = ptr(0.3), ptr(0)
+
+	h.Temperature2MNcepNbmConus = h.Temperature2MGfsSeamless
+	h.PrecipitationNcepNbmConus, h.RainNcepNbmConus, h.SnowfallNcepNbmConus = filled(24, 0.1), filled(24, 0), filled(24, 1.4)
+	h.PrecipitationNcepNbmConus[7], h.PrecipitationNcepNbmConus[8] = ptr(0), ptr(0.001)
+	h.RainNcepNbmConus[9], h.RainNcepNbmConus[10], h.RainNcepNbmConus[11] = ptr(0.1), nil, ptr(0.06)
+	h.RainNcepNbmConus[14], h.SnowfallNcepNbmConus[14] = ptr(0.1), ptr(0)
+	h.PrecipitationNcepNbmConus[15] = nil
+
+	h.PrecipitationGemSeamless, h.SnowfallGemSeamless = filled(24, 0.1), filled(24, 0.4)
+	return r
+}
+
+func answersToMove(t *testing.T) map[string]*openmeteo.ForecastAPIResponse {
+	return map[string]*openmeteo.ForecastAPIResponse{
+		"recorded, eight models":     recordedAnswer(t),
+		"Red Mountain Pass, archive": redMountainArchive(t),
+		"odd values":                 oddAnswer(),
+	}
+}
+
+func TestDerivedSnowColumns_GivenAShiftOfZero_ThenTheSnowfallRatiosAndSourcesAreTheStoredForecasts(t *testing.T) {
+	for name, r := range answersToMove(t) {
+		own, ownRatios, ownSources := snowColumns(r)
+		got, ratios, sources := derivedSnowColumns(r, 0)
+		if !slices.Equal(ratios, ownRatios) || !slices.Equal(sources, ownSources) {
+			t.Errorf("%s: the ratios or their sources are not the stored forecast's", name)
+		}
+		for m := range own {
+			for i := range r.Hourly.Time {
+				want, wantOK := valueAt(own[m].hourly.snowfall, i)
+				snow, ok := valueAt(got[m].hourly.snowfall, i)
+				if ok != wantOK || !near(snow, want) {
+					t.Fatalf("%s: %s hour %d snowfall = %v (%v), want the stored %v (%v)", name, own[m].model, i, snow, ok, want, wantOK)
+				}
+			}
+		}
+	}
+}
+
+// Going up through every 500 ft from 6,000 ft below the place to 6,000 ft above it, no model's snowfall drops in
+// any hour, and a value is missing only where the place's own is.
+func TestDerivedSnowColumns_GivenEachHigherElevation_ThenNoModelHasLessSnowInAnyHour(t *testing.T) {
+	const feet = 11018.0
+	for name, r := range answersToMove(t) {
+		own, _, _ := snowColumns(r)
+		lower, lowerRatios, _ := derivedSnowColumns(r, TemperatureShiftF(feet, feet-MaxElevationOffsetFeet))
+		for up := 500 - MaxElevationOffsetFeet; up <= MaxElevationOffsetFeet; up += 500 {
+			higher, ratios, _ := derivedSnowColumns(r, TemperatureShiftF(feet, feet+up))
+			if up == 0 {
+				// The place's own elevation is the stored forecast, as the page and the table show it.
+				higher, ratios, _ = snowColumns(r)
+			}
+			for m := range higher {
+				for i := range r.Hourly.Time {
+					before, beforeOK := valueAt(lower[m].hourly.snowfall, i)
+					snow, ok := valueAt(higher[m].hourly.snowfall, i)
+					if _, ownOK := valueAt(own[m].hourly.snowfall, i); ok != ownOK || beforeOK != ownOK {
+						t.Fatalf("%s: %s hour %d at %+.0f ft: has snowfall %v, the place's own %v", name, higher[m].model, i, up, ok, ownOK)
+					}
+					if snow < before-1e-9 {
+						t.Fatalf("%s: %s hour %d has %v in at %+.0f ft, less than the %v in 500 ft lower", name, higher[m].model, i, snow, up, before)
+					}
+				}
+			}
+			for i := range ratios {
+				if ratios[i] < lowerRatios[i]-1e-9 || ratios[i] < minSnowRatio || ratios[i] > maxSnowRatio {
+					t.Fatalf("%s: hour %d ratio %v at %+.0f ft, %v 500 ft lower", name, i, ratios[i], up, lowerRatios[i])
+				}
+			}
+			lower, lowerRatios = higher, ratios
+		}
+	}
+}
+
+func TestMapDerivedForecast_GivenRedMountainPass_When12000Feet_ThenNoDayHasLessSnowForAnyModelOrTheAverage(t *testing.T) {
+	point := passPoint()
+	point.Elevation = types.NewElevationFromFeet(11087)
+	now := time.Date(2026, 12, 29, 8, 0, 0, 0, time.UTC)
+	r := redMountainArchive(t)
+	own, err := mapForecastAPIResponseToForecast(point, ModelGfsSeamless, r, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, err := mapDerivedForecast(point, ModelGfsSeamless, r, now, 12000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snowy := 0
+	for d, day := range own.DailyForecasts {
+		var ownAll, upAll []float64
+		for model, snow := range day.TotalSnowfall {
+			got := up.DailyForecasts[d].TotalSnowfall[model]
+			if got.Inches < snow.Inches-1e-9 {
+				t.Errorf("%s %s: %.2f in at 12,000 ft, %.2f at 11,087", day.Timestamp.Format(time.DateOnly), model, got.Inches, snow.Inches)
+			}
+			ownAll, upAll = append(ownAll, snow.Inches), append(upAll, got.Inches)
+		}
+		if mean(upAll) < mean(ownAll)-1e-9 {
+			t.Errorf("%s: average %.2f in at 12,000 ft, %.2f at 11,087", day.Timestamp.Format(time.DateOnly), mean(upAll), mean(ownAll))
+		}
+		if mean(ownAll) >= 1 {
+			snowy++
+		}
+	}
+	if snowy < 5 {
+		t.Errorf("%d days with an inch or more, want at least 5 to check", snowy)
+	}
+}
+
+// nbmBlockAnswer is redMountainBlock, the cold block of 2027-01-02 at Red Mountain Pass, as an answer, at
+// temperature °F.
+func nbmBlockAnswer(temperature float64) *openmeteo.ForecastAPIResponse {
+	r := &openmeteo.ForecastAPIResponse{Timezone: "America/Denver"}
+	h := &r.Hourly
+	for i := range 6 {
+		h.Time = append(h.Time, time.Date(2027, 1, 2, i, 0, 0, 0, time.UTC).Format("2006-01-02T15:04"))
+	}
+	block := redMountainBlock()
+	nbm, ecmwf := block[0].hourly, block[1].hourly
+	h.PrecipitationNcepNbmConus, h.SnowfallNcepNbmConus, h.RainNcepNbmConus = nbm.precipitation, nbm.snowfall, filled(6, 0)
+	h.PrecipitationEcmwfIfs, h.SnowfallEcmwfIfs = ecmwf.precipitation, ecmwf.snowfall
+	h.Temperature2MNcepNbmConus, h.Temperature2MEcmwfIfs = filled(6, temperature), filled(6, temperature)
+	return r
+}
+
+func TestDerivedSnowColumns_GivenAnHourOnNbmsRatio_ThenItStartsFromThatRatio(t *testing.T) {
+	const nbmRatio = 9.071 / 0.543 // about 16.7, over the fallback rule's most, 15
+	for _, tc := range []struct {
+		name              string
+		temperature, want float64
+	}{
+		{"18°F: the fallback rule gives 15 at both", 18, nbmRatio},
+		{"25°F: the fallback rule gains 2 by 20°F", 25, nbmRatio + 2},
+	} {
+		_, ratios, sources := derivedSnowColumns(nbmBlockAnswer(tc.temperature), -5)
+		for i, got := range ratios {
+			if !near(got, tc.want) || sources[i] != SnowRatioFromNbm {
+				t.Fatalf("%s: ratio[%d] = %v (%s), want %v from NBM's", tc.name, i, got, sources[i], tc.want)
+			}
+		}
+	}
+	_, ratios, _ := derivedSnowColumns(nbmBlockAnswer(20), 5)
+	if !near(ratios[0], nbmRatio-2) {
+		t.Errorf("5°F warmer than 20°F: ratio = %v, want %v, 2 under NBM's", ratios[0], nbmRatio-2)
+	}
+}
+
+// ownSnowHour is one 25°F hour where NBM and RRFS send water, rain and snowfall, with GFS at the same
+// temperature so the fallback ratio is 13 there and 15 at 20°F.
+func ownSnowHour(water, rain, snowfall float64) *openmeteo.ForecastAPIResponse {
+	r := oneHour(1, 25)
+	h := &r.Hourly
+	h.Temperature2MNcepNbmConus, h.Temperature2MNcepRrfsConus = filled(1, 25), filled(1, 25)
+	h.PrecipitationNcepNbmConus, h.PrecipitationNcepRrfsConus = filled(1, water), filled(1, water)
+	h.RainNcepNbmConus, h.RainNcepRrfsConus = filled(1, rain), filled(1, rain)
+	h.SnowfallNcepNbmConus, h.SnowfallNcepRrfsConus = filled(1, snowfall), filled(1, snowfall)
+	return r
+}
+
+func TestDerivedSnowColumns_GivenNbmAndRrfsSnowfall_ThenItIsTheirOwnMovedNotTheirWaterTimesTheRatio(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		water, rain, snowfall float64
+		shift, want           float64
+	}{
+		{"colder: their own times the change in ratio", 0.1, 0, 0.9, -5, 0.9 * 15 / 13},
+		{"no water, colder: kept", 0, 0, 0.4, -5, 0.4},
+		{"no water, 35°F: half turns to rain, at a ratio of 6", 0, 0, 0.4, 10, 0.4 / 2 * 6 / 13},
+		{"no water, 45°F: gone", 0, 0, 0.4, 20, 0},
+		{"35°F: half turns to rain, at a ratio of 6", 0.1, 0, 0.9, 10, 0.9 / 2 * 6 / 13},
+	} {
+		columns, _, _ := derivedSnowColumns(ownSnowHour(tc.water, tc.rain, tc.snowfall), tc.shift)
+		for _, c := range columns {
+			if !modelInfo(c.model).OwnSnowfall {
+				continue
+			}
+			if got, ok := valueAt(c.hourly.snowfall, 0); !ok || !near(got, tc.want) {
+				t.Errorf("%s: %s = %v, want %v", tc.name, c.model, got, tc.want)
+			}
+		}
+	}
+}
+
+// Rain that turns to snow falls at the hour's ratio, on top of the model's own snowfall. Scaling the snowfall by
+// the snow share instead would make 100 times the snow here: only 1/100 of the water was snow.
+func TestDerivedSnowColumns_GivenNbmMostlyRain_WhenItAllTurnsToSnow_ThenTheRainFallsAtTheHoursRatio(t *testing.T) {
+	r := ownSnowHour(0.1, 0.099, 0.05)
+	for _, column := range [][]*float64{r.Hourly.Temperature2MGfsSeamless, r.Hourly.Temperature2MNcepNbmConus, r.Hourly.Temperature2MNcepRrfsConus} {
+		*column[0] = 34 // a ratio of 6
+	}
+	columns, ratios, _ := derivedSnowColumns(r, -14)
+	want := 0.05*15/6 + 0.099*15
+	if got := *columns[0].hourly.snowfall[0]; !near(ratios[0], 15) || !near(got, want) {
+		t.Errorf("NBM = %v at a ratio of %v, want %v at 15", got, ratios[0], want)
+	}
+	if snow, rain, ok := splitWater(true, columns[0].hourly, 0); !ok || !near(snow, 0.1) || !near(rain, 0) {
+		t.Errorf("NBM's water = %v snow and %v rain, want all 0.1 snow", snow, rain)
 	}
 }

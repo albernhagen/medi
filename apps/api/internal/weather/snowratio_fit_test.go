@@ -38,19 +38,28 @@ type fitBlock struct {
 	nbm, temperature, fallback, warmWind float64
 }
 
-func loadFitPoints(t *testing.T) map[string][]fitBlock {
+// fitData is the snow ratio fit data: the hours, shared by every point, and the points.
+type fitData struct {
+	Time   []string   `json:"time"`
+	Points []fitPoint `json:"points"`
+}
+
+func loadFitData(t *testing.T) fitData {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/snowratiofit/snowratiofit.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var data struct {
-		Time   []string   `json:"time"`
-		Points []fitPoint `json:"points"`
-	}
+	var data fitData
 	if err := json.Unmarshal(raw, &data); err != nil {
 		t.Fatal(err)
 	}
+	return data
+}
+
+func loadFitPoints(t *testing.T) map[string][]fitBlock {
+	t.Helper()
+	data := loadFitData(t)
 	blocks := map[string][]fitBlock{}
 	for _, p := range data.Points {
 		if p.ID == "snowslide-canyon" && math.Abs(p.Latitude-35.342) > 0.01 {
