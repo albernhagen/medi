@@ -1543,12 +1543,14 @@ button:disabled {
   background: var(--link);
 }
 
+.day-card-light,
 .day-card-temps,
 .day-card-gust,
 .day-card-models {
   font-size: var(--text-sm);
 }
 
+.day-card-cloud,
 .day-card-models {
   color: var(--quiet);
 }
@@ -2084,6 +2086,49 @@ button:disabled {
   stroke: var(--field);
   stroke-width: 1.5;
   paint-order: stroke;
+}
+
+/* The Light strip (MEDI-661): one blue ramp from the palest, Bluebird, to the darkest, Socked in, each
+   step apart in lightness and over 3 to 1 on the field in both themes. Socked in also has stripes of
+   the field colour. */
+.light-cell {
+  fill: var(--band-outer);
+}
+
+.light-bluebird {
+  fill: var(--band-inner);
+}
+
+.light-flat-light {
+  fill-opacity: 0.75;
+}
+
+.light-socked-in {
+  fill-opacity: 0.55;
+}
+
+.light-hatch {
+  fill: var(--field);
+}
+
+/* Whole pixels, so neighbouring night cells leave no seam. */
+.light-strip .night {
+  shape-rendering: crispEdges;
+}
+
+.forecast .light-key {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 2px var(--space-3);
+  color: var(--on-field-quiet);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.light-key li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 /* The values at the stake, beside it. It never takes the pointer from the chart under it. */
@@ -3045,6 +3090,13 @@ button:disabled {
   .field-row {
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--space-2);
+  }
+
+  /* The four words on one line at 360 px, over the strip. */
+  .forecast .light-key {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--space-2);
   }
 
   /* The usual table, 37 characters wide, fits a 360 px screen at this size. */

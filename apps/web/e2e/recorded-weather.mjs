@@ -78,6 +78,7 @@ function hourlyModel({ id, suffix }) {
     windGust: series("wind_gusts_10m"),
     windDirection: series("wind_direction_10m"),
     snowDepth: series("snow_depth"),
+    cloudCover: series("cloud_cover"),
     ...(present(freezingLevel).length > 0 ? { freezingLevel } : {}),
   };
 }
@@ -111,8 +112,8 @@ function conditionsFrom({ snowfall, temperature, windSpeed }) {
     relativeHumidity: each((h) => (h.snowing ? 95 : 60)),
     precipitationProbability: each((h) => (h.snowing ? 80 : 10)),
     cloudCoverLow: each((h) => (h.snowing ? 90 : h.day ? 20 : 50)),
-    cloudCoverMid: each((h) => (h.snowing ? 80 : 40)),
-    cloudCoverHigh: each((h) => (h.snowing ? 60 : 30)),
+    cloudCoverMid: each((h) => (h.snowing ? 80 : 30)),
+    cloudCoverHigh: each((h) => (h.snowing ? 60 : 40)),
     visibility: each((h) => (h.heavy ? 2000 : h.snowing ? 8000 : 52800)),
   };
 }

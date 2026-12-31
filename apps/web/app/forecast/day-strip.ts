@@ -3,6 +3,7 @@
 // only: no React and no clock. The page passes `now` to find today.
 
 import { lengthRange } from "../../lib/units";
+import { forecastLight, type DayLight } from "./light";
 import { NO_SNOW_BELOW, snowType, type SnowType } from "./snow-math";
 import {
   dayName,
@@ -46,6 +47,8 @@ export interface DayCard {
    */
   type: SnowType | null;
   sky: SkyWord | null;
+  /** Whether the day has sun or flat light (MEDI-661, light.ts); null when no model has cloud data. */
+  light: DayLight | null;
   /** Middle of the covering models' highs and lows, °F, and of their peak gusts, mph. */
   highF: Value;
   lowF: Value;
@@ -142,6 +145,7 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
   const { times } = forecast.hourly;
   const series = new Map(toModelSeries(forecast).map((m) => [m.id, m]));
   const codes = forecast.conditions?.weatherCode;
+  const light = forecastLight(forecast).days;
   return forecast.daily.dates.slice(0, STRIP_DAYS).flatMap((date, d): DayCard[] => {
     const covering = daily.filter(
       (m) => m.partial[d] === false && typeof m.snowfall[d] === "number",
@@ -178,6 +182,7 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
           })),
         ),
         sky: daySky(codes ? hours.map((i) => ({ time: times[i]!, code: codes[i] ?? null })) : []),
+        light: light[d]!.light,
         highF: pick("high"),
         lowF: pick("low"),
         gustMph: pick("maxWindGust"),
