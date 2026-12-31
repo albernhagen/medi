@@ -28,7 +28,7 @@ No new credential and no new outbound host: the adapter uses the same Firestore 
 - If the store can't be read, no call is made. None is made while the avalanche forecast is expired and not yet replaced.
 - If only the summary's write is refused, each request can call again, up to the daily cap; when all writes fail, the count can't be written and no call is made.
 - A dated copy is written after the latest summary, so a refused copy can't cause another call. It holds no user ID, area name or email, and not Colorado's regional discussion, which is never an input. Its share key is a hash.
-- `summaryPoints` names the rounded point (about 1 km) in the clear, with the dates a summary was made there. It has no user ID or area name. `GET /history` shows those dates to signed-in accounts ([R-MEDI-683-2](area-history.md)).
+- `summaryPoints` names the rounded point (about 1 km) in the clear, with the dates a summary was made there. It has no user ID or area name. `GET /history` shows those dates to signed-in accounts ([R-MEDI-683-2](risks/R-MEDI-683-2.md)).
 - Dated copies never expire. The daily call cap (40) bounds how many a day can add.
 
 ## Open risks
