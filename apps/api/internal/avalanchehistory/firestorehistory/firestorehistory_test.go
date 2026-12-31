@@ -119,3 +119,49 @@ func TestStored_SaysWhichRecordsExist(t *testing.T) {
 		t.Error("a refused read: want an error")
 	}
 }
+
+func TestProgress_IsReadBackAsSaved(t *testing.T) {
+	var saved []byte
+	s := store(t, func(w http.ResponseWriter, r *http.Request) {
+		const path = "/documents/avalancheBackfills/CA"
+		if r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, path) {
+			saved, _ = io.ReadAll(r.Body)
+			return
+		}
+		name := `"projects/demo-medi/databases/(default)` + path + `"`
+		if saved == nil {
+			_, _ = io.WriteString(w, `[{"missing": `+name+`}]`)
+			return
+		}
+		_, _ = io.WriteString(w, `[{"found": {"name": `+name+`, `+string(saved[1:len(saved)-1])+`}}]`)
+	})
+	ctx := context.Background()
+	if got, err := s.Progress(ctx, "CA"); err != nil || got != (avalanchehistory.Progress{}) {
+		t.Errorf("before the first run: %v, %v", got, err)
+	}
+	want := avalanchehistory.Progress{NextDay: time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC), LastDay: time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)}
+	if err := s.SaveProgress(ctx, "CA", want); err != nil {
+		t.Fatal(err)
+	}
+	if body := `{"fields":{"lastDay":{"stringValue":"2026-12-30"},"nextDay":{"stringValue":"2026-10-11"},"updatedAt":{"timestampValue":"2026-12-07T12:31:00Z"}}}`; string(saved) != body {
+		t.Errorf("saved %s, want %s", saved, body)
+	}
+	if got, err := s.Progress(ctx, "CA"); err != nil || got != want {
+		t.Errorf("progress = %v, %v; want %v", got, err, want)
+	}
+	// A document that can't be read must not start the backfill again.
+	saved = []byte(`{"fields":{"nextDay":{"stringValue":"2026-10-11"}}}`)
+	if got, err := s.Progress(ctx, "CA"); err == nil {
+		t.Errorf("a document with no last day gave %v, want an error", got)
+	}
+}
+
+func TestProgress_GivenARefusal_ThenAnError(t *testing.T) {
+	s := store(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	if _, err := s.Progress(context.Background(), "CA"); err == nil {
+		t.Error("a refused read: want an error")
+	}
+	if err := s.SaveProgress(context.Background(), "CA", avalanchehistory.Progress{}); err == nil {
+		t.Error("a refused write: want an error")
+	}
+}

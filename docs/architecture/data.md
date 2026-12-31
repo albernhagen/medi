@@ -28,6 +28,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `forecastRecords/benchmark_{site}_{date}`: what each model and ensemble forecast for one benchmark site on one date, for 0 to 14 days ahead. Never expires. Written by the `benchmark` command (ADR-0237).
 - `benchmarkOpenMeteoCalls/{YYYY-MM-DD}`: the `benchmark` command's Open-Meteo calls for the day, at most 450. Written by that command (ADR-0237).
 - `avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}`: one zone's avalanche forecast as issued, for every US and Canadian zone. Only created, never changed; a later issue is a new document. Never expires. Written by the digest job; nothing reads it yet (ADR-0246).
+- `avalancheBackfills/{country}`, such as `CA`: the next and the last past day to fill in `avalancheForecasts` for that country, back to 2026-10-01. Written and read by the digest job (ADR-0286).
 - `forecastBackfill/{point}`: the past water forecasts for one rounded point; the document existing means the point is done. Written by the digest job (ADR-0182).
 - `measuredWater/{triplet}_{date}`: the water one SNOTEL or British Columbia snow station gained in a day. Written by the digest job (ADR-0148, ADR-0178).
 - `measuredWaterRuns/{date}`: the days already recorded in `measuredWater`. Written by the digest job (ADR-0148).
