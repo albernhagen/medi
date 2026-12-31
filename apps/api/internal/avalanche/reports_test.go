@@ -1,13 +1,14 @@
 package avalanche
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
 	"medi/internal/providers/avcan"
 	"os"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,51 +17,45 @@ import (
 // reportsNow is 2026-12-26 at noon UTC: the fixture's reports from 2026-12-19 on are in range.
 var reportsNow = time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
 
-func loadSubmissions(t *testing.T) []avcan.Submission {
-	t.Helper()
-	body, err := os.ReadFile("testdata/avcan_submissions_response.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var raw struct{ Items []json.RawMessage }
-	if err := json.Unmarshal(body, &raw); err != nil {
-		t.Fatal(err)
-	}
-	var out []avcan.Submission
-	for _, item := range raw.Items {
-		var s avcan.Submission
-		if json.Unmarshal(item, &s) == nil {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-type fakeReports struct {
-	list  []avcan.Submission
+// fixtureProvider answers with the recorded public reports.
+type fixtureProvider struct {
+	t     *testing.T
 	err   error
 	calls atomic.Int32
 	from  string
-	// gate, when set, holds each call until it is closed.
-	gate chan struct{}
 }
 
-func (f *fakeReports) GetSubmissions(from string) ([]avcan.Submission, error) {
+func (f *fixtureProvider) GetSubmissions(from, to string) (avcan.Submissions, error) {
 	f.calls.Add(1)
-	f.from = from
-	if f.gate != nil {
-		<-f.gate
+	if to == "" {
+		f.from = from
 	}
-	return f.list, f.err
+	if f.err != nil {
+		return avcan.Submissions{}, f.err
+	}
+	body, err := os.ReadFile("testdata/avcan_submissions_response.json")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return avcan.DecodeSubmissions(body)
 }
 
-func newReportsTestService(p CanadaReportsProvider, tz TimezoneProvider, clock *fakeClock) ReportsService {
-	return NewReportsServiceWithProviders(slog.New(slog.DiscardHandler), p, tz, clock.now)
+// newReportsTestService is the reports service on a store in memory that is collected from p.
+func newReportsTestService(t *testing.T, p *fixtureProvider, tz TimezoneProvider, clock *fakeClock) ReportsService {
+	t.Helper()
+	logger := slog.New(slog.DiscardHandler)
+	store := avalanchelog.NewMemoryStore()
+	if err := store.SaveState(context.Background(), "avcan", avalanchelog.State{BackfilledTo: avalanchelog.BackfillStart}); err != nil {
+		t.Fatal(err)
+	}
+	log := avalanchelog.NewService(logger, store, clock.now, avcanlog.NewWithProvider(p, clock.now))
+	t.Cleanup(log.Wait)
+	return NewReportsService(logger, log, tz)
 }
 
 func TestGetPublicReports_GivenACanadianPoint_ThenListsNearbyReportsNewestFirst(t *testing.T) {
-	p := &fakeReports{list: loadSubmissions(t)}
-	svc := newReportsTestService(p, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow})
+	p := &fixtureProvider{t: t}
+	svc := newReportsTestService(t, p, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow})
 	got, err := svc.GetPublicReports(rogersLat, rogersLon)
 	if err != nil {
 		t.Fatal(err)
@@ -96,8 +91,8 @@ func TestGetPublicReports_GivenACanadianPoint_ThenListsNearbyReportsNewestFirst(
 }
 
 func TestGetPublicReports_GivenNoReportsNearby_ThenAnEmptyList(t *testing.T) {
-	p := &fakeReports{list: loadSubmissions(t)}
-	svc := newReportsTestService(p, fakeTimezone("America/Edmonton"), &fakeClock{t: reportsNow})
+	p := &fixtureProvider{t: t}
+	svc := newReportsTestService(t, p, fakeTimezone("America/Edmonton"), &fakeClock{t: reportsNow})
 	// Calgary: Banff is about 100 km away.
 	got, err := svc.GetPublicReports(51.05, -114.07)
 	if err != nil {
@@ -114,8 +109,8 @@ func TestGetPublicReports_GivenAPointOutsideCanada_ThenNoCall(t *testing.T) {
 		"unknown zone":    brokenTimezone{},
 		"no zone service": nil,
 	} {
-		p := &fakeReports{list: loadSubmissions(t)}
-		svc := newReportsTestService(p, tz, &fakeClock{t: reportsNow})
+		p := &fixtureProvider{t: t}
+		svc := newReportsTestService(t, p, tz, &fakeClock{t: reportsNow})
 		got, err := svc.GetPublicReports(39.6, -106.0)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -127,67 +122,39 @@ func TestGetPublicReports_GivenAPointOutsideCanada_ThenNoCall(t *testing.T) {
 }
 
 func TestGetPublicReports_GivenTwoPointsWithin30Minutes_ThenOneFetch(t *testing.T) {
-	p := &fakeReports{list: loadSubmissions(t)}
+	p := &fixtureProvider{t: t}
 	clock := &fakeClock{t: reportsNow}
-	svc := newReportsTestService(p, fakeTimezone("America/Vancouver"), clock)
-	if _, err := svc.GetPublicReports(rogersLat, rogersLon); err != nil {
-		t.Fatal(err)
-	}
-	clock.t = reportsNow.Add(29 * time.Minute)
-	if _, err := svc.GetPublicReports(50.12, -122.95); err != nil {
-		t.Fatal(err)
-	}
-	if n := p.calls.Load(); n != 1 {
-		t.Fatalf("calls = %d, want 1", n)
-	}
-	clock.t = reportsNow.Add(31 * time.Minute)
-	if _, err := svc.GetPublicReports(rogersLat, rogersLon); err != nil {
-		t.Fatal(err)
-	}
-	if n := p.calls.Load(); n != 2 {
-		t.Errorf("calls after 31 minutes = %d, want 2", n)
-	}
-}
-
-func TestGetPublicReports_GivenSimultaneousRequests_ThenOneFetch(t *testing.T) {
-	p := &fakeReports{list: loadSubmissions(t), gate: make(chan struct{})}
-	svc := newReportsTestService(p, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow})
-	var wg sync.WaitGroup
-	errs := make(chan error, 5)
-	for range 5 {
-		wg.Go(func() {
-			_, err := svc.GetPublicReports(rogersLat, rogersLon)
-			errs <- err
-		})
-	}
-	// Let the first call start, then wait so the others queue behind it, before it finishes.
-	for p.calls.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(20 * time.Millisecond)
-	close(p.gate)
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		if err != nil {
+	svc := newReportsTestService(t, p, fakeTimezone("America/Vancouver"), clock)
+	for _, step := range []struct {
+		after time.Duration
+		want  int32
+	}{{0, 1}, {29 * time.Minute, 1}, {31 * time.Minute, 2}} {
+		clock.t = reportsNow.Add(step.after)
+		if _, err := svc.GetPublicReports(rogersLat, rogersLon); err != nil {
 			t.Fatal(err)
 		}
+		if n := p.calls.Load(); n != step.want {
+			t.Errorf("calls after %s = %d, want %d", step.after, n, step.want)
+		}
 	}
-	if n := p.calls.Load(); n != 1 {
-		t.Errorf("calls = %d, want 1", n)
+	// Avalanche Canada fails: the stored reports still show.
+	p.err = errors.New("down")
+	clock.t = reportsNow.Add(2 * time.Hour)
+	if got, err := svc.GetPublicReports(rogersLat, rogersLon); err != nil || got.Total != 2 {
+		t.Errorf("got %+v, %v; want the 2 stored reports", got, err)
 	}
 }
 
 func TestGetPublicReports_GivenTheSourceFails_ThenErrSourceFailed(t *testing.T) {
-	p := &fakeReports{err: errors.New("down")}
-	svc := newReportsTestService(p, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow})
+	p := &fixtureProvider{t: t, err: errors.New("down")}
+	svc := newReportsTestService(t, p, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow})
 	if _, err := svc.GetPublicReports(rogersLat, rogersLon); !errors.Is(err, ErrSourceFailed) {
 		t.Errorf("err = %v, want ErrSourceFailed", err)
 	}
 }
 
 func TestGetPublicReports_GivenBadCoordinates_ThenAnInputError(t *testing.T) {
-	svc := newReportsTestService(&fakeReports{}, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow})
+	svc := newReportsTestService(t, &fixtureProvider{t: t}, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow})
 	if _, err := svc.GetPublicReports(91, 0); !errors.Is(err, ErrInvalidLatitude) {
 		t.Errorf("err = %v, want ErrInvalidLatitude", err)
 	}
@@ -196,52 +163,25 @@ func TestGetPublicReports_GivenBadCoordinates_ThenAnInputError(t *testing.T) {
 	}
 }
 
-func TestNearbyReports_KeepsTheNewest20AndCountsThemAll(t *testing.T) {
-	var all []avcan.Submission
+// stubLog answers with fixed reports.
+type stubLog struct{ activity avalanchelog.Activity }
+
+func (l stubLog) Near(context.Context, float64, float64, int) (*avalanchelog.Activity, error) {
+	return &l.activity, nil
+}
+
+func TestGetPublicReports_KeepsTheNewest20OfAvalancheCanadaAndCountsThemAll(t *testing.T) {
+	var log stubLog
+	log.activity.Reports = append(log.activity.Reports, avalanchelog.Nearby{Report: avalanchelog.Report{Source: "other", SourceID: "x"}})
 	for i := range 25 {
-		var s avcan.Submission
-		s.SubmissionID = fmt.Sprintf("id-%02d", i)
-		s.Date = fmt.Sprintf("2026-12-%02d", 1+i)
-		s.Location.Latitude, s.Location.Longitude = "51.3", "-117.52"
-		all = append(all, s)
+		log.activity.Reports = append(log.activity.Reports,
+			avalanchelog.Nearby{Report: avalanchelog.Report{Source: "avcan", SourceID: fmt.Sprintf("id-%02d", i)}})
 	}
-	got := nearbyReports(all, rogersLat, rogersLon, "2026-12-01", "2026-12-26")
-	if got.Total != 25 || len(got.Reports) != MaxReportsShown {
-		t.Fatalf("total=%d shown=%d, want 25 and %d", got.Total, len(got.Reports), MaxReportsShown)
-	}
-	if got.Reports[0].Date != "2026-12-25" || got.Reports[19].Date != "2026-12-06" {
-		t.Errorf("first=%s last=%s", got.Reports[0].Date, got.Reports[19].Date)
-	}
-}
-
-func TestNearbyReports_GivenNoDate_ThenThePostedDayIsUsed(t *testing.T) {
-	var s avcan.Submission
-	s.SubmissionDatetime = "2026-12-25T03:00:00Z"
-	s.Location.Latitude, s.Location.Longitude = "51.3", "-117.52"
-	got := nearbyReports([]avcan.Submission{s}, rogersLat, rogersLon, "2026-12-19", "2026-12-26")
-	if len(got.Reports) != 1 || got.Reports[0].Date != "2026-12-25" {
-		t.Errorf("got %+v", got.Reports)
-	}
-}
-
-func TestGetPublicReports_GivenAReportDatedAfterToday_ThenItsPostingDayIsUsedOrItIsLeftOut(t *testing.T) {
-	report := func(id, date, posted string) avcan.Submission {
-		s := avcan.Submission{SubmissionID: id, Date: date, SubmissionDatetime: avcan.Text(posted)}
-		s.Location.Latitude, s.Location.Longitude = avcan.Text(ftoa(rogersLat)), avcan.Text(ftoa(rogersLon))
-		return s
-	}
-	p := &fakeReports{list: []avcan.Submission{
-		report("mistyped", "2099-01-01", "2026-12-24T20:00:00.000Z"),
-		report("no-posting-day", "2099-01-01", ""),
-		report("both-ahead", "2099-01-01", "2099-01-01T20:00:00.000Z"),
-		report("today", "2026-12-26", "2026-12-26T10:00:00.000Z"),
-	}}
-	got, err := newReportsTestService(p, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow}).
-		GetPublicReports(rogersLat, rogersLon)
+	got, err := NewReportsService(slog.New(slog.DiscardHandler), log, fakeTimezone("America/Vancouver")).GetPublicReports(rogersLat, rogersLon)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Total != 2 || got.Reports[0].ID != "today" || got.Reports[1].ID != "mistyped" || got.Reports[1].Date != "2026-12-24" {
-		t.Errorf("reports = %+v, want today's first, then the mistyped one on its posting day", got.Reports)
+	if got.Total != 25 || len(got.Reports) != MaxReportsShown || got.Reports[0].ID != "id-00" {
+		t.Errorf("total=%d shown=%d, want 25 and %d from id-00", got.Total, len(got.Reports), MaxReportsShown)
 	}
 }

@@ -1,6 +1,6 @@
 ---
 title: Avalanche Canada public reports come from one cached list for Canada, without the poster
-status: accepted
+status: accepted; its in-memory list, left-out caught count and Avalanche Canada codes only superseded by ADR-0271
 date: 2026-12-26
 ---
 

@@ -618,6 +618,71 @@ const docTemplate = `{
                 }
             }
         },
+        "/avalanche/activity": {
+            "get": {
+                "description": "Returns the stored avalanches and field reports within 50 km of a point from the last 7 or 30 days, newest first, at most 200, with a summary of them all and a credit for each source. Reports a source took down are left out. A source whose newest collection failed has status stale and its stored reports are still listed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "avalanche"
+                ],
+                "summary": "Get avalanches and field reports near a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 51.3014,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -117.52,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            7,
+                            30
+                        ],
+                        "type": "integer",
+                        "description": "Days back",
+                        "name": "days",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AvalancheActivityResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/avalanche/discussion": {
             "get": {
                 "description": "For the accounts MEDI_CAIC_OWNEREMAIL names, and a point whose avalanche.org center is CAIC, returns CAIC's full Regional Discussion with its title, issue and expiry times. Every other account gets status link_only and the link to CAIC's site, and the API asks CAIC nothing. status paused, none or failed also come with the link only. 404 with code not_caic means the point's center is not CAIC.",
@@ -749,7 +814,7 @@ const docTemplate = `{
         },
         "/avalanche/reports": {
             "get": {
-                "description": "Returns the reports members of the public posted to Avalanche Canada's Mountain Information Network within 50 km and 7 days of a point, newest first, at most 20, with the total found. They are not Avalanche Canada's forecasts. A point outside Canada gets an empty list. 502 with code source_failed means Avalanche Canada failed.",
+                "description": "Returns the reports members of the public posted to Avalanche Canada's Mountain Information Network within 50 km and 7 days of a point, newest first, at most 20, with the total found. They are not Avalanche Canada's forecasts. A point outside Canada gets an empty list. They come from Medi's store, so a failure at Avalanche Canada still lists the stored ones. 502 with code source_failed means there are none stored yet or the store failed.",
                 "produces": [
                     "application/json"
                 ],
@@ -2021,6 +2086,184 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "main.ActivityAvalancheResponse": {
+            "type": "object",
+            "properties": {
+                "aspects": {
+                    "description": "Aspects are compass points: N, NE, E, SE, S, SW, W, NW.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "band": {
+                    "description": "Band is below, near or above treeline.",
+                    "type": "string",
+                    "example": "above"
+                },
+                "problem": {
+                    "type": "string",
+                    "example": "storm_slab"
+                },
+                "relativeSize": {
+                    "type": "string",
+                    "example": "R2"
+                },
+                "size": {
+                    "description": "Size is the destructive size, 1 to 5; null when not given.",
+                    "type": "number",
+                    "example": 2.5
+                },
+                "trigger": {
+                    "type": "string",
+                    "enum": [
+                        "natural",
+                        "person",
+                        "explosive",
+                        "other",
+                        "unknown"
+                    ]
+                },
+                "type": {
+                    "description": "Type is slab, loose, cornice or glide.",
+                    "type": "string",
+                    "example": "slab"
+                }
+            }
+        },
+        "main.ActivityReportResponse": {
+            "type": "object",
+            "properties": {
+                "avalanches": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivityAvalancheResponse"
+                    }
+                },
+                "caught": {
+                    "description": "Caught and Killed count people; null when the source doesn't say.",
+                    "type": "integer"
+                },
+                "date": {
+                    "description": "Date is the day of the observation, YYYY-MM-DD.",
+                    "type": "string",
+                    "example": "2026-12-24"
+                },
+                "distanceMiles": {
+                    "type": "number",
+                    "example": 4.2
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0d6f1c2e-1111-4a5b-9c1d-000000000001"
+                },
+                "killed": {
+                    "type": "integer"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 51.3
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -117.52
+                },
+                "region": {
+                    "type": "string",
+                    "example": "Selkirks"
+                },
+                "source": {
+                    "description": "Source is the id of one of the answer's sources.",
+                    "type": "string",
+                    "example": "avcan"
+                },
+                "text": {
+                    "description": "Text keeps its line breaks.",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL links to the original, or to the source's public page.",
+                    "type": "string",
+                    "example": "https://avalanche.ca/min"
+                }
+            }
+        },
+        "main.ActivityRoseResponse": {
+            "type": "object",
+            "properties": {
+                "aspect": {
+                    "type": "string",
+                    "example": "NE"
+                },
+                "band": {
+                    "type": "string",
+                    "example": "above"
+                },
+                "count": {
+                    "type": "integer",
+                    "example": 2
+                }
+            }
+        },
+        "main.ActivitySourceResponse": {
+            "type": "object",
+            "properties": {
+                "collectedAt": {
+                    "description": "CollectedAt is when the source was last collected; null when it never was.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "avcan"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Avalanche Canada Mountain Information Network"
+                },
+                "status": {
+                    "description": "Status is ok; stale when the last collection is over 30 minutes old because newer ones failed; or\nfailed when none has worked.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "stale",
+                        "failed"
+                    ]
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://avalanche.ca/min"
+                }
+            }
+        },
+        "main.ActivitySummaryResponse": {
+            "type": "object",
+            "properties": {
+                "avalanches": {
+                    "type": "integer",
+                    "example": 3
+                },
+                "largestSize": {
+                    "description": "LargestSize is null when no avalanche has a size.",
+                    "type": "number",
+                    "example": 2.5
+                },
+                "personTriggered": {
+                    "description": "PersonTriggered is how many a person set off.",
+                    "type": "integer",
+                    "example": 1
+                },
+                "rose": {
+                    "description": "Rose counts avalanches by aspect and elevation band, without the zeros. An avalanche on two\naspects counts in both. Aspect or band is empty where the report didn't say.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivityRoseResponse"
+                    }
+                }
+            }
+        },
         "main.AreaElevation": {
             "type": "object",
             "properties": {
@@ -2776,6 +3019,45 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/main.AreaResponse"
                     }
+                }
+            }
+        },
+        "main.AvalancheActivityResponse": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "example": 7
+                },
+                "radiusKm": {
+                    "type": "integer",
+                    "example": 50
+                },
+                "reports": {
+                    "description": "Reports are the newest 200, newest first. A report that saw no avalanche has an empty list.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivityReportResponse"
+                    }
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivitySourceResponse"
+                    }
+                },
+                "summary": {
+                    "description": "Summary counts every report found, listed or not.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.ActivitySummaryResponse"
+                        }
+                    ]
+                },
+                "total": {
+                    "description": "Total is how many reports were found, including those not listed.",
+                    "type": "integer",
+                    "example": 15
                 }
             }
         },

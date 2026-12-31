@@ -16,6 +16,8 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `digestSent/{date}_{email hash}`: claimed before each digest, so each person gets at most one a day (date in America/Denver). Written by the digest job (ADR-0090).
 - `digestSends/{YYYY-MM-DD}`: the day's emails sent through Resend, for its daily cap; digests and welcome emails share it. Written by the digest job and the API (ADR-0088).
 - `welcomeSends/{YYYY-MM-DD}`: the day's welcome emails, at most 20. Written by the API (ADR-0149).
+- `avalancheSources/{source}`, such as `avcan`: when one avalanche source was last collected, which run has the turn, and how far back its older months go. Written by the API and the digest job (ADR-0271).
+- `avalancheSources/{source}/reports/{sourceId}`: one public field report with the avalanches it saw, without who posted it. A report the source took down is marked `removedAt` and kept. Never expires. Written by the API and the digest job (ADR-0271).
 - `videoTranscripts/{videoId}`: a transcript of each Chris Tomer video. Written by the video job (ADR-0146).
 - `geminiCalls/{YYYY-MM-DD}`: the day's Gemini requests. Written by the video job (ADR-0146).
 - `videoSummaries/{videoId}-{place hash}`: what one video says for one county, written once; empty text means it says nothing, or two answers could not be used. Written by the video job (ADR-0189).
@@ -36,7 +38,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 
 - Location: elevation and place name per point, kept 30 days (a fallback elevation 1 hour, a failure 1 minute).
 - Open-Meteo forecast and ensemble answers, kept an hour, with stale answers served up to 6 hours. The daily Open-Meteo call count is also kept in memory.
-- Avalanche forecasts, NWS discussions, Environment Canada forecasts, Avalanche Canada public reports (refreshed at most every 30 minutes) and CAIC's Regional Discussion.
+- Avalanche forecasts, NWS discussions, Environment Canada forecasts and CAIC's Regional Discussion. A copy of the newest stored avalanche reports, read from Firestore again after each collection.
 - SNOTEL: the station list for 24 hours, one station's depth for an hour.
 - Per-user request counts for the rate limit. They are correct only with one API instance (ADR-0093).
 

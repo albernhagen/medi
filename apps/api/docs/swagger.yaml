@@ -1,5 +1,142 @@
 basePath: /
 definitions:
+  main.ActivityAvalancheResponse:
+    properties:
+      aspects:
+        description: 'Aspects are compass points: N, NE, E, SE, S, SW, W, NW.'
+        items:
+          type: string
+        type: array
+      band:
+        description: Band is below, near or above treeline.
+        example: above
+        type: string
+      problem:
+        example: storm_slab
+        type: string
+      relativeSize:
+        example: R2
+        type: string
+      size:
+        description: Size is the destructive size, 1 to 5; null when not given.
+        example: 2.5
+        type: number
+      trigger:
+        enum:
+        - natural
+        - person
+        - explosive
+        - other
+        - unknown
+        type: string
+      type:
+        description: Type is slab, loose, cornice or glide.
+        example: slab
+        type: string
+    type: object
+  main.ActivityReportResponse:
+    properties:
+      avalanches:
+        items:
+          $ref: '#/definitions/main.ActivityAvalancheResponse'
+        type: array
+      caught:
+        description: Caught and Killed count people; null when the source doesn't
+          say.
+        type: integer
+      date:
+        description: Date is the day of the observation, YYYY-MM-DD.
+        example: "2026-12-24"
+        type: string
+      distanceMiles:
+        example: 4.2
+        type: number
+      id:
+        example: 0d6f1c2e-1111-4a5b-9c1d-000000000001
+        type: string
+      killed:
+        type: integer
+      latitude:
+        example: 51.3
+        type: number
+      longitude:
+        example: -117.52
+        type: number
+      region:
+        example: Selkirks
+        type: string
+      source:
+        description: Source is the id of one of the answer's sources.
+        example: avcan
+        type: string
+      text:
+        description: Text keeps its line breaks.
+        type: string
+      title:
+        type: string
+      url:
+        description: URL links to the original, or to the source's public page.
+        example: https://avalanche.ca/min
+        type: string
+    type: object
+  main.ActivityRoseResponse:
+    properties:
+      aspect:
+        example: NE
+        type: string
+      band:
+        example: above
+        type: string
+      count:
+        example: 2
+        type: integer
+    type: object
+  main.ActivitySourceResponse:
+    properties:
+      collectedAt:
+        description: CollectedAt is when the source was last collected; null when
+          it never was.
+        type: string
+      id:
+        example: avcan
+        type: string
+      name:
+        example: Avalanche Canada Mountain Information Network
+        type: string
+      status:
+        description: |-
+          Status is ok; stale when the last collection is over 30 minutes old because newer ones failed; or
+          failed when none has worked.
+        enum:
+        - ok
+        - stale
+        - failed
+        type: string
+      url:
+        example: https://avalanche.ca/min
+        type: string
+    type: object
+  main.ActivitySummaryResponse:
+    properties:
+      avalanches:
+        example: 3
+        type: integer
+      largestSize:
+        description: LargestSize is null when no avalanche has a size.
+        example: 2.5
+        type: number
+      personTriggered:
+        description: PersonTriggered is how many a person set off.
+        example: 1
+        type: integer
+      rose:
+        description: |-
+          Rose counts avalanches by aspect and elevation band, without the zeros. An avalanche on two
+          aspects counts in both. Aspect or band is empty where the report didn't say.
+        items:
+          $ref: '#/definitions/main.ActivityRoseResponse'
+        type: array
+    type: object
   main.AreaElevation:
     properties:
       feet:
@@ -621,6 +758,33 @@ definitions:
         items:
           $ref: '#/definitions/main.AreaResponse'
         type: array
+    type: object
+  main.AvalancheActivityResponse:
+    properties:
+      days:
+        example: 7
+        type: integer
+      radiusKm:
+        example: 50
+        type: integer
+      reports:
+        description: Reports are the newest 200, newest first. A report that saw no
+          avalanche has an empty list.
+        items:
+          $ref: '#/definitions/main.ActivityReportResponse'
+        type: array
+      sources:
+        items:
+          $ref: '#/definitions/main.ActivitySourceResponse'
+        type: array
+      summary:
+        allOf:
+        - $ref: '#/definitions/main.ActivitySummaryResponse'
+        description: Summary counts every report found, listed or not.
+      total:
+        description: Total is how many reports were found, including those not listed.
+        example: 15
+        type: integer
     type: object
   main.AvalancheBandNamesResponse:
     properties:
@@ -3441,6 +3605,56 @@ paths:
       summary: What Chris Tomer's newest video says for a saved area
       tags:
       - areas
+  /avalanche/activity:
+    get:
+      description: Returns the stored avalanches and field reports within 50 km of
+        a point from the last 7 or 30 days, newest first, at most 200, with a summary
+        of them all and a credit for each source. Reports a source took down are left
+        out. A source whose newest collection failed has status stale and its stored
+        reports are still listed.
+      parameters:
+      - description: Latitude in decimal degrees
+        example: 51.3014
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -117.52
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      - description: Days back
+        enum:
+        - 7
+        - 30
+        in: query
+        name: days
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AvalancheActivityResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get avalanches and field reports near a point
+      tags:
+      - avalanche
   /avalanche/discussion:
     get:
       description: For the accounts MEDI_CAIC_OWNEREMAIL names, and a point whose
@@ -3546,8 +3760,9 @@ paths:
       description: Returns the reports members of the public posted to Avalanche Canada's
         Mountain Information Network within 50 km and 7 days of a point, newest first,
         at most 20, with the total found. They are not Avalanche Canada's forecasts.
-        A point outside Canada gets an empty list. 502 with code source_failed means
-        Avalanche Canada failed.
+        A point outside Canada gets an empty list. They come from Medi's store, so
+        a failure at Avalanche Canada still lists the stored ones. 502 with code source_failed
+        means there are none stored yet or the store failed.
       parameters:
       - description: Latitude in decimal degrees
         example: 51.3014

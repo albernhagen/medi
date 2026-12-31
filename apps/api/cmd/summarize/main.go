@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
 	"medi/internal/config"
 	"medi/internal/location"
 	"medi/internal/providers/anthropic"
@@ -80,13 +82,19 @@ func openDeps(model string) (*deps, error) {
 		return nil, err
 	}
 	locationSvc := location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget)
+	// The public reports are kept only for this run, so there are no older months to fetch.
+	store := avalanchelog.NewMemoryStore()
+	if err := store.SaveState(context.Background(), avcanlog.Source.ID, avalanchelog.State{BackfilledTo: avalanchelog.BackfillStart}); err != nil {
+		return nil, err
+	}
+	reports := avalanchelog.NewService(logger, store, time.Now, avcanlog.New(logger, cfg.App.UserAgent, false, time.Now))
 	builder := summary.NewBuilder(summary.Sources{
 		Forecast:     weatherSvc,
 		Discussion:   weatherSvc,
 		Avalanche:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
 		TownForecast: townSvc,
 		USAlerts:     usAlertSvc,
-		Observations: avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc),
+		Observations: avalanche.NewReportsService(logger, reports, tzSvc),
 	}, time.Now)
 	client := anthropic.NewClient(logger, anthropic.Options{
 		APIKey:    cfg.Anthropic.APIKey,

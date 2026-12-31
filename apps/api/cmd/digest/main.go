@@ -59,6 +59,9 @@ import (
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/firestoreavalanches"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/authaccounts"
@@ -433,13 +436,16 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		return nil, nil, err
 	}
 	avalancheSvc := avalanche.NewAvalancheService(s.logger, cfg.App.UserAgent, tzSvc)
+	// The same stored reports as the API's, samples on the Firestore emulator (MEDI-690).
+	avalancheLog := avalanchelog.NewService(s.logger, firestoreavalanches.New(client), time.Now,
+		avcanlog.New(s.logger, cfg.App.UserAgent, s.firestore != "", time.Now))
 	builder := summary.NewBuilder(summary.Sources{
 		Forecast:     weatherSvc,
 		Discussion:   weatherSvc,
 		Avalanche:    avalancheSvc,
 		TownForecast: townSvc,
 		USAlerts:     usAlertSvc,
-		Observations: avalanche.NewReportsService(s.logger, cfg.App.UserAgent, tzSvc),
+		Observations: avalanche.NewReportsService(s.logger, avalancheLog, tzSvc),
 	}, time.Now)
 	return &forecasts{
 		locate:    location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
 	"medi/internal/config"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/eccc"
@@ -130,9 +132,9 @@ func (f nwsAlertsFixture) GetActiveAlerts(_, _ float64) (*nws.AlertsAPIResponse,
 	return f.resp, nil
 }
 
-type reportsFixture struct{ list []avcan.Submission }
+type reportsFixture struct{ list avcan.Submissions }
 
-func (f reportsFixture) GetSubmissions(_ string) ([]avcan.Submission, error) { return f.list, nil }
+func (f reportsFixture) GetSubmissions(_, _ string) (avcan.Submissions, error) { return f.list, nil }
 
 // weatherService is the real weather service on the Open-Meteo and NWS snapshots.
 func weatherService(t *testing.T, zone string, nwsSource *nwsFixture) weather.Service {
@@ -179,23 +181,22 @@ func canadaSources(t *testing.T) (Sources, *nwsFixture) {
 		towns:  loadJSON[eccc.CityPageResponse](t, weatherTestdata+"eccc_citypages_response.json"),
 		alerts: loadJSON[eccc.AlertResponse](t, weatherTestdata+"eccc_alerts_response.json"),
 	}, zone, discard(), clock(townNow))
-	reports := avalanche.NewReportsServiceWithProviders(discard(), reportsFixture{list: loadSubmissions(t)}, zone, clock(reportsNow))
+	log := avalanchelog.NewService(discard(), avalanchelog.NewMemoryStore(), clock(reportsNow),
+		avcanlog.NewWithProvider(reportsFixture{list: loadSubmissions(t)}, clock(reportsNow)))
+	reports := avalanche.NewReportsService(discard(), log, zone)
 	return Sources{Forecast: w, Discussion: w, Avalanche: av, TownForecast: town, Observations: reports}, nwsSource
 }
 
-// loadSubmissions decodes the public reports snapshot item by item and skips one that doesn't decode,
-// as the Avalanche Canada client does.
-func loadSubmissions(t *testing.T) []avcan.Submission {
+// loadSubmissions decodes the public reports snapshot as the Avalanche Canada client does.
+func loadSubmissions(t *testing.T) avcan.Submissions {
 	t.Helper()
-	raw := loadJSON[struct {
-		Items []json.RawMessage `json:"items"`
-	}](t, avalancheTestdata+"avcan_submissions_response.json")
-	out := make([]avcan.Submission, 0, len(raw.Items))
-	for _, item := range raw.Items {
-		var s avcan.Submission
-		if err := json.Unmarshal(item, &s); err == nil {
-			out = append(out, s)
-		}
+	body, err := os.ReadFile(avalancheTestdata + "avcan_submissions_response.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := avcan.DecodeSubmissions(body)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return out
 }

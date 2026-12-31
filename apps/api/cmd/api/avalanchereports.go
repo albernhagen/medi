@@ -52,7 +52,7 @@ const avalancheCanadaReportsURL = "https://avalanche.ca/min"
 
 // handleGetAvalancheReports godoc
 // @Summary Get public avalanche reports near a point
-// @Description Returns the reports members of the public posted to Avalanche Canada's Mountain Information Network within 50 km and 7 days of a point, newest first, at most 20, with the total found. They are not Avalanche Canada's forecasts. A point outside Canada gets an empty list. 502 with code source_failed means Avalanche Canada failed.
+// @Description Returns the reports members of the public posted to Avalanche Canada's Mountain Information Network within 50 km and 7 days of a point, newest first, at most 20, with the total found. They are not Avalanche Canada's forecasts. A point outside Canada gets an empty list. They come from Medi's store, so a failure at Avalanche Canada still lists the stored ones. 502 with code source_failed means there are none stored yet or the store failed.
 // @Tags avalanche
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(51.3014)

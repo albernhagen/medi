@@ -1,0 +1,42 @@
+{
+  "items": [
+    {
+      "submissionID": "5a3b0002-0000-4000-8000-000000000001",
+      "title": "Sample: older report near Rogers Pass",
+      "datetime": "2024-01-09T07:00:00.000Z",
+      "submissionDatetime": "2024-01-10T02:20:00.000Z",
+      "tags": ["quick"],
+      "location": { "latitude": 51.29, "longitude": -117.5 },
+      "region": "Glacier",
+      "userID": "sample-user-id-6",
+      "username": "sample_username_6",
+      "observations": {
+        "quick": {
+          "comment": "Boot top powder, no avalanches seen.",
+          "ridingConditions": ["powder"],
+          "avalancheConditions": []
+        }
+      }
+    },
+    {
+      "submissionID": "5a3b0002-0000-4000-8000-000000000002",
+      "title": "Sample: older report with an avalanche",
+      "datetime": "2016-02-14T07:00:00.000Z",
+      "tags": ["avalanche", "quick"],
+      "location": { "latitude": 51.31, "longitude": -117.55 },
+      "region": "Glacier",
+      "userID": "sample-user-id-7",
+      "username": "sample_username_7",
+      "observations": {
+        "quick": { "comment": "Skier triggered slab near the ridge." },
+        "avalanche": {
+          "avalancheSize": "2",
+          "triggerType": "Skier",
+          "startZoneAspect": ["NE"],
+          "startZoneElevationBand": ["Alpine"],
+          "avalancheCharacter": ["Storm slab"]
+        }
+      }
+    }
+  ]
+}

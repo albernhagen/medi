@@ -8,6 +8,9 @@ import (
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/firestoreavalanches"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoreopenmeteo"
@@ -72,8 +75,12 @@ type App struct {
 	// avalancheZonesService serves GET /avalanche/zones: one shared copy of avalanche.org's zone
 	// map, refreshed at most every 30 minutes (MEDI-284).
 	avalancheZonesService avalanche.ZonesService
-	// reportsService serves GET /avalanche/reports from Avalanche Canada's public reports (MEDI-77).
+	// reportsService serves GET /avalanche/reports: Avalanche Canada's public reports (MEDI-77), from the
+	// store avalancheLog keeps (MEDI-690).
 	reportsService avalanche.ReportsService
+	// avalancheLog serves GET /avalanche/activity from the avalanches and reports stored in Firestore, and
+	// collects them again when they are over 30 minutes old (MEDI-690, ADR-0271).
+	avalancheLog AvalancheLog
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
 	// usAlertService serves GET /weather/alerts from the National Weather Service.
@@ -289,7 +296,10 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	registry := placeregistry.NewService(firestoreplaces.New(fsClient), time.Now)
 	areasSvc := newAreasService(fsClient, registry, areaLocator{locations: locationSvc})
 	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
-	reportsSvc := avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc)
+	// On the Firestore emulator the reports are samples, so the local stack never asks the live site.
+	avalancheLog := avalanchelog.NewService(logger, firestoreavalanches.New(fsClient), time.Now,
+		avcanlog.New(logger, cfg.App.UserAgent, cfg.Firestore.EmulatorHost != "", time.Now))
+	reportsSvc := avalanche.NewReportsService(logger, avalancheLog, tzSvc)
 
 	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast
 	// cache, so the page's own forecast is normally reused (ADR-0109).
@@ -335,6 +345,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		timezones:             tzSvc,
 		avalancheZonesService: avalanche.NewZonesService(logger, cfg.App.UserAgent),
 		reportsService:        reportsSvc,
+		avalancheLog:          avalancheLog,
 		townForecastService:   townSvc,
 		usAlertService:        usAlertSvc,
 		limiter:               ratelimit.New(ratelimit.PerInstance(cfg.RateLimit.PerMinute, cfg.RateLimit.MaxInstances), time.Now),

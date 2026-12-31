@@ -12,7 +12,11 @@ For a US or Canadian point, `/forecast` calls `GET /avalanche/forecast` once the
 
 ## Public reports
 
-`GET /avalanche/reports` is a second call on the same Avalanche Canada adapter, behind its own port and reports service: for a Canadian point only, it filters one cached list of the public's reports for all of Canada (fetched at most every 30 minutes, without the posters' names) to those within 50 km and 7 days, and `/forecast` streams them into their own section under the avalanche forecast ([ADR-0065](../adr/0065-avalanche-canada-public-reports.md), [feature](../../features/avalanche-canada-reports.md)).
+`GET /avalanche/reports` is a second call on the same Avalanche Canada adapter, behind its own port and reports service: for a Canadian point only, it takes the public's reports within 50 km and 7 days from the stored avalanche records below (without the posters' names), and `/forecast` streams them into their own section under the avalanche forecast ([ADR-0065](../adr/0065-avalanche-canada-public-reports.md), [feature](../../features/avalanche-canada-reports.md)).
+
+## Stored avalanches and field reports
+
+`internal/avalanchelog` keeps avalanches and field reports in Firestore, in one record whatever the source, and serves `GET /avalanche/activity`, `GET /avalanche/reports` and the AI summary's observations. A read collects a source again when its last collection is over 30 minutes old, one run at a time, and each run also fetches up to two older months back to 2016. Each source is a collector behind a port; Avalanche Canada is the only one so far ([ADR-0271](../adr/0271-stored-avalanche-records.md), [feature](../../features/avalanche-activity.md)).
 
 ## Zones for the map
 

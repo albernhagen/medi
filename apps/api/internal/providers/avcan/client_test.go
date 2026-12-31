@@ -2,6 +2,7 @@ package avcan
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -108,7 +109,7 @@ func TestGetSubmissions_SendsFromDateAndDropsTheUserFields(t *testing.T) {
 
 	c := NewClient(quietLogger(), "medi-test")
 	c.baseURL = srv.URL
-	got, err := c.GetSubmissions("2026-12-19")
+	got, err := c.GetSubmissions("2026-12-19", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,10 +117,10 @@ func TestGetSubmissions_SendsFromDateAndDropsTheUserFields(t *testing.T) {
 		t.Errorf("path=%q query=%q", path, query)
 	}
 	// The fifth item has an object for a latitude: it is skipped, not the whole answer.
-	if len(got) != 4 {
-		t.Fatalf("got %d reports, want 4", len(got))
+	if len(got.Items) != 4 || got.Skipped != 1 {
+		t.Fatalf("got %d reports and %d skipped, want 4 and 1", len(got.Items), got.Skipped)
 	}
-	first := got[0]
+	first := got.Items[0]
 	if first.Title != "Tree skiing near the pass" || first.SawAvalanche != "yes" || len(first.Avalanches) != 1 ||
 		first.Avalanches[0].Size != "1" || first.Location.Latitude != "51.30" {
 		t.Errorf("first = %+v", first)
@@ -145,7 +146,7 @@ func TestGetSubmissions_GivenAnOversizedBodyOrAnError_ThenItFails(t *testing.T) 
 		srv := httptest.NewServer(handler)
 		c := NewClient(quietLogger(), "medi-test")
 		c.baseURL = srv.URL
-		if _, err := c.GetSubmissions("2026-12-19"); err == nil {
+		if _, err := c.GetSubmissions("2026-12-19", ""); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
 		srv.Close()
@@ -162,13 +163,63 @@ func TestGetSubmissions_ReadsAspectAndTriggerAsAListATextOrNull(t *testing.T) {
 	defer srv.Close()
 	c := NewClient(quietLogger(), "medi-test")
 	c.baseURL = srv.URL
-	got, err := c.GetSubmissions("2026-12-19")
-	if err != nil || len(got) != 1 || len(got[0].Avalanches) != 3 {
+	got, err := c.GetSubmissions("2026-12-19", "")
+	if err != nil || len(got.Items) != 1 || len(got.Items[0].Avalanches) != 3 {
 		t.Fatalf("got %+v, error %v; want one report with three avalanches", got, err)
 	}
-	a := got[0].Avalanches
+	a := got.Items[0].Avalanches
 	if len(a[0].Aspect) != 2 || len(a[0].StartedBy) != 1 || len(a[1].Aspect) != 1 || len(a[1].StartedBy) != 0 || len(a[2].Aspect) != 0 {
 		t.Errorf("avalanches = %+v", a)
+	}
+}
+
+func TestGetSubmissions_GivenATodate_ThenBothDaysAreSent(t *testing.T) {
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer srv.Close()
+	c := NewClient(quietLogger(), "medi-test")
+	c.baseURL = srv.URL
+	if got, err := c.GetSubmissions("2024-01-01", "2024-01-31"); err != nil || len(got.Items) != 0 {
+		t.Fatalf("got %+v, error %v", got, err)
+	}
+	if query != "fromdate=2024-01-01&todate=2024-01-31" {
+		t.Errorf("query = %q", query)
+	}
+}
+
+func TestDecodeSubmissions_ReadsTheOlderShape(t *testing.T) {
+	got, err := DecodeSubmissions([]byte(`{"items":[
+		{"submissionID":"a","title":"Pow","datetime":"2024-01-09T07:00:00.000Z","tags":["quick"],"username":"secret_name",
+		 "location":{"latitude":51.3,"longitude":-117.5},"region":"Glacier",
+		 "observations":{"quick":{"comment":"Good skiing.","ridingConditions":{"odd":[1,{}]}}}},
+		{"submissionID":"b","datetime":5,"observations":{"avalanche":{"size":"2.5","aspect":["N"],"triggerType":["Skier"],"elevation":["Alpine"]}}},
+		{"submissionID":"c","observations":["not","an","object"],"caught":{"odd":true}},
+		{"submissionID":"d","observations":{"avalanche":{},"quick":null}},
+		{"submissionID":7}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 4 || got.Skipped != 1 {
+		t.Fatalf("got %d items and %d skipped, want 4 and 1", len(got.Items), got.Skipped)
+	}
+	a, b, c, d := got.Items[0], got.Items[1], got.Items[2], got.Items[3]
+	if a.Comments != "Good skiing." || a.Datetime != "2024-01-09T07:00:00.000Z" || len(a.Avalanches) != 0 || a.SawAvalanche != "" {
+		t.Errorf("a = %+v", a)
+	}
+	if len(b.Avalanches) != 1 || b.SawAvalanche != "yes" {
+		t.Fatalf("b = %+v, want one avalanche", b)
+	}
+	if v := b.Avalanches[0]; v.Size != "2.5" || v.Aspect[0] != "N" || v.StartedBy[0] != "Skier" || v.Elevation != "Alpine" {
+		t.Errorf("avalanche = %+v", v)
+	}
+	if c.Comments != "" || c.Caught != "" || len(c.Avalanches) != 0 || len(d.Avalanches) != 0 {
+		t.Errorf("c = %+v, d = %+v; want blanks", c, d)
+	}
+	if text := fmt.Sprintf("%+v", got); strings.Contains(text, "secret_name") {
+		t.Error("the decoded reports hold the username")
 	}
 }
 
