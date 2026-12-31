@@ -403,6 +403,14 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - Pressing, focusing or hovering it shows its numbers in one line: "0.8″ of water at about 14 to 1 makes 11″ of snow". The line opens under the word on the raised colour with a 1 px rule and the 6 px radius, no shadow, 14 px, over what follows, never wider than its card or column. Escape, moving on or a press elsewhere closes it.
 - The same line is the word's accessible description.
 
+**Areas table (MEDI-637)**
+
+- **Snow:** the models' average in bold, then "likely 4–8″" and "Models split" in quiet text. The 7-day bar is the likely range in the link colour on a rule-coloured track, on one scale for every row.
+- **Danger:** a numbered chip in the danger colour beside the word, a line each for today and tomorrow, which never wraps. A 6 px band in the higher day's colour runs down the row's leading edge, only on a row that also has a number and word. In dark, Extreme's chip and band both have its outline.
+- **Good snow:** a tag filled with the link colour, never a danger colour, with its reason beside it. Never at High or Extreme danger.
+- **Other elevations:** a text button in the link colour, at least 44 px tall, opens a table row for each, indented under the area. A column that doesn't vary by elevation says "same" in quiet text.
+- **Narrow:** in a table of 1040 px and narrower the danger sits under the area's name. At 728 px and narrower the area spans the row, with its numbers in columns under it.
+
 **Data age and Refresh (MEDI-647)**
 
 - One line under the page's heading on Areas and the forecast: "Updated 6:55 AM" in quiet text, in the viewer's time zone, with a quiet button, Refresh, at least 44 px tall, beside it. It wraps at 360 px. While the data loads the button reads "Refreshing…" and is dimmed; the page behind it stays. A reason not to refresh is one sentence under the line.

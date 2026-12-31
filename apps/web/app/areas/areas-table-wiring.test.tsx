@@ -1,0 +1,188 @@
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ApiArea } from "./areas";
+import { AreasTable } from "./areas-table";
+import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
+import type { ApiGlance, ApiSnowRange } from "./glance";
+
+// Presses the table's "more elevations", sort and column buttons (MEDI-637). The repo has no browser
+// test tool, so React mounts the real table on the stand-in for the DOM in fake-dom.ts.
+
+const area = (id: string, name: string): ApiArea => ({
+  id,
+  name,
+  latitude: 39.1,
+  longitude: -107.6,
+  placeName: "",
+  createdAt: "2026-12-26T09:00:00Z",
+});
+
+const snow = (average: number): ApiSnowRange => ({
+  average,
+  likely: { low: average - 1, high: average + 1 },
+  modelsSplit: false,
+});
+
+/** An area at 10,000 ft that follows one or two higher elevations. */
+const glance = (average: number, others: readonly number[]): ApiGlance => ({
+  elevationFeet: 10000,
+  station: null,
+  weather: {
+    status: "ok",
+    snow: null,
+    noSnow: false,
+    modelsDisagree: false,
+    gustMph: null,
+    next24h: snow(average),
+    next3d: snow(average),
+    next7d: snow(average),
+  },
+  avalanche: {
+    status: "rated",
+    level: 2,
+    day: "today",
+    dayName: "",
+    center: "Colorado Avalanche Information Center",
+    warning: false,
+    centerShortName: "CAIC",
+    today: { above: 2, near: 2, below: 1 },
+    tomorrow: { above: 2, near: 2, below: 1 },
+    problems: [],
+    issuedDate: "",
+  },
+  elevations: [10000, ...others].map((feet) => ({
+    label: "",
+    feet,
+    next24h: snow(average),
+    next3d: snow(average),
+    next7d: snow(average),
+  })),
+});
+
+const areas = [area("a1", "Alta"), area("a2", "Skyway")];
+const glances = {
+  a1: { ok: true, glance: glance(4, [11000, 12000]) },
+  a2: { ok: true, glance: glance(9, [11500]) },
+} as const;
+
+/** A tab's or device's storage, which outlives the page. */
+const fakeStorage = (saved: Record<string, string> = {}) => {
+  const items = new Map(Object.entries(saved));
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+  };
+};
+
+let page = {} as FakePage;
+
+const open = async () => {
+  page = await mountOnFakeDom();
+  await act(async () => page.root.render(<AreasTable areas={areas} glances={glances} />));
+};
+const className = (node: FakeNode) => node.attributes.get("class");
+const button = (test: (node: FakeNode) => boolean): FakeNode => {
+  const [found] = page.container.all((n) => n.nodeName === "button" && test(n));
+  if (!found) throw new Error("no such button on the page");
+  return found;
+};
+const bodyRows = () =>
+  page.container
+    .all((n) => n.nodeName === "tbody")[0]!
+    .all((n) => n.nodeName === "tr")
+    .map((row) => ({
+      row,
+      header: row.all((n) => n.nodeName === "th")[0]!,
+      sub: className(row) === "area-elevation",
+    }));
+/** Each row in page order: an area's name, or its sub-row's header. */
+const shown = () =>
+  bodyRows().map(({ header, sub }) =>
+    sub ? header.textContent : header.all((n) => className(n) === "area-name")[0]!.textContent,
+  );
+const more = (name: string): FakeNode =>
+  bodyRows()
+    .find(({ header, sub }) => !sub && header.textContent.startsWith(name))!
+    .row.all((n) => className(n) === "more-elevations")[0]!;
+const expanded = (name: string) => more(name).attributes.get("aria-expanded");
+const sortBy = (label: string) =>
+  page.press(button((n) => className(n) === "sort-button" && n.textContent.startsWith(label)));
+
+const CLOSED = ["Alta", "Skyway"];
+const ALTA_OPEN = ["Alta", "Alta, 11,000 ft", "Alta, 12,000 ft", "Skyway"];
+
+beforeEach(async () => {
+  vi.stubGlobal("sessionStorage", fakeStorage());
+  vi.stubGlobal("localStorage", fakeStorage());
+  await open();
+});
+
+afterEach(async () => {
+  await act(async () => page.root.unmount());
+  vi.unstubAllGlobals();
+});
+
+describe("an area's more elevations button (MEDI-637)", () => {
+  it("GivenAClosedArea_WhenItsButtonIsPressedTwice_ThenItsRowsOpenUnderItAndCloseAgain", async () => {
+    expect(shown()).toEqual(CLOSED);
+    expect(expanded("Alta")).toBe("false");
+    expect(more("Alta").textContent).toContain("2 more elevations");
+    expect(more("Skyway").textContent).toContain("1 more elevation");
+
+    await page.press(more("Alta"));
+    expect(shown()).toEqual(ALTA_OPEN);
+    expect(expanded("Alta")).toBe("true");
+    expect(expanded("Skyway")).toBe("false");
+
+    await page.press(more("Alta"));
+    expect(shown()).toEqual(CLOSED);
+    expect(expanded("Alta")).toBe("false");
+  });
+
+  it("GivenAnOpenArea_WhenTheTableIsSorted_ThenItStaysOpenAndItsRowsMoveWithIt", async () => {
+    await page.press(more("Alta"));
+    await sortBy("7 days");
+    expect(shown()).toEqual(["Skyway", "Alta", "Alta, 11,000 ft", "Alta, 12,000 ft"]);
+    expect(expanded("Alta")).toBe("true");
+    await sortBy("7 days");
+    expect(shown()).toEqual(ALTA_OPEN);
+  });
+
+  it("GivenAnOpenArea_WhenTheColumnGroupChanges_ThenItStaysOpen", async () => {
+    await page.press(more("Alta"));
+    await page.press(
+      button((n) => n.textContent === "Snowpack" && n.attributes.has("aria-pressed")),
+    );
+    const [table] = page.container.all((n) => n.nodeName === "table");
+    expect(table!.attributes.get("data-group")).toBe("snowpack");
+    expect(shown()).toEqual(ALTA_OPEN);
+    expect(expanded("Alta")).toBe("true");
+  });
+
+  it("GivenAnAreaOpenedInThisTab_WhenThePageLoadsAgain_ThenItIsStillOpen", async () => {
+    await page.press(more("Alta"));
+    await act(async () => page.root.unmount());
+    await open();
+    expect(shown()).toEqual(ALTA_OPEN);
+    expect(expanded("Alta")).toBe("true");
+  });
+
+  it("GivenAnAreaIdSavedInTheTab_WhenThePageLoads_ThenThatAreaIsOpen", async () => {
+    await act(async () => page.root.unmount());
+    vi.stubGlobal("sessionStorage", fakeStorage({ "medi.areasOpen": '["a2"]' }));
+    await open();
+    expect(shown()).toEqual(["Alta", "Skyway", "Skyway, 11,500 ft"]);
+  });
+
+  it("GivenStorageIsBlocked_WhenTheButtonIsPressed_ThenTheRowsStillOpenAndSurviveASort", async () => {
+    await act(async () => page.root.unmount());
+    const blocked = () => {
+      throw new Error("blocked");
+    };
+    vi.stubGlobal("sessionStorage", { getItem: blocked, setItem: blocked });
+    await open();
+    await page.press(more("Alta"));
+    await sortBy("7 days");
+    expect(shown()).toEqual(["Skyway", "Alta", "Alta, 11,000 ft", "Alta, 12,000 ft"]);
+  });
+});

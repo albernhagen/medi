@@ -51,6 +51,9 @@
   --danger-3: #ff9933;
   --danger-4: #e32321;
   --danger-5: #000000;
+  /* Text on levels 1 to 3, and on 4 and 5 (design.md, Avalanche danger). */
+  --on-danger: #0a0a0a;
+  --on-danger-dark: #ffffff;
   --danger-5-outline: transparent;
 
   --font-body: var(--font-sofia, system-ui), system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -3569,9 +3572,10 @@ body:has(.sign-in-door) {
 /* The comparison table (MEDI-318): one row per area on the ground, a 1 px rule between rows, as
    the snow by model table. Every cell holds three lines, and so does a loading row's placeholder,
    so rows keep their height when they stream in. A danger colour shows only beside a rating's
-   number and word (design.md, Avalanche danger). Where eight columns don't fit, the Area column
-   stays and the Snow, Safety, Freezing level and Snowpack buttons choose the other columns, so
-   neither a 360 px screen nor the table beside the map scrolls. */
+   number and word (design.md, Avalanche danger). Where seven columns don't fit, the Area column
+   stays, with the danger in it, and the Snow and Snowpack buttons choose the other columns. On a
+   phone each row stacks: the area across the row, then its numbers under their headings. So neither
+   a 360 px screen nor the table beside the map scrolls (MEDI-637). */
 /* The Areas page is a table and a map, so it gets a wider column than a reading page. Its
    sentences keep a reading width. */
 main.areas {
@@ -3592,7 +3596,7 @@ main.areas {
 }
 
 @media (min-width: 1001px) {
-  /* Room for the map as well as the eight columns. */
+  /* Room for the map as well as the seven columns. */
   main.areas {
     max-width: calc(76rem + 420px + 2 * var(--space-8));
     padding-inline: var(--space-8);
@@ -3686,8 +3690,9 @@ main.areas {
   font-weight: 400;
 }
 
+/* Room for the danger band on the row's leading edge. */
 .areas-table th:first-child {
-  padding-left: 0;
+  padding-left: var(--space-3);
 }
 
 .areas-table thead th {
@@ -3722,6 +3727,11 @@ main.areas {
   overflow-wrap: break-word;
 }
 
+/* The other cells keep an area's row three lines tall. */
+.areas-table :is(.col-area, .area-elevation) .cell-lines {
+  grid-template-rows: none;
+}
+
 .areas-table .area-name {
   color: var(--link);
   font-weight: 700;
@@ -3732,14 +3742,14 @@ main.areas {
   font-weight: 800;
 }
 
-/* One day's danger on one line: "Today", the three-band mark, then the number and word. The day
-   labels share a width, so today's and tomorrow's ratings line up. The mark and its rating never
-   part. A freezing level may drop under its day in a narrow cell; a danger rating never does. */
+/* One day's danger on one line, which never wraps (MEDI-614): "Tomorrow", then the numbered chip and
+   the word. The day labels share a width, so today's and tomorrow's ratings line up. The center's
+   answer in words still wraps. */
 .danger-line {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   column-gap: var(--space-2);
+  white-space: nowrap;
 }
 
 .danger-when {
@@ -3747,37 +3757,80 @@ main.areas {
   min-width: 5.25em;
 }
 
-.danger-rating {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-
-.danger-rating .danger-mark {
-  vertical-align: 0;
-}
-
 .danger-line-words {
   display: block;
+  white-space: normal;
 }
 
-/* The danger column is as wide as its longest day and rating, such as "Tomorrow 3 Considerable"
-   (MEDI-614). The center's answer in words still wraps. */
-.areas-table td.col-safety .danger-line:not(.danger-line-words) {
-  flex-wrap: nowrap;
-  white-space: nowrap;
+/* A level's number on its danger colour, with the word beside it. */
+.danger-chip {
+  display: inline-block;
+  min-width: 1.5em;
+  border-radius: 4px;
+  color: var(--on-danger);
+  line-height: 1.4;
+  text-align: center;
 }
 
-/* Numbers stay whole: "10.0–17.9″" and "8,200–10,400 ft" never break, and neither does a column's
-   heading. A station's name under a number may wrap. */
+.danger-chip:is(.danger-swatch-4, .danger-swatch-5) {
+  color: var(--on-danger-dark);
+}
+
+/* The higher of today's and tomorrow's danger down the row's leading edge. */
+.danger-band {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 6px;
+  border-radius: 2px;
+}
+
+/* The danger inside the Area column, for a table with no danger column. */
+.area-danger {
+  display: none;
+}
+
+/* The link colour, never a danger colour: good snow isn't a rating. */
+.good-snow {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  background: var(--link);
+  color: var(--on-link);
+  font-weight: 700;
+}
+
+.more-elevations {
+  padding: 0;
+  background: transparent;
+  color: var(--link);
+  font-weight: 600;
+}
+
+.more-mark {
+  display: inline-block;
+  width: 1.1em;
+}
+
+.areas-table .area-elevation th {
+  padding-left: calc(var(--space-3) + var(--space-6));
+}
+
+.snow-average {
+  font-weight: 700;
+}
+
+/* Numbers stay whole: "10–18″" never breaks, and neither does a column's heading. A station's name
+   under a number may wrap. */
+.snow-likely,
 .areas-table .sort-button,
 .areas-table td.col-snow,
-.areas-table td.col-snowpack,
-.areas-table .freezing-feet {
+.areas-table td.col-snowpack {
   white-space: nowrap;
 }
 
-.areas-table td.col-snow .muted,
+.areas-table td.col-snow .station-name,
 .areas-table td.col-snowpack .muted {
   white-space: normal;
 }
@@ -3786,18 +3839,6 @@ main.areas {
 .areas-credit {
   margin-top: var(--space-3);
   font-size: var(--text-sm);
-}
-
-/* In a wide table a freezing level stays beside its day, as a danger rating does. Narrower, the
-   level goes under its day, which keeps the eight columns narrower. */
-@container (min-width: 1168px) {
-  .areas-table td.col-freezing {
-    white-space: nowrap;
-  }
-
-  .areas-table td.col-freezing .danger-line {
-    flex-wrap: nowrap;
-  }
 }
 
 .areas-table .col-area {
@@ -3809,7 +3850,7 @@ main.areas {
 }
 
 /* A press on a row marks its pin on the map. The marked row has the stake day's 2 px link border. */
-.areas-table tbody tr {
+.areas-table tbody tr:not(.area-elevation) {
   cursor: pointer;
 }
 
@@ -3826,7 +3867,7 @@ main.areas {
 .show-on-map {
   position: absolute;
   bottom: var(--space-1);
-  left: 0;
+  left: var(--space-3);
   padding: 0 var(--space-3);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
@@ -3844,37 +3885,13 @@ main.areas {
   white-space: nowrap;
 }
 
-/* A day's three bands, top band first, each in its danger colour; a band with no rating is an
-   outline in the rule colour. */
-.danger-mark {
-  display: inline-grid;
-  grid-template-rows: repeat(3, 0.3em);
-  gap: 1px;
-  width: 0.9em;
-  margin-right: var(--space-1);
-  vertical-align: -0.1em;
-}
-
-.danger-mark > span {
-  border-radius: 1px;
-  outline: 1px solid var(--rule);
-  outline-offset: -1px;
-}
-
-.danger-mark > span[class^="danger-swatch-"] {
-  outline: none;
-}
-
-.danger-mark > .danger-swatch-5 {
-  outline: 1px solid var(--danger-5-outline);
-}
-
 .snow-bar {
   position: relative;
   display: block;
   align-self: center;
   height: 4px;
   min-width: 48px;
+  margin-block: var(--space-2);
   border-radius: 2px;
   background: var(--rule);
 }
@@ -3898,7 +3915,7 @@ main.areas {
   width: 55%;
 }
 
-/* All eight columns show: tighter sides, so the danger column's one-line ratings don't make the
+/* All seven columns show: tighter sides, so the danger column's one-line ratings don't make the
    table scroll (MEDI-614). */
 @container (min-width: 1041px) {
   .areas-table th,
@@ -3912,15 +3929,81 @@ main.areas {
     display: flex;
   }
 
+  .areas-table .area-danger {
+    display: grid;
+  }
+
+  .areas-table .col-safety,
   .areas-table:not([data-group="snowpack"]) .col-snowpack,
-  .areas-table:not([data-group="snow"]) .col-snow,
-  .areas-table:not([data-group="safety"]) .col-safety,
-  .areas-table:not([data-group="freezing"]) .col-freezing {
+  .areas-table:not([data-group="snow"]) .col-snow {
     display: none;
   }
 }
 
-/* The buttons need JavaScript: without it every column shows, in the table's own scrolling box. */
+@container (max-width: 728px) {
+  .areas-table th,
+  .areas-table td {
+    padding-inline: var(--space-1);
+    font-size: var(--text-sm);
+  }
+
+  /* A quarter of a 360 px screen is too narrow for "likely 10–18″" or a sorted "Next 24 h" on one line. */
+  .areas-table .sort-button,
+  .areas-table td:is(.col-snow, .col-snowpack) {
+    white-space: normal;
+  }
+
+  /* Each row stacks: the area across it, then its numbers in columns every row shares. */
+  .areas-table,
+  .areas-table :is(thead, tbody) {
+    display: block;
+  }
+
+  .areas-table tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding-left: var(--space-2);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .areas-table[data-group="snowpack"] tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .areas-table tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .areas-table :is(th, td) {
+    border-bottom: none;
+  }
+
+  .areas-table :is(.col-area, td[colspan]) {
+    grid-column: 1 / -1;
+  }
+
+  .areas-table th.col-area {
+    position: static;
+    min-width: 0;
+    padding-left: var(--space-1);
+  }
+
+  .areas-table tbody th.col-area {
+    padding-bottom: 0;
+  }
+
+  .areas-table .area-elevation th {
+    padding-left: var(--space-6);
+  }
+
+  .show-on-map {
+    left: var(--space-3);
+  }
+}
+
+/* The buttons need JavaScript: without it every column shows. A row that stacks gives its five
+   number columns two lines; a wider table scrolls in its own box. */
 @media (scripting: none) {
   .show-on-map,
   .data-age button {
@@ -3931,33 +4014,12 @@ main.areas {
     display: none !important;
   }
 
-  .areas-table :is(.col-snowpack, .col-snow, .col-safety, .col-freezing) {
+  .areas-table :is(.col-snowpack, .col-snow) {
     display: table-cell !important;
   }
-}
 
-@container (max-width: 728px) {
-  /* Four buttons fit a 360 px screen side by side. */
-  .areas-groups button {
-    padding: 0 var(--space-3);
-  }
-
-  /* Tighter cells on a phone, so five columns fit 360 px without cutting words. */
-  .areas-table th,
-  .areas-table td {
-    padding-inline: var(--space-1);
-    font-size: var(--text-sm);
-  }
-
-  .areas-table .col-area {
-    min-width: 0;
-  }
-
-  /* Four snow columns beside the names need to break a range after its dash at 360 px. */
-  .areas-table .sort-button,
-  .areas-table td.col-snow,
-  .areas-table td.col-snowpack {
-    white-space: normal;
+  .areas-table[data-group] tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -4314,24 +4376,6 @@ main.areas {
 .elevation-note {
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-/* The Areas table's list of each elevation's snow, under the area's name (MEDI-350). */
-.area-elevations {
-  margin-top: var(--space-1);
-  font-weight: 400;
-}
-
-.area-elevations summary {
-  cursor: pointer;
-}
-
-.area-elevations ul {
-  display: grid;
-  gap: var(--space-1);
-  margin: var(--space-1) 0 0;
-  padding: 0;
-  list-style: none;
 }
 
 /* A saved area's AI summary under the summary sentence (MEDI-186): plain text above a 1 px rule,
