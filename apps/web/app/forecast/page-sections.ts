@@ -40,6 +40,8 @@ export interface PageSection {
 export const PAGE_SECTIONS = [
   { id: "snow", view: "overview" },
   { id: "days", view: "overview" },
+  // Only for a saved area with two or three elevations (MEDI-653).
+  { id: "by-elevation", view: "charts" },
   { id: "hourly", view: "charts" },
   { id: "by-model", view: "charts" },
   // Overview has only each warning's name and how long it runs, with a link here (MEDI-707).

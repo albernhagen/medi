@@ -706,7 +706,8 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
   it("GivenALink_WhenTheForecastOpens_ThenTheSaveSheetIsToldWhetherItsNameWasPicked", async () => {
     const pickedFor = async (params: Record<string, string>) => {
       const page = await ForecastPage({ searchParams: Promise.resolve(params) });
-      return page.props.saveArea.props.picked as boolean;
+      // The page is inside the elevation choices (MEDI-653).
+      return page.props.children.props.saveArea.props.picked as boolean;
     };
     expect(await pickedFor(picked)).toBe(true);
     expect(await pickedFor(point)).toBe(false);

@@ -128,6 +128,7 @@ import type {
 import type {
   ElevationRequest,
   ElevationsSource,
+  SetDefaultResult,
   SetElevationsFailure,
   SetElevationsResult,
 } from "../app/areas/elevations";
@@ -1053,6 +1054,34 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         };
         const refusal = refusals[answer.status]?.find((code) => code === answer.code);
         if (refusal) return { ok: false, failure: refusal };
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false, failure: "unavailable" };
+      }
+      const area = toApiArea(answer.body);
+      if (!area) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false, failure: "unavailable" };
+      }
+      return { ok: true, area };
+    },
+
+    async setDefaultElevation(id: string, feet: number): Promise<SetDefaultResult> {
+      const name = "area default elevation";
+      if (!AREA_ID.test(id)) return { ok: false, failure: "not_found" };
+      const answer = await send(apiUrl(`/areas/${id}`), name, areasTimeoutMs, {
+        method: "PATCH",
+        body: JSON.stringify({ defaultElevationFeet: feet }),
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unavailable" };
+      // 400 not_an_area_elevation, 404 not_found. 409 no_own_elevation (an area with no elevations,
+      // which the page offers no default for), 503 and anything else: "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_found") {
+          return { ok: false, failure: "not_found" };
+        }
+        if (answer.status === 400 && answer.code === "not_an_area_elevation") {
+          return { ok: false, failure: "not_an_area_elevation" };
+        }
         log(`${name} returned HTTP ${answer.status}`);
         return { ok: false, failure: "unavailable" };
       }

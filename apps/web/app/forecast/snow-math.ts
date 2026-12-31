@@ -51,6 +51,8 @@ export interface SnowType {
   word: string;
   /** "0.8″ of water at about 14 to 1 makes 11″ of snow". */
   line: string;
+  /** The line's inches of snow per inch of water, 14; missing when the water is too little to say. */
+  ratio?: number;
 }
 
 /** Water in the snow type's line: tenths, or hundredths under half an inch, where a tenth is a lot. */
@@ -90,9 +92,12 @@ export function snowType(models: SnowAndWater[]): SnowType | null {
   }
   // To hundredths, so 3.3″ from 0.3″ is 11, not 10.999.
   const ratio = Math.round((snow / water) * 100) / 100;
-  const line = `${lineWater(water)} of water at about ${Math.round(ratio)} to 1 makes ${lineSnow(snow)} of snow`;
-  if (rainy) return { word: "Rain and snow", line: `${lineWater(rain)} of rain, and ${line}` };
-  return { word: SNOW_TYPES.find((t) => ratio < t.under)!.word, line };
+  const whole = Math.round(ratio);
+  const line = `${lineWater(water)} of water at about ${whole} to 1 makes ${lineSnow(snow)} of snow`;
+  if (rainy) {
+    return { word: "Rain and snow", line: `${lineWater(rain)} of rain, and ${line}`, ratio: whole };
+  }
+  return { word: SNOW_TYPES.find((t) => ratio < t.under)!.word, line, ratio: whole };
 }
 
 /** Water rounded to hundredths, as the page shows it. */

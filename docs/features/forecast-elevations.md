@@ -1,25 +1,44 @@
 # Forecast elevations
 
-A saved area that follows more than one elevation gets a switch under its name on the forecast page, and rows of its own in the Areas table (MEDI-350, MEDI-637). Andy, 2026-12-29: "i'm curious at the pass but i'm also curious 1500ft up to where I'd skin to go ski." The API side is [area-elevations.md](area-elevations.md) (MEDI-348, [ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)). Security notes: [forecast-elevations.md](../security/forecast-elevations.md).
+A saved area that follows two or three elevations shows them side by side on its forecast page, with one switch that moves every chart, and has rows of its own in the Areas table (MEDI-350, MEDI-637, MEDI-653). Andy, 2026-12-29: "i'm curious at the pass but i'm also curious 1500ft up to where I'd skin to go ski." Andy, 2026-12-30: "I'd really want to see some of the data almost side by side." The API side is [area-elevations.md](area-elevations.md) (MEDI-348, [ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)). Security notes: [forecast-elevations.md](../security/forecast-elevations.md).
 
-One in, one out: adds a switch and an editor to the forecast header, and an `elevations` field to the glance answer. Nothing went: the elevations were already held by the API with no way to see or change them in the web. MEDI-637's rows in the Areas table replace the "Snow at 2 elevations" list and the range across elevations.
+One in, one out: "By elevation" and its switch (MEDI-653) replace the header's switch of links from MEDI-350. MEDI-637's rows in the Areas table replace the "Snow at 2 elevations" list and the range across elevations.
 
 ## Product
 
+### By elevation
+
+- The first section of the area page's [Charts view](area-views.md), only for a saved area with two or three elevations. Overview's link to Charts opens at it.
+- On a wide screen each elevation is a row, highest first. At 700 px and narrower each is a column and the measures are the rows. Nothing scrolls sideways at 360 px.
+- An elevation shows its feet in bold ("11,018 ft"), then its name in quiet text. The API's own label "Place", and a label that only repeats the feet, aren't shown.
+- The measures, each from the forecast at that elevation:
+
+| Measure                                   | What it is                                                                                                                                                                                                                                                                       |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Snow, next 24 h (largest), 3 days, 7 days | The models' average from the current hour, by the Areas table's rule: a model with a gap in the window is left out                                                                                                                                                               |
+| Snow type, 7 days                         | The [snow type word](forecast-water-and-snow-math.md) and its ratio, "Light, 17 to 1", or "Too little snow"                                                                                                                                                                      |
+| Low / high today                          | The same as today's card in the 14 days                                                                                                                                                                                                                                          |
+| Wind today                                | The average wind from 6 AM to 6 PM, the peak gust and its hour. One cell across every elevation, "same at all elevations": the models give one wind for the place                                                                                                                |
+| Freezing level                            | The next 7 days in words, from the models' middle freezing level against the elevation: "Above freezing Thu afternoon" for the first time it is above, else "Near freezing Fri morning" when it comes within 1,000 ft, else "Below freezing all week". Today is "this afternoon" |
+
+- **Default:** the default elevation says "★ Default". The others have "Make default". Once saved, the mark moves and a status line says so; the charts stay on the elevation shown. When it isn't saved, the old default stays marked and the line says the change wasn't confirmed. A line under the table says what the default is for: the Areas table and the daily email.
+- **When a forecast doesn't load:** its cells are dashes, with one sentence naming the elevation. The others still show. When it is the one the page shows, the page has no charts: the table stands under the message, so another elevation can be chosen.
+
 ### The switch
 
-- Under a saved area's name, one segment per elevation: its label over its feet ("Pass" over "11,018 ft", "Ski line" over "12,500 ft"). The place's own elevation is first and shown by default.
-- Each segment is a link. The choice is in the address, `&elevation=12500`, so it can be shared and bookmarked. The place's own has no `elevation` in the address.
-- An area with one elevation shows no switch. A point that isn't a saved area shows nothing.
-- The page uses the address's elevation only when the shown area follows it. Any other value (a number the area doesn't follow, text, a number out of range) shows the place's own, and the API is never asked for it.
-- At 360 px the segments share the row's width and wrap their text, so the switch never scrolls sideways.
+- One button per elevation, highest first, "Charts at 12,518 ft, 11,018 ft". In Charts it is in the strip that stays pinned over the charts. In every other view it is in the header, as "Forecast at".
+- Pressing a button there, or an elevation's button or cells in the table, moves every chart, "Right now" and the day cards. The snow stake, the days shown and the other choices on the charts stay.
+- The choice is in the address, `&elevation=12500`, so a link opens the same view. It replaces the address, so Back leaves the page.
+- An address with no `elevation` opens the area's default. So does one that names an elevation the area doesn't follow, text, or a number out of range: the API is never asked for it.
+- An area with one elevation, and a point that isn't a saved area, show no switch and no table.
 
 ### What the choice changes
 
-- Reloads, for that elevation: the "Right now" line, the storm headline, the 14-day strip, the hour by hour charts and their chances, and the snow by model table. The API works them out from the forecast at the place's own elevation; Medi makes no Open-Meteo call for the other elevation. A higher elevation never shows less snow than a lower one (MEDI-815).
-- Leaves as they are: the avalanche danger, the forecasters' words, the stations and their distance and height against the place's own elevation, and the AI summary.
+- Moves to that elevation: the "Right now" line, the storm headline, the 14-day strip, the hour by hour charts and their chances, and the snow by model table. The API works them out from the forecast at the place's own elevation; Medi makes no Open-Meteo call for the other elevation. A higher elevation never shows less snow than a lower one (MEDI-815).
+- Stays as it is: the avalanche danger, the forecasters' words, the stations and their distance and height against the place's own elevation, and the AI summary.
+- The snow total chart also has a thin grey line for each other elevation's average, with its feet on the line, and this elevation's average in bold dots. Both follow the models that are on. The column beside the chart gives each average in words.
 - The danger drawing marks the band the chosen elevation sits in only when the center gives band elevations. No center Medi reads gives them today, so it marks nothing.
-- While a derived elevation is shown, a quiet line under the switch gives the API's note: "Worked out from the forecast at 11,018 ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation, because the models can't tell them apart." When the API sends no note, Medi writes the same sentence without the last clause.
+- While an elevation other than the place's own is shown, a quiet line under the header's switch gives the API's note: "Worked out from the forecast at 11,018 ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation, because the models can't tell them apart." When the API sends no note, Medi writes the same sentence without the last clause. In Charts the note is in the table's "How to read this".
 
 ### Edit elevations
 
@@ -42,8 +61,14 @@ One in, one out: adds a switch and an editor to the forecast header, and an `ele
 ## Architecture
 
 - **API** (`apps/api`): `weather.TodayService.GetToday` takes the other elevations and returns `Today.AtElevations`, their snow, good-snow numbers and thaw note worked out with the forecast route's `derivedSnowColumns` from the same answer. `GET /areas/{id}/glance` passes the area's other elevations and answers `elevations`: `{label, feet, default, next24h, next3d, next7d}` per elevation, the place's own first, empty when the weather has no numbers. The digest asks for an area's default elevation when it isn't the place's own.
-- **Web, area rules** (`apps/web/app/areas/elevations.ts`): the `ElevationsSource` port (`PUT /areas/{id}/elevations`), the address parameter, which elevation the page shows (`chosenElevation`), the switch's segments, the editor's checks and messages.
-- **Web, forecast page**: `app/forecast/load.ts` (`chosenElevationFor`, and `loadForecast` and `loadProbabilities` with the elevation, shared by the page and its title), `app/forecast/elevation-switch.tsx` (the switch and the note), `app/areas/elevations-editor.tsx` (the editor), `app/areas/actions.ts` (`setElevationsAction`).
+- **Web, area rules** (`apps/web/app/areas/elevations.ts`): the `ElevationsSource` port (`PUT /areas/{id}/elevations`, and `PATCH /areas/{id}` with `defaultElevationFeet`), the address parameter, which elevation the page shows (`chosenElevation`), what the table and switch offer (`elevationOptions`), saving a default (`saveDefault`), the editor's checks and messages.
+- **Web, forecast page** (`apps/web/app/forecast`):
+  - `page.tsx` reads the saved areas before the forecast, because only they say what the default is.
+  - `load.ts`: `loadElevationForecasts` asks for the other elevations once the shown one is in, only in Charts or when the shown one failed. They stream in.
+  - `by-elevation.ts` works out the table's numbers and words. `by-elevation-slot.tsx` streams them into `by-elevation-view.tsx`: one table, which `by-elevation.css` lays out as rows or columns.
+  - `elevation-choice.tsx` holds the elevation shown and "Make default", for the table and `elevation-switch.tsx`.
+  - `elevation-lines.ts` has the other elevations' lines on the snow total chart. `streamed-panel.ts` keeps the chance bands and lines of one elevation off another's charts.
+- **Web, editor**: `app/areas/elevations-editor.tsx`, and `app/areas/actions.ts` (`setElevationsAction`, `setDefaultElevationAction`).
 - **Web, Areas table**: `app/areas/compare.ts` (`areaFacts`, `subRows`, `weekScale`, the open areas), `app/areas/areas-table.tsx` (`ElevationRow`).
-- **Adapter**: `lib/medi-api-client.ts` sends `elevationFeet`, reads `derived`, `derivedFromElevation` and `notes` on the forecast, `elevations` on areas and the glance, and calls `PUT /areas/{id}/elevations`.
-- **Tests**: `internal/weather/today_test.go`, `cmd/api/areaglance_test.go`, `app/areas/elevations.test.ts`, `app/areas/compare.test.ts`, `app/areas/areas-table.test.tsx`, `app/areas-table/page.test.tsx`, `app/forecast/elevation-switch.test.tsx`, `app/forecast/page.test.tsx`, `lib/areas-client.test.ts`, `lib/glance-client.test.ts`, `lib/weather-forecast-client.test.ts`.
+- **Adapter**: `lib/medi-api-client.ts` sends `elevationFeet`, reads `derived`, `derivedFromElevation` and `notes` on the forecast, `elevations` on areas and the glance, and calls `PUT /areas/{id}/elevations` and `PATCH /areas/{id}`.
+- **Tests**: `internal/weather/today_test.go`, `cmd/api/areaglance_test.go`, `app/areas/elevations.test.ts`, `app/areas/compare.test.ts`, `app/areas/areas-table.test.tsx`, `app/areas-table/page.test.tsx`, `app/forecast/by-elevation.test.ts`, `app/forecast/elevation-lines.test.tsx`, `app/forecast/elevation-switch.test.tsx`, `app/forecast/page.test.tsx`, `lib/areas-client.test.ts`, `lib/glance-client.test.ts`, `lib/weather-forecast-client.test.ts`, and `e2e/by-elevation.spec.ts` in a real browser.

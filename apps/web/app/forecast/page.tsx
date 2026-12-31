@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
 import { parseCoordinates } from "../../lib/coordinates";
+import { setDefaultElevationAction } from "../areas/actions";
 import { savedAt, shownArea } from "../areas/areas";
+import {
+  chosenElevation,
+  elevationNote,
+  elevationOptions,
+  namedElevation,
+} from "../areas/elevations";
 import { ManageArea, SaveArea } from "../areas/save-area";
 import { DataAge } from "../reload/data-age";
 import { AccuracySlot } from "./accuracy-section";
@@ -10,8 +17,11 @@ import { DAY_PARAM, queryText, VIEW_PARAM } from "./area-view";
 import { AvalancheDetailsSlot, AvalancheSlot, DangerChipSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
+import { ByElevationSlot } from "./by-elevation-slot";
 import { CaicDiscussionSlot } from "./caic";
 import { DiscussionSlot } from "./discussion";
+import { ElevationProvider } from "./elevation-choice";
+import { elevationLine } from "./elevation-lines";
 import { ElevationSwitch } from "./elevation-switch";
 import { accuracyEnabled, asksAccuracy } from "./forecast-accuracy";
 import { ForecastScreen } from "./forecast-screen";
@@ -19,6 +29,7 @@ import { ForecastStart } from "./forecast-start";
 import {
   areaIdInput,
   chosenElevationFor,
+  elevationParam,
   linkNameInput,
   loadAccuracy,
   loadAreaSummary,
@@ -26,6 +37,7 @@ import {
   loadAvalanche,
   loadCaicDiscussion,
   loadDiscussion,
+  loadElevationForecasts,
   loadForecast,
   loadNearbyPlaces,
   loadNearbyStations,
@@ -129,17 +141,19 @@ export async function generateMetadata({
 //   snow by model table, also only for a US point (MEDI-346).
 // - The heading: a saved area's own name, when the point is one of the user's areas (MEDI-280); else
 //   the name in the link, which search adds (MEDI-488); else the place. The link's area id only
-//   picks between two areas at one point. The saved areas are read alongside the forecast, so the
-//   name costs no extra wait in most cases.
+//   picks between two areas at one point.
 // - A saved area's AI summary, its paragraph on Overview and its suggestions in the Avalanche view,
 //   asked for only once the saved areas say the point is one and the forecast is ready (MEDI-186).
 //   Any other point makes no summary call.
 // - What Chris Tomer's newest video says for a saved area, with its own line in Sources (MEDI-408).
 //   Every view asks, because without a summary there is no Tomer tab.
-// - The elevation (MEDI-350): with `&elevation=` in the address, the saved areas are read first, and
-//   only one of the shown area's other elevations is asked for. The API works the forecast and its
-//   probabilities out at that elevation, with no Open-Meteo call for it. The avalanche forecast, the
-//   forecasters' words and the stations are the place's, whatever the elevation.
+// - The elevation (MEDI-350, MEDI-653): the saved areas are read first, and the forecast is asked for
+//   at the shown area's elevation that the address names, else at its default. The API works the
+//   forecast and its probabilities out at that elevation, with no Open-Meteo call for it. The
+//   avalanche forecast, the forecasters' words and the stations are the place's, whatever the elevation.
+// - In Charts, the forecast at each of the area's other elevations, for "By elevation" and their lines
+//   on the snow total chart (MEDI-653). They are asked for once the shown one is in, so the API has
+//   the stored forecast to work them out from, and stream in. Also when the shown one didn't load.
 // - In the quiet line under the heading, when Medi got the weather forecast, and with each other source
 //   when it was issued, read or made (MEDI-756).
 // - The browser keeps the forecast shown as the last one opened, and /forecast with no point goes
@@ -155,7 +169,15 @@ export default async function ForecastPage({
   await requireSession(input);
   const parsed = parseCoordinates(input);
   const saved = parsed.ok ? loadSavedAreas() : null;
-  const elevation = parsed.ok ? await chosenElevationFor(params) : null;
+  // First: only they say which elevation is the area's default. When they can't be read, the page
+  // shows the place's own and offers neither Save nor Manage.
+  const areas = await saved;
+  const area =
+    areas?.ok && parsed.ok
+      ? shownArea(areas.areas, areaIdInput(params), parsed.coordinates)
+      : undefined;
+  const wanted = elevationParam(params);
+  const elevation = chosenElevation(area, wanted);
   const state = await loadForecast(input.latitude, input.longitude, elevation);
   const query = queryText(params);
   const asked = new URLSearchParams(query);
@@ -166,8 +188,6 @@ export default async function ForecastPage({
   const unsure = countryUnknown(state);
   const nws = unsure ? loadDiscussion(input.latitude, input.longitude) : Promise.resolve(null);
   const town = canadian || unsure ? loadTownForecast(input, state, nws) : null;
-  // When the areas can't be read, the page offers neither Save nor Manage.
-  const areas = await saved;
   const video =
     saved && parsed.ok && areas?.ok && savedAt(areas.areas, parsed.coordinates)
       ? videoSummaryFor(saved, parsed.coordinates, (areaId) => loadAreaVideoSummary(input, areaId))
@@ -215,10 +235,17 @@ export default async function ForecastPage({
     ? (state.forecast.derived?.fromFeet ?? state.forecast.point.elevation)
     : 0;
   const now = new Date();
-  const area =
-    areas?.ok && parsed.ok
-      ? (shownArea(areas.areas, areaIdInput(params), parsed.coordinates) ?? null)
+  const options = elevationOptions(area);
+  const ownFeet = options.find((option) => option.own)?.feet ?? 0;
+  const shownFeet = elevation ?? ownFeet;
+  // A forecast that didn't load may be this elevation's alone, and such a page has no Charts: the
+  // table then stands under the message, with the elevations that did load.
+  const failed = state.status === "failed" && state.failure === "unavailable";
+  const elevations =
+    options.length > 0 && (shows("by-elevation") || failed)
+      ? loadElevationForecasts(input, options, { feet: shownFeet, state })
       : null;
+  const notes = ready ? state.forecast.derived?.notes : undefined;
   const linkName = linkNameInput(params);
   const givenName = area?.name ?? linkName;
   const ai = (part: "paragraph" | "suggestions") =>
@@ -250,7 +277,11 @@ export default async function ForecastPage({
       remember={
         // Without the areas, a saved area would be kept as a bare point and outlive its delete.
         ready && parsed.ok && areas?.ok ? (
-          <RememberForecast {...parsed.coordinates} area={area?.id ?? null} elevation={elevation} />
+          <RememberForecast
+            {...parsed.coordinates}
+            area={area?.id ?? null}
+            elevation={namedElevation(area, wanted)}
+          />
         ) : null
       }
       dataAge={
@@ -269,10 +300,23 @@ export default async function ForecastPage({
         ) : null
       }
       elevationSwitch={
-        area && ready ? (
-          <ElevationSwitch area={area} chosen={elevation} derived={state.forecast.derived} />
+        options.length > 0 ? (
+          <ElevationSwitch label={shown === "charts" ? "Charts at" : "Forecast at"} />
         ) : null
       }
+      elevationNote={elevation === null ? null : elevationNote(ownFeet, notes)}
+      byElevation={
+        elevations ? (
+          <ByElevationSlot forecasts={elevations} now={now} note={elevationNote(ownFeet, notes)} />
+        ) : null
+      }
+      otherElevations={elevations?.then(
+        (list) =>
+          list.flatMap(({ option: { feet }, forecast }) =>
+            forecast && feet !== shownFeet ? elevationLine(feet, forecast) : [],
+          ),
+        () => [],
+      )}
       aiSummary={shows("snow") ? ai("paragraph") : null}
       probabilities={probabilities}
       rightNowStation={station}
@@ -396,7 +440,20 @@ export default async function ForecastPage({
     />
   );
   // No point in the address (a bad one says so instead): the browser picks where to go.
-  if (state.status !== "form" || Object.keys(state.errors).length > 0) return screen;
+  if (state.status !== "form" || Object.keys(state.errors).length > 0) {
+    // Around every point's page, so adding a second elevation doesn't start the page afresh and lose
+    // what Edit elevations says.
+    return (
+      <ElevationProvider
+        areaId={area?.id ?? null}
+        options={options}
+        shown={shownFeet}
+        saveDefault={setDefaultElevationAction}
+      >
+        {screen}
+      </ElevationProvider>
+    );
+  }
   // Not awaited: a page that waits streams in behind loading.tsx, which needs JavaScript to show.
   const startAreas = loadSavedAreas().then((list) =>
     list.ok

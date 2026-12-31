@@ -12,7 +12,7 @@ export interface LastForecast {
   longitude: number;
   /** The saved area's id, or null for a place that isn't saved. */
   area: string | null;
-  /** The chosen elevation in feet, or null for the place's own. */
+  /** The elevation the address named, in feet, or null for the area's default. */
   elevation: number | null;
 }
 

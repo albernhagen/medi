@@ -31,7 +31,9 @@ import {
 import type { PlaceLookupResult } from "./areas-map";
 import {
   ELEVATION_MESSAGES,
+  saveDefault,
   saveElevations,
+  type DefaultOutcome,
   type ElevationRow,
   type ElevationsOutcome,
 } from "./elevations";
@@ -82,6 +84,20 @@ export async function setElevationsAction(
 ): Promise<ElevationsOutcome> {
   const outcome = await withAreas((api) => saveElevations(id, rows, ownFeet, api));
   if (outcome.status !== "failed" || outcome.message === ELEVATION_MESSAGES.unavailable) {
+    revalidatePath(DASHBOARD_PATH);
+    revalidatePath("/forecast");
+  }
+  return outcome;
+}
+
+/**
+ * "Make default" on a saved area's forecast page (MEDI-653). Once saved, the forecast page and the
+ * Areas page are read again, so the page's own answer marks the new default. When it isn't, nothing
+ * is read again: the page keeps the default it shows and says so.
+ */
+export async function setDefaultElevationAction(id: string, feet: number): Promise<DefaultOutcome> {
+  const outcome = await withAreas((api) => saveDefault(id, feet, api));
+  if (outcome.saved) {
     revalidatePath(DASHBOARD_PATH);
     revalidatePath("/forecast");
   }

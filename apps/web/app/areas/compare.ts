@@ -15,7 +15,7 @@ import { compassWord } from "../forecast/chart-geometry";
 import { dayName } from "../forecast/forecast";
 import { clockWords } from "../forecast/stake";
 import type { ApiArea } from "./areas";
-import { elevationsOf, feetText, savedDefaultIndex } from "./elevations";
+import { elevationName, elevationsOf, feetText, savedDefaultIndex } from "./elevations";
 import type {
   ApiBandDangers,
   ApiGlance,
@@ -603,16 +603,6 @@ export function snowpackSources(
     if (source?.name && !seen.has(source.name)) seen.set(source.name, source);
   }
   return [...seen.values()];
-}
-
-/**
- * The name a user gave an elevation, or "": the API's own label "Place" and one that only repeats
- * the feet ("12,518 ft") aren't names.
- */
-function elevationName({ label, feet }: { label: string; feet: number }): string {
-  const name = label.trim();
-  const height = /^([\d,]+)\s*(?:ft|feet)?\.?$/i.exec(name)?.[1]?.replaceAll(",", "");
-  return name === "Place" || Number(height) === Math.round(feet) ? "" : name;
 }
 
 /** "Ski line, 12,500 ft", or "12,500 ft" with no name. */

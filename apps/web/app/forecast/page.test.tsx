@@ -1502,12 +1502,12 @@ describe("ForecastPage and sign-in (ADR-0062)", () => {
   );
 });
 
-describe("ForecastPage at another elevation (MEDI-350)", () => {
+describe("ForecastPage by elevation (MEDI-350, MEDI-653)", () => {
   const reply = (body: unknown, status = 200) =>
     Promise.resolve(new Response(JSON.stringify(body), { status }));
   const note =
     "Worked out from the forecast at 10,536 ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation, because the models can't tell them apart.";
-  const area = (elevations: { label: string; feet: number }[]) => ({
+  const area = (elevations: { label: string; feet: number }[], defaultElevationFeet: number) => ({
     id: "mesa1",
     name: "Mesa Lakes",
     latitude: 39.11539,
@@ -1515,21 +1515,40 @@ describe("ForecastPage at another elevation (MEDI-350)", () => {
     placeName: "",
     createdAt: "2026-12-26T09:00:00Z",
     elevations,
+    defaultElevationFeet,
   });
   const two = [
     { label: "Lake", feet: 10536 },
     { label: "Ski line", feet: 12000 },
   ];
 
-  const render = async (params: Record<string, string>, elevations = two) => {
+  const render = async (
+    params: Record<string, string>,
+    {
+      elevations = two,
+      main = 10536,
+      fails = null,
+    }: {
+      elevations?: typeof two;
+      main?: number;
+      /** The elevation whose forecast doesn't load, or "own". */
+      fails?: number | "own" | null;
+    } = {},
+  ) => {
     vi.stubEnv("MEDI_API_URL", "http://api:8080");
     const fetch = vi.fn((url: string) => {
-      if (url.endsWith("/areas")) return reply({ areas: [area(elevations)] });
+      if (url.endsWith("/areas")) return reply({ areas: [area(elevations, main)] });
       if (url.includes("/weather/forecast?")) {
-        const derived = url.includes("elevationFeet=")
-          ? { derived: true, derivedFromElevation: 10536, notes: [note] }
-          : {};
-        return reply({ ...sampleForecast(), ...derived });
+        const feet = new URL(url).searchParams.get("elevationFeet");
+        if (String(fails) === (feet ?? "own")) return reply({ code: "unavailable" }, 502);
+        const sample = sampleForecast();
+        if (feet === null) return reply(sample);
+        const derived = { derived: true, derivedFromElevation: 10536, notes: [note] };
+        return reply({
+          ...sample,
+          point: { ...sample.point, elevation: Number(feet) },
+          ...derived,
+        });
       }
       return reply({ code: "not_found" }, 404);
     });
@@ -1551,16 +1570,25 @@ describe("ForecastPage at another elevation (MEDI-350)", () => {
   };
   const asked = (urls: string[], path: string) => urls.filter((u) => u.includes(path));
 
+  const OWN_URL = "http://api:8080/weather/forecast?latitude=39.11539&longitude=-107.6584";
+  const SKI_URL = `${OWN_URL}&elevationFeet=12000`;
+  /** The switch's or the table's pressed buttons, by their feet. */
+  const pressed = (page: string) => [
+    ...new Set(
+      [...page.matchAll(/aria-pressed="true">(?:<strong>)?([\d,]+ ft)/g)].map((m) => m[1]),
+    ),
+  ];
+
   it("GivenTheSkiLineInTheAddress_WhenTheForecastLoads_ThenTheWeatherIsAskedThereAndTheRestIsNot", async () => {
     const { page, urls } = await render({ area: "mesa1", elevation: "12000", view: "charts" });
-    expect(asked(urls, "/weather/forecast?")).toEqual([
-      "http://api:8080/weather/forecast?latitude=39.11539&longitude=-107.6584&elevationFeet=12000",
-    ]);
+    // The shown one first; the place's own is for the table and the chart's thin line.
+    expect(asked(urls, "/weather/forecast?")).toEqual([SKI_URL, OWN_URL]);
+    expect(asked(urls, "/weather/probabilities?")).toHaveLength(1);
     expect(asked(urls, "/weather/probabilities?")[0]).toContain("elevationFeet=12000");
     for (const path of ["/avalanche/forecast?", "/snow/"]) {
       for (const url of asked(urls, path)) expect(url).not.toContain("elevationFeet");
     }
-    expect(page).toContain('area=mesa1&amp;elevation=12000&amp;view=charts" aria-current="page"');
+    expect(pressed(page)).toEqual(["12,000 ft"]);
     expect(page).toContain("Worked out from the forecast at 10,536 ft.");
     expect(page).toContain("Water and wind are the same at every elevation");
     // "How snow is worked out" says NBM's snow is changed from the place's own (MEDI-815).
@@ -1568,20 +1596,65 @@ describe("ForecastPage at another elevation (MEDI-350)", () => {
     expect(page).not.toContain("Medi doesn&#x27;t change it");
   });
 
-  it("GivenNoElevationOrOneTheAreaDoesntFollow_WhenTheForecastLoads_ThenThePlacesOwn", async () => {
+  it("GivenNoElevationOrOneTheAreaDoesntFollow_WhenTheForecastLoads_ThenTheDefault", async () => {
     for (const params of [{ area: "mesa1" }, { area: "mesa1", elevation: "13000" }]) {
-      const { page, urls } = await render(params);
-      expect(asked(urls, "/weather/forecast?")).toEqual([
-        "http://api:8080/weather/forecast?latitude=39.11539&longitude=-107.6584",
-      ]);
-      expect(page).toContain('area=mesa1" aria-current="page"');
-      expect(page).not.toContain("Worked out from the forecast");
+      const own = await render(params);
+      expect(asked(own.urls, "/weather/forecast?")).toEqual([OWN_URL]);
+      expect(pressed(own.page)).toEqual(["10,536 ft"]);
+      expect(own.page).not.toContain("Worked out from the forecast");
+      const ski = await render(params, { main: 12000 });
+      expect(asked(ski.urls, "/weather/forecast?")).toEqual([SKI_URL]);
+      expect(pressed(ski.page)).toEqual(["12,000 ft"]);
+      expect(ski.page).toContain("Worked out from the forecast at 10,536 ft.");
     }
   });
 
-  it("GivenAnAreaWithOneElevation_WhenTheForecastLoads_ThenNoSwitch", async () => {
-    const { page } = await render({ area: "mesa1" }, [{ label: "Lake", feet: 10536 }]);
-    expect(page).not.toContain("elevation-switch");
-    expect(page).toContain("Edit elevations");
+  it("GivenThePlacesOwnInTheAddress_WhenAnotherIsTheDefault_ThenThePlacesOwn", async () => {
+    const { page, urls } = await render({ area: "mesa1", elevation: "10536" }, { main: 12000 });
+    expect(asked(urls, "/weather/forecast?")).toEqual([OWN_URL]);
+    expect(pressed(page)).toEqual(["10,536 ft"]);
+  });
+
+  it("GivenOverviewAndCharts_ThenEachHasOneSwitchAndOnlyChartsTheTable", async () => {
+    const overview = (await render({ area: "mesa1" })).page;
+    expect(overview.split('class="elevation-switch"')).toHaveLength(2);
+    expect(overview).toContain("Forecast at");
+    expect(overview).not.toContain('id="by-elevation"');
+    expect(overview).toContain("view=charts#by-elevation");
+    const charts = (await render({ area: "mesa1", view: "charts" })).page;
+    expect(charts.split('class="elevation-switch"')).toHaveLength(2);
+    expect(charts).toContain("Charts at");
+    expect(charts.indexOf('id="by-elevation"')).toBeGreaterThan(-1);
+    expect(charts.indexOf('id="by-elevation"')).toBeLessThan(charts.indexOf('id="hourly"'));
+    expect(charts).toContain("★ </span>10,536 ft<!-- --> is this area&#x27;s default.");
+  });
+
+  it("GivenAnotherElevationsForecastFails_ThenItsCellsAreDashesAndThePageShows", async () => {
+    const { page } = await render({ area: "mesa1", view: "charts" }, { fails: 12000 });
+    expect(page).toContain("The forecast for 12,000 ft didn&#x27;t load.");
+    expect(page).toContain('id="hourly"');
+    expect(page).not.toContain("The forecast for 10,536 ft");
+  });
+
+  it("GivenTheShownElevationsForecastFails_ThenTheTableUnderTheMessageStillHasTheOthers", async () => {
+    const { page } = await render({ area: "mesa1" }, { main: 12000, fails: 12000 });
+    expect(page).toContain("The weather forecast");
+    expect(page).toContain('id="by-elevation"');
+    expect(page).toContain("The forecast for 12,000 ft didn&#x27;t load.");
+    expect(page).not.toContain("The forecast for 10,536 ft");
+    expect(pressed(page)).toEqual(["12,000 ft"]);
+  });
+
+  it("GivenAnAreaWithOneElevation_WhenTheForecastLoads_ThenNoSwitchAndNoTable", async () => {
+    for (const view of ["overview", "charts"]) {
+      const { page, urls } = await render(
+        { area: "mesa1", view },
+        { elevations: [{ label: "Lake", feet: 10536 }] },
+      );
+      expect(page).not.toContain("elevation-switch");
+      expect(page).not.toContain("By elevation");
+      expect(page).toContain("Edit elevations");
+      expect(asked(urls, "/weather/forecast?")).toEqual([OWN_URL]);
+    }
   });
 });

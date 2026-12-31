@@ -84,6 +84,7 @@ describe("snowType", () => {
     expect(snowType([{ snow: 11.2, snowWater: 0.8, rainWater: 0 }])).toEqual({
       word: "Average",
       line: "0.8″ of water at about 14 to 1 makes 11″ of snow",
+      ratio: 14,
     });
     // Small amounts keep the digits that make the sum add up.
     expect(snowType([{ snow: 1.5, snowWater: 0.15, rainWater: 0 }])!.line).toBe(
@@ -99,6 +100,7 @@ describe("snowType", () => {
     expect(type).toEqual({
       word: "Light",
       line: "0.5″ of water at about 16 to 1 makes 8.0″ of snow",
+      ratio: 16,
     });
   });
 
@@ -112,6 +114,7 @@ describe("snowType", () => {
     expect(snowType([at(4.5, 9, 0.3)])).toEqual({
       word: "Rain and snow",
       line: "0.30″ of rain, and 0.5″ of water at about 9 to 1 makes 4.5″ of snow",
+      ratio: 9,
     });
     // Too little snow for a snow word still says what falls.
     expect(snowType([at(0.4, 8, 0.02)])!.word).toBe("Rain and snow");

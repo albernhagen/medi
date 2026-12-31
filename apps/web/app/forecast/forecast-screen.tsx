@@ -12,6 +12,7 @@ import { SnowField, type ProbabilityPanel } from "./charts";
 import { chancesTime, type Dated } from "./freshness";
 import { FreshnessLine } from "./freshness-line";
 import "./freshness.css";
+import type { ElevationLine } from "./elevation-lines";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
 import type { StationReadingResult } from "./right-now";
@@ -215,6 +216,8 @@ function Ask({
   children,
   nav,
   dataAge,
+  elevationSwitch,
+  byElevation,
   alerts,
   avalanche,
   avalancheText,
@@ -226,6 +229,9 @@ function Ask({
   children: ReactNode;
   nav?: AreaNavProps;
   dataAge?: ReactNode;
+  /** The switch, or the table of the elevations: another one's forecast may load when this one didn't. */
+  elevationSwitch?: ReactNode;
+  byElevation?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
@@ -240,6 +246,9 @@ function Ask({
         <header className="forecast-head">
           <h1>Forecast</h1>
           {dataAge}
+          {elevationSwitch && !byElevation ? (
+            <div className="elevations">{elevationSwitch}</div>
+          ) : null}
         </header>
       </div>
       {nav && nav.tabs.length > 1 ? (
@@ -255,6 +264,9 @@ function Ask({
         {alerts}
         {avalanche ? <div className="forecast-wrap forecast-top">{avalanche}</div> : null}
         {children}
+        {byElevation ? (
+          <div className="forecast-wrap forecast-elevations">{byElevation}</div>
+        ) : null}
         <Forecasters
           avalancheText={avalancheText}
           discussion={discussion}
@@ -315,7 +327,9 @@ function FieldSlot({
   view,
   day,
   panel,
-}: {
+  elevationSwitch,
+  otherElevations,
+}: Pick<Parts, "elevationSwitch" | "otherElevations"> & {
   view: ForecastView;
   /** The day chosen in another view, or null. */
   day: string | null;
@@ -330,17 +344,31 @@ function FieldSlot({
     light: view.light,
     elevation: view.elevation,
     forecastAt: view.forecastAt,
+    elevationSwitch,
   };
   if (!panel) return <SnowField {...field} />;
   // The key starts a new field for a new point, so it never shows the last point's bands.
-  return <StreamedSnowField key={view.coordinates} {...field} panel={panel} />;
+  return (
+    <StreamedSnowField
+      key={view.coordinates}
+      {...field}
+      panel={panel}
+      otherElevations={otherElevations}
+    />
+  );
 }
 
 /** What the page passes for a forecast: the parts of the view shown, and what every view has. */
 interface Parts {
   /** Keeps this forecast as the last one opened (MEDI-645). */
   remember?: ReactNode;
+  /** A saved area's elevation switch: in Charts over the charts, in every other view in the header. */
   elevationSwitch?: ReactNode;
+  /** Where another elevation's numbers come from, while one is shown; under the header's switch. */
+  elevationNote?: string | null;
+  byElevation?: ReactNode;
+  /** The other elevations' snow totals. Never rejects: a failure is no lines. */
+  otherElevations?: Promise<readonly ElevationLine[]> | undefined;
   manage?: ReactNode;
   saveArea?: ReactNode;
   aiSummary?: ReactNode;
@@ -367,6 +395,9 @@ export function LiveForecast({
   day,
   remember,
   elevationSwitch,
+  elevationNote,
+  byElevation,
+  otherElevations,
   manage,
   saveArea,
   aiSummary,
@@ -484,7 +515,11 @@ export function LiveForecast({
       ) : null}
       {aiSummary}
       <p className="link-line link-row">
-        <ViewLink query={nav.query} view="charts" section="hourly">
+        <ViewLink
+          query={nav.query}
+          view="charts"
+          section={elevationSwitch ? "by-elevation" : "hourly"}
+        >
           Hour by hour, by elevation and by model
         </ViewLink>
         <ForecasterLink {...nav} view="discussion" />
@@ -513,7 +548,13 @@ export function LiveForecast({
           manage={manage}
           save={saveArea}
         >
-          {elevationSwitch}
+          {/* Charts has the switch over its charts and the note in "By elevation". */}
+          {elevationSwitch && shown !== "charts" ? (
+            <div className="elevations">
+              {elevationSwitch}
+              {elevationNote ? <p className="note quiet elevation-note">{elevationNote}</p> : null}
+            </div>
+          ) : null}
           {view.stale ? (
             <p className="note quiet">
               This forecast is more than {FORECAST_CACHE_HOURS} hours old. Medi couldn&apos;t get a
@@ -566,13 +607,23 @@ export function LiveForecast({
           </div>
         ) : null}
 
+        {byElevation ? (
+          <div className="forecast-wrap forecast-elevations">{byElevation}</div>
+        ) : null}
+
         {/* The day the stake is left on goes in the address, for the other views (MEDI-706). */}
         {showsSection(shown, "hourly") ? (
           <StakeLinkProvider key={view.coordinates} initialDate={stakeDate}>
             <section id="hourly" className="snow-field" aria-labelledby="field-heading">
               <div className="forecast-wrap">
                 {/* The field draws its own heading, with the choice of days beside it (MEDI-301). */}
-                <FieldSlot view={view} day={chosen} panel={panel} />
+                <FieldSlot
+                  view={view}
+                  day={chosen}
+                  panel={panel}
+                  elevationSwitch={elevationSwitch}
+                  otherElevations={otherElevations}
+                />
               </div>
             </section>
           </StakeLinkProvider>
@@ -678,7 +729,8 @@ export function LiveForecast({
  * Every view has `sources`, the streamed lines in Sources for what it asked for (MEDI-425), and the
  * header: `givenName` is the saved area's name or the link's (see headingName), `manage` a saved
  * area's controls, `saveArea` the button for a place that isn't saved, `elevationSwitch` a saved
- * area's elevations (MEDI-350). `dataAge` is the line with Refresh when there is no forecast.
+ * area's elevations, which Charts has over its charts instead, under `byElevation`, the table of them
+ * (MEDI-653). `dataAge` is the line with Refresh when there is no forecast.
  * `remember` draws nothing; it keeps a forecast with data as the last one opened (MEDI-645).
  */
 export function ForecastScreen({
@@ -705,8 +757,10 @@ export function ForecastScreen({
 }) {
   const nav = { shown, tabs, query, danger };
   const { alerts, avalanche, avalancheText, discussion, videoSummary, sources } = parts;
+  const { elevationSwitch, byElevation } = parts;
   const words = { avalancheText, discussion, videoSummary };
-  const streamed = { nav, dataAge, alerts, avalanche, ...words, sources };
+  const elevations = { elevationSwitch, byElevation };
+  const streamed = { nav, dataAge, ...elevations, alerts, avalanche, ...words, sources };
   switch (state.status) {
     case "form":
       return (
