@@ -8,18 +8,18 @@ import { CREATE_MESSAGES, NAME_MESSAGE } from "./areas";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
 import { SaveAreaForm } from "./save-area-form";
 
-// The three steps, pressed through on the stand-in for the DOM in fake-dom.ts (MEDI-349). The
-// server's side of them is in add-place.test.ts and page.test.tsx.
+// The one Save screen (MEDI-349, MEDI-664), pressed on the stand-in for the DOM in fake-dom.ts. The
+// server's side of it is in add-place.test.ts and page.test.tsx.
 
 const server = vi.hoisted(() => ({ shared: vi.fn<() => Promise<SharedPlacesResult>>() }));
 vi.mock("./actions", () => ({
   sharedPlacesAction: server.shared,
-  placesAroundAction: vi.fn(),
-  lookupPlaceAction: vi.fn(),
+  lookupPlaceAction: async () => ({ ok: false, failure: "unavailable" }),
   addPlaceAction: vi.fn(),
 }));
 
 const fields = { name: "Grand Mesa", latitude: "39.2", longitude: "-107.6" };
+/** A shared place 0.31 mile from the point: far enough to ask about. */
 const pass: SharedPlace = {
   id: "p1",
   name: "Red Mountain Pass",
@@ -29,16 +29,6 @@ const pass: SharedPlace = {
   elevationFeet: 11_018,
   distanceMiles: 0.31,
 };
-const around = (name: string, kind: "peak" | "ski area", distanceMiles: number) => ({
-  name,
-  kind,
-  latitude: 39 + distanceMiles / 10,
-  longitude: -107,
-  elevationFeet: null,
-  distanceMiles,
-  bearingDegrees: 0,
-});
-
 let page = {} as FakePage;
 let actions = {} as { [K in keyof AddPlaceActions]: ReturnType<typeof vi.fn<AddPlaceActions[K]>> };
 const onClose = vi.fn();
@@ -60,8 +50,11 @@ const box = (words: string) =>
   all((n) => n.nodeName === "label" && n.textContent.includes(words))[0]!.all(
     (n) => n.nodeName === "input",
   )[0] as FakeNode & { checked: boolean };
-const inputs = () =>
-  all((n) => n.nodeName === "input").map((n) => (n as unknown as { value: string }).value);
+const labels = () => all((n) => n.nodeName === "label").map((n) => n.textContent);
+const nameField = () => all((n) => n.nodeName === "input")[0] as FakeNode & { value: string };
+/** What the last press on Save area sent. */
+const sent = () => actions.add.mock.calls.at(-1)![0];
+const noneNearby = () => actions.shared.mockResolvedValue({ ok: true, places: [] });
 const open = (pickedName?: string) =>
   act(async () =>
     page.root.render(
@@ -81,13 +74,6 @@ beforeEach(async () => {
   server.shared.mockResolvedValue({ ok: true, places: [] });
   actions = {
     shared: vi.fn(async () => ({ ok: true, places: [pass] }) as const),
-    around: vi.fn(
-      async () =>
-        ({
-          ok: true,
-          places: [around("Invented Peak", "peak", 1.4), around("Powder Hill", "ski area", 6.2)],
-        }) as const,
-    ),
     lookup: vi.fn(
       async () => ({ ok: true, place: { name: "Grand Mesa", elevationFeet: 10_500 } }) as const,
     ),
@@ -99,81 +85,153 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("step 1, the place", () => {
-  it("GivenASharedPlaceWithinAMile_ThenItComesFirstPreselectedAndANewPlaceIsSecond", async () => {
+describe("the screen", () => {
+  it("GivenItOpens_ThenOneHeadingANameFieldAndTwoButtonsWithNoWordOfSteps", async () => {
     await open();
-    expect(actions.shared).toHaveBeenCalledExactlyOnceWith(39.2, -107.6);
-    expect(text()).toContain("Already on Medi");
-    const labels = all((n) => n.nodeName === "label").map((n) => n.textContent);
-    expect(labels).toEqual([
-      "Use this placeRed Mountain Pass, pass, 11,018 ft, 0.3 mi away",
-      "Save as a new place",
-    ]);
-    expect(box("Use this place").checked).toBe(true);
-    // The name field belongs to the second choice.
-    await page.press(box("Save as a new place"));
-    expect(box("Save as a new place").checked).toBe(true);
-    expect(inputs()).toContain("Grand Mesa");
-  });
-
-  it("GivenNoSharedPlaceNearby_ThenOnlyTheNameFieldShows", async () => {
-    actions.shared.mockResolvedValue({ ok: true, places: [] });
-    await open();
-    expect(inputs()).toEqual(["Grand Mesa"]);
-    expect(text()).not.toContain("Already on Medi");
-    expect(buttons()).toEqual(["Back", "Skip", "Next"]);
-  });
-
-  it("GivenABlankName_WhenNextIsPressed_ThenSaysWhyAndStays", async () => {
-    actions.shared.mockResolvedValue({ ok: true, places: [] });
-    await open();
-    await page.type(all((n) => n.nodeName === "input")[0]!, " ");
-    await press("Next");
-    expect(text()).toContain(NAME_MESSAGE);
-    expect(text()).toContain("step 1 of 3");
-    await press("Skip");
-    expect(text()).toContain("step 2 of 3");
-  });
-
-  it("GivenTheCheckIsStillRunning_WhenSkipped_ThenALateAnswerDoesntChangeWhatIsSaved", async () => {
-    let answer: (result: { ok: true; places: SharedPlace[] }) => void = () => {};
-    actions.shared.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    await open();
-    expect(text()).toContain("Checking for places already saved near here.");
-    await press("Skip");
-    await act(async () => answer({ ok: true, places: [pass] }));
-    await press("Save");
-    expect(actions.add).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "Grand Mesa", placeId: null }),
+    expect(all((n) => n.nodeName === "h2").map((n) => n.textContent)).toEqual(["Save this area"]);
+    expect(buttons()).toEqual(["Cancel", "Save area"]);
+    expect(text()).toContain("Only you see this name.");
+    expect(text()).not.toMatch(
+      /\b(back|skip|next|steps?)\b|already on medi|use this place|new place/i,
     );
   });
 
-  it("GivenBackOrEscape_ThenTheSheetClosesAndNothingIsSaved", async () => {
+  it("GivenEveryRefusal_ThenNoneSendsTheUserToAStep", () => {
+    for (const message of Object.values(CREATE_MESSAGES)) {
+      expect(message).not.toMatch(/\b(go back|skip|next|steps?)\b/i);
+    }
+  });
+
+  it.each(["Cancel", "Escape"])("Given %s_ThenTheSheetClosesAndNothingIsSaved", async (way) => {
     await open();
-    expect(all((n) => n.nodeName === "dialog")[0]!.open).toBe(true);
-    await press("Back");
+    const [dialog] = all((n) => n.nodeName === "dialog");
+    expect(dialog!.open).toBe(true);
+    if (way === "Cancel") await press("Cancel");
+    // A dialog's cancel event doesn't bubble, so React listens on the dialog itself.
+    else {
+      const cancel = { type: "cancel", target: dialog, preventDefault: vi.fn() };
+      await act(async () =>
+        dialog!.listeners.filter((l) => l.type === "cancel").forEach((l) => l.listener(cancel)),
+      );
+      expect(cancel.preventDefault).toHaveBeenCalled();
+    }
     expect(onClose).toHaveBeenCalledOnce();
     expect(actions.add).not.toHaveBeenCalled();
   });
+
+  it("GivenABlankName_WhenSaved_ThenSaysWhyAndSavesNothing", async () => {
+    await open();
+    await page.type(nameField(), " ");
+    await press("Save area");
+    expect(text()).toContain(NAME_MESSAGE);
+    expect(actions.add).not.toHaveBeenCalled();
+    expect(
+      (page.container.ownerDocument as unknown as { activeElement: FakeNode }).activeElement,
+    ).toBe(nameField());
+    await page.type(nameField(), "Mesa");
+    expect(text()).not.toContain(NAME_MESSAGE);
+    await press("Save area");
+    expect(sent()).toMatchObject({ name: "Mesa" });
+  });
 });
 
-describe("step 1 for a place picked by name (MEDI-488)", () => {
-  const road = { ...pass, name: "US 160", latitude: 39.2, longitude: -107.6, distanceMiles: 0 };
+describe("a point pressed on a map", () => {
+  it("GivenASharedPlace0Point3MileAway_ThenAsksWhichWithEachElevationAndThePlaceChosen", async () => {
+    await open();
+    expect(actions.shared).toHaveBeenCalledExactlyOnceWith(39.2, -107.6);
+    expect(actions.lookup).toHaveBeenCalledExactlyOnceWith(39.2, -107.6);
+    expect(text()).toContain("Forecast for");
+    expect(labels().slice(1, 3)).toEqual([
+      "Red Mountain Pass, 11,018 ft0.3 mi from your pin. Best when you mean the pass itself.",
+      "Your pin, 10,500 ftBest when the spot sits higher or lower than the pass.",
+    ]);
+    expect(box("Red Mountain Pass").checked).toBe(true);
+    expect(box("Your pin").checked).toBe(false);
+    expect(nameField().value).toBe("Red Mountain Pass");
+    await press("Save area");
+    expect(actions.add).toHaveBeenCalledExactlyOnceWith({
+      name: "Red Mountain Pass",
+      latitude: pass.latitude,
+      longitude: pass.longitude,
+      placeId: "p1",
+      elevations: {
+        ownFeet: 11_018,
+        rows: [
+          { label: "Pass", feet: "11018" },
+          { label: "1,500 ft above", feet: "12518" },
+        ],
+      },
+      nearby: [],
+    });
+  });
 
-  it.each(["Next", "Skip"])(
-    "GivenTheSharedPlaceThereHasARoadsName_When %s IsPressed_ThenTheAreaKeepsThePickedName",
-    async (button) => {
-      actions.shared.mockResolvedValue({ ok: true, places: [road] });
-      await open("Wolf Creek Pass");
-      expect(box("Save as a new place").checked).toBe(true);
-      expect(inputs()).toContain("Wolf Creek Pass");
-      await press(button);
-      await press("Save");
-      expect(actions.add).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ name: "Wolf Creek Pass", placeId: null }),
-      );
-    },
-  );
+  it("GivenThePinIsChosen_WhenSaved_ThenThePinsPointNameAndElevationsAreSaved", async () => {
+    await open();
+    await page.press(box("Your pin"));
+    expect(box("Your pin").checked).toBe(true);
+    expect(nameField().value).toBe("Grand Mesa");
+    expect(text()).toContain("10,500 ft, the place's own elevation");
+    await press("Save area");
+    expect(sent()).toMatchObject({ name: "Grand Mesa", latitude: 39.2, longitude: -107.6 });
+    expect(sent().placeId).toBeNull();
+    expect(sent().elevations?.rows.map((row) => row.feet)).toEqual(["10500", "12000"]);
+  });
+
+  it("GivenATypedName_WhenTheChoiceChanges_ThenTheNameStaysAndIsSentWithThePlace", async () => {
+    await open();
+    await page.type(nameField(), "Dawn patrol");
+    await page.press(box("Your pin"));
+    await page.press(box("Red Mountain Pass"));
+    expect(nameField().value).toBe("Dawn patrol");
+    await press("Save area");
+    expect(sent()).toMatchObject({ name: "Dawn patrol", placeId: "p1" });
+  });
+
+  it("GivenThePinsElevationDoesntLoad_ThenTheChoicesShowAndThePinIsSavedAtItsOwn", async () => {
+    actions.lookup.mockResolvedValue({ ok: false, failure: "unavailable" });
+    await open();
+    await page.press(box("Your pin"));
+    expect(labels().at(-1)).toMatch(/^Your pinBest when/);
+    expect(text()).not.toContain("Elevations to forecast");
+    await press("Save area");
+    expect(sent()).toMatchObject({ placeId: null, elevations: null });
+  });
+
+  it("GivenASharedPlaceWithin0Point1Mile_ThenItIsUsedWithoutAskingOrALookup", async () => {
+    actions.shared.mockResolvedValue({ ok: true, places: [{ ...pass, distanceMiles: 0.09 }] });
+    await open();
+    expect(text()).not.toContain("Forecast for");
+    expect(actions.lookup).not.toHaveBeenCalled();
+    await press("Save area");
+    expect(sent()).toMatchObject({ name: "Red Mountain Pass", placeId: "p1" });
+  });
+
+  it("GivenNoSharedPlace_ThenANewPlaceIsSavedWithoutAsking", async () => {
+    noneNearby();
+    await open();
+    expect(text()).not.toContain("Forecast for");
+    await press("Save area");
+    expect(sent()).toMatchObject({ name: "Grand Mesa", latitude: 39.2, placeId: null });
+  });
+});
+
+describe("a place picked by name (MEDI-488)", () => {
+  const road = { ...pass, name: "US 160", latitude: 39.2, longitude: -107.6, distanceMiles: 0 };
+  const same = { ...pass, id: "p2", name: "wolf creek pass", distanceMiles: 0.4 };
+
+  it.each([
+    ["a road's place at its point", [road], "p1"],
+    ["the same name, though another is nearer", [road, same], "p2"],
+    ["another name 0.31 mile away", [pass], null],
+    ["nothing near", [], null],
+  ])("Given %s_ThenNothingIsAskedAndThePickedNameIsKept", async (_name, places, placeId) => {
+    actions.shared.mockResolvedValue({ ok: true, places });
+    await open("Wolf Creek Pass");
+    expect(text()).not.toContain("Forecast for");
+    expect(nameField().value).toBe("Wolf Creek Pass");
+    await press("Save area");
+    expect(sent()).toMatchObject({ name: "Wolf Creek Pass", placeId });
+  });
 
   it.each([
     [
@@ -189,195 +247,135 @@ describe("step 1 for a place picked by name (MEDI-488)", () => {
         save={vi.fn()}
       />,
     ],
-  ])("GivenThe %s Button_WhenPressed_ThenItsSheetKeepsThePickedName", async (button, shown) => {
-    server.shared.mockResolvedValue({ ok: true, places: [road] });
+  ])("GivenThe %s Button_WhenPressed_ThenItsSheetDoesntAsk", async (button, shown) => {
+    server.shared.mockResolvedValue({ ok: true, places: [pass] });
     await act(async () => page.root.render(shown));
     await press(button);
-    expect(box("Save as a new place").checked).toBe(true);
-    expect(inputs()).toContain("Wolf Creek Pass");
-  });
-
-  it("GivenASharedPlaceOfTheSameName_ThenItIsPreselectedThoughAnotherIsNearer", async () => {
-    const same = { ...pass, id: "p2", name: "wolf creek pass", distanceMiles: 0.4 };
-    actions.shared.mockResolvedValue({ ok: true, places: [road, same] });
-    await open("Wolf Creek Pass");
-    expect(box("wolf creek pass").checked).toBe(true);
-    await press("Next");
-    await press("Save");
-    expect(actions.add).toHaveBeenCalledWith(expect.objectContaining({ placeId: "p2" }));
-  });
-
-  it("GivenTheRoadNamedPlaceIsChosen_ThenItIsUsed", async () => {
-    actions.shared.mockResolvedValue({ ok: true, places: [road] });
-    await open("Wolf Creek Pass");
-    await page.press(box("US 160"));
-    await press("Next");
-    await press("Save");
-    expect(actions.add).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "US 160", placeId: "p1" }),
-    );
-  });
-
-  it("GivenTheNameField_ThenSaysTheNameIsTheUsersOwn", async () => {
-    actions.shared.mockResolvedValue({ ok: true, places: [] });
-    await open("Wolf Creek Pass");
-    expect(text()).toContain("Only you see this name.");
-    expect(text()).not.toContain("Everyone who uses Medi can see a new place's name.");
+    const [dialog] = all((n) => n.nodeName === "dialog");
+    expect(dialog!.textContent).toContain("Save this area");
+    expect(dialog!.textContent).not.toContain("Forecast for");
+    expect(
+      dialog!
+        .all((n) => n.nodeName === "input")
+        .map((n) => (n as FakeNode & { value: string }).value),
+    ).toContain("Wolf Creek Pass");
   });
 });
 
-describe("step 2, nearby places", () => {
-  it("GivenItOpens_ThenSkiAreasComeFirstEachWithACheckboxAskedForRoundTheChosenPlace", async () => {
+describe("elevations", () => {
+  it("GivenThePlacesElevation_ThenItIsFixedWithATickedHigherOne", async () => {
+    noneNearby();
     await open();
-    await press("Next");
-    expect(actions.around).toHaveBeenCalledExactlyOnceWith(pass.latitude, pass.longitude);
-    expect(all((n) => n.nodeName === "label").map((n) => n.textContent)).toEqual([
-      "Powder Hill, ski area, 6.2 mi away",
-      "Invented Peak, peak, 1.4 mi away",
-    ]);
-    expect(box("Powder Hill").checked).toBe(false);
-    expect(buttons()).toEqual(["Back", "Skip", "Next", "Save"]);
+    expect(text()).toContain("10,500 ft, the place's own elevation");
+    expect(box("Also 12,000 ft, 1,500 ft higher").checked).toBe(true);
+    expect(text()).toContain("Change these any time on the area's page.");
   });
 
-  it("GivenOneIsTicked_WhenSavedFromThisStep_ThenItGoesWithThePlaceAndNoElevations", async () => {
+  it("GivenTheHigherOneIsUnticked_WhenSaved_ThenOnlyThePlacesOwnIsFollowed", async () => {
     await open();
-    await press("Next");
-    await page.press(box("Powder Hill"));
-    await press("Save");
-    expect(actions.add).toHaveBeenCalledExactlyOnceWith({
-      name: "Red Mountain Pass",
-      latitude: pass.latitude,
-      longitude: pass.longitude,
-      placeId: "p1",
-      elevations: null,
-      nearby: [{ name: "Powder Hill", kind: "ski area", latitude: 39.62, longitude: -107 }],
+    await page.press(box("1,500 ft higher"));
+    expect(box("1,500 ft higher").checked).toBe(false);
+    await press("Save area");
+    expect(sent()).toMatchObject({ placeId: "p1", elevations: null });
+  });
+
+  it("GivenTheHigherOneWouldBeOutOfRange_ThenOnlyThePlacesOwnShowsAndIsSaved", async () => {
+    noneNearby();
+    actions.lookup.mockResolvedValue({
+      ok: true,
+      place: { name: "Denali", elevationFeet: 20_310 },
     });
-  });
-
-  it("GivenOneIsTicked_WhenTheStepIsSkipped_ThenItIsntSaved", async () => {
     await open();
-    await press("Next");
-    await page.press(box("Powder Hill"));
-    await press("Skip");
-    await press("Save");
-    expect(actions.add).toHaveBeenCalledWith(expect.objectContaining({ nearby: [] }));
+    expect(text()).toContain("20,310 ft, the place's own elevation");
+    expect(text()).not.toContain("1,500 ft higher");
+    await press("Save area");
+    expect(sent().elevations).toBeNull();
   });
 });
 
-describe("step 3, elevations", () => {
-  const toStep3 = async () => {
-    await open();
-    await press("Next");
-    await press("Next");
+describe("when data is late or doesn't load", () => {
+  const fallback = {
+    name: "Grand Mesa",
+    latitude: 39.2,
+    longitude: -107.6,
+    placeId: null,
+    elevations: null,
+    nearby: [],
   };
 
-  it("GivenItOpens_ThenThePlacesOwnFeetAreFixedWithASuggestionAndTheNote", async () => {
-    await toStep3();
+  it("GivenTheSharedPlaceCheckIsRunning_WhenSaved_ThenTheFallbackIsSavedAndALateAnswerChangesNothing", async () => {
+    let shared: (result: SharedPlacesResult) => void = () => {};
+    let added: (result: { status: "failed"; message: string }) => void = () => {};
+    actions.shared.mockReturnValue(new Promise((resolve) => (shared = resolve)));
+    actions.add.mockReturnValue(new Promise((resolve) => (added = resolve)));
+    await open();
+    expect(nameField().value).toBe("Grand Mesa");
+    expect(text()).toContain("You can save without waiting.");
+    await press("Save area");
+    expect(actions.add).toHaveBeenCalledExactlyOnceWith(fallback);
+    await act(async () => shared({ ok: true, places: [pass] }));
+    expect(text()).toContain("Saving…");
+    expect(text()).not.toContain("Forecast for");
     expect(actions.lookup).not.toHaveBeenCalled();
-    expect(all((n) => n.nodeName === "output").map((n) => n.textContent)).toEqual(["11,018 ft"]);
-    expect(inputs()).toEqual(["Pass", "1,500 ft above", "12518"]);
-    expect(text()).toContain(
-      "Temperature and the rain or snow line change with height. Water and wind are the same at each.",
-    );
+    // A refusal gives the screen back, now with the choice.
+    await act(async () => added({ status: "failed", message: "Refused." }));
+    expect(text()).toContain("Refused.");
+    expect(text()).toContain("Forecast for");
   });
 
-  it("GivenThreeElevations_ThenNoMoreCanBeAdded", async () => {
-    await toStep3();
-    await press("Add an elevation");
-    expect(all((n) => n.nodeName === "fieldset")).toHaveLength(3);
-    expect(buttons()).not.toContain("Add an elevation");
+  it("GivenTheElevationIsStillLoading_WhenSaved_ThenThePlaceIsSavedAtItsOwnElevation", async () => {
+    noneNearby();
+    actions.lookup.mockReturnValue(new Promise(() => {}));
+    await open();
+    expect(text()).not.toContain("Elevations to forecast");
+    await press("Save area");
+    expect(sent()).toEqual(fallback);
   });
 
-  it("GivenAnEditedElevation_WhenSaved_ThenTheRowsGoWithIt", async () => {
-    await toStep3();
-    await page.type(all((n) => n.nodeName === "input")[2]!, "12000");
-    await press("Save");
-    expect(actions.add.mock.calls[0]![0].elevations).toEqual({
-      ownFeet: 11_018,
-      rows: [
-        { label: "Pass", feet: "11018" },
-        { label: "1,500 ft above", feet: "12000" },
-      ],
-    });
-  });
-
-  it("GivenThePlaceIsChangedAfterwards_WhenSavedFromStep2_ThenItsUnseenElevationsArentSaved", async () => {
-    await toStep3();
-    await press("Back");
-    await press("Back");
-    await page.press(box("Save as a new place"));
-    await press("Next");
-    await press("Save");
-    expect(actions.add).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "Grand Mesa", placeId: null, elevations: null }),
-    );
-  });
-
-  it("GivenSkipAndSave_ThenOnlyThePlacesOwnElevationIsFollowed", async () => {
-    await toStep3();
-    await press("Skip and save");
-    expect(actions.add.mock.calls[0]![0].elevations).toBeNull();
-  });
-
-  it("GivenANewPlace_ThenItsElevationIsLookedUp", async () => {
-    actions.shared.mockResolvedValue({ ok: true, places: [] });
-    await toStep3();
-    expect(actions.lookup).toHaveBeenCalledExactlyOnceWith(39.2, -107.6);
-    expect(inputs()).toEqual(["Place", "1,500 ft above", "12000"]);
-  });
-});
-
-describe("when data doesn't load", () => {
-  it("GivenEveryStepFails_ThenEachSaysSoAndThePlaceCanStillBeSaved", async () => {
+  it("GivenBothLookupsFail_ThenNoErrorShowsAndThePlaceCanStillBeSaved", async () => {
     actions.shared.mockRejectedValue(new Error("offline"));
-    actions.around.mockResolvedValue({
+    actions.lookup.mockResolvedValue({
       ok: false,
       failure: "rate_limited",
       retryAfterSeconds: 40,
     });
-    actions.lookup.mockResolvedValue({ ok: false, failure: "unavailable" });
     await open();
-    expect(text()).toContain("Medi couldn't check for places already saved near here.");
-    expect(inputs()).toEqual(["Grand Mesa"]);
-    await press("Skip");
-    expect(text()).toContain("Try again in 40 seconds. The nearby places didn't load.");
-    await press("Skip");
-    expect(text()).toContain("This place's elevation didn't load.");
-    await press("Save");
-    expect(actions.add).toHaveBeenCalledWith({
-      name: "Grand Mesa",
-      latitude: 39.2,
-      longitude: -107.6,
-      placeId: null,
-      elevations: null,
-      nearby: [],
-    });
+    expect(all((n) => n.attributes.get("role") === "alert")).toEqual([]);
+    expect(text()).not.toContain("You can save without waiting.");
+    expect(text()).not.toContain("Elevations to forecast");
+    await press("Save area");
+    expect(sent()).toEqual(fallback);
   });
 });
 
-describe("after Save", () => {
+describe("after Save area", () => {
   const saveNow = async () => {
     await open();
-    await press("Next");
-    await press("Save");
+    await press("Save area");
   };
 
-  it("GivenARefusal_ThenSaysWhyAndCanBeTriedAgain", async () => {
-    await saveNow();
-    expect(text()).toContain("Refused.");
-    expect(buttons()).toContain("Save");
+  it("GivenARefusal_ThenSaysWhyAndKeepsTheScreen", async () => {
+    await open();
+    await page.type(nameField(), "Dawn patrol");
+    await press("Save area");
+    // Beside the buttons, so it is in view however far the fields scroll.
+    const [refusal] = all((n) => n.attributes.get("role") === "alert");
+    expect(refusal!.textContent).toBe("Refused.");
+    expect(refusal!.closest(".place-sheet-actions")).not.toBeNull();
+    expect(nameField().value).toBe("Dawn patrol");
+    expect(buttons()).toEqual(["Cancel", "Save area"]);
   });
 
-  it("GivenSomeNearbyPlacesWerentSaved_ThenNamesThemAndLeadsToTheForecastOnly", async () => {
+  it("GivenTheNameWasntSaved_ThenSaysSoAndLeadsToTheForecastOnly", async () => {
     actions.add.mockResolvedValue({
       status: "partly",
       name: "Red Mountain Pass",
       href: "/forecast?area=a1",
-      unsaved: [{ name: "Powder Hill", message: "25 areas." }],
+      unsaved: [{ name: "Dawn patrol", message: "Not confirmed." }],
     });
     await saveNow();
-    expect(text()).toContain("Saved Red Mountain Pass.");
-    expect(text()).toContain("Powder Hill: 25 areas.");
+    expect(text()).toContain("Saved Red Mountain Pass, but not everything with it.");
+    expect(text()).toContain("Dawn patrol: Not confirmed.");
     expect(buttons()).toEqual([]);
     const [link] = all((n) => n.nodeName === "a");
     expect(link!.attributes.get("href")).toBe("/forecast?area=a1");
@@ -399,14 +397,18 @@ describe("the forecast page's Save this area", () => {
     await press("Save this area");
     expect(action).not.toHaveBeenCalled();
     expect(server.shared).toHaveBeenCalledExactlyOnceWith(39.2, -107.6);
-    expect(text()).toContain("Add a place, step 1 of 3");
-    await press("Back");
+    await press("Cancel");
     expect(all((n) => n.nodeName === "dialog")).toEqual([]);
   });
 });
 
 describe("the sheet at 360 px", () => {
   const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+  it("GivenAControl_WhenStyled_ThenItIsAtLeast44PxTall", () => {
+    expect(css).toMatch(/\.place-sheet-choices label \{[^}]*min-height: 44px;/);
+    expect(css).toMatch(/\ninput,\nbutton \{[^}]*min-height: 44px;/);
+  });
+
   it("GivenLongNames_WhenStyled_ThenTheyWrapAndTheButtonsWrapInsteadOfScrolling", () => {
     expect(css).toMatch(/\.place-sheet \{[^}]*max-width: 100%;[^}]*overflow-wrap: anywhere;/);
     expect(css).toMatch(/\.place-sheet-actions \{[^}]*flex-wrap: wrap;/);

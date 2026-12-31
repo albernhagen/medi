@@ -124,15 +124,15 @@ Andy, 2026-12-29: "i'm curious at the pass but i'm also curious 1500ft up to whe
 
 ## Adding a place
 
-Andy, 2026-12-29: "Maybe there should be some onboarding for a location to pick nearby points (or ski resorts, also important!) and to also pick/suggest different elevations (maybe up to 3)." Every Save opens one sheet with three steps (MEDI-349). See `docs/features/add-a-place.md`.
+Andy, 2026-12-29: "Maybe there should be some onboarding for a location to pick nearby points (or ski resorts, also important!) and to also pick/suggest different elevations (maybe up to 3)." Since MEDI-664 every Save opens one screen, "Save this area". See `docs/features/add-a-place.md`.
 
-1. **The place.** Places already on Medi within 1 mile, the nearest one chosen as "Use this place", then "Save as a new place" with a name field. With none nearby, only the name field.
-2. **Nearby places.** Ski areas, passes and peaks within 10 miles, ski areas first, at most 8, each with a checkbox. Ticked ones are saved as areas too.
-3. **Elevations.** The place's own, fixed, and suggestions such as "1,500 ft above", up to three in total, each with a label and feet to edit.
+1. **Name.** One field, filled in with the place's name.
+2. **Forecast for.** Only for a point pressed on a map with a place already on Medi 0.1 to 1 mile away: that place, chosen first, or the pin, each with its elevation. In every other case Medi decides.
+3. **Elevations to forecast.** The place's own, fixed, and a ticked checkbox for 1,500 ft higher. Labels and a third elevation are in Edit elevations on the area's page.
 
 - **Look.** On the raised colour with a 1 px rule and the 6 px radius, no shadow. At the foot of a phone's screen; 560 px wide in the middle of a wider one. The page behind is dimmed with black at 50%. No danger colours.
-- **Buttons.** Back and Skip on every step, Save from the second step on. They stay in view while a step scrolls, and wrap at 360 px.
-- **After Save** the new area's forecast page opens. A step whose data doesn't load says so and can be skipped.
+- **Buttons.** Cancel and Save area, always in view under the fields. They wrap when they don't fit.
+- **After Save area** the new area's forecast page opens. A part whose data doesn't load is left out, and Save area still works. Nearby ski areas, passes and peaks are not on this screen; a follow-up offers them after the save.
 
 ## Daily email
 

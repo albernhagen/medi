@@ -1,6 +1,6 @@
 ---
 title: Save opens a three-step sheet; the one-step save stays for browsers without JavaScript
-status: proposed
+status: superseded by ADR-0241 (one screen)
 date: 2026-12-30
 ---
 

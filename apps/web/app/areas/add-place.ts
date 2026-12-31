@@ -1,7 +1,10 @@
-// Adding a place in three steps (MEDI-349): reuse a shared place near the point, tick nearby ski
-// areas, passes and peaks, choose elevations, then save them all. Pure rules, the port for the
-// shared places and the save itself: no React, no Next.js, no fetch. The API's shapes are in
-// docs/features/place-registry.md, nearby-stations-and-places.md and area-elevations.md.
+// Adding a place on one screen (MEDI-349, MEDI-664): which shared place to reuse, the elevations to
+// offer, then the save. Pure rules, the port for the shared places and the save itself: no React, no
+// Next.js, no fetch. The API's shapes are in docs/features/place-registry.md,
+// nearby-stations-and-places.md and area-elevations.md.
+//
+// The save also takes nearby places to save along with this one (`nearby`, `nearbyChoices`,
+// `placeLine`). The screen sends none since MEDI-664; a follow-up offers them after the save.
 import type { Coordinates } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
 import { PLACE_MILES, type NearbyPlace } from "../forecast/nearby";
@@ -42,13 +45,13 @@ export interface SharedPlacesSource {
   getSharedPlaces(coordinates: Coordinates): Promise<SharedPlacesResult>;
 }
 
-/** The most nearby places the second step lists. */
+/** The most nearby places offered. */
 export const MAX_NEARBY = 8;
 
-/** A shared place this close to a named one is that place; the API uses the same distance. */
+/** A shared place closer than this is the same place, so it is reused without asking. */
 const SAME_PLACE_MILES = 0.1;
 
-/** The second step's list: ski areas first, then passes and peaks, each nearest first. */
+/** The nearby places to offer: ski areas first, then passes and peaks, each nearest first. */
 export function nearbyChoices(places: readonly NearbyPlace[]): NearbyPlace[] {
   const rank = (place: NearbyPlace) => (place.kind === "ski area" ? 0 : 1);
   return places
@@ -58,17 +61,40 @@ export function nearbyChoices(places: readonly NearbyPlace[]): NearbyPlace[] {
 }
 
 /**
- * The shared place the first step starts on, or null for a new one: the nearest. For a place the
- * user picked by name, only the nearest of that name: a shared place goes by the location lookup's
- * name, which on a pass is the road ("US 160"), and an area on it takes that name (MEDI-488).
+ * The shared place the area is saved on, or null for a new one, and whether to ask first.
+ *
+ * - For a place the user picked by name: the nearest shared place of that name, else one within 0.1
+ *   mile. A shared place goes by the location lookup's name, which on a pass is the road ("US 160"),
+ *   so one of another name farther away isn't taken for it (MEDI-488). It never asks.
+ * - For a point pressed on a map: the nearest shared place. From 0.1 mile on it can sit much higher
+ *   or lower than the point, so the user chooses between the two.
  */
-export function defaultPlaceId(
+export function placeToSave(
   places: readonly SharedPlace[],
   pickedName: string | null,
-): string | null {
-  const wanted = pickedName?.trim().toLowerCase();
-  const place = places.find((p) => wanted === undefined || p.name.toLowerCase() === wanted);
-  return place?.id ?? null;
+): { place: SharedPlace | null; ask: boolean } {
+  const nearest = places[0] ?? null;
+  const same = nearest !== null && nearest.distanceMiles < SAME_PLACE_MILES;
+  if (pickedName === null) return { place: nearest, ask: nearest !== null && !same };
+  const wanted = pickedName.trim().toLowerCase();
+  const named = places.find((p) => p.name.toLowerCase() === wanted);
+  return { place: named ?? (same ? nearest : null), ask: false };
+}
+
+/** The two "Forecast for" choices in words. The pin's elevation is left out until it is known. */
+export function forecastForChoices(place: SharedPlace, pinFeet: number | null) {
+  const kind = place.kind === "other" ? "place" : place.kind;
+  const miles = Math.round(place.distanceMiles * 10) / 10;
+  return {
+    place: {
+      title: `${place.name}, ${feetText(place.elevationFeet)}`,
+      note: `${miles} mi from your pin. Best when you mean the ${kind} itself.`,
+    },
+    pin: {
+      title: pinFeet === null ? "Your pin" : `Your pin, ${feetText(pinFeet)}`,
+      note: `Best when the spot sits higher or lower than the ${kind}.`,
+    },
+  };
 }
 
 /** "Red Mountain Pass, pass, 11,018 ft, 0.3 mi away", without a kind or elevation Medi doesn't know. */
@@ -88,7 +114,7 @@ export function placeLine(place: {
 }
 
 /**
- * The third step's first rows: the place's own elevation, then 1,500 ft above it when that is in
+ * The elevations the screen offers: the place's own elevation, then 1,500 ft above it when that is in
  * range. This is what the API suggests for a saved area; it has no route for a point that isn't
  * saved, and holds no ski area's base or top.
  */
@@ -101,24 +127,27 @@ export function firstElevations(ownFeet: number, kind: PlaceKind): ElevationRow[
   ];
 }
 
-/** A ticked place from the second step. */
+/** A nearby place to save too. */
 export type TickedPlace = Coordinates & { name: string; kind: PlaceKind };
 
-/** What the sheet's Save sends. With `placeId`, the name and point are that shared place's. */
+/**
+ * What Save area sends. With `placeId`, the point is that shared place's; the name is always the
+ * one in the name field.
+ */
 export type AddPlaceInput = Coordinates & {
   name: string;
   placeId: string | null;
-  /** The elevations step's rows and the place's own feet, or null when it was never opened. */
+  /** The rows to follow and the place's own feet, or null for the place's own elevation only. */
   elevations: { rows: ElevationRow[]; ownFeet: number } | null;
   nearby: TickedPlace[];
 };
 
-/** What came of the sheet's Save when it didn't save everything. */
+/** What came of Save area when it didn't save everything. */
 export type AddPlaceAnswer =
   | { status: "failed"; message: string }
   // No clear answer came back, so the area may have been saved: a second press could save it twice.
   | { status: "unconfirmed" }
-  // The place was saved, and some ticked places weren't.
+  // The place was saved, and its typed name or some ticked places weren't.
   | {
       status: "partly";
       name: string;
@@ -166,7 +195,8 @@ export function readAddPlace(value: unknown): AddPlaceInput | null {
 }
 
 /**
- * Saves the place, then each ticked place, as areas. A ticked place becomes the nearest shared
+ * Saves the place, then each ticked place, as areas. The API names an area on a shared place after
+ * that place, so when the user's name for it is another, the area is renamed right after. A ticked place becomes the nearest shared
  * place within 1 mile that the user doesn't have yet, or an area under its own name when there is
  * none or it is at the very same point; one the user already has isn't saved again. The place goes
  * first, and nothing else is saved when it isn't. The rest go one at a time: the API refuses one of
@@ -207,6 +237,12 @@ export async function addPlace(
 
   const taken: Coordinates[] = [...areas, { latitude, longitude }];
   const unsaved: { name: string; message: string }[] = [];
+  let savedName = saved.area.name;
+  if (input.placeId !== null && savedName !== name) {
+    const renamed = await source.renameArea(saved.area.id, name);
+    if (renamed.ok) savedName = renamed.area.name;
+    else unsaved.push({ name, message: NAME_NOT_SAVED });
+  }
   for (const [i, place] of input.nearby.entries()) {
     const found = near[i];
     // When the shared places can't be read, the ticked place is saved under its own name.
@@ -231,20 +267,13 @@ export async function addPlace(
   const href = areaForecastPath(saved.area);
   return unsaved.length === 0
     ? { status: "saved", href }
-    : { status: "partly", name: saved.area.name, href, unsaved };
+    : { status: "partly", name: savedName, href, unsaved };
 }
 
 function alreadySavedText(name: string): string {
-  return `You already saved this place as ${name}. Open it from your Areas page, or go back to the first step and save this one as a new place.`;
+  return `You already saved this place as ${name}. Open it from your Areas page.`;
 }
 
-// --- The sentence for each step whose data didn't load ---
-
-export const SHARED_FAILED =
-  "Medi couldn't check for places already saved near here. You can still name this one and save it.";
-export const NEARBY_FAILED =
-  "The nearby places didn't load. You can skip this step and still save this place.";
-export const ELEVATION_FAILED =
-  "This place's elevation didn't load. You can skip this step and still save. Add elevations later with Edit elevations on its forecast page.";
-export const ELEVATIONS_NOTE =
-  "Temperature and the rain or snow line change with height. Water and wind are the same at each.";
+/** The area is saved, but the rename after it got no clear yes. */
+export const NAME_NOT_SAVED =
+  "Medi couldn't confirm that this name was saved. Check it on the area's forecast page, and use Rename there if it is wrong.";

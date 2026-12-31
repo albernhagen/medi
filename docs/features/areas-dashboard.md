@@ -62,7 +62,7 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
 - The page fits a 360 px screen with no sideways scrolling, also with a 60-character name: names, places, cells and the save messages wrap. If a column still can't fit, the table's own box scrolls sideways, never the page.
 - **Without JavaScript** (MEDI-322): `/areas` sends the browser to `/areas-table`, the same page rendered whole on the server with every row's numbers and every column; see [areas map](areas-map.md).
 
-To check it: `docker compose up --build`, sign in at http://localhost:3000/sign-in (you land on `/areas`), search for Grand Mesa in the header, open its forecast, press Save this area, go through the sheet and press Save, then open Areas: the table shows it; sort by another column and reload to see the sort kept; open the area from the table and use Rename on its forecast page.
+To check it: `docker compose up --build`, sign in at http://localhost:3000/sign-in (you land on `/areas`), search for Grand Mesa in the header, open its forecast, press Save this area, then Save area, then open Areas: the table shows it; sort by another column and reload to see the sort kept; open the area from the table and use Rename on its forecast page.
 
 ## Architecture
 

@@ -1,8 +1,9 @@
 "use client";
-// The sheet every Save opens (MEDI-349): the place, then nearby ski areas, passes and peaks, then
-// elevations. Each step asks for its data when it opens, through a server action (the browser never
-// calls the API, ADR-0032); one that doesn't load says so and can be skipped. Save goes to the new
-// area's forecast page. The rules, lists and sentences are in add-place.ts.
+// The sheet every Save opens (MEDI-349), one screen since MEDI-664: the name, which place's forecast
+// to follow when that is a real choice, and the elevations. It asks for its data as it opens, through
+// server actions (the browser never calls the API, ADR-0032), and Save area never needs the answers:
+// a part whose data isn't there is left out. Save area goes to the new area's forecast page. The
+// rules and sentences are in add-place.ts.
 import { unstable_rethrow } from "next/navigation";
 import {
   useEffect,
@@ -12,60 +13,36 @@ import {
   useState,
   useTransition,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import type { Coordinates } from "../../lib/coordinates";
-import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
-import { NO_PLACES, PLACE_MILES, type NearbyPlacesResult } from "../forecast/nearby";
 import { useOpenForm } from "../reload/open-forms";
 import { DASHBOARD_PATH } from "../sign-in/session";
+import { addPlaceAction, lookupPlaceAction, sharedPlacesAction } from "./actions";
 import {
-  addPlaceAction,
-  lookupPlaceAction,
-  placesAroundAction,
-  sharedPlacesAction,
-} from "./actions";
-import {
-  defaultPlaceId,
-  ELEVATION_FAILED,
-  ELEVATIONS_NOTE,
   firstElevations,
-  NEARBY_FAILED,
-  nearbyChoices,
-  placeLine,
-  SHARED_FAILED,
+  forecastForChoices,
+  placeToSave,
   type AddPlaceAnswer,
   type AddPlaceInput,
   type SharedPlacesResult,
 } from "./add-place";
 import { checkName, CREATE_MESSAGES, NAME_MAX, NAME_MESSAGE } from "./areas";
 import type { PlaceLookupResult } from "./areas-map";
-import { MAX_ELEVATION_OFFSET_FEET, MAX_ELEVATIONS, type ElevationRow } from "./elevations";
-import { ElevationRows } from "./elevations-editor";
+import { feetText, SUGGESTED_CLIMB_FEET } from "./elevations";
 import type { SaveAreaFields } from "./save-area-form";
 
 /** What the sheet asks the web server; tests pass their own. */
 export interface AddPlaceActions {
   shared: (latitude: number, longitude: number) => Promise<SharedPlacesResult>;
-  around: (latitude: number, longitude: number) => Promise<NearbyPlacesResult>;
   lookup: (latitude: number, longitude: number) => Promise<PlaceLookupResult>;
   add: (input: AddPlaceInput) => Promise<AddPlaceAnswer>;
 }
 
 const SERVER: AddPlaceActions = {
   shared: sharedPlacesAction,
-  around: placesAroundAction,
   lookup: lookupPlaceAction,
   add: addPlaceAction,
 };
-
-type Step = 1 | 2 | 3;
-const TITLES: Record<Step, string> = { 1: "The place", 2: "Nearby places", 3: "Elevations" };
-
-/** The first step's second choice; no shared place's id has a space. */
-const NEW = "a new place";
-
-const pointKey = (at: Coordinates) => `${at.latitude},${at.longitude}`;
 
 /** The answer for `key`, asked for once `wanted`; null until it is in. A call that threw failed. */
 function useAnswer<T>(wanted: boolean, key: string, ask: () => Promise<T>, failed: T): T | null {
@@ -87,20 +64,6 @@ function useAnswer<T>(wanted: boolean, key: string, ask: () => Promise<T>, faile
   return has ? got.answer : null;
 }
 
-function Loading({ children }: { children: ReactNode }) {
-  return (
-    <p className="quiet" role="status">
-      {children}
-    </p>
-  );
-}
-
-/** A step whose data didn't load: the wait past the rate limit, then what the user can still do. */
-function Failed({ result, text }: { result: { ok: false } | RateLimited; text: string }) {
-  const limited = "failure" in result ? `${tooManyRequestsText(result.retryAfterSeconds)} ` : "";
-  return <p role="alert">{limited + text}</p>;
-}
-
 export function AddPlaceSheet({
   fields,
   picked = false,
@@ -108,7 +71,7 @@ export function AddPlaceSheet({
   actions = SERVER,
 }: {
   fields: SaveAreaFields;
-  /** The user picked the place by `fields.name`, so a shared place of another name isn't preselected. */
+  /** The user picked the place by `fields.name`, so the sheet doesn't ask which place they mean. */
   picked?: boolean;
   onClose: () => void;
   actions?: AddPlaceActions;
@@ -116,51 +79,51 @@ export function AddPlaceSheet({
   const id = useId();
   const dialog = useRef<HTMLDialogElement | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
-  const [step, setStep] = useState<Step>(1);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [name, setName] = useState(fields.name);
+  const nameInput = useRef<HTMLInputElement | null>(null);
+  /** What the user typed as the name; until then the field follows the place. */
+  const [typed, setTyped] = useState<string | null>(null);
   const [nameError, setNameError] = useState(false);
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  const [edited, setEdited] = useState<{ key: string; rows: ElevationRow[] } | null>(null);
-  /** The place the elevations step was opened for: rows nobody has seen are never saved. */
-  const [sawElevationsOf, setSawElevationsOf] = useState<string | null>(null);
+  const [usePin, setUsePin] = useState(false);
+  const [higher, setHigher] = useState(true);
+  /** The look-ups as they were at the press on Save area, so a late one can't change the screen. */
+  const [held, setHeld] = useState<{
+    shared: SharedPlacesResult | null;
+    found: PlaceLookupResult | null;
+  } | null>(null);
   const [answer, setAnswer] = useState<AddPlaceAnswer | null>(null);
   const [saving, startSaving] = useTransition();
   useOpenForm(true);
 
   const point = { latitude: Number(fields.latitude), longitude: Number(fields.longitude) };
-  const shared = useAnswer<SharedPlacesResult>(
+  const key = `${point.latitude},${point.longitude}`;
+  const sharedNow = useAnswer<SharedPlacesResult>(
     true,
-    pointKey(point),
+    key,
     () => actions.shared(point.latitude, point.longitude),
     { ok: false },
   );
-  const places = shared?.ok ? shared.places : [];
-  const first = defaultPlaceId(places, picked ? fields.name : null) ?? NEW;
-  const choice = chosen ?? first;
-  const place = places.find((p) => p.id === choice);
-  const at: Coordinates = place ?? point;
-  const around = useAnswer<NearbyPlacesResult>(
-    step >= 2,
-    pointKey(at),
-    () => actions.around(at.latitude, at.longitude),
-    { ok: false },
+  const shared = held ? held.shared : sharedNow;
+  const { place: first, ask } = placeToSave(
+    shared?.ok ? shared.places : [],
+    picked ? fields.name : null,
   );
-  const nearby = around?.ok ? nearbyChoices(around.places) : [];
-  const found = useAnswer<PlaceLookupResult>(
-    step === 3 && !place,
-    pointKey(point),
+  const place = ask && usePin ? null : first;
+  // A shared place's elevation came with it; only the pin's own is looked up.
+  const pinShown = shared !== null && (first === null || ask);
+  const foundNow = useAnswer<PlaceLookupResult>(
+    pinShown,
+    key,
     () => actions.lookup(point.latitude, point.longitude),
     { ok: false, failure: "unavailable" },
   );
-  const ownFeet = place ? place.elevationFeet : found?.ok ? found.place.elevationFeet : null;
-  const rowsKey = `${choice} ${ownFeet}`;
-  const rows =
-    edited?.key === rowsKey
-      ? edited.rows
-      : ownFeet === null
-        ? null
-        : firstElevations(ownFeet, place?.kind ?? "other");
+  const found = held ? held.found : foundNow;
+  const loading = shared === null || (pinShown && found === null);
+
+  const name = typed ?? (place && !picked ? place.name : fields.name);
+  const pinFeet = found?.ok ? found.place.elevationFeet : null;
+  const ownFeet = place ? place.elevationFeet : pinFeet;
+  const rows = ownFeet === null ? null : firstElevations(ownFeet, place?.kind ?? "other");
+  const up = rows?.[1];
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -169,7 +132,7 @@ export function AddPlaceSheet({
     return () => element?.close();
   }, []);
   const finished = answer?.status === "partly" || answer?.status === "unconfirmed";
-  useEffect(() => heading.current?.focus(), [step, finished]);
+  useEffect(() => heading.current?.focus(), [finished]);
 
   /** After a save, or one that may have happened, the page's own Save must not be pressed again. */
   const close = () => {
@@ -178,75 +141,52 @@ export function AddPlaceSheet({
     else if (answer?.status === "unconfirmed") window.location.assign(DASHBOARD_PATH);
     else onClose();
   };
-  const goTo = (next: Step) => {
-    setAnswer(null);
-    setStep(next);
-    if (next === 3) setSawElevationsOf(choice);
-  };
-  const back = () => (step === 1 ? close() : goTo(step === 3 ? 2 : 1));
 
-  function next() {
-    if (step === 1) {
-      if (choice === NEW && !checkName(name)) return setNameError(true);
-      // The choice stands from here on, also when a slow answer comes in later.
-      setChosen(choice);
-    }
-    goTo(step === 1 ? 2 : 3);
-  }
-
-  function skip() {
-    if (step === 1) {
-      setName(fields.name);
-      setNameError(false);
-      setChosen(first);
-      goTo(2);
-    } else if (step === 2) {
-      setTicked(new Set());
-      goTo(3);
-    } else {
-      save(false);
-    }
-  }
-
-  function save(withElevations = sawElevationsOf === choice) {
+  function save(event: FormEvent) {
+    event.preventDefault();
     if (saving) return;
+    if (!checkName(name)) {
+      setNameError(true);
+      // Brings the field back into view when the sheet is scrolled down.
+      nameInput.current?.focus();
+      return;
+    }
     setAnswer(null);
+    setHeld({ shared, found });
+    const at: Coordinates = place ?? point;
     const input: AddPlaceInput = {
-      name: place?.name ?? name,
+      name,
       latitude: at.latitude,
       longitude: at.longitude,
       placeId: place?.id ?? null,
-      elevations: withElevations && rows && ownFeet !== null ? { rows, ownFeet } : null,
-      nearby: nearby
-        .filter((p) => ticked.has(pointKey(p)))
-        .map(({ name, kind, latitude, longitude }) => ({ name, kind, latitude, longitude })),
+      elevations: higher && up && ownFeet !== null ? { rows, ownFeet } : null,
+      nearby: [],
     };
+    const show = (result: AddPlaceAnswer) =>
+      startSaving(() => {
+        setAnswer(result);
+        setHeld(null);
+      });
     startSaving(async () => {
       try {
-        const result = await actions.add(input);
-        startSaving(() => setAnswer(result));
+        show(await actions.add(input));
       } catch (error) {
         // Going to the new area's forecast, or to sign in, arrives as an error Next.js handles.
         unstable_rethrow(error);
-        startSaving(() => setAnswer({ status: "unconfirmed" }));
+        show({ status: "unconfirmed" });
       }
     });
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (step === 3) save();
-    else if (step === 2 || shared) next();
-  }
-
-  const newPlace = (
+  const nameField = (
     <div className="place-sheet-field">
       <label htmlFor={`${id}-name`}>Name</label>
       <input
         id={`${id}-name`}
+        ref={nameInput}
         value={name}
         onChange={(event) => {
-          setName(event.target.value);
+          setTyped(event.target.value);
           setNameError(false);
         }}
         maxLength={NAME_MAX}
@@ -260,136 +200,54 @@ export function AddPlaceSheet({
         </p>
       ) : null}
       <p id={`${id}-name-note`} className="note quiet">
-        Only you see this name. Others who use Medi see the place under its name on the map.
+        Only you see this name.
       </p>
     </div>
   );
 
-  const steps: Record<Step, () => ReactNode> = {
-    1: () => {
-      if (!shared) return <Loading>Checking for places already saved near here.</Loading>;
-      if (places.length === 0) {
-        return (
-          <>
-            {shared.ok ? null : <Failed result={shared} text={SHARED_FAILED} />}
-            {newPlace}
-          </>
-        );
-      }
-      return (
-        <>
-          <fieldset className="place-sheet-choices">
-            <legend>Already on Medi</legend>
-            {places.map((p) => (
-              <label key={p.id}>
-                <input
-                  type="radio"
-                  name={`${id}-place`}
-                  checked={choice === p.id}
-                  onChange={() => setChosen(p.id)}
-                />
-                <span>
-                  Use this place
-                  <span className="place-sheet-line">{placeLine(p)}</span>
-                </span>
-              </label>
-            ))}
-            <label>
-              <input
-                type="radio"
-                name={`${id}-place`}
-                checked={choice === NEW}
-                onChange={() => setChosen(NEW)}
-              />
-              <span>Save as a new place</span>
-            </label>
-          </fieldset>
-          {choice === NEW ? newPlace : null}
-        </>
-      );
-    },
-    2: () => {
-      if (!around) {
-        return (
-          <Loading>
-            Looking for ski areas, passes and peaks within {PLACE_MILES} miles. This can take a few
-            seconds.
-          </Loading>
-        );
-      }
-      if (!around.ok) return <Failed result={around} text={NEARBY_FAILED} />;
-      if (nearby.length === 0) return <p>{NO_PLACES}</p>;
-      return (
-        <>
-          <fieldset className="place-sheet-choices">
-            <legend>Tick any to save them as areas too</legend>
-            {nearby.map((p) => (
-              <label key={pointKey(p)}>
-                <input
-                  type="checkbox"
-                  checked={ticked.has(pointKey(p))}
-                  onChange={() =>
-                    setTicked((before) => {
-                      const after = new Set(before);
-                      if (!after.delete(pointKey(p))) after.add(pointKey(p));
-                      return after;
-                    })
-                  }
-                />
-                <span className="place-sheet-line">{placeLine(p)}</span>
-              </label>
-            ))}
-          </fieldset>
-          <p className="note quiet">
-            One within 1 mile of a place already on Medi is saved as that place. Places from{" "}
-            <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, found with{" "}
-            <a href="https://photon.komoot.io/">Photon</a>.
-          </p>
-        </>
-      );
-    },
-    3: () => {
-      if (!place && !found) return <Loading>Looking up this place&apos;s elevation.</Loading>;
-      if (!rows || ownFeet === null) {
-        const limited = found && !found.ok && found.failure === "rate_limited" ? found : null;
-        return <Failed result={limited ?? { ok: false }} text={ELEVATION_FAILED} />;
-      }
-      const change = (after: ElevationRow[]) => setEdited({ key: rowsKey, rows: after });
-      return (
-        <>
-          <p className="note quiet">
-            Up to {MAX_ELEVATIONS}, each within {MAX_ELEVATION_OFFSET_FEET.toLocaleString("en-US")}{" "}
-            ft of the place&apos;s own, which comes first.
-          </p>
-          <ElevationRows
-            id={id}
-            rows={rows}
-            ownFeet={ownFeet}
-            busy={saving}
-            invalid={false}
-            onChange={change}
+  const words = ask && first ? forecastForChoices(first, pinFeet) : null;
+  const forecastFor = words ? (
+    <fieldset className="place-sheet-choices">
+      <legend>Forecast for</legend>
+      {([words.place, words.pin] as const).map((choice, i) => (
+        <label key={i}>
+          <input
+            type="radio"
+            name={`${id}-place`}
+            checked={usePin === (i === 1)}
+            onChange={() => setUsePin(i === 1)}
           />
-          {rows.length < MAX_ELEVATIONS ? (
-            <button
-              type="button"
-              className="button-quiet"
-              disabled={saving}
-              onClick={() => change([...rows, { label: "", feet: "" }])}
-            >
-              Add an elevation
-            </button>
-          ) : null}
-          <p className="note quiet">{ELEVATIONS_NOTE}</p>
-        </>
-      );
-    },
-  };
+          <span>
+            {choice.title}
+            <span className="place-sheet-line note quiet">{choice.note}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  ) : null;
+
+  const elevations =
+    ownFeet === null ? null : (
+      <fieldset className="place-sheet-choices">
+        <legend>Elevations to forecast</legend>
+        <p className="place-sheet-own">{feetText(ownFeet)}, the place&apos;s own elevation</p>
+        {up ? (
+          <label>
+            <input type="checkbox" checked={higher} onChange={() => setHigher(!higher)} />
+            <span className="place-sheet-line">
+              Also {feetText(Number(up.feet))}, {feetText(SUGGESTED_CLIMB_FEET)} higher
+            </span>
+          </label>
+        ) : null}
+        <p className="note quiet">Change these any time on the area&apos;s page.</p>
+      </fieldset>
+    );
 
   const body = finished ? (
     <div role="alert" className="place-sheet-result">
       {answer.status === "partly" ? (
         <>
-          <p>Saved {answer.name}. Not every nearby place was saved.</p>
+          <p>Saved {answer.name}, but not everything with it.</p>
           {answer.unsaved.map((u) => (
             <p key={u.name}>
               <strong>{u.name}:</strong> {u.message}
@@ -401,14 +259,21 @@ export function AddPlaceSheet({
       )}
     </div>
   ) : (
-    steps[step]()
+    <>
+      {nameField}
+      {forecastFor}
+      {elevations}
+      <p className={loading ? "note quiet" : "visually-hidden"} role="status">
+        {loading ? "Looking up this place's elevation. You can save without waiting." : null}
+      </p>
+    </>
   );
 
   return (
     <dialog
       ref={dialog}
       className="place-sheet"
-      aria-labelledby={`${id}-step ${id}-heading`}
+      aria-labelledby={`${id}-heading`}
       // It can open inside the map's card, which reads its changes out; the sheet reads its own.
       aria-live="off"
       onCancel={(event) => {
@@ -422,24 +287,19 @@ export function AddPlaceSheet({
         else close();
       }}
     >
-      <form onSubmit={submit} noValidate aria-busy={saving || undefined}>
+      <form onSubmit={save} noValidate aria-busy={saving || undefined}>
         <div className="place-sheet-body">
-          <div>
-            <p id={`${id}-step`} className="note quiet">
-              {finished ? "Add a place" : `Add a place, step ${step} of 3`}
-            </p>
-            <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>
-              {finished ? "Check what was saved" : TITLES[step]}
-            </h2>
-          </div>
+          <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>
+            {finished ? "Check what was saved" : "Save this area"}
+          </h2>
           {body}
+        </div>
+        <div className="place-sheet-actions">
           {answer?.status === "failed" ? (
             <p className="error" role="alert">
               {answer.message}
             </p>
           ) : null}
-        </div>
-        <div className="place-sheet-actions">
           {finished ? (
             <a
               className="map-open"
@@ -449,34 +309,16 @@ export function AddPlaceSheet({
             </a>
           ) : (
             <>
-              <button type="button" className="button-quiet" disabled={saving} onClick={back}>
-                Back
+              <button type="button" className="button-quiet" disabled={saving} onClick={close}>
+                Cancel
               </button>
-              <button type="button" className="button-quiet" disabled={saving} onClick={skip}>
-                {step === 3 ? "Skip and save" : "Skip"}
+              <button type="submit" disabled={saving}>
+                {saving ? "Saving…" : "Save area"}
               </button>
-              {step === 3 ? null : (
-                <button
-                  type="submit"
-                  className={step === 2 ? "button-quiet" : undefined}
-                  disabled={saving || (step === 1 && !shared)}
-                >
-                  Next
-                </button>
-              )}
-              {step === 1 ? null : (
-                <button
-                  type={step === 3 ? "submit" : "button"}
-                  disabled={saving}
-                  onClick={step === 3 ? undefined : () => save()}
-                >
-                  {saving ? "Saving…" : "Save"}
-                </button>
-              )}
             </>
           )}
           <p className="visually-hidden" role="status">
-            {saving ? "Saving. Each new place can take a few seconds." : null}
+            {saving ? "Saving. A new place can take a few seconds." : null}
           </p>
         </div>
       </form>
