@@ -509,6 +509,10 @@ func TestGetAreaGlance_GivenGoodSnow_ThenTheReasonOnlyWhenTheDangerIsKnownAndBel
 	publishedYesterday := forecast(low, low)
 	publishedYesterday.forecast.PublishedTime = publishedYesterday.forecast.PublishedTime.AddDate(0, 0, -1)
 	publishedYesterday.forecast.ExpiresTime = publishedYesterday.forecast.ExpiresTime.AddDate(0, 0, -1)
+	// Published at 17:00 on the glance's day, so its first rating is for the day after and today's is gone.
+	publishedThisEvening := forecast(avalanche.DangerConsiderable, low)
+	publishedThisEvening.forecast.PublishedTime = time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	publishedThisEvening.forecast.ExpiresTime = publishedThisEvening.forecast.PublishedTime.Add(24 * time.Hour)
 	partlyRated := forecast(low, low)
 	partlyRated.forecast.DangerRatings = []avalanche.DangerRating{{ValidDay: "current", Lower: low}, {ValidDay: "tomorrow", Lower: low}}
 	const reason = `"goodSnow":{"reason":"9″ of dry snow by Friday, light wind"}`
@@ -524,6 +528,7 @@ func TestGetAreaGlance_GivenGoodSnow_ThenTheReasonOnlyWhenTheDangerIsKnownAndBel
 		{"Extreme tomorrow", &stubTodayService{today: goodSnowToday()}, forecast(avalanche.DangerLow, avalanche.DangerExtreme), false, `"rowDanger":5`},
 		{"a warning", &stubTodayService{today: goodSnowToday()}, forecast(avalanche.DangerLow, avalanche.DangerLow, avalanche.Notice{Kind: avalanche.NoticeWarning}), false, `"rowDanger":1`},
 		{"yesterday morning's forecast, not yet expired", &stubTodayService{today: goodSnowToday()}, publishedYesterday, false, `"rowDanger":1`},
+		{"this evening's forecast, for the next two days", &stubTodayService{today: goodSnowToday()}, publishedThisEvening, false, `"rowDanger":3`},
 		{"only below treeline rated", &stubTodayService{today: goodSnowToday()}, partlyRated, false, `"rowDanger":1`},
 		{"no danger known", &stubTodayService{today: goodSnowToday()}, &stubAvalancheService{err: avalanche.ErrNoZone}, false, ""},
 		{"the weather doesn't meet it", &stubTodayService{today: sampleToday()}, forecast(avalanche.DangerLow, avalanche.DangerLow), false, `"rowDanger":1`},

@@ -98,23 +98,23 @@ func (g DangerGlance) KnownDanger(date, zone string) (today, tomorrow DangerLeve
 }
 
 // undatedDaysAreCurrent is whether days that say only "current" and "tomorrow" still mean date and the day
-// after. They do on the day the forecast was published. The day after, they do only for an evening forecast
-// that lasts into that afternoon: a morning one stays valid past midnight, but its days are then a day old.
+// after. A forecast's "current" day is the day it was published, or the day after for an evening forecast: one
+// published from eveningIssueHour that lasts past noon the next day. On any other day its ratings are for
+// other days, even while it is valid: a morning forecast after midnight, or an evening one that same evening.
 func (g DangerGlance) undatedDaysAreCurrent(date, zone string) bool {
-	published := PublishedDay(g.PublishedAt, zone)
-	if published == "" {
+	if g.PublishedAt.IsZero() || zone == "" {
 		return false
-	}
-	if published == date {
-		return true
 	}
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
 		return false
 	}
-	issued, expires := g.PublishedAt.In(loc), g.ExpiresAt.In(loc)
-	return issued.AddDate(0, 0, 1).Format(time.DateOnly) == date && issued.Hour() >= eveningIssueHour &&
-		(expires.Format(time.DateOnly) > date || expires.Hour() >= 12)
+	current := g.PublishedAt.In(loc)
+	nextNoon := time.Date(current.Year(), current.Month(), current.Day()+1, 12, 0, 0, 0, loc)
+	if current.Hour() >= eveningIssueHour && !g.ExpiresAt.Before(nextNoon) {
+		current = nextNoon
+	}
+	return current.Format(time.DateOnly) == date
 }
 
 var dayOrder = map[string]int{"current": 0, "today": 0, "tomorrow": 1, "later": 2}
