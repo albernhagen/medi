@@ -37,9 +37,8 @@ const (
 const MaxWeatherDays = 3
 
 // MaxEmailDays is the furthest day the email ever shows, counting today as day 1 (MEDI-342).
-// Forecast skill drops past a week, so the web page shows days 8 to 14 as ensemble chances and
-// ranges; the email makes no ensemble calls and stops at day 7. The overview's widest column is
-// 7 days, and emailDays holds every per-day list to it.
+// The web page shows the models' snow to day 14 (MEDI-619); the email stops at day 7. The overview's
+// widest column is 7 days, and emailDays holds every per-day list to it.
 const MaxEmailDays = 7
 
 // emailDays is how many days a per-day list in the email shows when it wants `want`: never more

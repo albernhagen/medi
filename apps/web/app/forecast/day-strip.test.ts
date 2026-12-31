@@ -88,10 +88,37 @@ describe("toDayCards", () => {
     expect(dry.type).toEqual({ word: "Rain", line: "0.48″ of rain and no snow" });
   });
 
-  it("GivenADayPastDaySeven_WhenBuilt_ThenItHasNoSnowTypeSinceItHasNoSingleTotal", () => {
-    const friday = toDayCards(sample, "2026-02-13").find((c) => c.date === "2026-02-20")!;
-    expect(friday.longRange).toBe(true);
-    expect(friday.type).toBeNull();
+  it("GivenFourteenSnowyDays_WhenBuilt_ThenDaysEightToFourteenShowSnowBarAndTypeLikeDaysOneToSeven", () => {
+    const friday = toDayCards(sample).find((c) => c.date === "2026-02-20")!;
+    const from = sample.daily.dates.indexOf("2026-02-20");
+    const hours = sample.hourly.times.flatMap((t, i) => (t.startsWith("2026-02-20") ? [i] : []));
+    const dates = Array.from({ length: 14 }, (_, d) => `2026-03-${String(d + 1).padStart(2, "0")}`);
+    // The sample's snowy Friday, 14 times over.
+    const repeat = <T extends object>(part: T, at: number[]): T =>
+      Object.fromEntries(
+        Object.entries(part).map(([key, value]) => [
+          key,
+          Array.isArray(value) ? dates.flatMap(() => at.map((i) => value[i])) : value,
+        ]),
+      ) as T;
+    const cards = toDayCards({
+      ...sample,
+      hourly: {
+        ...sample.hourly,
+        times: dates.flatMap((date) =>
+          hours.map((i) => sample.hourly.times[i]!.replace("2026-02-20", date)),
+        ),
+        models: sample.hourly.models.map((m) => repeat(m, hours)),
+      },
+      daily: { dates, models: sample.daily.models.map((m) => repeat(m, [from])) },
+    });
+    expect(cards.map((c) => c.date)).toEqual(dates);
+    for (const card of cards) {
+      expect(card.snowText).toBe(friday.snowText);
+      expect(card.bar).toEqual(friday.bar);
+      expect(card.type).toEqual(friday.type);
+      expect(card.models).toBe(friday.models);
+    }
   });
 
   it("GivenSkewedModelSnow_WhenBuilt_ThenTheCardsMiddleIsTheAverageNotTheMedian", () => {

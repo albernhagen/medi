@@ -10,7 +10,7 @@ One in, one out: this adds no screen, link, setting, store or endpoint. Nothing 
 - **Explanation,** under the adjusted rows: before snow is worked out, each run's water is multiplied by its model's factor; the factor or their range; the station; and which ensembles have none.
 - **One ensemble chosen with no factor,** while others have one: the raw rows and "No terrain adjustment is available for the GEM ensemble."
 - **No factor at all,** or the fit can't be read: the raw rows alone, as before.
-- Not adjusted: the chance bands, gusts, the day cards past day 7, the model lines, the AI summary and the daily email.
+- Not adjusted: the chance bands, gusts, the day cards, the model lines, the AI summary and the daily email.
 
 ## API
 

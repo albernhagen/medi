@@ -512,8 +512,8 @@ func TestComposeShowsOpenMeteoCreditOnlyWithItsData(t *testing.T) {
 	}
 }
 
-// The email never shows a day past day 7 (MEDI-342): the web page shows days 8 to 14 as ensemble
-// chances, and the email makes no ensemble calls, so it must stop at a week however many days come.
+// The email never shows a day past day 7 (MEDI-342): the web page shows days 8 to 14 too
+// (MEDI-619), but the email must stop at a week however many days come.
 func TestComposeNeverShowsADayPastDaySeven(t *testing.T) {
 	// The weather lines go through emailDays, so a list's own cap raised past a week still stops
 	// at day 7.

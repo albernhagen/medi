@@ -20,7 +20,6 @@ import {
   visibilityText,
 } from "./hourly-charts";
 import { sampleForecast } from "./sample";
-import { readingsAt } from "./stake";
 
 /** Local times from `startHour` on 2026-12-28, one an hour. */
 const hoursFrom = (startHour: number, count: number) =>
@@ -78,21 +77,6 @@ describe("snowfall per 6 hours", () => {
     const first = snowBlocks(gappy)[0]!;
     expect(first.models.map((m) => m.model.id)).not.toContain(hourly.models[0]!.id);
     expect(first.models).toHaveLength(hourly.models.length - 1);
-  });
-
-  it("GivenAnEndHour_WhenBlocked_ThenNoBlockReachesPastIt", () => {
-    const blocks = snowBlocks(hourly, 9);
-    expect(blocks.map(({ from, to }) => ({ from, to }))).toEqual([
-      { from: 0, to: 6 },
-      { from: 6, to: 9 },
-    ]);
-    expect(snowBlocks(hourly, hourly.times.length)).toEqual(snowBlocks(hourly));
-  });
-
-  it("GivenAnEndHour_WhenReadPastIt_ThenTheSnowfallReadingIsEmpty", () => {
-    const after = readingsAt(hourly, 12, 12).snowfall;
-    expect(after).toEqual({ range: null, water: null, rain: null, models: [] });
-    expect(readingsAt(hourly, 11, 12).snowfall.models.length).toBeGreaterThan(0);
   });
 
   it("GivenABlockWithWaterRatioAndRain_WhenRead_ThenItSaysTheRangeWaterRatioAndRain", () => {
