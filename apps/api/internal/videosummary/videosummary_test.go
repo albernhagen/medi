@@ -609,6 +609,29 @@ func TestUnspoken_AmountsInWords(t *testing.T) {
 		{"one foot", "Another solid foot.", ""},
 		{"six inches to 1 foot", "Six inches to a foot.", ""},
 		{"point 0.1 inch", "An inch.", "an inch"},
+		// The same with "of" and what falls after it. A part with its own unit is another amount.
+		{"Wolf Creek gets a foot and a half of snow", "Wolf Creek could get a foot.", "a foot"},
+		{"Wolf Creek gets a foot and a half of snow", "Wolf Creek could get a foot and a half.", ""},
+		{"Wolf Creek gets a foot and a half", "A foot and a half of fresh snow.", ""},
+		{"a foot of snow", "A foot and a half of snow.", "a foot"},
+		{"an inch and three quarters of rain", "An inch.", "an inch"},
+		{"an inch and three quarters of rain", "One and three quarters inches.", ""},
+		{"a foot and a quarter of an inch", "A foot, and a quarter of an inch.", ""},
+		{"a foot, and half of that on Friday", "A foot.", ""},
+		{"a foot, and half a dozen storms", "A foot.", ""},
+		{"a foot, and a third storm follows", "A foot.", ""},
+		// Fractions in digits.
+		{"3/4 of an inch", "An inch.", "an inch"},
+		{"3/4 of an inch", "4 inches.", "4"},
+		{"3/4 of an inch", "Three quarters of an inch.", ""},
+		{"three quarters of an inch", "3/4 inch.", ""},
+		{"half an inch", "1/2 an inch, or ½ inch.", ""},
+		{"an inch", "½ inch.", "half inch"},
+		{"1 1/2 feet", "A foot.", "a foot"},
+		{"1 1/2 feet", "A foot and a half.", ""},
+		{"a foot and a half", "1½ feet.", ""},
+		{"an eighth of an inch", "An inch.", "an inch"},
+		{"a few hundredths of an inch", "An inch.", "an inch"},
 		// Words between the number and the unit.
 		{"some snow", "Another eighteen more inches by Friday.", "18"},
 		{"some snow", "Eighteen fresh inches.", "18"},
@@ -637,6 +660,13 @@ func TestUnspoken_AmountsInWords(t *testing.T) {
 		// Not amounts.
 		{"some snow", "One storm. Feet of snow are not likely, and a storm at the foot of the pass is weak.", ""},
 		{"some snow", "Two storms, and a few more chances.", ""},
+		{"some snow", "He has a high degree of confidence.", ""},
+		{"some snow", "Snow Friday, with a fair degree of confidence.", ""},
+		{"a high degree of confidence", "A degree colder.", "a degree"},
+		{"some snow", "A degree of warming.", "a degree"},
+		{"some snow", "A degree of extra warming.", "a degree"},
+		{"some snow", "The third storm brings inches, and the second half brings feet.", ""},
+		{"some snow", "Half the storms bring feet.", ""},
 	} {
 		if got := unspoken(tt.text, tt.said); got != tt.want {
 			t.Errorf("he says %q: unspoken(%q) = %q, want %q", tt.said, tt.text, got, tt.want)

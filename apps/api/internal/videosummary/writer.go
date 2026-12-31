@@ -460,8 +460,43 @@ var (
 		"hundreds": true, "thousands": true, "multiple": true, "many": true}
 	// part is the words for a part of a unit: "half a foot", "two tenths of an inch".
 	part = map[string]bool{"half": true, "quarter": true, "quarters": true, "third": true, "thirds": true,
-		"tenth": true, "tenths": true}
+		"eighth": true, "eighths": true, "tenth": true, "tenths": true, "hundredth": true, "hundredths": true}
+	// partOf is the part each number under a fraction's line stands for: "3/4" is "3 quarter".
+	partOf = map[string]string{"2": "half", "3": "third", "4": "quarter", "8": "eighth", "10": "tenth"}
+	// rest is the words after "half" or "half of" that make it a part of the snow, not of a unit: "a foot, and
+	// half of that on Friday".
+	rest = map[string]bool{"it": true, "that": true, "this": true, "the": true, "them": true, "those": true}
 )
+
+// fractionSigns writes a fraction of one character with digits: "1½" is "1 1/2".
+var fractionSigns = strings.NewReplacer("½", " 1/2", "¼", " 1/4", "¾", " 3/4", "⅓", " 1/3", "⅔", " 2/3", "⅛", " 1/8", "⁄", "/")
+
+// fraction is a fraction in digits before a unit: "3/4 of an inch", "1 1/2 feet". One with no unit may be a date.
+var fraction = regexp.MustCompile(`(?i)\b(?:(\d+)(?:\s+and\s+|[\s-]+))?(\d+)/(2|3|4|8|10)((?:\s+of)?(?:\s+an?|\s+one)?[\s-]+(?:` +
+	strings.Join(slices.Sorted(maps.Keys(amountUnits)), "|") + `)\b)`)
+
+// fractionWords writes the fractions before a unit in words, so "3/4 of an inch" is "3 quarter of an inch",
+// and neither "an inch" nor "4 inches".
+func fractionWords(text string) string {
+	return fraction.ReplaceAllStringFunc(fractionSigns.Replace(text), func(s string) string {
+		m := fraction.FindStringSubmatch(s)
+		out := partOf[m[3]] + m[4]
+		if m[2] != "1" {
+			out = m[2] + " " + out
+		}
+		switch m[1] {
+		case "":
+			return out
+		case "1":
+			// He may have said "a foot and a half", which holds no 1.
+			return "one and " + out
+		}
+		return m[1] + " and " + out
+	})
+}
+
+// warmth starts a word that makes "a degree of" an amount: "a degree of warming", not "of confidence".
+var warmth = regexp.MustCompile(`^(?:warm|cool|cold|heat|temperature|chang|differ|rise|drop)`)
 
 // maxBetween is how many words may stand between an amount and its unit: "eighteen more fresh inches".
 const maxBetween = 3
@@ -489,18 +524,35 @@ func unitAmounts(text string) (numbers map[int]bool, loose map[string]string) {
 			_, ok := numberWord(at(i))
 			return ok || numberPattern.MatchString(at(i))
 		}
+		// portion reads the part of a unit whose last word is at k, with its count and the whole number before
+		// it: "half", "3 quarter", "1 and half".
+		portion := func(k int) string {
+			name := at(k)
+			switch {
+			case isNumber(k-1) && count(at(k-1)) != "1":
+				name = count(at(k-1)) + " " + strings.TrimSuffix(name, "s")
+				k--
+			case one[at(k-1)]:
+				k--
+			}
+			if at(k-1) == "and" && (isNumber(k-2) || one[at(k-2)]) {
+				name = count(at(k-2)) + " and " + name
+			}
+			return name
+		}
 		for i, word := range words {
 			unit, ok := amountUnits[word]
-			if !ok {
+			if !ok || word == "degree" && at(i+1) == "of" && !warmth.MatchString(at(i+2)) && !warmth.MatchString(at(i+3)) {
 				continue
 			}
 			single := word != "feet" && !strings.HasSuffix(word, "s")
 			// The nearest word before the unit that can be an amount. "A" counts only before one unit: in "a
-			// storm with feet of snow" it does not.
+			// storm with feet of snow" it does not. A part counts only right before the unit: in "the third
+			// storm brings inches" it does not.
 			j := i - 1
 			for ; j >= 0 && j >= i-1-maxBetween; j-- {
 				w := at(j)
-				if isNumber(j) || vague[w] || part[w] || (one[w] && single) {
+				if isNumber(j) || vague[w] || (one[w] && single) || part[w] && (j == i-1 || j == i-2 && at(i-1) == "of") {
 					break
 				}
 				if amountUnits[w] != "" || w == "the" || w == "on" || w == "per" {
@@ -514,10 +566,22 @@ func unitAmounts(text string) (numbers map[int]bool, loose map[string]string) {
 			meaning := unit
 			switch {
 			case part[w]:
-				meaning = w + " " + unit
-			case vague[w]:
-				meaning = w + " of " + unit
-			case !one[w] || !single || isNumber(j-1):
+				meaning = portion(j) + " " + unit
+			case vague[w], one[w] && single && !isNumber(j-1):
+				if vague[w] {
+					meaning = w + " of " + unit
+				}
+				// What stands before it: "half" of "half a foot", or "two" of "two dozen inches".
+				k := j - 1
+				for one[at(k)] && !isNumber(k) || at(k) == "of" {
+					k--
+				}
+				if part[at(k)] {
+					meaning = portion(k) + " " + meaning
+				} else if vague[w] && isNumber(k) && at(k) != "one" {
+					meaning = count(at(k)) + " " + meaning
+				}
+			default:
 				// A number, with the rest of its range: "two to three feet".
 				from := j
 				for isNumber(from-1) || (from > 0 && slices.Contains([]string{"to", "or", "and"}, at(from-1))) {
@@ -528,31 +592,26 @@ func unitAmounts(text string) (numbers map[int]bool, loose map[string]string) {
 				}
 				meaning = ""
 			}
-			// What stands before it: "half" of "half a foot", "two" of "two dozen inches", or "two and" of "two
-			// and a half feet".
-			k := j - 1
-			for one[at(k)] && !isNumber(k) || at(k) == "of" {
-				k--
-			}
-			switch {
-			case meaning == "":
-			case part[at(k)]:
-				meaning = at(k) + " " + meaning
-				if isNumber(k-1) && at(k-1) != "one" {
-					meaning = count(at(k-1)) + " " + meaning
-				}
-			case (part[w] || vague[w]) && isNumber(k) && at(k) != "one":
-				meaning = count(at(k)) + " " + meaning
-			case part[w] && at(k) == "and":
-				meaning = count(at(k-1)) + " and " + meaning
-			}
-			// What stands after it: "a foot and a half" is no foot.
-			if k := i + 2; at(i+1) == "and" {
-				if one[at(k)] {
+			// What stands after it: "a foot and a half of snow" is no foot. "A foot and a quarter of an inch" is
+			// one, and so is "a foot, and half of that on Friday" or "a foot, and a third storm".
+			if at(i+1) == "and" {
+				k := i + 2
+				bare := !one[at(k)] && !isNumber(k)
+				if !bare {
 					k++
 				}
-				if part[at(k)] && amountUnits[at(k+1)] == "" && !one[at(k+1)] && at(k+1) != "of" {
-					meaning = count(w) + " and " + at(k) + " " + unit
+				next := k + 1
+				if at(next) == "of" {
+					next++
+				}
+				own := next
+				if one[at(own)] {
+					own++
+				}
+				other := amountUnits[at(own)] != "" || bare && (one[at(next)] || rest[at(next)]) ||
+					at(k) == "third" && at(k+1) != "" && at(k+1) != "of"
+				if part[at(k)] && !other {
+					meaning = count(w) + " and " + portion(k) + " " + unit
 				}
 			}
 			if meaning != "" {
@@ -579,7 +638,7 @@ func count(w string) string {
 // converted amount. It does not see that a number he says is used for another place or unit. Dates are left
 // out: the prompt has Claude work them out from "tomorrow".
 func unspoken(text, transcript string) string {
-	clean := func(s string) string { return thousands.ReplaceAllString(s, "$1$2") }
+	clean := func(s string) string { return fractionWords(thousands.ReplaceAllString(s, "$1$2")) }
 	lower := strings.ToLower(clean(transcript))
 	said := map[string]bool{}
 	for n := range spokenNumbers(lower) {
