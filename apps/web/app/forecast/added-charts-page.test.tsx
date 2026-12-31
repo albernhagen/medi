@@ -70,10 +70,10 @@ describe("snowfall per 6 hours", () => {
   it("GivenADryBlock_WhenRead_ThenTheZeroReadoutIsNormalSize", () => {
     // Sunday noon in the sample is dry.
     const html = group(field({ hour: 60 }), "Snowfall per 6 hours");
-    expect(html).toContain('class="large-reading zero"');
+    expect(html).toContain('<span class="zero">');
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
     expect(css).toMatch(
-      /\.forecast \.large-reading\.zero \{[^}]*font-size: var\(--text-reading\);/,
+      /\.forecast \.large-reading \.zero \{[^}]*font-size: var\(--text-reading\);/,
     );
   });
 });
@@ -141,17 +141,17 @@ describe("wind gusts", () => {
 });
 
 describe("sky", () => {
-  it("GivenThePageLoads_WhenNothingIsSaved_ThenTheSkyIsClosedAndSaysItsWord", () => {
+  it("GivenThePageLoads_WhenNothingIsSaved_ThenTheSkyIsOpenAndSaysItsWord", () => {
     const html = renderToStaticMarkup(
       <SnowField hourly={view.hourly} days={view.fieldDays} start={SNOWY} startDays={3} />,
     );
     const sky = group(html, "Sky");
-    expect(sky).toContain('aria-expanded="false"');
+    expect(sky).toContain('aria-expanded="true"');
     expect(plain(sky)).toContain("Mostly cloudy");
-    expect(sky).not.toContain("sky-cell");
+    expect(sky).toContain('class="sky-cell"');
   });
 
-  it("GivenTheSkyOpened_WhenDrawn_ThenThreeRowsOfCellsAndTheTextLineShow", () => {
+  it("GivenTheSkyOpen_WhenDrawn_ThenThreeRowsOfCellsAndTheTextLineShow", () => {
     const html = group(field(), "Sky");
     expect(html).toContain('aria-expanded="true"');
     // Three days of 3-hour cells in each of three rows.

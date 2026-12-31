@@ -25,10 +25,10 @@ type hourlyColumns struct {
 	snowDepth           []*float64
 }
 
-// columnsByModel lists every requested model's columns, in AllModels order.
+// columnsByModel lists every requested model's columns, in AllModels order, with no snowfall below 0.
 func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
 	h := &r.Hourly
-	return []modelColumns{
+	columns := []modelColumns{
 		{
 			model: ModelNcepNbmConus,
 			hourly: hourlyColumns{
@@ -158,6 +158,29 @@ func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
 			},
 		},
 	}
+	for i := range columns {
+		hourly := &columns[i].hourly
+		hourly.snowfall = notBelowZero(hourly.snowfall)
+		hourly.openMeteoSnowfall = notBelowZero(hourly.openMeteoSnowfall)
+	}
+	return columns
+}
+
+// notBelowZero is column with every value under 0 read as 0, in a new slice: the answer's own column, which
+// the cache shares, is never changed. Open-Meteo sends some snowfall a little below 0 (MEDI-618). A missing
+// value stays missing.
+func notBelowZero(column []*float64) []*float64 {
+	if column == nil {
+		return nil
+	}
+	out := make([]*float64, len(column))
+	for i, v := range column {
+		if v != nil {
+			clamped := max(0, *v)
+			out[i] = &clamped
+		}
+	}
+	return out
 }
 
 // valueAt returns the value at index i, and false when the column is absent, too short, or null there.

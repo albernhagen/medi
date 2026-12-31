@@ -417,6 +417,52 @@ describe("toApiProbabilities", () => {
     expect(toApiProbabilities(null)).toBeUndefined();
   });
 
+  it("GivenALowEndJustBelowZero_WhenChecked_ThenReadsItAsZeroAndKeepsTheChances", () => {
+    const b = probabilitiesBody();
+    const at = b.combined.hourly.snowTotal.findIndex((s: unknown) => s !== null);
+    b.combined.hourly.snowTotal[at] = {
+      p10: -0.02,
+      p25: 0,
+      p50: 0,
+      p75: 0.1,
+      p90: 0.4,
+      members: 82,
+    };
+    b.models[0].hourly.precipitationTotal[at] = {
+      p10: -0.05,
+      p25: -0.001,
+      p50: 0,
+      p75: 0.1,
+      p90: 0.4,
+      members: 31,
+    };
+    b.combined.daily[0].snowfall = { p10: -0.02, p50: 0, p90: 0.4, members: 82 };
+    const parsed = toApiProbabilities(b)!;
+    expect(parsed).toBeDefined();
+    expect(parsed.combined.hourly.snowTotal[at]).toEqual({
+      p10: 0,
+      p25: 0,
+      p50: 0,
+      p75: 0.1,
+      p90: 0.4,
+      members: 82,
+    });
+    expect(parsed.models[0]!.hourly.precipitationTotal[at]).toMatchObject({ p10: 0, p25: 0 });
+    expect(parsed.combined.daily[0]!.snowfall).toEqual({ p10: 0, p50: 0, p90: 0.4, members: 82 });
+    expect(parsed.combined.daily[0]!.snow).toEqual(b.combined.daily[0].snow);
+  });
+
+  it("GivenADayRangeFurtherBelowZeroOrOutOfOrder_WhenChecked_ThenStillRejectsTheAnswer", () => {
+    for (const snowfall of [
+      { p10: -0.06, p50: 0, p90: 1, members: 82 },
+      { p10: -0.01, p50: -0.02, p90: 1, members: 82 },
+    ]) {
+      const b = probabilitiesBody();
+      b.combined.daily[0].snowfall = snowfall;
+      expect(toApiProbabilities(b)).toBeUndefined();
+    }
+  });
+
   it("GivenAnHourWithNoMembers_WhenChecked_ThenKeepsItAsAGap", () => {
     const b = probabilitiesBody();
     b.combined.hourly.gust[0] = null;
@@ -449,6 +495,31 @@ describe("toApiProbabilities kinds", () => {
     for (const m of [...b.models, b.combined]) for (const d of m.daily) delete d.snowfall;
     const parsed = toApiProbabilities(b)!;
     expect(parsed.combined.daily.every((d) => d.snowfall === null)).toBe(true);
+  });
+
+  it("GivenAdjustedChances_WhenChecked_ThenKeepsTheStationFactorsAndChances", () => {
+    const b = probabilitiesBody();
+    b.adjustment = { status: "adjusted", stationName: "Red Mountain Pass" };
+    b.models[0].adjustmentFactor = 1.3;
+    b.combined.daily[0].adjustedSnow = [{ atLeast: 6, chance: 55, members: 82 }];
+    const parsed = toApiProbabilities(b)!;
+    expect(parsed.adjustment).toEqual({ stationName: "Red Mountain Pass" });
+    expect(parsed.models[0]!.adjustmentFactor).toBe(1.3);
+    expect(parsed.combined.daily[0]!.adjustedSnow).toEqual([
+      { atLeast: 6, chance: 55, members: 82 },
+    ]);
+  });
+
+  it("GivenBadAdjustedFields_WhenChecked_ThenDropsThemAndKeepsTheRawChances", () => {
+    const b = probabilitiesBody();
+    b.adjustment = { status: "no_fit", stationName: "Red Mountain Pass" };
+    b.models[0].adjustmentFactor = 11;
+    b.combined.daily[0].adjustedSnow = [{ atLeast: 6, chance: 101, members: 82 }];
+    const parsed = toApiProbabilities(b)!;
+    expect(parsed.adjustment).toBeUndefined();
+    expect(parsed.models[0]!.adjustmentFactor).toBeUndefined();
+    expect(parsed.combined.daily[0]!.adjustedSnow).toBeUndefined();
+    expect(parsed.combined.daily[0]!.snow).toHaveLength(3);
   });
 
   it("GivenAnOldAnswerWithWindSpeed_WhenChecked_ThenIgnoresIt", () => {

@@ -105,7 +105,7 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
 4. **Quiet areas**: one line, such as `Quiet today: Alta, Brighton.`, with the rule under it. An area is quiet when its forecast was read and is out, it has no avalanche warning, watch or special bulletin and no Environment Canada alert (and the alerts could be read), every band is danger 2 or lower or has no rating, and the top of the model range for the next 3 days is under 1 inch. Missing snow is not quiet. A quiet area keeps its table row; with no portal address its name links to this line. The same rule holds for Canadian areas. The numbers are starting values, not Andy's.
 5. **See all areas on the map**: a link to the portal's Areas page.
 
-Medi's site needs sign-in, so a link into Medi opens the sign-in page first for a signed-out reader. Whether the `#avalanche` or `#discussion` part survives sign-in is up to the web app.
+Medi's site needs sign-in, so a link into Medi opens the sign-in page first for a signed-out reader. The web app keeps the `#avalanche` or `#discussion` part through sign-in when JavaScript runs ([sign-in.md](sign-in.md)).
 
 **No full text in the email.** Until MEDI-472 the email ended with a "Full forecasts" section: each area's full avalanche forecast, the NWS discussion, Environment Canada's town forecast and alert text, and CAIC's Regional Discussion for the named accounts, kept by Andy's 2025-12-25 decision (MEDI-8). Andy chose on 2026-12-30 to cut it and link to Medi instead ([ADR-0191](../architecture/adr/0191-digest-links-to-medi-for-full-text.md)), which replaces that decision. The steps that shrank that section to fit (`textSteps`) went with it.
 

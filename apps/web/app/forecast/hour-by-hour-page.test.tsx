@@ -202,7 +202,7 @@ describe("hour by hour: chart groups", () => {
       ),
     ].map((m) => ({ open: m[1] === "true", text: plain(m[2]!) }));
 
-  it("GivenThePageOpens_WhenNothingIsSaved_ThenTheGroupsShowInOrderWithSkyAndDepthClosed", () => {
+  it("GivenThePageOpens_WhenNothingIsSaved_ThenTheGroupsShowInOrderWithOnlySnowDepthClosed", () => {
     const out = field({ days: 3 });
     const all = groups(out);
     const names = [
@@ -216,10 +216,10 @@ describe("hour by hour: chart groups", () => {
     ];
     expect(all).toHaveLength(names.length);
     all.forEach((g, i) => expect(g.text.startsWith(names[i]!)).toBe(true));
-    expect(all.map((g) => g.open)).toEqual([true, true, true, true, true, false, false]);
+    expect(all.map((g) => g.open)).toEqual([true, true, true, true, true, true, false]);
     expect(all[2]!.text).toContain("20°F");
     expect(all[4]!.text).toMatch(/5 mph, gusts \d+/);
-    // Closed, the sky still says its word in the header.
+    // The sky says its word in the header.
     expect(all[5]!.text).toMatch(/Sky(Mostly clear|Partly cloudy|Mostly cloudy|Overcast)/);
   });
 

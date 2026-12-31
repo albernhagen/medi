@@ -4,7 +4,7 @@
 
 import { lengthRange } from "../../lib/units";
 import { dayName, hoursOn } from "./forecast";
-import { dayDate, type ModelReading, type Readings } from "./stake";
+import { dayDate, LONGEST, type ModelReading, type Readings } from "./stake";
 
 /** The ranges the reader can choose, in days. */
 export const RANGES = [3, 7, 14] as const;
@@ -83,8 +83,8 @@ export const CHART_IDS = [
 ] as const;
 export type ChartId = (typeof CHART_IDS)[number];
 
-/** The groups closed until the reader opens them: the sky and snow depth (MEDI-303). */
-export const DEFAULT_CLOSED: readonly ChartId[] = ["sky", "depth"];
+/** The groups closed until the reader opens them: snow depth (MEDI-303). */
+export const DEFAULT_CLOSED: readonly ChartId[] = ["depth"];
 
 /** A stored list of ids, or [] when it is missing or not a list. */
 /** The ids stored under `key`; none when nothing is stored, it doesn't parse or storage throws. */
@@ -214,27 +214,54 @@ function depthRange(models: ModelReading[]): string | null {
   return lengthRange(Math.min(...values), Math.max(...values), { rounding: "whole" });
 }
 
+const PAST_FREEZING = "Past these models' range";
+const RAIN_NOTE = "Above the dashed line, rain can reach this point";
+const MODEL_RANGE = "Lowest to highest model";
+const NO_DIRECTION = "Direction not given";
+/** The snow total's note past day 7, where only the ensembles read (MEDI-342). */
+export const LATE_SNOW_NOTE = "Likely range, ensembles";
+
+/**
+ * The longest reading and note each header can show as the stake moves, so it keeps one height
+ * (MEDI-620; LONGEST in stake.ts). No notes: the header's note is the same at every hour.
+ */
+export const LONGEST_HEADERS: Record<
+  ChartId,
+  { reading: readonly string[]; note: readonly string[] }
+> = {
+  snow: { reading: [LONGEST.snowSpan], note: [MODEL_RANGE, LATE_SNOW_NOTE] },
+  snowfall: { reading: [LONGEST.blockSpan], note: [] },
+  temperature: { reading: [`${LONGEST.temperatureSpan}°F`], note: [] },
+  freezing: { reading: [`${LONGEST.freezingSpan} ft`], note: [RAIN_NOTE, PAST_FREEZING] },
+  wind: {
+    reading: LONGEST.gusts.map((gusts) => `${LONGEST.wind} mph, ${gusts}`),
+    note: [...LONGEST.directions.map((d) => `From the ${d}`), NO_DIRECTION],
+  },
+  sky: { reading: [LONGEST.sky], note: [] },
+  depth: { reading: [LONGEST.depthSpan], note: [] },
+};
+
 /** What each group's header says at the stake, so a closed chart still gives its reading. */
 export function groupHeaders(read: Readings): Record<ChartId, GroupHeader> {
   const { wind, freezing } = read;
   return {
-    snow: { reading: read.snow.range, note: "Lowest to highest model" },
+    snow: { reading: read.snow.range, note: MODEL_RANGE },
     snowfall: { reading: read.snowfall.range, note: "Lowest to highest model, per 6 hours" },
     temperature: {
       reading: read.temperature.range === null ? null : `${read.temperature.range}°F`,
-      note: "Lowest to highest model",
+      note: MODEL_RANGE,
     },
     freezing: {
       reading: freezing.range === null ? null : `${freezing.range} ft`,
       note: !freezing.sent
         ? "No model sends it here"
-        : freezing.models.length === 0
-          ? "Past these models' range"
-          : "Above the dashed line, rain can reach this point",
+        : freezing.range === null
+          ? PAST_FREEZING
+          : RAIN_NOTE,
     },
     wind: {
       reading: wind.speed === null ? null : `${wind.speed} mph, ${wind.gust}`,
-      note: wind.direction ? `From the ${wind.direction}` : "Direction not given",
+      note: wind.direction ? `From the ${wind.direction}` : NO_DIRECTION,
     },
     sky: { reading: read.sky.word, note: "Cloud at three levels" },
     depth: { reading: read.depth ? depthRange(read.depth.models) : null, note: "Model estimates" },

@@ -1,5 +1,8 @@
 // Sign-in rules for the web server (ADR-0059): the session cookie, what the page shows and the
 // emulator's test account. No Next.js or network code here, so the rules are unit tested.
+import { MAX_RETURN_PATH_LENGTH } from "./return-section";
+
+export { MAX_RETURN_PATH_LENGTH };
 
 /** The HttpOnly cookie that holds the Firebase ID token. The browser's scripts never read it. */
 export const SESSION_COOKIE = "medi_session";
@@ -163,9 +166,6 @@ export function signInMode(env: Record<string, string | undefined>): SignInMode 
   if (settings) return { kind: "google", settings };
   return { kind: "none" };
 }
-
-/** The longest return path kept; a forecast address is well under 200 characters. */
-export const MAX_RETURN_PATH_LENGTH = 512;
 
 /** Where a signed-in visitor goes when there is no page to go back to (MEDI-97). */
 export const DASHBOARD_PATH = "/areas";

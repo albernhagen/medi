@@ -42,6 +42,7 @@ import {
   COMBINED_ID,
   ENSEMBLE_GRID_KM,
   chanceRows,
+  type AdjustedChances,
   chanceText,
   gustNote,
   gustWords,
@@ -79,6 +80,8 @@ import {
   nightsWithin,
   rangeHours,
   DEFAULT_CLOSED,
+  LATE_SNOW_NOTE,
+  LONGEST_HEADERS,
   readClosed,
   readRange,
   toggleClosed,
@@ -101,6 +104,7 @@ import {
   FREEZING_LABEL_WIDTH,
   FREEZING_LEFT_X,
   LABEL_INSET,
+  LONGEST,
   SOLID_NOTES,
   SCALE_LABEL_WIDTH,
   labelSide,
@@ -128,6 +132,7 @@ import {
   type SnowBlock,
 } from "./hourly-charts";
 import {
+  LONGEST_WEATHER,
   WEATHER_CELL_MIN_PX,
   weatherCellHours,
   weatherCellName,
@@ -1195,13 +1200,43 @@ function MiddleDot({
 }
 
 /**
- * A large readout, such as "3.1–4.0″" or "12 mph". A zero, such as "0.0″", is drawn at the normal
- * reading size, so an empty hour doesn't shout (MEDI-303).
+ * Text that changes with the stake, in a block that never changes height (MEDI-620). The longest
+ * texts it can hold lie under it, unseen by everyone, screen readers too, so at every width the
+ * block has the lines the longest one takes, also at an hour with nothing to say. With none, the
+ * text is the same at every hour.
  */
-function LargeReading({ text, unit = "" }: { text: string | null; unit?: string }) {
+function Held({ longest, children }: { longest: readonly string[]; children: ReactNode }) {
+  if (longest.length === 0) return <>{children}</>;
   return (
-    <p className={isZeroReading(text) ? "large-reading zero" : "large-reading"}>
-      <Shown text={text} unit={unit} />
+    <span className="held">
+      <span className="held-now">{children}</span>
+      {longest.map((text) => (
+        <span key={text} className="held-longest" data-text={text} aria-hidden="true" />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * A large readout, such as "3.1–4.0″" or "12 mph". A zero, such as "0.0″", is drawn at the normal
+ * reading size, so an empty hour doesn't shout (MEDI-303); its block keeps the large size's height.
+ */
+function LargeReading({
+  text,
+  unit = "",
+  longest,
+}: {
+  text: string | null;
+  unit?: string;
+  longest: string;
+}) {
+  return (
+    <p className="large-reading">
+      <Held longest={[`${longest}${unit}`]}>
+        <span className={isZeroReading(text) ? "zero" : undefined}>
+          <Shown text={text} unit={unit} />
+        </span>
+      </Held>
     </p>
   );
 }
@@ -1250,7 +1285,7 @@ export function StakeCard({
 }) {
   const place = cardBox(frame.x(frame.hour), frame.width);
   return (
-    <div className="stake-card" aria-hidden="true" style={{ ...place, maxWidth: CARD_WIDTH }}>
+    <div className="stake-card" aria-hidden="true" style={{ ...place, width: CARD_WIDTH }}>
       <p>{label}</p>
       {children}
     </div>
@@ -1276,6 +1311,16 @@ export type ProbabilityPanel =
   | { status: "loading" }
   | { status: "failed"; message: string }
   | { status: "ready"; view: ProbabilityView };
+
+/** Why the snow charts show no model past day 7 (MEDI-342): one of these at each such hour. */
+const LATE_SNOW = {
+  bands: `Past day ${SKILL_DAYS} this chart shows only the ensembles' chance bands.`,
+  off: `Past day ${SKILL_DAYS} this chart shows only the chance bands, which are off.`,
+  unavailable: `Past day ${SKILL_DAYS} this chart shows only the ensembles' chances, which are unavailable for this hour.`,
+};
+const WIND_KEY = "Thick line: wind, the middle of the models. Arrows point the way the wind blows.";
+const NO_FEELS_LIKE = "Dotted line: feels like, not given for this hour";
+const LATE_SNOWFALL = `Past day ${SKILL_DAYS} this chart shows no model snowfall: forecast skill is too low.`;
 
 const LOADING_TEXT = "Loading the chance bands. The model lines show until they arrive.";
 
@@ -1381,21 +1426,23 @@ function LayerControls({
  * Each cell is the chance as a number over a small bar, white on the field.
  */
 function ChanceRows({
-  ensemble,
+  days,
   times,
   short = false,
+  adjusted = false,
 }: {
-  ensemble: EnsembleView;
+  days: AdjustedChances["days"];
   times: string[];
   short?: boolean;
+  adjusted?: boolean;
 }) {
   const cells = dayCells(times);
   const rows = chanceRows(
-    ensemble.days,
+    days,
     cells.map((c) => c.date),
   );
   return (
-    <div className="chance-rows">
+    <div className={adjusted ? "chance-rows adjusted" : "chance-rows"}>
       {rows.map((row) => (
         <div key={row.atLeast} className="chance-row">
           <p className="chance-label">
@@ -1403,7 +1450,7 @@ function ChanceRows({
           </p>
           <ol
             className={short ? "chance-cells short" : "chance-cells"}
-            aria-label={`Chance of ${spokenLengths(row.label)}`}
+            aria-label={`${adjusted ? "Adjusted chance" : "Chance"} of ${spokenLengths(row.label)}`}
           >
             {row.cells.map((cell, i) => {
               const text = chanceText(cell.chance);
@@ -1508,9 +1555,13 @@ function GroupRow({
           >
             <span className="group-name">{group.name}</span>
             <span className="group-reading">
-              <Shown text={group.header.reading} />
+              <Held longest={LONGEST_HEADERS[group.id].reading}>
+                <Shown text={group.header.reading} />
+              </Held>
             </span>
-            <span className="group-note">{group.header.note}</span>
+            <span className="group-note">
+              <Held longest={LONGEST_HEADERS[group.id].note}>{group.header.note}</Held>
+            </span>
           </button>
         </h3>
         <div id={bodyId} className="group-body" hidden={!group.open}>
@@ -1618,7 +1669,7 @@ export function SnowField({
    */
   startDays?: RangeDays | undefined;
   /**
-   * The chart groups closed on the first render: the sky and snow depth unless a test says
+   * The chart groups closed on the first render: snow depth unless a test says
    * otherwise. After it, the reader's saved choice replaces them. Only tests pass this.
    */
   startClosed?: readonly ChartId[] | undefined;
@@ -1675,7 +1726,7 @@ export function SnowField({
     writeRange(storage(), next);
     setHour((h) => clampHour(h, rangeHours(allHours.times, dates, next)));
   };
-  // Which chart groups are closed: the sky and depth at first, then the reader's saved choice.
+  // Which chart groups are closed: snow depth at first, then the reader's saved choice.
   const [closed, setClosed] = useState<ChartId[]>([...startClosed]);
   useEffect(() => {
     setClosed(readClosed(storage()));
@@ -1809,16 +1860,22 @@ export function SnowField({
   const headers = pastSkill
     ? {
         ...baseHeaders,
-        snow: { reading: lateSnow?.likely ?? null, note: "Likely range, ensembles" },
+        snow: { reading: lateSnow?.likely ?? null, note: LATE_SNOW_NOTE },
       }
     : baseHeaders;
   const lateNote = !pastSkill
     ? null
     : lateSnow
-      ? `Past day ${SKILL_DAYS} this chart shows only the ensembles' chance bands.`
+      ? LATE_SNOW.bands
       : ensemble && !choices.bands
-        ? `Past day ${SKILL_DAYS} this chart shows only the chance bands, which are off.`
-        : `Past day ${SKILL_DAYS} this chart shows only the ensembles' chances, which are unavailable for this hour.`;
+        ? LATE_SNOW.off
+        : LATE_SNOW.unavailable;
+  // Past day 7 the note takes the place of the snow math line, in one block as tall as the longer.
+  const snowNotes = [
+    ...(linesOn ? LONGEST.snowMath : []),
+    ...(cut === null ? [] : Object.values(LATE_SNOW)),
+  ];
+  const modelsShown = someHidden ? "Models shown" : "All models";
   const box = sliderBox(width, hours, THUMB);
 
   const moveTo = (e: PointerEvent<HTMLDivElement>) => {
@@ -1915,9 +1972,13 @@ export function SnowField({
               <>
                 <h3 className="row-heading">Weather</h3>
                 <p className="large-reading">
-                  <Shown text={weatherNow.word} />
+                  <Held longest={LONGEST_WEATHER.words}>
+                    <Shown text={weatherNow.word} />
+                  </Held>
                 </p>
-                {weatherNow.chance ? <p className="field-quiet">{weatherNow.chance}</p> : null}
+                <p className="field-quiet">
+                  <Held longest={[LONGEST_WEATHER.chance]}>{weatherNow.chance}</Held>
+                </p>
               </>
             }
           >
@@ -1939,7 +2000,22 @@ export function SnowField({
                 </>
               }
             >
-              <ChanceRows ensemble={ensemble} times={hourly.times} short={span === 14} />
+              {ensemble.adjusted ? <p className="chance-set">Raw</p> : null}
+              <ChanceRows days={ensemble.days} times={hourly.times} short={span === 14} />
+              {ensemble.adjusted ? (
+                <>
+                  <p className="chance-set">Adjusted for terrain</p>
+                  <ChanceRows
+                    days={ensemble.adjusted.days}
+                    times={hourly.times}
+                    short={span === 14}
+                    adjusted
+                  />
+                  <p className="field-quiet chance-note">{ensemble.adjusted.note}</p>
+                </>
+              ) : ensemble.unadjustedNote ? (
+                <p className="field-quiet chance-note">{ensemble.unadjustedNote}</p>
+              ) : null}
             </Row>
           ) : null}
 
@@ -1947,39 +2023,43 @@ export function SnowField({
             group={group("snow", "Snow total")}
             plot={plot}
             reading={
-              pastSkill ? (
-                <>
-                  {lateSnow ? (
-                    <p className="large-reading">
-                      <LikelyText words={lateSnow} />
-                    </p>
-                  ) : null}
-                  <p className="field-quiet">{lateNote}</p>
-                </>
-              ) : (
-                <>
-                  {linesOn ? <ModelReadings models={read.snow.models} /> : null}
-                  {bandsOn && words ? (
-                    <p className={linesOn ? "field-quiet band-reading" : "large-reading"}>
-                      <LikelyText words={words.snow} />
-                    </p>
-                  ) : null}
-                  {linesOn ? (
-                    <p className="field-quiet">
-                      {someHidden ? "Models shown" : "All models"} <Shown text={read.snow.range} />
+              // The same lines at every hour: past day 7 each model's total is a dash (MEDI-620).
+              <>
+                {linesOn ? <ModelReadings models={read.snow.models} /> : null}
+                {bandsOn && words ? (
+                  <p className={linesOn ? "field-quiet band-reading" : "large-reading"}>
+                    <Held longest={[`Likely ${LONGEST.snowSpan}`]}>
+                      <LikelyText words={pastSkill ? lateSnow : words.snow} />
+                    </Held>
+                  </p>
+                ) : null}
+                {linesOn ? (
+                  <p className="field-quiet">
+                    <Held
+                      longest={[
+                        bandsOn
+                          ? `${modelsShown} ${LONGEST.snowSpan}`
+                          : `${modelsShown} ${LONGEST.snowSpan}, average ${LONGEST.snow} (dotted)`,
+                      ]}
+                    >
+                      {modelsShown} <Shown text={read.snow.range} />
                       {bandsOn ? null : (
                         <>
                           , average <Shown text={read.snow.middle} /> (dotted)
                         </>
                       )}
-                    </p>
-                  ) : null}
-                  {linesOn && read.snowMath ? (
-                    <p className="field-quiet snow-math-line">{read.snowMath}</p>
-                  ) : null}
-                  {!linesOn && !bandsOn ? linesOff : null}
-                </>
-              )
+                    </Held>
+                  </p>
+                ) : null}
+                {!linesOn && !bandsOn ? linesOff : null}
+                {snowNotes.length > 0 ? (
+                  <p className="field-quiet">
+                    <Held longest={snowNotes}>
+                      {pastSkill ? lateNote : linesOn ? read.snowMath : null}
+                    </Held>
+                  </p>
+                ) : null}
+              </>
             }
           >
             <SnowChart
@@ -2018,16 +2098,16 @@ export function SnowField({
             plot={plot}
             reading={
               <>
-                <LargeReading text={read.snowfall.range} />
-                {read.snowfall.water ? <p className="field-quiet">{read.snowfall.water}</p> : null}
-                {read.snowfall.rain ? <p className="field-quiet">{read.snowfall.rain}</p> : null}
+                <LargeReading text={read.snowfall.range} longest={LONGEST.blockSpan} />
                 <p className="field-quiet">Pale bar: the highest model. Bright bar: the lowest.</p>
-                {pastSkill ? (
-                  <p className="field-quiet">
-                    Past day {SKILL_DAYS} this chart shows no model snowfall: forecast skill is too
-                    low.
-                  </p>
-                ) : null}
+                <p className="field-quiet">
+                  <Held longest={[LONGEST.blockWater, ...(cut === null ? [] : [LATE_SNOWFALL])]}>
+                    {pastSkill ? LATE_SNOWFALL : read.snowfall.water}
+                  </Held>
+                </p>
+                <p className="field-quiet">
+                  <Held longest={[LONGEST.blockRain]}>{read.snowfall.rain}</Held>
+                </p>
               </>
             }
           >
@@ -2050,17 +2130,20 @@ export function SnowField({
                   <>
                     <ModelReadings models={read.temperature.models} unit="°F" />
                     <p className="field-quiet">
-                      {someHidden ? "Models shown" : "All models"}{" "}
-                      <Shown text={read.temperature.range} unit="°F" />
+                      <Held longest={[`${modelsShown} ${LONGEST.temperatureSpan}°F`]}>
+                        {modelsShown} <Shown text={read.temperature.range} unit="°F" />
+                      </Held>
                     </p>
                   </>
                 ) : (
                   linesOff
                 )}
                 <p className="field-quiet">
-                  {read.temperature.feelsLike
-                    ? `Dotted line: ${read.temperature.feelsLike}`
-                    : "Dotted line: feels like, not given for this hour"}
+                  <Held longest={[`Dotted line: ${LONGEST.feelsLike}`, NO_FEELS_LIKE]}>
+                    {read.temperature.feelsLike
+                      ? `Dotted line: ${read.temperature.feelsLike}`
+                      : NO_FEELS_LIKE}
+                  </Held>
                 </p>
               </>
             }
@@ -2081,8 +2164,6 @@ export function SnowField({
               <>
                 {!read.freezing.sent ? (
                   <p className="field-quiet">No model sends the freezing level for this point.</p>
-                ) : read.freezing.models.length === 0 ? (
-                  <p className="field-quiet">Past these models&apos; range.</p>
                 ) : linesOn ? (
                   <ModelReadings models={read.freezing.models} />
                 ) : (
@@ -2098,7 +2179,7 @@ export function SnowField({
             {elevation === undefined ? null : (
               <FreezingChart frame={frame} hourly={shown} elevation={elevation} lines={linesOn} />
             )}
-            {elevation !== undefined && linesOn && read.freezing.models.length > 0
+            {elevation !== undefined && linesOn && read.freezing.sent
               ? card(<ModelCard models={read.freezing.models} />)
               : null}
           </GroupRow>
@@ -2108,10 +2189,11 @@ export function SnowField({
             plot={plot}
             reading={
               <>
-                <LargeReading text={read.wind.speed} unit=" mph" />
+                <LargeReading text={read.wind.speed} unit=" mph" longest={LONGEST.wind} />
                 <p className="field-quiet">
-                  {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"}.
-                  Thick line: wind, the middle of the models. Arrows point the way the wind blows.
+                  <Held longest={LONGEST_HEADERS.wind.note.map((from) => `${from}. ${WIND_KEY}`)}>
+                    {headers.wind.note}. {WIND_KEY}
+                  </Held>
                 </p>
                 {linesOn && read.wind.gusts.length > 0 ? (
                   <ModelReadings models={read.wind.gusts} unit=" mph" />
@@ -2123,7 +2205,9 @@ export function SnowField({
                 {gustNoteText ? <p className="field-quiet">{gustNoteText}</p> : null}
                 {gustBands && words ? (
                   <p className="field-quiet band-reading">
-                    Gusts <LikelyText words={words.gust} unit=" mph" />
+                    <Held longest={[`Gusts Likely ${LONGEST.gustSpan} mph`]}>
+                      Gusts <LikelyText words={words.gust} unit=" mph" />
+                    </Held>
                   </p>
                 ) : null}
                 {bandsOn && ready && gustNote(ready, ensemble) ? (
@@ -2161,8 +2245,10 @@ export function SnowField({
             plot={plot}
             reading={
               <>
-                <LargeReading text={read.sky.word} />
-                {sky ? <p className="field-quiet">{sky}</p> : null}
+                <LargeReading text={read.sky.word} longest={LONGEST.sky} />
+                <p className="field-quiet">
+                  <Held longest={LONGEST.skyDetails}>{sky}</Held>
+                </p>
                 <p className="field-quiet">
                   Cloud at high, middle and low levels, every 3 hours. Brighter means more cloud.
                 </p>
