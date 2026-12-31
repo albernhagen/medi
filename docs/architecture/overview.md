@@ -66,7 +66,7 @@ flowchart LR
   user -.->|:4000 UI| emu[firebase-emulators: Auth 9099, Firestore 8081]
   user -.->|:8025 inbox| mail[mailpit: SMTP 1025]
   web -->|sign-in, local only| emu
-  web -->|deployed sign-in: code exchange, signInWithIdp| gauth[Google OAuth and Firebase Auth]
+  web -->|deployed sign-in: code exchange, signInWithIdp, session renewal| gauth[Google OAuth and Firebase Auth]
   web -.->|planned: data| emu
   api -->|invite list, saved areas, local only| emu
   digest[digest command] -->|invite list, saved areas, accounts, local only| emu
@@ -82,7 +82,7 @@ flowchart LR
   forecastcheck[forecastcheck command] -->|saved areas and forecasts, forecast records: emulator locally, Firestore in prod| emu
 ```
 
-Solid lines exist today. Dotted lines are the developer's own access to the tools, or planned wiring. The web server calls the Auth emulator only to sign a test account in; the API reads the invite list from the Firestore emulator; the digest command and the API's welcome emails send mail to Mailpit. In emulator mode the API checks the emulator's unsigned tokens itself and doesn't fetch Google's keys.
+Solid lines exist today. Dotted lines are the developer's own access to the tools, or planned wiring. The web server calls the Auth emulator only to sign a test account in and to renew its session (`apps/web/proxy.ts`, [ADR-0223](adr/0223-session-renewal-with-a-refresh-cookie.md)); the API reads the invite list from the Firestore emulator; the digest command and the API's welcome emails send mail to Mailpit. In emulator mode the API checks the emulator's unsigned tokens itself and doesn't fetch Google's keys.
 
 Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers. `apps/web` is the Next.js web portal (App Router).
 

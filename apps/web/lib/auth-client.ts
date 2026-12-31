@@ -3,15 +3,24 @@
 //   token (the emulator accepts an unsigned Google credential, so no Google account is needed);
 // - real Google sign-in (MEDI-202): Google's token endpoint, which trades the code for Google's ID
 //   token, and Firebase Auth's signInWithIdp, which trades that for a Firebase ID token;
+// - Firebase's token endpoint, which trades a refresh token for a new ID token (ADR-0223);
 // - the Go API's GET /me, which checks that token and the invite list.
 // fetch is passed in so unit tests run without a network.
 import type { MeAnswer } from "../app/sign-in/session";
 import { getIdentityToken } from "./identity-token";
+import {
+  MAX_REFRESH_TOKEN_LENGTH,
+  type FirebaseTokens,
+  type RenewalAnswer,
+} from "./session-renewal";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** Cap on one call to the emulator or to GET /me. */
 export const AUTH_TIMEOUT_MS = 10_000;
+
+/** Cap on one session renewal, which holds up the page it runs in front of. */
+export const RENEWAL_TIMEOUT_MS = 3_000;
 
 /** The emulator ignores the API key, but the REST path needs one. */
 const EMULATOR_API_KEY = "demo-medi-key";
@@ -27,12 +36,12 @@ async function fakeGoogleSubject(email: string): Promise<string> {
 
 /**
  * Signs a test Google account in on the Auth emulator at `emulatorHost` (host:port, the
- * FIREBASE_AUTH_EMULATOR_HOST setting) and returns its ID token, or null on any failure.
+ * FIREBASE_AUTH_EMULATOR_HOST setting) and returns its tokens, or null on any failure.
  */
 export async function signInOnEmulator(
   email: string,
   options: { emulatorHost: string; fetch: Fetch; log?: (message: string) => void },
-): Promise<string | null> {
+): Promise<FirebaseTokens | null> {
   const { fetch, log = () => {} } = options;
   let url: URL;
   try {
@@ -54,7 +63,7 @@ export async function signInOnEmulator(
 }
 
 /**
- * Trades a Google ID token for a Firebase ID token with Firebase Auth's `accounts:signInWithIdp`
+ * Trades a Google ID token for Firebase's tokens with Firebase Auth's `accounts:signInWithIdp`
  * (MEDI-202), the call signInOnEmulator makes to the emulator. `rawNonce` is the nonce whose
  * SHA-256 Google put in the token; `requestUri` is the site's callback address. Returns null on any
  * failure. Logs never hold a token, the nonce, the API key or a response body.
@@ -68,7 +77,7 @@ export async function signInWithGoogleIdToken(
     fetch: Fetch;
     log?: (message: string) => void;
   },
-): Promise<string | null> {
+): Promise<FirebaseTokens | null> {
   const { fetch, log = () => {} } = options;
   const url = new URL("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp");
   url.searchParams.set("key", options.firebaseApiKey);
@@ -87,7 +96,7 @@ async function signInWithIdp(
   fetch: Fetch,
   log: (message: string) => void,
   name: "emulator" | "firebase",
-): Promise<string | null> {
+): Promise<FirebaseTokens | null> {
   let response: Response;
   try {
     response = await fetch(url, {
@@ -109,24 +118,101 @@ async function signInWithIdp(
     log(`${name} sign-in answered ${response.status}`);
     return null;
   }
-  const token = await jsonString(response, "idToken");
-  if (token) return token;
+  const body = await jsonObject(response);
+  const idToken = textField(body, "idToken");
+  if (idToken) {
+    // Without a refresh token the person is still signed in, for the ID token's hour.
+    const refreshToken = textField(body, "refreshToken", MAX_REFRESH_TOKEN_LENGTH);
+    if (!refreshToken) log(`${name} sign-in returned no refresh token`);
+    return { idToken, refreshToken };
+  }
   log(`${name} sign-in returned no ID token`);
   return null;
 }
 
-/** A string field of a JSON body, at most MAX_TOKEN_LENGTH long, or null. */
-async function jsonString(response: Response, field: string): Promise<string | null> {
+/** The response's JSON object, or an empty one when it isn't JSON. */
+async function jsonObject(response: Response): Promise<Record<string, unknown>> {
   try {
-    const body = (await response.json()) as Record<string, unknown> | null;
-    const value = body?.[field];
-    if (typeof value === "string" && value.length > 0 && value.length <= MAX_TOKEN_LENGTH) {
-      return value;
-    }
+    return ((await response.json()) as Record<string, unknown> | null) ?? {};
   } catch {
-    // Not JSON: fall through.
+    return {};
   }
-  return null;
+}
+
+/** A string field of a JSON body, not empty and at most `max` long, or null. */
+function textField(
+  body: Record<string, unknown>,
+  field: string,
+  max = MAX_TOKEN_LENGTH,
+): string | null {
+  const value = body[field];
+  return typeof value === "string" && value.length > 0 && value.length <= max ? value : null;
+}
+
+/**
+ * The token endpoint's codes that mean this refresh token will never work again. Any other failure,
+ * such as a bad API key (also a 400), says nothing about the person's session.
+ */
+const REFUSED_CODES: ReadonlySet<string> = new Set([
+  "TOKEN_EXPIRED",
+  "INVALID_REFRESH_TOKEN",
+  "USER_DISABLED",
+  "USER_NOT_FOUND",
+  "PROJECT_NUMBER_MISMATCH",
+]);
+
+/**
+ * Trades a refresh token for a new Firebase ID token (ADR-0223), at the Auth emulator or at Google.
+ * The refresh token keeps working after a trade, so requests that renew at the same moment all
+ * succeed. Logs never hold a token, the API key or a response body.
+ */
+export async function renewFirebaseTokens(
+  refreshToken: string,
+  options: {
+    server: { emulatorHost: string } | { firebaseApiKey: string };
+    fetch: Fetch;
+    log?: (message: string) => void;
+  },
+): Promise<RenewalAnswer> {
+  const { server, fetch, log = () => {} } = options;
+  let response: Response;
+  try {
+    const url =
+      "emulatorHost" in server
+        ? new URL("/securetoken.googleapis.com/v1/token", `http://${server.emulatorHost}`)
+        : new URL("https://securetoken.googleapis.com/v1/token");
+    const key = "emulatorHost" in server ? EMULATOR_API_KEY : server.firebaseApiKey;
+    url.searchParams.set("key", key);
+    response = await fetch(url.toString(), {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+      }).toString(),
+      cache: "no-store",
+      signal: AbortSignal.timeout(RENEWAL_TIMEOUT_MS),
+    });
+  } catch (error) {
+    log(`session renewal failed: ${error instanceof Error ? error.name : "unknown"}`);
+    return { kind: "unavailable" };
+  }
+  const body = await jsonObject(response);
+  if (!response.ok) {
+    const message = (body.error as { message?: unknown } | null | undefined)?.message;
+    // Firebase may add detail after the code: "TOKEN_EXPIRED : ...".
+    const code = typeof message === "string" ? message.split(" ")[0]! : "";
+    const refused = response.status === 400 && REFUSED_CODES.has(code);
+    log(`session renewal answered ${response.status}${refused ? ` ${code}` : ""}`);
+    return { kind: refused ? "refused" : "unavailable" };
+  }
+  const idToken = textField(body, "id_token");
+  if (!idToken) {
+    log("session renewal returned no ID token");
+    return { kind: "unavailable" };
+  }
+  const next = textField(body, "refresh_token", MAX_REFRESH_TOKEN_LENGTH);
+  return { kind: "renewed", tokens: { idToken, refreshToken: next ?? refreshToken } };
 }
 
 /** Google's OAuth token endpoint, where the server trades the code for tokens. */
@@ -176,7 +262,7 @@ export async function exchangeGoogleCode(
     log(`google code exchange answered ${response.status}`);
     return null;
   }
-  const token = await jsonString(response, "id_token");
+  const token = textField(await jsonObject(response), "id_token");
   if (token) return token;
   log("google code exchange returned no ID token");
   return null;

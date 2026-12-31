@@ -20,7 +20,7 @@ function token(exp: number) {
 
 const deps = (me: MeAnswer): SignInDeps => ({
   emulatorHost: "localhost:9099",
-  signInOnEmulator: async () => token(1_000 + 3600),
+  signInOnEmulator: async () => ({ idToken: token(1_000 + 3600), refreshToken: "refresh-1" }),
   getMe: async () => me,
   nowSeconds: 1_000,
 });

@@ -223,6 +223,15 @@ export function signInRedirect(
   return signInPath(`${path}${query}`);
 }
 
+/**
+ * Whether a request reads the session, so proxy.ts renews it first (ADR-0223). The Google routes and
+ * a form sent to /sign-in (sign in, sign out) set the session themselves, and the icons need none.
+ */
+export function readsSession(method: string, path: string): boolean {
+  if (path === "/sign-in") return method !== "POST";
+  return path === "/search/places" || !OPEN_PATHS.has(path);
+}
+
 /** What the sign-in page calls the page it goes back to. */
 export function returnName(next: string): "this forecast" | "your areas" {
   return next.startsWith("/forecast?") ? "this forecast" : "your areas";

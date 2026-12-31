@@ -1,6 +1,6 @@
 ---
 title: Sign-in keeps the Firebase ID token in a server-side cookie, and the API's GET /me checks it against an invite list
-status: proposed
+status: proposed; its one-hour session replaced by ADR-0223
 date: 2026-12-25
 ---
 

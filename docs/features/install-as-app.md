@@ -16,7 +16,7 @@ Open <https://medi.andybernhagen.com> first. The sign-in page is enough: you can
 
 ### Use it
 
-- It opens on the [areas dashboard](areas-dashboard.md), or on sign-in when you are signed out. An iPhone keeps the app's sign-in apart from Safari's, so expect to sign in once more in the app. A sign-in lasts an hour, as in a browser.
+- It opens on the [areas dashboard](areas-dashboard.md), or on sign-in when you are signed out. An iPhone keeps the app's sign-in apart from Safari's, so expect to sign in once more in the app. You then stay signed in until 30 days pass without opening it, as in a browser ([sign-in.md](sign-in.md)).
 - Sign-in goes to Google and is meant to come back into the app, signed in. **This is not proved yet:** it needs a real iPhone (see "Check it on a phone").
 - The app has no Back button. Every page can be left with Medi's own links (checked by reading each page under `apps/web/app/`):
   - The areas, areas table, forecast, search, invites, benchmark and "not found" pages have the logo, which opens Areas, and the Forecast and Areas links.
