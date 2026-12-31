@@ -115,6 +115,22 @@ describe("the glance's snowpack (MEDI-475)", () => {
       expect(glance?.avalanche.status).toBe("rated");
     }
   });
+
+  it.each([
+    ["ok", "ASnowpack", snowpack, "ok"],
+    ["no_station", "None", null, "no_station"],
+    ["failed", "None", null, "failed"],
+    // What can't be read didn't load.
+    ["ok", "AMalformedOne", { ...snowpack, stationName: "" }, "failed"],
+    [undefined, "AMalformedOne", "124%", "failed"],
+    ["soon", "None", null, "failed"],
+    // An API before MEDI-816 doesn't say why there is none.
+    [undefined, "None", null, null],
+    [undefined, "ASnowpack", snowpack, "ok"],
+  ])("GivenTheStatus_%s_With%s_WhenRead_ThenTheStatus", (snowpackStatus, _, sentPack, want) => {
+    const glance = toApiGlance({ ...answer, snowpack: sentPack, snowpackStatus });
+    expect(glance?.snowpackStatus).toBe(want);
+  });
 });
 
 describe("getAreaGlance (GET /areas/{id}/glance)", () => {
@@ -158,6 +174,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
         },
         // An API before MEDI-475 sends no snowpack: none, and the row still loads.
         snowpack: null,
+        snowpackStatus: null,
         // The API leaves these out when they don't apply (MEDI-636).
         goodSnow: null,
         thawNote: null,

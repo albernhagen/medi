@@ -146,6 +146,12 @@ jobs:
           IMAGE: ${{ env.IMAGE_BASE }}/api@${{ steps.api-image.outputs.digest }}
         run: infra/prod/deploy-job.sh medi-forecast-check || echo "::warning::The forecast check job wasn't updated. If Terraform apply still waits for approval, approve it, and a deploy follows."
 
+      # As for the forecast check job: the API's image, not started, and never holds up a release.
+      - name: Update the benchmark job
+        env:
+          IMAGE: ${{ env.IMAGE_BASE }}/api@${{ steps.api-image.outputs.digest }}
+        run: infra/prod/deploy-job.sh medi-benchmark || echo "::warning::The benchmark job wasn't updated. If Terraform apply still waits for approval, approve it, and a deploy follows."
+
       # Ten minutes of real traffic. A release that starts fine can still fail for users.
       - name: Watch for server errors
         run: infra/prod/watch-release.sh watch

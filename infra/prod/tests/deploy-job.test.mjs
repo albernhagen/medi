@@ -87,6 +87,33 @@ test("a job with no env and no secrets has both cleared", () => {
   expect(update.join(" ")).not.toMatch(/--env-vars-file|--set-secrets/);
 });
 
+test("the benchmark job gets its env and its one retry, and no secrets", () => {
+  const job = "medi-benchmark";
+  const env = { MEDI_APP_USERAGENT: "https://medi.example.com" };
+  const saved = { [job]: settings(job, { env, secrets: {}, maxRetries: 1 }) };
+  const { status, update, env: sent } = run([job], saved);
+  expect(status).toBe(0);
+  expect(update).toEqual(expect.arrayContaining(["--clear-secrets", "--max-retries=1"]));
+  expect(JSON.parse(sent)).toEqual(env);
+});
+
+test("deploy-prod.yml points every job at the new image and starts none", () => {
+  const workflow = readFileSync(
+    new URL("../../../.github/workflows/deploy-prod.yml", import.meta.url),
+    "utf8",
+  );
+  const updated = [...workflow.matchAll(/run: infra\/prod\/deploy-job\.sh (\S+)/g)].map(
+    (m) => m[1],
+  );
+  expect(updated.sort()).toEqual([
+    "medi-benchmark",
+    "medi-digest",
+    "medi-forecast-check",
+    "medi-video-forecast",
+  ]);
+  expect(workflow + readFileSync(script, "utf8")).not.toMatch(/jobs execute|--execute-now/);
+});
+
 test("only the digest is warned about a missing sender", () => {
   const warned = (job) => run([job], { [job]: settings(job) }).stdout.includes("digest_from");
   expect(warned("medi-digest")).toBe(true);

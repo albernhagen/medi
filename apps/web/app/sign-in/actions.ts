@@ -6,8 +6,9 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getMe, signInOnEmulator } from "../../lib/auth-client";
 import { sessionCookies } from "../../lib/session-renewal";
+import { areasApi, sessionToken } from "../areas/load";
 import { navSlotCookie } from "../shell/nav-slot";
-import { signInFlow, signOutResult, type SignInResult } from "./flow";
+import { signInFlow, signOutFlow, SIGN_OUT_DEVICE_TIMEOUT_MS, type SignInResult } from "./flow";
 import { emulatorHost, isLocalServer } from "./session";
 
 const log = (message: string) => console.error(`[sign-in] ${message}`);
@@ -50,6 +51,11 @@ export async function signIn(formData: FormData): Promise<void> {
   await apply(result);
 }
 
-export async function signOut(): Promise<void> {
-  await apply(signOutResult());
+export async function signOut(formData: FormData): Promise<void> {
+  const token = await sessionToken();
+  const result = await signOutFlow(formData.get("device"), async (id) => {
+    const limits = { devicesTimeoutMs: SIGN_OUT_DEVICE_TIMEOUT_MS };
+    if (token) await areasApi(token, limits).removeDevice(id);
+  });
+  await apply(result);
 }

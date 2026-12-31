@@ -7,7 +7,8 @@
 # | medi-api       | the API          | read and write Firestore; read the Claude key and owner email |
 # | medi-digest    | the digest job   | the same as the API, plus read sign-in accounts and the Resend key |
 # | medi-forecast-check | the forecast check job | read and write Firestore                          |
-# | medi-scheduler | Cloud Scheduler  | start the three jobs                                         |
+# | medi-benchmark | the benchmark job | read and write Firestore                                    |
+# | medi-scheduler | Cloud Scheduler  | start the four jobs                                          |
 #
 # medi-video-forecast, which runs the video job, is in video-forecast.tf. medi-deploy, which GitHub Actions uses, is in deployer.tf, medi-tf-plan in planner.tf, and medi-tf-check and medi-tf-apply in applier.tf.
 
@@ -35,6 +36,12 @@ resource "google_service_account" "forecast_check" {
   depends_on   = [module.project_env]
 }
 
+resource "google_service_account" "benchmark" {
+  account_id   = "medi-benchmark"
+  display_name = "Runtime: benchmark job"
+  depends_on   = [module.project_env]
+}
+
 resource "google_service_account" "scheduler" {
   account_id   = "medi-scheduler"
   display_name = "Starts the digest job"
@@ -48,6 +55,7 @@ resource "google_project_iam_member" "firestore" {
     digest         = google_service_account.digest.email
     video-forecast = google_service_account.video_forecast.email
     forecast-check = google_service_account.forecast_check.email
+    benchmark      = google_service_account.benchmark.email
   }
   project = var.project_id
   role    = "roles/datastore.user"

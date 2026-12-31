@@ -135,3 +135,76 @@
     bottom: calc(65px + env(safe-area-inset-bottom));
   }
 }
+
+/* "This device" and the person's devices (MEDI-588), above a rule. Phone first: a row's name and
+   its Remove button share a line, and the question that Remove asks takes the line below. */
+.devices {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  /* The room its shortest form takes, so little below it moves when it loads. */
+  min-height: 10rem;
+  gap: var(--space-3);
+  margin-block: var(--space-4) var(--space-6);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+.devices h2,
+.devices h3 {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+.devices h3 {
+  margin-top: var(--space-3);
+}
+
+.devices p {
+  margin: 0;
+  max-width: 70ch;
+}
+
+.devices-steps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-6);
+}
+
+/* An empty note takes no room, but stays in the page so a screen reader hears it change. */
+.devices-note:not(:has(p:not(:empty))) {
+  margin-top: calc(-1 * var(--space-3));
+}
+
+.devices-list {
+  display: grid;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.devices-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--rule);
+}
+
+.devices-name {
+  font-weight: 600;
+}
+
+.devices-list .area-confirm {
+  flex-basis: 100%;
+}
+
+.alerts-phone-hint {
+  margin-bottom: var(--space-3);
+}

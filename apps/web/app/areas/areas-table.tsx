@@ -137,11 +137,15 @@ function DangerLines({ avalanche }: { avalanche: ApiGlance["avalanche"] }) {
   );
 }
 
-/** Percent of normal, the water and the station, or a dash. No danger colour: it isn't a rating. */
+/** Percent of normal, the water and the station, or why not. No danger colour: it isn't a rating. */
 function SnowpackCell({ glance }: { glance: ApiGlance }) {
   const cell = snowpackCell(glance);
-  if (!cell) {
-    return <Lines>–</Lines>;
+  if (typeof cell === "string") {
+    return (
+      <Lines>
+        <Quiet>{cell}</Quiet>
+      </Lines>
+    );
   }
   return (
     <Lines>

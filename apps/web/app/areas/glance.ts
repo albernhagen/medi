@@ -106,6 +106,11 @@ export interface ApiGlance {
    * station is in range or the source failed; missing from an API before MEDI-475.
    */
   snowpack?: ApiGlanceSnowpack | null;
+  /**
+   * Why there is no snowpack (MEDI-816): "no_station" when no station within 50 miles has a normal,
+   * "failed" when it didn't load; "ok" with one. Null or missing from an API that doesn't say.
+   */
+  snowpackStatus?: "ok" | "no_station" | "failed" | null;
   /** Why the next 3 days are good snow (MEDI-636); null or missing when they aren't. */
   goodSnow?: { reason: string } | null;
   /** The first rain or thaw at the area in the next 3 days, in a few words; null or missing for none. */

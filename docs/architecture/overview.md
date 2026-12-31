@@ -75,6 +75,7 @@ flowchart LR
   digest -->|HTTPS, real project only| resend[Resend]
   api -->|welcome emails, prod only| resend
   api -->|phone notifications, encrypted and signed| pushservers[Push servers of Apple, Google, Mozilla and Microsoft]
+  pushservers -->|notifications, shown by the web portal's service worker| user
   digest -->|real project only: Firestore, Identity Toolkit, service account token| gcp[Google Firestore, Firebase Auth, metadata server]
   videoforecast[videoforecast command] -->|newest video, API key| youtubeapi[YouTube Data API]
   videoforecast -->|transcript, API key| geminiapi[Gemini API]
@@ -82,7 +83,7 @@ flowchart LR
   videoforecast -->|transcripts, summaries, daily counts: emulator locally, Firestore in prod| emu
   forecastcheck[forecastcheck command] -->|saved areas and forecasts, forecast records: emulator locally, Firestore in prod| emu
   benchmark[benchmark command] -->|forecasts and ensembles for fixed sites| providers
-  benchmark -->|forecast records, saved forecasts, daily count: emulator locally| emu
+  benchmark -->|forecast records, saved forecasts, daily count: emulator locally, Firestore in prod| emu
 ```
 
 Solid lines exist today. Dotted lines are the developer's own access to the tools, or planned wiring. The web server calls the Auth emulator only to sign a test account in and to renew its session (`apps/web/proxy.ts`, [ADR-0223](adr/0223-session-renewal-with-a-refresh-cookie.md)); the API reads the invite list from the Firestore emulator; the digest command and the API's welcome emails send mail to Mailpit. In emulator mode the API checks the emulator's unsigned tokens itself and doesn't fetch Google's keys.

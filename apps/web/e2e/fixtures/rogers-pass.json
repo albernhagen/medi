@@ -107,6 +107,7 @@
         }
       ],
       "snowpack": null,
+      "snowpackStatus": "no_station",
       "rowDanger": 3
     },
     "/areas/summary": {

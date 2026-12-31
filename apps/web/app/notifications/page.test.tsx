@@ -40,6 +40,8 @@ const entry = (id: string) => ({ areaId: id, choices: stored.get(id)!.choices })
 const api = async (url: string, init?: RequestInit): Promise<Response> => {
   const { pathname } = new URL(url);
   const method = init?.method ?? "GET";
+  // The devices are tested in devices-section.test.tsx.
+  if (pathname.startsWith("/push/")) return reply({ code: "not_configured" }, 503);
   requests.push(`${method} ${pathname}`);
   if (method === "GET" && pathname === "/areas") {
     const areas = [...stored].map(([id, { name }]) => ({
@@ -151,10 +153,10 @@ describe("opening the Alerts page", () => {
     expect(requests.sort()).toEqual(["GET /areas", "GET /areas/alert-choices"]);
   });
 
-  it("GivenNoPhoneYet_WhenOpened_ThenSaysPhonesAreComingAndWhatMediSendsNow", async () => {
+  it("GivenAnyAreas_WhenOpened_ThenSaysWhatMediSendsNowAndThatPhoneAlertsAreComing", async () => {
     save("Mesa Lakes");
     const text = plain(renderToStaticMarkup(await pageFor()));
-    expect(text).toContain("Phone notifications are coming, and you can choose them now.");
+    expect(text).toContain("Alerts on a phone are coming, and you can choose them now.");
     expect(text).toContain(
       "Medi sends only the morning summary email, about the areas that have it on.",
     );

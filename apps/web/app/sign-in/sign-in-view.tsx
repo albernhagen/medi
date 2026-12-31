@@ -10,6 +10,7 @@ import {
   type SignInMode,
   type SignInStatus,
 } from "./session";
+import { SignOutForm } from "./sign-out-form";
 
 type FormAction = string | ((formData: FormData) => void | Promise<void>);
 
@@ -57,9 +58,7 @@ export function SignInView({
             <a href={next ?? DASHBOARD_PATH}>Go to {returnName(next ?? DASHBOARD_PATH)}</a>
           )}
         </p>
-        <form action={signOut} className="lookup">
-          <button type="submit">Sign out</button>
-        </form>
+        <SignOutForm signOut={signOut} />
       </main>
     );
   }

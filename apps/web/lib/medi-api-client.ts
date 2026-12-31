@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiConditions,
@@ -102,6 +102,17 @@ import {
   type ChoicesByArea,
   type SetAlertChoicesResult,
 } from "../app/notifications/alerts";
+import {
+  DEVICE_FAILURES,
+  DEVICE_ID,
+  DEVICES_MAX,
+  LABEL_MAX,
+  UNAVAILABLE,
+  type Device,
+  type DeviceAnswer,
+  type DevicesSource,
+  type Subscription,
+} from "../app/notifications/devices";
 import type { SharedPlace, SharedPlacesResult, SharedPlacesSource } from "../app/areas/add-place";
 import { MAX_STATION_MILES } from "../app/forecast/measured-depth";
 import type {
@@ -310,6 +321,9 @@ export const PLACE_LOOKUP_TIMEOUT_MS = 15_000;
 export const INVITES_TIMEOUT_MS = 10_000;
 // The Admin page's status (MEDI-609): the API reads Firestore, for at most 5 s after its sign-in check.
 export const ADMIN_STATUS_TIMEOUT_MS = 10_000;
+// A person's devices (MEDI-588). A test waits up to 10 s for the browser maker's push server.
+export const DEVICES_TIMEOUT_MS = 10_000;
+export const DEVICE_TEST_TIMEOUT_MS = 20_000;
 // The benchmark scores (MEDI-369): one scores call per site, each as slow as an area's first one.
 export const BENCHMARK_TIMEOUT_MS = 30_000;
 export const INVITE_TIMEOUT_MS = 25_000;
@@ -353,6 +367,7 @@ export type MediApiClientOptions = {
   accuracyTimeoutMs?: number;
   areasTimeoutMs?: number;
   createAreaTimeoutMs?: number;
+  devicesTimeoutMs?: number;
   log?: (message: string) => void;
 };
 
@@ -372,6 +387,7 @@ export type MediApiClient = WeatherForecastSource &
   AreasSource &
   ElevationsSource &
   AlertChoicesSource &
+  DevicesSource &
   GlanceSource &
   SummarySource &
   VideoSummarySource &
@@ -422,6 +438,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     accuracyTimeoutMs = ACCURACY_TIMEOUT_MS,
     areasTimeoutMs = AREAS_TIMEOUT_MS,
     createAreaTimeoutMs = CREATE_AREA_TIMEOUT_MS,
+    devicesTimeoutMs = DEVICES_TIMEOUT_MS,
     log = () => {},
     token,
   } = options;
@@ -519,6 +536,30 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return { ok: false };
     }
     return { ok: true, choices };
+  }
+
+  /** Calls one of the device routes. `read` checks the body, and undefined is an odd one. */
+  async function sendDevice<T>(
+    name: string,
+    path: string,
+    read: (body: unknown) => T | undefined,
+    init?: { method: string; body?: string },
+    wait = devicesTimeoutMs,
+  ): Promise<DeviceAnswer<T>> {
+    const answer = await send(apiUrl(path), name, wait, init);
+    if (answer.kind === "none") return UNAVAILABLE;
+    if (answer.kind === "error") {
+      const failure = DEVICE_FAILURES.find((code) => code === answer.code);
+      if (failure) return { ok: false, failure };
+      log(`${name} returned HTTP ${answer.status}`);
+      return rateLimited(answer) ?? UNAVAILABLE;
+    }
+    const value = read(answer.body);
+    if (value === undefined) {
+      log(`${name} returned an unexpected shape`);
+      return UNAVAILABLE;
+    }
+    return { ok: true, ...value };
   }
 
   /** Why the API refused a change to the invite list. The log never holds the email. */
@@ -1038,6 +1079,53 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       });
     },
 
+    async getPushKey() {
+      return sendDevice("push key", "/push/key", (body) => {
+        const key = isRecord(body) ? body.publicKey : undefined;
+        // A P-256 public key is 65 bytes: 87 characters in base64url.
+        return typeof key === "string" && /^[A-Za-z0-9_-]{87}$/.test(key)
+          ? { publicKey: key }
+          : undefined;
+      });
+    },
+
+    async listDevices() {
+      return sendDevice("devices", "/push/devices", (body) => {
+        const devices = isRecord(body) ? toDevices(body.devices) : undefined;
+        return devices && { devices };
+      });
+    },
+
+    async addDevice({ endpoint, keys }: Subscription, label: string) {
+      return sendDevice(
+        "device sign-up",
+        "/push/devices",
+        (body) => {
+          const device = toDevice(body);
+          return device && { device };
+        },
+        { method: "POST", body: JSON.stringify({ endpoint, keys, label }) },
+      );
+    },
+
+    async removeDevice(id: string): Promise<DeviceAnswer> {
+      if (!DEVICE_ID.test(id)) return { ok: true };
+      const path = `/push/devices/${id}`;
+      const answer = await sendDevice("device removal", path, () => ({}), { method: "DELETE" });
+      return !answer.ok && answer.failure === "not_found" ? { ok: true } : answer;
+    },
+
+    async testDevice(id: string): Promise<DeviceAnswer> {
+      if (!DEVICE_ID.test(id)) return { ok: false, failure: "not_found" };
+      return sendDevice(
+        "device test",
+        `/push/devices/${id}/test`,
+        () => ({}),
+        { method: "POST" },
+        DEVICE_TEST_TIMEOUT_MS,
+      );
+    },
+
     async deleteArea(id: string): Promise<DeleteAreaResult> {
       const name = "area delete";
       if (!AREA_ID.test(id)) return { ok: false, failure: "not_found" };
@@ -1393,6 +1481,7 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
     station,
     elevations,
     snowpack,
+    snowpackStatus: snowpackStatusOf(body, snowpack),
     goodSnow: reason ? { reason } : null,
     thawNote: thaw ? { text: thaw } : null,
     rowDanger: dangerLevelOf(body.rowDanger) ?? null,
@@ -1406,6 +1495,17 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
 function wholeNumber(value: unknown): number | undefined {
   const n = amount(value);
   return n !== undefined && Number.isInteger(n) ? n : undefined;
+}
+
+/** Why the glance has no snowpack (MEDI-816): one that can't be read didn't load. */
+function snowpackStatusOf(
+  body: Record<string, unknown>,
+  snowpack: ApiGlanceSnowpack | null,
+): NonNullable<ApiGlance["snowpackStatus"]> | null {
+  if (snowpack) return "ok";
+  if (body.snowpackStatus === "no_station") return "no_station";
+  // An API before MEDI-816 sends no status.
+  return body.snowpackStatus == null && body.snowpack == null ? null : "failed";
 }
 
 /** The glance's snowpack (MEDI-475), or undefined when any field is off. */
@@ -1626,6 +1726,23 @@ export function toApiAreas(body: unknown): ApiArea[] | undefined {
     areas.push(area);
   }
   return areas;
+}
+
+/** One of the person's devices, or undefined when a part of it is odd. */
+function toDevice(value: unknown): Device | undefined {
+  if (!isRecord(value)) return undefined;
+  const { id, createdAt } = value;
+  const label = shortText(value.label, LABEL_MAX);
+  if (typeof id !== "string" || !DEVICE_ID.test(id) || !label) return undefined;
+  if (typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt))) return undefined;
+  return { id, label, createdAt };
+}
+
+/** The person's devices, or undefined when any is odd, so none is left out quietly. */
+function toDevices(value: unknown): Device[] | undefined {
+  if (!Array.isArray(value) || value.length > DEVICES_MAX) return undefined;
+  const devices = value.map(toDevice);
+  return devices.every((device) => device !== undefined) ? devices : undefined;
 }
 
 /** The API's alert choices as a map by area id, or undefined when any entry is malformed. */

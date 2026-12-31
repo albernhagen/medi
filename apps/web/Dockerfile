@@ -16,8 +16,7 @@ COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY tsconfig.json tsconfig.strict.json ./
 COPY apps/web apps/web
-# mkdir: the app has no public/ yet, and the runtime stage's COPY fails on a missing directory.
-RUN mkdir -p apps/web/public && pnpm --filter web build
+RUN pnpm --filter web build
 
 FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runtime
 ENV NODE_ENV=production \

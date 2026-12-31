@@ -292,9 +292,9 @@ describe("the Snowpack column (MEDI-475)", () => {
       water: "11.8″ water",
       station: "Red Mountain Pass, 0.5 mi",
     });
-    expect(snowpackCell(glance({}, {}, snowpack(80, { distanceMiles: 23.46 })))?.station).toBe(
-      "Red Mountain Pass, 23 mi",
-    );
+    expect(snowpackCell(glance({}, {}, snowpack(80, { distanceMiles: 23.46 })))).toMatchObject({
+      station: "Red Mountain Pass, 23 mi",
+    });
   });
 
   it("GivenTooEarlyOrNoStation_ThenTheWordsOrNoCell", () => {
@@ -304,8 +304,16 @@ describe("the Snowpack column (MEDI-475)", () => {
       water: "0.4″ water",
       station: "Red Mountain Pass, 0.5 mi",
     });
-    expect(snowpackCell(glance({}, {}, { snowpack: null }))).toBeNull();
-    expect(snowpackCell(glance())).toBeNull();
+    // An API before MEDI-816 doesn't say why.
+    expect(snowpackCell(glance({}, {}, { snowpack: null }))).toBe("–");
+    expect(snowpackCell(glance())).toBe("–");
+  });
+
+  it.each([
+    ["failed", "Didn't load"],
+    ["no_station", "No station within 50 miles"],
+  ] as const)("GivenNoSnowpackBecause_%s_ThenTheCellSays_%s", (snowpackStatus, words) => {
+    expect(snowpackCell(glance({}, {}, { snowpack: null, snowpackStatus }))).toBe(words);
   });
 
   it("GivenRowsFromTwoNetworks_ThenEachSourceOnceInOrder", () => {

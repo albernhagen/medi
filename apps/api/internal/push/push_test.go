@@ -163,7 +163,7 @@ func TestSendTest_GivenADevice_ThenSentAndItsLastSuccessStored(t *testing.T) {
 	if err := f.SendTest(context.Background(), friend, d.ID); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.pusher.sent) != 1 || f.pusher.sent[0].Navigate != "https://medi.example.com/" || f.pusher.sent[0].Title == "" {
+	if len(f.pusher.sent) != 1 || f.pusher.sent[0].Navigate != "https://medi.example.com/areas" || f.pusher.sent[0].Title == "" {
 		t.Errorf("sent = %+v", f.pusher.sent)
 	}
 	if got, _ := f.store.Get(context.Background(), friend.UID, d.ID); !got.LastSuccessAt.Equal(f.now) {

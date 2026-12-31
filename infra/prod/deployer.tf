@@ -83,6 +83,13 @@ resource "google_cloud_run_v2_job_iam_member" "deployer_forecast_check" {
   member   = "serviceAccount:${google_service_account.deployer.email}"
 }
 
+resource "google_cloud_run_v2_job_iam_member" "deployer_benchmark" {
+  name     = google_cloud_run_v2_job.benchmark.name
+  location = google_cloud_run_v2_job.benchmark.location
+  role     = "roles/run.developer"
+  member   = "serviceAccount:${google_service_account.deployer.email}"
+}
+
 # Cloud Run asks for this on the account each revision runs as. Only these.
 resource "google_service_account_iam_member" "deployer_acts_as" {
   for_each = {
@@ -91,6 +98,7 @@ resource "google_service_account_iam_member" "deployer_acts_as" {
     digest         = google_service_account.digest.name
     video-forecast = google_service_account.video_forecast.name
     forecast-check = google_service_account.forecast_check.name
+    benchmark      = google_service_account.benchmark.name
   }
   service_account_id = each.value
   role               = "roles/iam.serviceAccountUser"
@@ -128,6 +136,7 @@ locals {
     medi-digest         = local.digest_settings
     medi-video-forecast = local.video_forecast_settings
     medi-forecast-check = local.forecast_check_settings
+    medi-benchmark      = local.benchmark_settings
   }
 }
 
