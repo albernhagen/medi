@@ -38,7 +38,7 @@ type StationReadings struct {
 	// newest with any value.
 	Date string
 	// ReadingAt is when the values on Date were read: for SNOTEL the midnight that ends Date at the station,
-	// because AWDB dates a daily value by the day it closes (its periodRef defaults to END); for a British
+	// because the client asks AWDB for each day's closing value (periodRef=END); for a British
 	// Columbia station the hour of the reading Date comes from. Zero when that is not known.
 	ReadingAt time.Time
 	// DepthIn is the snow depth in inches (element SNWD).

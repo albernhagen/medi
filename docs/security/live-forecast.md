@@ -11,13 +11,13 @@ Covers `/forecast?latitude=…&longitude=…` (MEDI-88; the home page form that 
 
 ## Mitigations in place
 
-- The browser never calls the API: the URL is a server-only environment variable, and the page and its header slot run on the server.
+- The browser never calls the API: the URL is a server-only environment variable, and the page and its title are made on the server.
 - Input must be a plain decimal in range; otherwise the form shows a message and the API is not called. The values go into the API URL with `URLSearchParams`.
 - The API's JSON is untrusted. `toApiForecast` keeps only the fields the page shows and rejects the whole answer on any wrong type or length, so the page never draws half a forecast. The source and licence links must be `https:` URLs, so the footer can't carry a `javascript:` link. React escapes all text.
 - An unknown time zone from the API falls back to UTC instead of throwing.
 - Errors show fixed sentences. Server logs get only the HTTP status or error name, never the body.
 - The last forecast opened (MEDI-645) is stored only in the browser's localStorage. The server sees it only as the ordinary `/forecast?…` address when it is opened. What is read back is checked again (degrees in range, the id's and elevation's formats), and the address built from it always starts `/forecast?`, so a changed value can't send the reader elsewhere.
-- The page and its header share one call through React's `cache`, and the API caches each point for 3 hours, in memory and Firestore (ADR-0115), and caps Open-Meteo calls per day (ADR-0048).
+- The page and its title share one call through React's `cache`, and the API caches each point for 3 hours, in memory and Firestore (ADR-0115), and caps Open-Meteo calls per day (ADR-0048).
 
 ## Open risks
 

@@ -20,7 +20,7 @@ To check it, run `pnpm --filter web dev`, open `http://localhost:3000/forecast` 
 
 - `layout.tsx` renders `AppShell` around every page and puts a short theme script in `<head>` (and the [install script](install-as-app.md)). The theme script reads the stored choice (`medi-theme` in localStorage) and sets `data-theme` on `<html>` before the page paints, so a stored choice never flashes the other theme. `<html>` has `suppressHydrationWarning` because the script changes that attribute before React loads.
 - `globals.css` applies the dark tokens under `prefers-color-scheme: dark` unless `data-theme="light"`, and under `data-theme="dark"` always ([design tokens](design-tokens.md)).
-- The bar is a CSS grid with named areas (brand, search, locate, nav, note, area) per width, so each part keeps its place and a line with nothing in it takes no room.
+- The bar is a CSS grid with named areas (brand, search, locate, nav, note) per width, so each part keeps its place and a line with nothing in it takes no room.
 - A page that draws its own frame hides the shell's in CSS: `body:has(.welcome)` in `app/welcome/welcome.css` and `body:has(.sign-in-door)` in `globals.css` take away the top bar, the footer and the room phones keep for the bottom navigation. The shell is still in the page's HTML.
 - `ThemeSwitch` and `Nav` are client components: the switch reads and writes localStorage, and the navigation reads the current path. `AppShell` renders on the server.
 - Storage can be blocked (private mode, blocked site data). Then the switch still changes the theme for the open page, and the system setting applies after a reload.

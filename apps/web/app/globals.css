@@ -287,7 +287,7 @@ button:disabled {
   white-space: nowrap;
 }
 
-/* --- App shell (MEDI-57): top bar with the area header, navigation and theme switch
+/* --- App shell (MEDI-57): top bar with the search, navigation and theme switch
    (design.md, Components, Navigation). Desktop first; phones (700 px and narrower) move the
    navigation to a bar at the bottom of the screen. --- */
 

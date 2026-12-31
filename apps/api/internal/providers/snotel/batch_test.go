@@ -40,7 +40,8 @@ func TestGetDailyDataBatch_AsksForEveryStationInOneRequest(t *testing.T) {
 		t.Fatalf("calls = %d, path = %s", calls, path)
 	}
 	if got.Get("stationTriplets") != "713:CO:SNTL,672:WA:SNTL" || got.Get("elements") != "WTEQ,PREC" ||
-		got.Get("duration") != "DAILY" || got.Get("beginDate") != "2026-12-21" || got.Get("endDate") != "2026-12-28" {
+		got.Get("duration") != "DAILY" || got.Get("beginDate") != "2026-12-21" || got.Get("endDate") != "2026-12-28" ||
+		got.Get("periodRef") != "END" {
 		t.Errorf("query = %v", got)
 	}
 	if len(data) != 1 || data[0].Data[0].Values[0].Value == nil || *data[0].Data[0].Values[0].Value != 10.2 {

@@ -65,7 +65,7 @@ const text = plain(html);
 const weatherHtml = ready(forecast, NOW, "weather");
 const weatherText = plain(weatherHtml);
 
-describe("ForecastPage and its area header slot", () => {
+describe("ForecastPage", () => {
   const render = async (respond: () => Promise<Response>) => {
     vi.stubEnv("MEDI_API_URL", "http://api:8080");
     vi.stubGlobal("fetch", vi.fn(respond));
