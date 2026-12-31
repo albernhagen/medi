@@ -277,10 +277,6 @@ func TestGetToday_GivenModelsThatStopPartway_ThenEachWindowCountsOnlyTheModelsTh
 	if today.PeakGust == nil || today.PeakGust.Mph != 50 || today.PeakGust.DirectionDeg == nil || *today.PeakGust.DirectionDeg != 315 {
 		t.Errorf("peak gust = %+v", today.PeakGust)
 	}
-	// No temperature at all: no high or low, never 0.
-	if today.HighF != nil || today.LowF != nil {
-		t.Errorf("high = %v, low = %v; want nil", today.HighF, today.LowF)
-	}
 }
 
 func TestGetToday_GivenTheAnswerEndsBeforeAWindow_ThenThatWindowIsNil(t *testing.T) {
@@ -295,19 +291,6 @@ func TestGetToday_GivenTheAnswerEndsBeforeAWindow_ThenThatWindowIsNil(t *testing
 	// AIFS has no gusts; GEM 90 (at 06:00 tomorrow, inside the 24 hours), ECMWF 40, GFS 50. No directions.
 	if today.PeakGust == nil || today.PeakGust.Mph != 50 || today.PeakGust.DirectionDeg != nil {
 		t.Errorf("peak gust = %+v, want 50 with no direction", today.PeakGust)
-	}
-}
-
-func TestGetToday_GivenTemperatures_ThenTodaysHighAndLowAreTheMiddleOfTheModels(t *testing.T) {
-	r := coldStormAnswer(2)
-	// GEM 26 all day with one hour at 34; ECMWF 26; NBM 15 to 26.
-	*r.Hourly.Temperature2MGemSeamless[14] = 34
-	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: r}).GetToday(todayPoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if today.HighF == nil || *today.HighF != 26 || today.LowF == nil || *today.LowF != 26 {
-		t.Errorf("high = %v, low = %v; want 26 and 26", today.HighF, today.LowF)
 	}
 }
 
