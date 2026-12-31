@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -410,13 +413,44 @@ func (s *countingSnowSeasonService) GetSnowSeason(lat, lon float64) (*snowpack.S
 	return s.stubSnowSeasonService.GetSnowSeason(lat, lon)
 }
 
+// memorySummaryStore is a snowpack.SummaryStore in memory, shared by apps as Firestore is.
+type memorySummaryStore struct {
+	mu    sync.Mutex
+	saved *snowpack.SavedSummary
+	err   error
+}
+
+func (s *memorySummaryStore) Get(context.Context, float64, float64) (*snowpack.SavedSummary, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saved, s.err
+}
+
+func (s *memorySummaryStore) Put(_ context.Context, _, _ float64, saved snowpack.SavedSummary) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err == nil {
+		s.saved = &saved
+	}
+	return s.err
+}
+
+// newTestKeeper is a keeper on December 30 over the season service and store; nil is a store with nothing in it.
+func newTestKeeper(live snowpack.SeasonService, store *memorySummaryStore) *snowpack.SummaryKeeper {
+	if store == nil {
+		store = &memorySummaryStore{}
+	}
+	return snowpack.NewSummaryKeeper(live, store, slog.New(slog.DiscardHandler),
+		func() time.Time { return time.Date(2026, 12, 30, 16, 0, 0, 0, time.UTC) })
+}
+
 func TestGetAreaGlance_GivenAStationWithANormal_ThenTheSnowpackFromTheSummaryCallOnly(t *testing.T) {
 	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
 		&stubAvalancheService{forecast: sampleAvalanche()})
 	svc := &countingSnowSeasonService{stubSnowSeasonService: stubSnowSeasonService{season: redMountainSeason()}}
-	app.snowSeasonService = svc
+	app.snowpackSummaries = newTestKeeper(svc, nil)
 	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
-	want := `"snowpack":{"percentOfNormal":124,"percentReason":null,"waterInches":11.8,"normalInches":9.5,"percentOfPeak":47,"date":"2026-12-29","stationName":"Red Mountain Pass","distanceMiles":0.5,"source":{"name":"USDA NRCS SNOTEL","url":"https://wcc.sc.egov.usda.gov/","attribution":""}}`
+	want := `"snowpack":{"percentOfNormal":124,"percentReason":null,"waterInches":11.8,"normalInches":9.5,"percentOfPeak":47,"date":"2026-12-29","stationName":"Red Mountain Pass","distanceMiles":0.5,"source":{"name":"USDA NRCS SNOTEL","url":"https://wcc.sc.egov.usda.gov/","attribution":""}},"snowpackStatus":"ok"`
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
 		t.Errorf("body = %s\nwant %s", w.Body, want)
 	}
@@ -430,7 +464,7 @@ func TestGetAreaGlance_GivenTooEarlyToCompare_ThenNoPercentAndTheReason(t *testi
 		&stubAvalancheService{forecast: sampleAvalanche()})
 	s := redMountainSeason()
 	s.Summary.PercentOfNormal, s.Summary.PercentReason, s.Summary.WaterIn, s.Summary.NormalIn = nil, snowpack.ReasonTooEarly, 0.4, 0.6
-	app.snowSeasonService = &stubSnowSeasonService{season: s}
+	app.snowpackSummaries = newTestKeeper(&stubSnowSeasonService{season: s}, nil)
 	_, body := getGlance(t, app, id, "uid-1")
 	sp := body.Snowpack
 	if sp == nil || sp.PercentOfNormal != nil || sp.PercentReason == nil || *sp.PercentReason != "too_early" || sp.WaterInches != 0.4 {
@@ -438,44 +472,70 @@ func TestGetAreaGlance_GivenTooEarlyToCompare_ThenNoPercentAndTheReason(t *testi
 	}
 }
 
-func TestGetAreaGlance_GivenNoStationOrTheSourceFails_ThenNoSnowpackAndTheOtherPartsStillShow(t *testing.T) {
-	for _, err := range []error{snowpack.ErrNoNormalStation, errors.New("snotel down")} {
+func TestGetAreaGlance_GivenNoStationOrTheSourceFails_ThenTheReasonAndTheOtherPartsStillShow(t *testing.T) {
+	for _, tc := range []struct {
+		live snowpack.SeasonService // nil for an app without a season service
+		want string
+	}{
+		{&stubSnowSeasonService{err: snowpack.ErrNoNormalStation}, "no_station"},
+		{&stubSnowSeasonService{err: errors.New("snotel down")}, "failed"},
+		{nil, "failed"},
+	} {
 		app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
 			&stubAvalancheService{forecast: sampleAvalanche()})
-		app.snowSeasonService = &stubSnowSeasonService{err: err}
+		if tc.live != nil {
+			app.snowpackSummaries = newTestKeeper(tc.live, nil)
+		}
 		w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
 		raw := w.Body.String()
-		if w.Code != http.StatusOK || !strings.Contains(raw, `"snowpack":null`) {
-			t.Errorf("%v: %d %s", err, w.Code, raw)
+		if want := `"snowpack":null,"snowpackStatus":"` + tc.want + `"`; w.Code != http.StatusOK || !strings.Contains(raw, want) {
+			t.Errorf("%v: %d %s\nwant %s", tc.live, w.Code, raw, want)
 		}
 		_, body := getGlance(t, app, id, "uid-1")
 		if body.Weather.Status != "ok" || body.Avalanche.Status != "rated" {
-			t.Errorf("%v: weather %q, avalanche %q", err, body.Weather.Status, body.Avalanche.Status)
+			t.Errorf("%v: weather %q, avalanche %q", tc.live, body.Weather.Status, body.Avalanche.Status)
 		}
-	}
-
-	// No season service at all (a test app, or one built without it): null too.
-	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
-		&stubAvalancheService{forecast: sampleAvalanche()})
-	if raw := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String(); !strings.Contains(raw, `"snowpack":null`) {
-		t.Errorf("body = %s", raw)
 	}
 }
 
-func TestGetAreaGlance_GivenASlowSnowpackSource_ThenTheGlanceAnswersWithoutIt(t *testing.T) {
-	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
-		&stubAvalancheService{forecast: sampleAvalanche()})
+func TestGetAreaGlance_GivenASlowOrFailedSource_ThenTheSummaryAnEarlierInstanceSaved(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
-	app.snowSeasonService = &blockingSnowSeasonService{stubSnowSeasonService: stubSnowSeasonService{season: redMountainSeason()}, release: release}
-	app.glanceSnowpackWait = 20 * time.Millisecond
-	start := time.Now()
-	code, body := getGlance(t, app, id, "uid-1")
-	if code != http.StatusOK || body.Snowpack != nil || body.Weather.Status != "ok" || body.Avalanche.Status != "rated" {
-		t.Errorf("status %d, glance = %+v", code, body)
-	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Errorf("the glance took %v waiting for the snowpack", elapsed)
+	slow := &blockingSnowSeasonService{stubSnowSeasonService: stubSnowSeasonService{season: redMountainSeason()}, release: release}
+	for name, tc := range map[string]struct {
+		live snowpack.SeasonService
+		// storeErr is what the store answers the new instance, nil when it works.
+		storeErr error
+		want     string
+	}{
+		"slow":                      {slow, nil, "ok"},
+		"failed":                    {&stubSnowSeasonService{err: errors.New("snotel down")}, nil, "ok"},
+		"slow, and Firestore fails": {slow, errors.New("firestore down"), "failed"},
+	} {
+		// An earlier instance answers live and saves.
+		store := &memorySummaryStore{}
+		app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
+			&stubAvalancheService{forecast: sampleAvalanche()})
+		app.snowpackSummaries = newTestKeeper(&stubSnowSeasonService{season: redMountainSeason()}, store)
+		if _, body := getGlance(t, app, id, "uid-1"); body.SnowpackStatus != "ok" || store.saved == nil {
+			t.Fatalf("%s: the earlier instance: %q, saved %v", name, body.SnowpackStatus, store.saved)
+		}
+		store.err = tc.storeErr
+
+		// A new instance has nothing in memory.
+		app.snowpackSummaries = newTestKeeper(tc.live, store)
+		app.glanceSnowpackWait = 200 * time.Millisecond
+		start := time.Now()
+		code, body := getGlance(t, app, id, "uid-1")
+		if code != http.StatusOK || body.SnowpackStatus != tc.want || body.Weather.Status != "ok" || body.Avalanche.Status != "rated" {
+			t.Errorf("%s: status %d, glance = %+v; want snowpack %s", name, code, body, tc.want)
+		}
+		if sp := body.Snowpack; (tc.want == "ok") != (sp != nil) || sp != nil && (*sp.PercentOfNormal != 124 || sp.Date != "2026-12-29") {
+			t.Errorf("%s: snowpack = %+v", name, sp)
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Errorf("%s: the glance took %v waiting for the snowpack", name, elapsed)
+		}
 	}
 }
 
