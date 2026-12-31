@@ -55,12 +55,12 @@ curl -X POST 'http://localhost:8899/_mock/fail?host=api.weather.gov&status=503'
 
 The API keeps answers in memory and in Firestore, so set a failure before you open the page, or start the stack over.
 
-| Video  | What happens                                                                                     |
-| ------ | ------------------------------------------------------------------------------------------------ |
-| `new`  | The default: a video from this morning. The page and the email show "What Chris Tomer says"      |
-| `none` | The channel has no forecast video. The block is left out                                         |
-| `old`  | The newest video is over 48 hours old. The block is left out                                     |
-| `bad`  | Claude's summary holds an amount the transcript lacks, so Medi refuses it. The block is left out |
+| Video  | What happens                                                                                |
+| ------ | ------------------------------------------------------------------------------------------- |
+| `new`  | The default: a video from this morning. The page and the email show "What Chris Tomer says" |
+| `none` | The channel has no forecast video. The block is left out                                    |
+| `old`  | The newest video is over 48 hours old. The block is left out                                |
+| `bad`  | Claude's takeaway holds an amount the transcript lacks. The block shows without a takeaway  |
 
 Set the video before the first run of the video job. A summary stored earlier stays until the stack starts over.
 
@@ -69,6 +69,7 @@ Set the video before the first run of the video job. A summary stored earlier st
 - **Weather:** dry today, then one storm on days 2 to 4 with about 0.9 inches of water. The models differ by up to twice, and the shorter ones end early. The numbers follow from the point, the day and the model, so the same page shows the same numbers all day. Temperature and wind aloft, which the snow ratios use, follow the same rule at each pressure level's height.
 - **Avalanche danger:** Considerable everywhere, except Snoqualmie Pass, which is High with an avalanche warning. The zones' outlines and names come from recorded answers; no recorded rating or text is used.
 - **Forecast times:** every avalanche, weather office and town forecast is dated 04:00 in its zone's own time and lasts 36 hours. Between midnight and 04:00 the one from the day before is still in force, so the email finds a forecast at any hour.
+- **Public avalanche reports:** five near Rogers Pass and Whistler, dated in the last 16 days, in both of Avalanche Canada's shapes ([avalanche-activity.md](avalanche-activity.md)). Like the real site, the stand-in refuses a request for more than 31 days.
 - **Alerts:** a Winter Storm Warning at Red Mountain Pass and a snowfall warning at Rogers Pass.
 - **Places:** the search knows 17 places in Colorado, Washington, Wyoming, Utah, British Columbia and Alberta. Any other point takes the county of the nearest one, up to 400 miles away.
 - **Past weather:** a storm every week, a dry spell from November 14 to December 7 and a storm cycle from December 8 to 13, each winter.
@@ -105,7 +106,7 @@ A new path on a known host doesn't fail that test. It answers 502 and shows unde
 - `apps/api/cmd/mockproviders` is an HTTPS proxy. Go programs send outside calls through the proxy that `HTTPS_PROXY` names, so `compose.mock.yaml` points the API and the jobs at it. Their images and code are the normal ones. `NO_PROXY` keeps the emulators and Mailpit direct.
 - For each host it makes a certificate and answers by itself. It has no code that connects out. A host or path with no stand-in gets 502.
 - At start it makes a certificate authority. Only the public certificate leaves the process: it is written to a volume that the API and jobs read through `SSL_CERT_FILE`. After a restart of `mockproviders`, restart `api` too, because the certificate is new.
-- `apps/api/cmd/mockseed` adds the test people, their areas and the [stored history](mock-season.md) through Medi's own stores. Running it again changes nothing.
+- `apps/api/cmd/mockseed` adds the test people, their areas and the [stored history](mock-season.md) through Medi's own stores. Running it again changes nothing. Its flag `-avalanche-reports` stores made-up avalanche reports in the normal stack. This stack leaves it off, so the API collects the reports from the stand-in with its real client.
 - Both are in their own image, `apps/api/cmd/mockproviders/Dockerfile`. The production image has neither.
 - `apps/api/cmd/mockproviders/smoke.sh` is what CI runs against the started stack: pages for a US and a Canadian area, both areas' stored history, the video job, the digest, and an empty `unmocked` list.
 

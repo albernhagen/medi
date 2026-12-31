@@ -8,6 +8,7 @@ import (
 
 	"medi/internal/summary"
 	"medi/internal/summary/summarytest"
+	"medi/internal/types"
 )
 
 func TestStoreContract_InMemoryFake(t *testing.T) {
@@ -140,6 +141,39 @@ func TestServiceGet_GivenAStoredSummary_ThenTheSafetyCheckRunsAgainOnTodaysRatin
 	if n := len(fake.Requests()); n != 1 {
 		t.Errorf("calls = %d, want 1", n)
 	}
+}
+
+// recentHistory is a summary.HistorySource with one day of new snow.
+type recentHistory struct{ newSnow float64 }
+
+func (h *recentHistory) RecentDays(_, _ float64, _, to string) (*summary.RecentHistory, error) {
+	return &summary.RecentHistory{Days: []summary.PastDay{{Date: to, NewSnowIn: &h.newSnow}}}, nil
+}
+
+func TestServiceGet_GivenHistory_ThenOneCallASummaryAndANewOneOnlyWhenItChangesAfterTheMinimumAge(t *testing.T) {
+	fake := &summarytest.Fake{Result: summary.Result{Text: summarytest.ValidAnswer}}
+	now := summarytest.ContractNow
+	past := &recentHistory{newSnow: 1}
+	svc := newTestService(&summarytest.Store{}, fake, &now)
+	builder := summary.NewBuilder(summary.Sources{History: past}, func() time.Time { return now })
+	get := func(want summary.Status, wantCalls int) {
+		t.Helper()
+		b, err := builder.Build(types.ForecastPoint{TimeZone: "America/Denver", Coordinates: types.Coords{Latitude: 37.9, Longitude: -107.71}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := svc.Get(context.Background(), b)
+		if n := len(fake.Requests()); err != nil || a.Status != want || n != wantCalls {
+			t.Fatalf("answer = %s, %v after %d calls; want %s after %d", a.Status, err, n, want, wantCalls)
+		}
+	}
+	get(summary.StatusNew, 1)
+	now = now.Add(7 * time.Hour)
+	get(summary.StatusStored, 1) // the same history, however old the summary
+	past.newSnow = 2
+	get(summary.StatusNew, 2)
+	past.newSnow = 3
+	get(summary.StatusStored, 2) // changed again, inside the minimum age
 }
 
 func TestServiceGet_GivenTheContextEndsWhileWaitingForTheKey_ThenItsError(t *testing.T) {

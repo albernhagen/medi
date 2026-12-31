@@ -1,7 +1,8 @@
 // Command forecastcheck stores a daily record of what each weather model forecast for every saved area
 // (MEDI-343, ADR-0167), in Firestore's forecastRecords. It reads only the forecasts Medi already saved
 // (openMeteoAnswers) and calls nothing but Firestore. Running it again on the same day replaces the
-// day's records.
+// day's records. It ends by recording when it finished and whether it worked, for the owner's Admin page
+// (jobRuns, MEDI-609); a failure there changes nothing else.
 //
 //	FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 forecastcheck -project demo-medi
 //
@@ -26,6 +27,8 @@ import (
 	"syscall"
 	"time"
 
+	"medi/internal/adminstatus"
+	"medi/internal/adminstatus/firestorestatus"
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/firestorerest"
 	"medi/internal/forecastcheck"
@@ -81,7 +84,10 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, co
 	}
 	fmt.Fprintf(stdout, "Forecast records: %d points, %d written, %d kept, %d with no saved forecast, %d failed.\n",
 		report.Points, report.Written, report.Kept, report.NoAnswer, report.Failed)
-	if err != nil || report.Failed > 0 {
+	worked := err == nil && report.Failed == 0
+	adminstatus.RecordFinish(ctx, firestorestatus.NewRuns(client), adminstatus.ForecastCheck,
+		adminstatus.Run{FinishedAt: time.Now(), Worked: worked}, logger)
+	if !worked {
 		return 1
 	}
 	return 0

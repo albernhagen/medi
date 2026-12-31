@@ -3509,6 +3509,7 @@ a.button-quiet {
   border-top: 1px solid var(--rule);
 }
 
+.status-name,
 .invite-email {
   margin: 0;
   padding-block: var(--space-4) var(--space-2);
@@ -3530,6 +3531,7 @@ a.button-quiet {
   margin: var(--space-2) 0 0;
 }
 
+.status-text,
 .invite-own {
   margin: 0;
   padding-bottom: var(--space-4);
@@ -3549,6 +3551,15 @@ a.button-quiet {
 .admin-section h3 {
   margin: 0;
   font-size: var(--text-label);
+}
+
+/* The Status section (MEDI-609): the word that matters is in ink, never a colour of its own. */
+.status-text strong {
+  color: var(--ink);
+}
+
+.admin-section .area-list + h3 {
+  margin-top: var(--space-6);
 }
 
 /* A section heading is 24 px on a phone and 28 px above it (design.md, Type). */

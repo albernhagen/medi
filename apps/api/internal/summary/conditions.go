@@ -272,13 +272,7 @@ func abbreviation(runes []rune, i int) bool {
 // expiry time still ahead and a rating for today. Anything else has no current forecast.
 func CurrentDanger(b *Bundle, now time.Time) (DangerDay, bool) {
 	av := b.Avalanche
-	if av.Missing != "" || av.LinkOnly || av.Expired || av.Kind != "forecast" {
-		return DangerDay{}, false
-	}
-	if av.ExpiresAt == nil || !now.Before(*av.ExpiresAt) {
-		return DangerDay{}, false
-	}
-	if av.PublishedAt != nil && now.Before(*av.PublishedAt) {
+	if !inForce(av, now) {
 		return DangerDay{}, false
 	}
 	today := ""
@@ -296,6 +290,17 @@ func CurrentDanger(b *Bundle, now time.Time) (DangerDay, bool) {
 		return d, true
 	}
 	return DangerDay{}, false
+}
+
+// inForce is whether the section is a full forecast that is published and not expired at now.
+func inForce(av AvalancheSection, now time.Time) bool {
+	if av.Missing != "" || av.LinkOnly || av.Expired || av.Kind != "forecast" {
+		return false
+	}
+	if av.ExpiresAt == nil || !now.Before(*av.ExpiresAt) {
+		return false
+	}
+	return av.PublishedAt == nil || !now.Before(*av.PublishedAt)
 }
 
 // bandOf maps a suggestion band to its rating: below is lower, near is middle, above is upper.

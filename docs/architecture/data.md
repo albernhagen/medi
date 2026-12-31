@@ -20,17 +20,20 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `digestSent/{date}_{email hash}`: claimed before each digest, so each person gets at most one a day (date in America/Denver). Written by the digest job (ADR-0090).
 - `digestSends/{YYYY-MM-DD}`: the day's emails sent through Resend, for its daily cap; digests and welcome emails share it. Written by the digest job and the API (ADR-0088).
 - `welcomeSends/{YYYY-MM-DD}`: the day's welcome emails, at most 20. Written by the API (ADR-0149).
+- `jobRuns/{job}`: when the last run of the morning email, the forecast check or the video job ended (`finishedAt`) and whether it worked (`worked`). One document per job, replaced by each run. Written by each job when it ends; read by the API for the owner's Admin page (ADR-0258).
 - `videoTranscripts/{videoId}`: a transcript of each Chris Tomer video. Written by the video job (ADR-0146).
 - `geminiCalls/{YYYY-MM-DD}`: the day's Gemini requests. Written by the video job (ADR-0146).
-- `videoSummaries/{videoId}-{place hash}`: what one video says for one county: a takeaway (`text`), up to 4 storms and four short lines, with a `format` number. Written once; one with another `format`, or none, is written again. Empty text means it says nothing, or an answer could not be used. Written by the video job, and by the API when an area is opened (ADR-0189, ADR-0273).
+- `videoSummaries/{videoId}-{place hash}`: what one video says for one county: a takeaway (`text`), up to 4 storms and four short lines, with a `format` number. Written once; one with another `format`, or none, is written again. Without a takeaway the other lines are shown alone. With no line at all, the video says nothing for the county, or the answers could not be used (`failures`; `failedBefore` counts such tries from before the stored answer). Written by the video job, and by the API when an area is opened (ADR-0189, ADR-0273, ADR-0298).
 - `videoSummaryRuns/{videoId}`: the format number and a hash of the saved points the video was written for, so later runs look up no places. Written by the video job (ADR-0189).
 - `videoSummaryCalls/{YYYY-MM-DD}`: the day's Claude requests for video summaries, at most 15, which `claudeCalls` counts too. Written by the video job (ADR-0189).
 - `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days, and wind, temperature, rain and freezing level for that date. Never expires. Written by the `forecastcheck` job from saved forecasts (ADR-0167, ADR-0247).
 - `forecastRecords/benchmark_{site}_{date}`: what each model and ensemble forecast for one benchmark site on one date, for 0 to 14 days ahead. Never expires. Written by the `benchmark` command (ADR-0237).
 - `benchmarkOpenMeteoCalls/{YYYY-MM-DD}`: the `benchmark` command's Open-Meteo calls for the day, at most 450. Written by that command (ADR-0237).
-- `avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}`: one zone's avalanche forecast as issued, for every US and Canadian zone. Only created, never changed; a later issue is a new document. Never expires. Written by the digest job, read by `GET /history` (ADR-0246, ADR-0290).
-- `avalancheZoneTiles/{country}_{south}_{west}_{date}`, such as `US_37_-108_2026-12-07`: the outlines of the avalanche zones inside one square degree on one morning, with each zone's center and ID, as JSON text. It tells which zone held a point that day, because Colorado and Avalanche Canada regroup their zones. Only created, never changed. Never expires. Written by the digest job, read by `GET /history` (ADR-0290).
+- `avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}`: one zone's avalanche forecast as issued, for every US and Canadian zone. Only created, never changed; a later issue is a new document. Never expires. Written by the digest job, read by `GET /history` and for the AI summary's last 7 days (ADR-0246, ADR-0290, ADR-0308).
+- `avalancheZoneTiles/{country}_{south}_{west}_{date}`, such as `US_37_-108_2026-12-07`: the outlines of the avalanche zones inside one square degree on one morning, with each zone's center and ID, as JSON text. It tells which zone held a point that day, because Colorado and Avalanche Canada regroup their zones. Only created, never changed. Never expires. Written by the digest job, read by `GET /history` and for the AI summary's last 7 days (ADR-0290, ADR-0308).
 - `avalancheBackfills/{country}`, such as `CA`: the next and the last past day to fill in `avalancheForecasts` for that country, back to 2026-10-01. Written and read by the digest job (ADR-0286).
+- `avalancheReports/{source}_{source ID}`: one report of what someone saw outdoors, with the avalanches in it, in the same form for every source. Never the poster's name or user ID, or a photo. Replaced when the source changes it; hidden with `removedAt`, not deleted, when the source removes it. Never expires. Written by the API and the digest job, the only readers too (ADR-0287).
+- `avalancheSources/{source}`: when a source was last collected or failed, how far back its history is read, any days it still has to catch up on, and the lease of a running collection. Written by the API and the digest job (ADR-0287).
 - `forecastBackfill/{point}`: the past water forecasts for one rounded point; the document existing means the point is done. Written by the digest job (ADR-0182).
 - `measuredWater/{triplet}_{date}`: the water one SNOTEL or British Columbia snow station gained in a day. Written by the digest job (ADR-0148, ADR-0178).
 - `measuredWaterRuns/{date}`: the days already recorded in `measuredWater`. Written by the digest job (ADR-0148).
@@ -44,10 +47,10 @@ Every collection is listed here, one line each. A new collection gets its line h
 
 - Location: elevation and place name per point, kept 30 days (a fallback elevation 1 hour, a failure 1 minute).
 - Open-Meteo forecast and ensemble answers, kept an hour, with stale answers served up to 6 hours. The daily Open-Meteo call count is also kept in memory.
-- Avalanche forecasts, NWS discussions, Environment Canada forecasts, Avalanche Canada public reports (refreshed at most every 30 minutes) and CAIC's Regional Discussion.
+- Avalanche forecasts, NWS discussions, Environment Canada forecasts and CAIC's Regional Discussion.
 - SNOTEL: the station list for 24 hours, one station's depth for an hour.
 - Station history by day: each station's measured days for 30 days, and today's for 3 hours, at most 100 stations of 800 days ([ADR-0272](adr/0272-station-history-by-day.md)). `GET /history` uses it.
-- The number of days `GET /history` has read today, for its daily cap (ADR-0290).
+- The number of days `GET /history` and the AI summary have read today, for their shared daily cap (ADR-0290, ADR-0308).
 - Per-user request counts for the rate limit. They are correct only with one API instance (ADR-0093).
 
 **Browser:** the light/dark choice is kept in localStorage, and so is the last forecast opened (`medi.lastForecast`: latitude, longitude, saved area id and elevation), which `/forecast` with no point opens again.

@@ -6,7 +6,7 @@ One in, one out: this adds an endpoint and two data stores (each morning's avala
 
 ## Product
 
-The History section, a Trend column on the Areas page and the AI summary will read it, each with one request.
+The History section and a Trend column on the Areas page will read it, each with one request. The AI summary reads its last 7 days from the same service, without the route ([summary input](summary-input-bundle.md#history)).
 
 **Asked for** with `latitude`, `longitude`, `from` and `to` (local dates, `YYYY-MM-DD`, both included), at most 250 days. Like every route it needs a sign-in and counts toward the account's rate limit.
 
@@ -42,7 +42,7 @@ The History section, a Trend column on the Areas page and the AI summary will re
 - The adapters are the ones that write the data: `avalanchehistory/firestorehistory` (`Tiles`, `ZoneDays`), `forecastcheck/firestorerecords` (`DaysZero`) and `summary/firestoresummaries` (`DatedDays`). `snowpack.HistoryService` is the station.
 - **The zone of a day** comes from that day's stored outlines, looked up as the live forecast does ([avalanche history](avalanche-history.md#the-days-zone-map)).
 - **The summary of a day** is found by the point, in `summaryPoints`, so it needs no zone and is the same for every range.
-- **Reads:** a season is 40 Firestore queries in the US and 53 in Canada, 8 at a time, for a point that stays in one zone. It is 277 and 290 when the zone gets a new ID every day. A day costs at most 5 document reads, more only when a center issued twice. At most 50,000 days are read a UTC day in each API process.
+- **Reads:** a season is 40 Firestore queries in the US and 53 in Canada, 8 at a time, for a point that stays in one zone. It is 277 and 290 when the zone gets a new ID every day. A day costs at most 5 document reads, more only when a center issued twice. At most 50,000 days are read a UTC day in each API process, the AI summary's 7 for each request included.
 - `apps/api/cmd/api/history.go` only parses the request and shapes the answer.
 - Tests: `internal/history/*_test.go` for the rules. `cmd/api/history_test.go` runs the morning's step on Avalanche Canada's recorded answers, then the route on what it stored, and fails if any host but Firestore is called.
 - Decision: [ADR-0290](../architecture/adr/0290-area-history-route.md). Security: [area history](../security/area-history.md).

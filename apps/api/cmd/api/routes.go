@@ -42,6 +42,10 @@ func (app *App) registerRoutes() {
 	// Who reads CAIC's full Regional Discussion (MEDI-607, ADR-0239)
 	ownerOnly.POST("/caic-discussion", app.handleSetCAICReader)
 
+	// The state of the daily jobs and caps, for the owner only (MEDI-609, ADR-0258). Its reads are Medi's own
+	// Firestore records: it must call no data source and spend from no cap.
+	signedIn.GET("/admin/status", app.requireOwner, app.handleGetAdminStatus)
+
 	// Location endpoints
 	signedIn.GET("/location/forecast-point", app.handleGetForecastPoint)
 	// Place search by name, for the search box (MEDI-283, ADR-0114)
@@ -73,6 +77,8 @@ func (app *App) registerRoutes() {
 	// Avalanche endpoints
 	signedIn.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
 	signedIn.GET("/avalanche/reports", app.handleGetAvalancheReports)
+	// Avalanches and field reports near a point, from every stored source (MEDI-690, ADR-0287)
+	signedIn.GET("/avalanche/activity", app.handleGetAvalancheActivity)
 	// Every US zone's outline with today's danger, for the Areas map: one shared copy (MEDI-284)
 	signedIn.GET("/avalanche/zones", app.handleGetAvalancheZones)
 	// CAIC's Regional Discussion: the full text for at most 3 accounts (MEDI-84, ADR-0144, ADR-0239)

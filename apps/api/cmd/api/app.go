@@ -11,6 +11,9 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/avalanche/firestorediscussions"
 	"medi/internal/avalanchehistory/firestorehistory"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/firestorelog"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoreopenmeteo"
@@ -29,6 +32,7 @@ import (
 	"medi/internal/places"
 	"medi/internal/providers/absnow"
 	"medi/internal/providers/anthropic"
+	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
@@ -83,7 +87,10 @@ type App struct {
 	// avalancheZonesService serves GET /avalanche/zones: one shared copy of avalanche.org's zone
 	// map, refreshed at most every 30 minutes (MEDI-284).
 	avalancheZonesService avalanche.ZonesService
-	// reportsService serves GET /avalanche/reports from Avalanche Canada's public reports (MEDI-77).
+	// avalancheLog serves GET /avalanche/activity from the stored reports of every source (MEDI-690,
+	// ADR-0287). A read collects a source again when its last collection is more than 30 minutes old.
+	avalancheLog AvalancheLog
+	// reportsService serves GET /avalanche/reports from Avalanche Canada's reports in avalancheLog (MEDI-77).
 	reportsService avalanche.ReportsService
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
@@ -107,7 +114,8 @@ type App struct {
 	// time.Now. Tests set it.
 	glanceNow func() time.Time
 	// historyService serves GET /history from the avalanche forecasts, forecast records and dated summaries in
-	// Firestore and the station history (MEDI-683, ADR-0290). It calls no avalanche center and no Open-Meteo.
+	// Firestore and the station history (MEDI-683, ADR-0290), and gives the AI summary its last 7 days. It calls
+	// no avalanche center and no Open-Meteo.
 	historyService HistoryService
 	// forecastScoresService serves GET /areas/{id}/forecast-scores: each model's past water forecasts
 	// against the nearest SNOTEL station (MEDI-345, ADR-0160). Its Open-Meteo calls spend from their own
@@ -145,6 +153,8 @@ type App struct {
 	// invitesService lists and changes the invite list, sends the welcome email (MEDI-362) and says who
 	// reads CAIC's full Regional Discussion (ADR-0239).
 	invitesService InvitesService
+	// adminStatus serves GET /admin/status: the daily jobs' last runs and today's use of each cap (MEDI-609).
+	adminStatus AdminStatusService
 	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
 	limiter *ratelimit.Limiter
 	// pushService signs up devices for phone notifications and sends a test one (MEDI-583, ADR-0251). Nil
@@ -269,6 +279,12 @@ func newPushService(cfg *config.Config, logger *slog.Logger, store push.Store, i
 	}), nil
 }
 
+// newAvalancheLog is the stored avalanche reports, filled from Avalanche Canada.
+func newAvalancheLog(cfg *config.Config, logger *slog.Logger, store avalanchelog.Store) *avalanchelog.Service {
+	return avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(avcan.NewClient(logger, cfg.App.UserAgent), time.Now)},
+		avalanchelog.Options{Now: time.Now, Logger: logger})
+}
+
 // NewApp creates a new application with injected dependencies
 func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// Set Gin mode from configuration
@@ -339,7 +355,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	registry := placeregistry.NewService(firestoreplaces.New(fsClient), time.Now)
 	areasSvc := newAreasService(fsClient, registry, areaLocator{locations: locationSvc})
 	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
-	reportsSvc := avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc)
+	avalancheLog := newAvalancheLog(cfg, logger, firestorelog.New(fsClient))
+	reportsSvc := avalanche.NewReportsService(logger, avalancheLog, tzSvc, time.Now)
 
 	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast
 	// cache, so the page's own forecast is normally reused (ADR-0109).
@@ -390,6 +407,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheService:      avalancheSvc,
 		timezones:             tzSvc,
 		avalancheZonesService: avalanche.NewZonesService(logger, cfg.App.UserAgent),
+		avalancheLog:          avalancheLog,
 		reportsService:        reportsSvc,
 		townForecastService:   townSvc,
 		usAlertService:        usAlertSvc,
@@ -410,6 +428,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		snowDepthService:          snowDepthSvc,
 		snowSeasonService:         snowSeasonSvc,
 		snowpackSummaries:         snowpack.NewSummaryKeeper(snowSeasonSvc, firestoresummary.New(fsClient), logger, time.Now),
+		adminStatus:               newAdminStatus(cfg, fsClient, logger),
 		historyService: history.NewService(firestorehistory.New(fsClient, time.Now), firestorerecords.New(fsClient, time.Now),
 			firestoresummaries.New(fsClient), snowpack.NewHistoryService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent),
 			tzSvc, logger, time.Now),
@@ -428,6 +447,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			TownForecast: townSvc,
 			USAlerts:     usAlertSvc,
 			Observations: reportsSvc,
+			History:      summaryHistory{service: app.historyService, logger: logger},
 		}, time.Now)
 		app.summaryService = summary.NewService(firestoresummaries.New(fsClient), summary.NewWriter(claude, time.Now), time.Now, 0)
 		// Video summaries count in their own daily cap as well as the shared one.

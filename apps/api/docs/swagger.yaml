@@ -1,5 +1,163 @@
 basePath: /
 definitions:
+  main.ActivityAvalancheResponse:
+    properties:
+      aspects:
+        description: 'Aspects are compass points: N, NE, E, SE, S, SW, W or NW.'
+        example:
+        - "N"
+        - NE
+        items:
+          type: string
+        type: array
+      elevations:
+        description: Elevations are belowTreeline, nearTreeline or aboveTreeline.
+        example:
+        - aboveTreeline
+        items:
+          type: string
+        type: array
+      problem:
+        description: Problem is a code such as stormSlab, windSlab or looseWet; empty
+          when not known.
+        example: stormSlab
+        type: string
+      relativeSize:
+        description: RelativeSize is R1 to R5 as a number; null when not given.
+        type: number
+        x-nullable: true
+      size:
+        description: Size is the destructive size, 1 to 5 in halves; null when not
+          known.
+        example: 2.5
+        type: number
+        x-nullable: true
+      trigger:
+        enum:
+        - natural
+        - person
+        - explosive
+        - other
+        - unknown
+        type: string
+      type:
+        description: Type is slab, loose, cornice or glide; empty when not known.
+        example: slab
+        type: string
+    type: object
+  main.ActivityReportResponse:
+    properties:
+      avalanches:
+        items:
+          $ref: '#/definitions/main.ActivityAvalancheResponse'
+        type: array
+      caught:
+        description: Caught and Killed count people over the whole report; null when
+          the source didn't say.
+        type: integer
+        x-nullable: true
+      date:
+        description: Date is the day of the observation, YYYY-MM-DD.
+        example: "2026-12-24"
+        type: string
+      distanceMiles:
+        example: 4.2
+        type: number
+      id:
+        example: 0d6f1c2e-1111-4a5b-9c1d-000000000001
+        type: string
+      killed:
+        type: integer
+        x-nullable: true
+      latitude:
+        example: 51.3
+        type: number
+      longitude:
+        example: -117.52
+        type: number
+      region:
+        example: Selkirks
+        type: string
+      sawAvalanche:
+        type: boolean
+      source:
+        description: Source is the ID of the entry in sources the report came from.
+        example: avcan
+        type: string
+      text:
+        description: Text keeps its line breaks.
+        type: string
+      title:
+        type: string
+      url:
+        description: URL is the original report, or the source's page when the report
+          has no known address.
+        example: https://avalanche.ca/min
+        type: string
+    type: object
+  main.ActivityRoseResponse:
+    properties:
+      aspect:
+        description: Aspect is a compass point, or unknown.
+        example: NE
+        type: string
+      count:
+        example: 2
+        type: integer
+      elevation:
+        description: Elevation is belowTreeline, nearTreeline, aboveTreeline or unknown.
+        example: aboveTreeline
+        type: string
+    type: object
+  main.ActivitySourceResponse:
+    properties:
+      collectedAt:
+        description: CollectedAt is when the source was last read; null when it never
+          was.
+        type: string
+        x-nullable: true
+      id:
+        example: avcan
+        type: string
+      name:
+        example: Avalanche Canada Mountain Information Network
+        type: string
+      status:
+        description: |-
+          Status is ok when the source was read in the last 30 minutes, stale when its stored reports are older
+          or some of the days asked for are not read yet, and failed when it was never read, so an empty answer says nothing.
+        enum:
+        - ok
+        - stale
+        - failed
+        type: string
+      url:
+        example: https://avalanche.ca/min
+        type: string
+    type: object
+  main.ActivitySummaryResponse:
+    properties:
+      avalanches:
+        example: 5
+        type: integer
+      largestSize:
+        description: LargestSize is the largest destructive size; null when no avalanche
+          has one.
+        example: 2.5
+        type: number
+        x-nullable: true
+      personTriggered:
+        description: PersonTriggered is how many avalanches people set off.
+        example: 1
+        type: integer
+      rose:
+        description: |-
+          Rose counts avalanches by aspect and elevation band, without the empty cells. An avalanche on two
+          aspects counts under both.
+        items:
+          $ref: '#/definitions/main.ActivityRoseResponse'
+        type: array
+    type: object
   main.AddDeviceRequest:
     properties:
       endpoint:
@@ -11,6 +169,22 @@ definitions:
         description: Label names the device to the person, 1 to 40 characters.
         example: iPhone
         type: string
+    type: object
+  main.AdminStatusResponse:
+    properties:
+      caps:
+        items:
+          $ref: '#/definitions/main.CapStatus'
+        type: array
+      dayEndsAt:
+        description: DayEndsAt is the next midnight UTC, when every count starts again
+          at 0.
+        example: "2027-01-01T00:00:00Z"
+        type: string
+      jobs:
+        items:
+          $ref: '#/definitions/main.JobStatus'
+        type: array
     type: object
   main.AlertChoice:
     properties:
@@ -806,8 +980,8 @@ definitions:
       summary:
         description: |-
           Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is
-          nothing to show. The fields below are the lines after it, each left out when the video says nothing
-          for it.
+          nothing to show, and when Medi could not check it but has lines to show. The fields below are the
+          lines after it, each left out when the video says nothing for it or the line failed a check.
         example: The next storm is Jan 9 to 10, and he doubts the forecast for it.
         type: string
       video:
@@ -826,6 +1000,32 @@ definitions:
         items:
           $ref: '#/definitions/main.AreaResponse'
         type: array
+    type: object
+  main.AvalancheActivityResponse:
+    properties:
+      days:
+        example: 7
+        type: integer
+      radiusKm:
+        example: 50
+        type: integer
+      reports:
+        description: Reports are the newest 200, newest first, each with the avalanches
+          it saw, if any.
+        items:
+          $ref: '#/definitions/main.ActivityReportResponse'
+        type: array
+      sources:
+        description: Sources credits each source and says how current it is.
+        items:
+          $ref: '#/definitions/main.ActivitySourceResponse'
+        type: array
+      summary:
+        $ref: '#/definitions/main.ActivitySummaryResponse'
+      total:
+        description: Total is how many reports were found, including those not listed.
+        example: 12
+        type: integer
     type: object
   main.AvalancheBandNamesResponse:
     properties:
@@ -1375,6 +1575,29 @@ definitions:
         type: boolean
     required:
     - "on"
+    type: object
+  main.CapStatus:
+    properties:
+      limit:
+        example: 40
+        type: integer
+      name:
+        enum:
+        - open_meteo_site
+        - open_meteo_email
+        - claude
+        - welcome_emails
+        example: claude
+        type: string
+      reached:
+        description: Reached is true when one more use no longer fits, so Medi makes
+          none until dayEndsAt.
+        example: false
+        type: boolean
+      used:
+        description: Used is absent when the day's count can't be read.
+        example: 7
+        type: integer
     type: object
   main.CreateAreaRequest:
     properties:
@@ -2044,6 +2267,35 @@ definitions:
         items:
           $ref: '#/definitions/main.InvitedPerson'
         type: array
+    type: object
+  main.JobStatus:
+    properties:
+      finishedAt:
+        description: FinishedAt is when the last run ended, absent with no_record
+          and unknown.
+        example: "2026-12-31T14:30:12Z"
+        type: string
+      job:
+        enum:
+        - morning_email
+        - forecast_check
+        - tomer_video
+        example: morning_email
+        type: string
+      late:
+        description: Late is true when that is more than 26 hours ago.
+        example: false
+        type: boolean
+      state:
+        description: State is no_record when no run is recorded yet, and unknown when
+          the record can't be read.
+        enum:
+        - worked
+        - failed
+        - no_record
+        - unknown
+        example: worked
+        type: string
     type: object
   main.MapSnowStation:
     properties:
@@ -3699,6 +3951,37 @@ info:
   title: Medi API
   version: 1.0.0
 paths:
+  /admin/status:
+    get:
+      description: 'When the morning email, the forecast check and the Chris Tomer
+        video job last finished and whether they worked, and today''s use of each
+        daily cap. Reads only what Medi''s own Firestore holds: it calls no data source
+        and spends nothing from a cap. A line that can''t be read is unknown and the
+        rest stand. Only for the owner.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AdminStatusResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_owner, or not_invited
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get the state of the daily jobs and caps
+      tags:
+      - admin
   /areas:
     get:
       description: Returns the signed-in user's saved areas, oldest first, at most
@@ -4316,6 +4599,59 @@ paths:
       summary: Set the same alert choices on all the caller's areas
       tags:
       - areas
+  /avalanche/activity:
+    get:
+      description: Returns the avalanches and field reports within 50 km of a point
+        over the last 7 or 30 days, newest first, at most 200, with counts over all
+        of them and each source's credit and status. It is served from Medi's own
+        store, which is collected again when it is more than 30 minutes old; when
+        that fails the stored reports come back with the source marked stale. The
+        only source today is Avalanche Canada's public reports, so a point far from
+        Canada has none. 503 with code store_unavailable means the store can't be
+        read.
+      parameters:
+      - description: Latitude in decimal degrees
+        example: 51.3014
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -117.52
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      - description: How many days back
+        enum:
+        - 7
+        - 30
+        in: query
+        name: days
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AvalancheActivityResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get avalanche activity near a point
+      tags:
+      - avalanche
   /avalanche/discussion:
     get:
       description: For the accounts MEDI_CAIC_OWNEREMAIL names and those the owner

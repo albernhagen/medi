@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiConditions,
@@ -165,10 +165,11 @@ import {
   type SummaryResult,
   type SummarySource,
 } from "../app/areas/summary";
-import type {
-  ApiVideoSummary,
-  VideoSummaryResult,
-  VideoSummarySource,
+import {
+  videoLines,
+  type ApiVideoSummary,
+  type VideoSummaryResult,
+  type VideoSummarySource,
 } from "../app/forecast/video-summary";
 import {
   CAIC_ACCESS,
@@ -180,6 +181,14 @@ import {
   type InvitesResult,
   type InvitesSource,
 } from "../app/invites/invites";
+import {
+  CAPS,
+  JOBS,
+  type AdminStatusResult,
+  type AdminStatusSource,
+  type CapStatus,
+  type JobStatus,
+} from "../app/admin/status";
 import {
   BC_NETWORK,
   SITE_STATUSES,
@@ -312,6 +321,8 @@ export const PLACE_LOOKUP_TIMEOUT_MS = 15_000;
 
 /** Inviting reads and writes the list (5 s each) and sends an email (10 s) before it answers. */
 export const INVITES_TIMEOUT_MS = 10_000;
+// The Admin page's status (MEDI-609): the API reads Firestore, for at most 5 s after its sign-in check.
+export const ADMIN_STATUS_TIMEOUT_MS = 10_000;
 // A person's devices (MEDI-588). A test waits up to 10 s for the browser maker's push server.
 export const DEVICES_TIMEOUT_MS = 10_000;
 export const DEVICE_TEST_TIMEOUT_MS = 20_000;
@@ -384,6 +395,7 @@ export type MediApiClient = WeatherForecastSource &
   VideoSummarySource &
   PlaceSearchSource &
   InvitesSource &
+  AdminStatusSource &
   BenchmarkScoresSource &
   AvalancheZonesSource &
   PlaceLookupSource;
@@ -1183,6 +1195,22 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return changeInvite("CAIC reader change", "/invites/caic-discussion", { email, on });
     },
 
+    async getAdminStatus(): Promise<AdminStatusResult> {
+      const name = "admin status";
+      const answer = await send(apiUrl("/admin/status"), name, ADMIN_STATUS_TIMEOUT_MS);
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false };
+      }
+      const status = toAdminStatus(answer.body);
+      if (!status) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, ...status };
+    },
+
     async searchPlaces(query: string): Promise<PlaceSearchResult> {
       const name = "place search";
       const unavailable = { ok: false, failure: "unavailable" } as const;
@@ -1651,14 +1679,15 @@ export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undef
   if (!isRecord(body)) return undefined;
   if (body.video === null) return null;
   if (!isRecord(body.video)) return undefined;
-  const summary = shortText(body.summary, SUMMARY_TEXT_MAX_CHARS);
+  // The API leaves the takeaway out when it failed its check and only lines are left (MEDI-772).
+  const summary = shortText(body.summary ?? "", SUMMARY_TEXT_MAX_CHARS);
   const title = shortText(body.video.title, SUMMARY_TEXT_MAX_CHARS);
   const url = httpsUrl(body.video.url);
   const publishedAt = timeOrNull(body.video.publishedAt);
-  if (!summary || title === undefined || !url || !publishedAt) return undefined;
-  // A line that is missing or odd drops only itself: the takeaway is still worth showing.
+  if (summary === undefined || title === undefined || !url || !publishedAt) return undefined;
+  // A line that is missing or odd drops only itself: the rest is still worth showing.
   const line = (value: unknown) => shortText(value, SUMMARY_TEXT_MAX_CHARS) ?? "";
-  return {
+  const video = {
     summary,
     storms: summaryListOf(body.storms, videoStormOf) ?? [],
     amounts: line(body.amounts),
@@ -1667,6 +1696,7 @@ export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undef
     windAndTemperature: line(body.windAndTemperature),
     video: { title, url, publishedAt },
   };
+  return summary || videoLines(video).length > 0 ? video : undefined;
 }
 
 function videoStormOf(value: unknown): ApiVideoSummary["storms"][number] | undefined {
@@ -1868,6 +1898,41 @@ function toInviteList(body: unknown): { people: InvitedPerson[]; owner: string }
     people.push({ email, lastUsedOn, notUsedYet: person.notUsedYet === true, caic });
   }
   return { people, owner };
+}
+
+/** The status from the API: every line the page shows, each one that is missing or odd as unknown. */
+function toAdminStatus(
+  body: unknown,
+): { jobs: JobStatus[]; caps: CapStatus[]; dayEndsAt: string | null } | undefined {
+  if (!isRecord(body) || !Array.isArray(body.jobs) || !Array.isArray(body.caps)) return undefined;
+  const jobs = body.jobs.filter(isRecord);
+  const caps = body.caps.filter(isRecord);
+  return {
+    jobs: JOBS.map((job): JobStatus => {
+      const line = jobs.find((item) => item.job === job);
+      if (line?.state === "no_record") return { job, state: "no_record" };
+      const finishedAt = momentOf(line?.finishedAt);
+      if ((line?.state !== "worked" && line?.state !== "failed") || !finishedAt) {
+        return { job, state: "unknown" };
+      }
+      return { job, state: line.state, finishedAt, late: line.late === true };
+    }),
+    caps: CAPS.map((name): CapStatus => {
+      const line = caps.find((item) => item.name === name);
+      const used = finite(line?.used);
+      const limit = finite(line?.limit);
+      if (used === undefined || limit === undefined || used < 0 || limit < 0) {
+        return { name, use: null };
+      }
+      return { name, use: { used, limit, reached: line?.reached === true } };
+    }),
+    dayEndsAt: momentOf(body.dayEndsAt) ?? null,
+  };
+}
+
+/** A time the page can format, as the API sent it. */
+function momentOf(value: unknown): string | undefined {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : undefined;
 }
 
 const CAIC_STATUSES = new Set(["shown", "link_only", "paused", "none", "failed"]);

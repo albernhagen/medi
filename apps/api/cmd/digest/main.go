@@ -33,10 +33,13 @@
 // area, once a day, in at most -awdb-cap AWDB calls (MEDI-344, ADR-0148). That step's failures are logged
 // and never change the exit code. Then it saves the snow water of the last days at every Alberta station, for
 // the season chart, in one call a station and 30 seconds at most (MEDI-496, ADR-0204), on the same terms.
-// Last it saves every zone's avalanche forecast as issued, in at most 150 calls and 3 minutes (MEDI-674,
+// Then it saves every zone's avalanche forecast as issued, in at most 150 calls and 3 minutes (MEDI-674,
 // ADR-0246), also on the same terms, and fills in up to 10 of the season's earlier Canadian days, one call
 // each, until none is left (MEDI-680, ADR-0286). With -avalanche-samples, demo- projects only, that step
 // reads recorded answers and calls neither avalanche.org nor Avalanche Canada.
+//
+// Last, it records when it finished and whether it worked, for the owner's Admin page (MEDI-609, ADR-0258);
+// that record never changes the exit code either.
 //
 // It prints how many emails it sent. A failure for one person is logged and the rest still get
 // theirs; the exit code is 1 when any failed or the run stopped early. A bad setting sends nothing,
@@ -60,9 +63,14 @@ import (
 
 	"google.golang.org/api/option"
 
+	"medi/internal/adminstatus"
+	"medi/internal/adminstatus/firestorestatus"
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/firestorelog"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/authaccounts"
@@ -75,6 +83,7 @@ import (
 	"medi/internal/location"
 	"medi/internal/measuredwater"
 	"medi/internal/measuredwater/firestorewater"
+	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
@@ -91,8 +100,8 @@ import (
 
 // timeout bounds one run, every call included. Each person costs one Auth lookup, one areas read
 // and one send, each with its own shorter timeout; each saved point costs one round of forecast
-// calls per run (a few seconds each when no saved answer is fresh; maxPoints and digestOpenMeteoCap
-// bound them). It is
+// calls per run (a few seconds each when no saved answer is fresh; maxPoints and
+// openmeteo.DigestDailyCap bound them). It is
 // under the prod job's 10 minutes, so a slow run ends by itself and gives its claim back.
 const timeout = 9 * time.Minute
 
@@ -260,10 +269,16 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	if report.SendsStopped {
 		fmt.Fprintf(stdout, "Stopped after %d failed sends in a row; the people not reached count as failed, and the next run tries them.\n", maxFailedSends)
 	}
-	if err != nil || report.Failed > 0 || report.CapReached || report.SendsStopped {
+	if !worked(report, err) {
 		return 1
 	}
 	return 0
+}
+
+// worked says whether a run did everything it should: its exit code, and what the Admin page says.
+// Waiting for a forecast is not a failure.
+func worked(report digest.Report, err error) bool {
+	return err == nil && report.Failed == 0 && !report.CapReached && !report.SendsStopped
 }
 
 // modeProblem checks that the settings fit the project's mode, a demo- project on the emulators and
@@ -392,7 +407,16 @@ func newService(s settings) (runner, error) {
 	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, cond.locate).run,
 		snowWater: openSnowWater(s, a).run,
 		backfill:  openBackfill(s, a, cond.budget, cond.locate).run,
-		avalanche: openAvalancheHistory(s, a).run, logger: s.logger}, nil
+		avalanche: openAvalancheHistory(s, a).run,
+		record:    recordRun(s, a), logger: s.logger}, nil
+}
+
+// recordRun keeps how this run ended for the owner's Admin page (MEDI-609).
+func recordRun(s settings, a adapters) func(ctx context.Context, worked bool) {
+	return func(ctx context.Context, worked bool) {
+		adminstatus.RecordFinish(ctx, firestorestatus.NewRuns(a.client), adminstatus.MorningEmail,
+			adminstatus.Run{FinishedAt: time.Now(), Worked: worked}, s.logger)
+	}
 }
 
 // openWater builds the measured water step over the real AWDB client, the forecasts' location lookup and
@@ -417,7 +441,7 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		return nil, nil, err
 	}
 	var store summary.Store = firestoresummaries.New(client)
-	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, digestOpenMeteoCap), time.Now, s.logger).
+	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, openmeteo.DigestDailyCap), time.Now, s.logger).
 		WithSharedTotal(firestoreopenmeteo.New(client))
 	// The area glance reads the forecast cache the weather service fills, as the API's Areas page
 	// does, so the overview table's snow costs no Open-Meteo call of its own (MEDI-305).
@@ -444,13 +468,17 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		return nil, nil, err
 	}
 	avalancheSvc := avalanche.NewAvalancheService(s.logger, cfg.App.UserAgent, tzSvc)
+	// The same stored reports the API reads.
+	reports := avcanlog.New(avcan.NewClient(s.logger, cfg.App.UserAgent), time.Now)
+	avalancheLog := avalanchelog.NewService(firestorelog.New(client), []avalanchelog.Source{reports},
+		avalanchelog.Options{Now: time.Now, Logger: s.logger})
 	builder := summary.NewBuilder(summary.Sources{
 		Forecast:     weatherSvc,
 		Discussion:   weatherSvc,
 		Avalanche:    avalancheSvc,
 		TownForecast: townSvc,
 		USAlerts:     usAlertSvc,
-		Observations: avalanche.NewReportsService(s.logger, cfg.App.UserAgent, tzSvc),
+		Observations: avalanche.NewReportsService(s.logger, avalancheLog, tzSvc, time.Now),
 	}, time.Now)
 	atHeights := heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}
 	return &forecasts{

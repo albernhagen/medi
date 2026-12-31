@@ -12,7 +12,9 @@ For a US or Canadian point, `/forecast` calls `GET /avalanche/forecast` once the
 
 ## Public reports
 
-`GET /avalanche/reports` is a second call on the same Avalanche Canada adapter, behind its own port and reports service: for a Canadian point only, it filters one cached list of the public's reports for all of Canada (fetched at most every 30 minutes, without the posters' names) to those within 50 km and 7 days, and `/forecast` streams them into their own section under the avalanche forecast ([ADR-0065](../adr/0065-avalanche-canada-public-reports.md), [feature](../../features/avalanche-canada-reports.md)).
+The avalanche log (`internal/avalanchelog`) keeps what the public reported in Firestore, in one form for every source, without the posters' names. Avalanche Canada's Mountain Information Network is the only source so far. A read that finds the last collection more than 30 minutes old collects the last 7 days again, plus two older months until 2016 is reached. `GET /avalanche/activity` answers from it with the reports within 50 km and 7 or 30 days, a summary and each source's status ([ADR-0287](../adr/0287-stored-avalanche-reports.md), [feature](../../features/avalanche-activity.md)).
+
+`GET /avalanche/reports` reads the same log: for a Canadian point only, the reports within 50 km and 7 days in Avalanche Canada's own codes, which `/forecast` streams into their own section under the avalanche forecast ([ADR-0065](../adr/0065-avalanche-canada-public-reports.md), [feature](../../features/avalanche-canada-reports.md)).
 
 ## Zones for the map
 

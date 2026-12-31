@@ -18,6 +18,47 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/admin/status": {
+            "get": {
+                "description": "When the morning email, the forecast check and the Chris Tomer video job last finished and whether they worked, and today's use of each daily cap. Reads only what Medi's own Firestore holds: it calls no data source and spends nothing from a cap. A line that can't be read is unknown and the rest stand. Only for the owner.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Get the state of the daily jobs and caps",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AdminStatusResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_owner, or not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/areas": {
             "get": {
                 "description": "Returns the signed-in user's saved areas, oldest first, at most 25. The user comes only from the token.",
@@ -781,6 +822,71 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "the saved areas can't be read (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/avalanche/activity": {
+            "get": {
+                "description": "Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The only source today is Avalanche Canada's public reports, so a point far from Canada has none. 503 with code store_unavailable means the store can't be read.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "avalanche"
+                ],
+                "summary": "Get avalanche activity near a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 51.3014,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -117.52,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            7,
+                            30
+                        ],
+                        "type": "integer",
+                        "description": "How many days back",
+                        "name": "days",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AvalancheActivityResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -2695,6 +2801,205 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "main.ActivityAvalancheResponse": {
+            "type": "object",
+            "properties": {
+                "aspects": {
+                    "description": "Aspects are compass points: N, NE, E, SE, S, SW, W or NW.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "N",
+                        "NE"
+                    ]
+                },
+                "elevations": {
+                    "description": "Elevations are belowTreeline, nearTreeline or aboveTreeline.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "aboveTreeline"
+                    ]
+                },
+                "problem": {
+                    "description": "Problem is a code such as stormSlab, windSlab or looseWet; empty when not known.",
+                    "type": "string",
+                    "example": "stormSlab"
+                },
+                "relativeSize": {
+                    "description": "RelativeSize is R1 to R5 as a number; null when not given.",
+                    "type": "number",
+                    "x-nullable": true
+                },
+                "size": {
+                    "description": "Size is the destructive size, 1 to 5 in halves; null when not known.",
+                    "type": "number",
+                    "x-nullable": true,
+                    "example": 2.5
+                },
+                "trigger": {
+                    "type": "string",
+                    "enum": [
+                        "natural",
+                        "person",
+                        "explosive",
+                        "other",
+                        "unknown"
+                    ]
+                },
+                "type": {
+                    "description": "Type is slab, loose, cornice or glide; empty when not known.",
+                    "type": "string",
+                    "example": "slab"
+                }
+            }
+        },
+        "main.ActivityReportResponse": {
+            "type": "object",
+            "properties": {
+                "avalanches": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivityAvalancheResponse"
+                    }
+                },
+                "caught": {
+                    "description": "Caught and Killed count people over the whole report; null when the source didn't say.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "date": {
+                    "description": "Date is the day of the observation, YYYY-MM-DD.",
+                    "type": "string",
+                    "example": "2026-12-24"
+                },
+                "distanceMiles": {
+                    "type": "number",
+                    "example": 4.2
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0d6f1c2e-1111-4a5b-9c1d-000000000001"
+                },
+                "killed": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 51.3
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -117.52
+                },
+                "region": {
+                    "type": "string",
+                    "example": "Selkirks"
+                },
+                "sawAvalanche": {
+                    "type": "boolean"
+                },
+                "source": {
+                    "description": "Source is the ID of the entry in sources the report came from.",
+                    "type": "string",
+                    "example": "avcan"
+                },
+                "text": {
+                    "description": "Text keeps its line breaks.",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is the original report, or the source's page when the report has no known address.",
+                    "type": "string",
+                    "example": "https://avalanche.ca/min"
+                }
+            }
+        },
+        "main.ActivityRoseResponse": {
+            "type": "object",
+            "properties": {
+                "aspect": {
+                    "description": "Aspect is a compass point, or unknown.",
+                    "type": "string",
+                    "example": "NE"
+                },
+                "count": {
+                    "type": "integer",
+                    "example": 2
+                },
+                "elevation": {
+                    "description": "Elevation is belowTreeline, nearTreeline, aboveTreeline or unknown.",
+                    "type": "string",
+                    "example": "aboveTreeline"
+                }
+            }
+        },
+        "main.ActivitySourceResponse": {
+            "type": "object",
+            "properties": {
+                "collectedAt": {
+                    "description": "CollectedAt is when the source was last read; null when it never was.",
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "id": {
+                    "type": "string",
+                    "example": "avcan"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Avalanche Canada Mountain Information Network"
+                },
+                "status": {
+                    "description": "Status is ok when the source was read in the last 30 minutes, stale when its stored reports are older\nor some of the days asked for are not read yet, and failed when it was never read, so an empty answer says nothing.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "stale",
+                        "failed"
+                    ]
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://avalanche.ca/min"
+                }
+            }
+        },
+        "main.ActivitySummaryResponse": {
+            "type": "object",
+            "properties": {
+                "avalanches": {
+                    "type": "integer",
+                    "example": 5
+                },
+                "largestSize": {
+                    "description": "LargestSize is the largest destructive size; null when no avalanche has one.",
+                    "type": "number",
+                    "x-nullable": true,
+                    "example": 2.5
+                },
+                "personTriggered": {
+                    "description": "PersonTriggered is how many avalanches people set off.",
+                    "type": "integer",
+                    "example": 1
+                },
+                "rose": {
+                    "description": "Rose counts avalanches by aspect and elevation band, without the empty cells. An avalanche on two\naspects counts under both.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivityRoseResponse"
+                    }
+                }
+            }
+        },
         "main.AddDeviceRequest": {
             "type": "object",
             "properties": {
@@ -2709,6 +3014,28 @@ const docTemplate = `{
                     "description": "Label names the device to the person, 1 to 40 characters.",
                     "type": "string",
                     "example": "iPhone"
+                }
+            }
+        },
+        "main.AdminStatusResponse": {
+            "type": "object",
+            "properties": {
+                "caps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.CapStatus"
+                    }
+                },
+                "dayEndsAt": {
+                    "description": "DayEndsAt is the next midnight UTC, when every count starts again at 0.",
+                    "type": "string",
+                    "example": "2027-01-01T00:00:00Z"
+                },
+                "jobs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.JobStatus"
+                    }
                 }
             }
         },
@@ -3688,7 +4015,7 @@ const docTemplate = `{
                     }
                 },
                 "summary": {
-                    "description": "Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is\nnothing to show. The fields below are the lines after it, each left out when the video says nothing\nfor it.",
+                    "description": "Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is\nnothing to show, and when Medi could not check it but has lines to show. The fields below are the\nlines after it, each left out when the video says nothing for it or the line failed a check.",
                     "type": "string",
                     "example": "The next storm is Jan 9 to 10, and he doubts the forecast for it."
                 },
@@ -3715,6 +4042,41 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/main.AreaResponse"
                     }
+                }
+            }
+        },
+        "main.AvalancheActivityResponse": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "example": 7
+                },
+                "radiusKm": {
+                    "type": "integer",
+                    "example": 50
+                },
+                "reports": {
+                    "description": "Reports are the newest 200, newest first, each with the avalanches it saw, if any.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivityReportResponse"
+                    }
+                },
+                "sources": {
+                    "description": "Sources credits each source and says how current it is.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivitySourceResponse"
+                    }
+                },
+                "summary": {
+                    "$ref": "#/definitions/main.ActivitySummaryResponse"
+                },
+                "total": {
+                    "description": "Total is how many reports were found, including those not listed.",
+                    "type": "integer",
+                    "example": 12
                 }
             }
         },
@@ -4420,6 +4782,35 @@ const docTemplate = `{
                     "description": "On is true to show the person the full text. Required, so a body without it changes nothing.",
                     "type": "boolean",
                     "example": true
+                }
+            }
+        },
+        "main.CapStatus": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "example": 40
+                },
+                "name": {
+                    "type": "string",
+                    "enum": [
+                        "open_meteo_site",
+                        "open_meteo_email",
+                        "claude",
+                        "welcome_emails"
+                    ],
+                    "example": "claude"
+                },
+                "reached": {
+                    "description": "Reached is true when one more use no longer fits, so Medi makes none until dayEndsAt.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "used": {
+                    "description": "Used is absent when the day's count can't be read.",
+                    "type": "integer",
+                    "example": 7
                 }
             }
         },
@@ -5309,6 +5700,41 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/main.InvitedPerson"
                     }
+                }
+            }
+        },
+        "main.JobStatus": {
+            "type": "object",
+            "properties": {
+                "finishedAt": {
+                    "description": "FinishedAt is when the last run ended, absent with no_record and unknown.",
+                    "type": "string",
+                    "example": "2026-12-31T14:30:12Z"
+                },
+                "job": {
+                    "type": "string",
+                    "enum": [
+                        "morning_email",
+                        "forecast_check",
+                        "tomer_video"
+                    ],
+                    "example": "morning_email"
+                },
+                "late": {
+                    "description": "Late is true when that is more than 26 hours ago.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "state": {
+                    "description": "State is no_record when no run is recorded yet, and unknown when the record can't be read.",
+                    "type": "string",
+                    "enum": [
+                        "worked",
+                        "failed",
+                        "no_record",
+                        "unknown"
+                    ],
+                    "example": "worked"
                 }
             }
         },

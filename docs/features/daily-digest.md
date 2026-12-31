@@ -19,6 +19,10 @@ A Go command sends each invited user with at least one saved area one email. It 
 - If one area's forecast can't be read, the email still goes: that area says so in one sentence. A missing or unreadable summary leaves the summary section out.
 - More than 100 invited emails stops the run before anything is sent.
 
+## The record of each run
+
+The last thing a run does is store when it finished and whether it worked, for the owner's [Status section](admin-status.md) (MEDI-609). It worked when the exit code is 0, so a run that only waits for a forecast worked. If the record can't be written, the run logs a warning and its exit code stays the same.
+
 ## At most one a day
 
 The job will run every 15 minutes, so it must never email anyone twice, even when two runs overlap (MEDI-172, [ADR-0090](../architecture/adr/0090-digest-sent-record-claimed-in-firestore.md)).
@@ -115,7 +119,7 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
    - **Problems**: one line each, with likelihood and size in words, such as `Wind Slab: likely, small to large (size 1 to 2)`. Size 1 is small, 2 large, 3 very large, 4 and 5 historic; a half size takes the word above it.
    - The center, zone and expiry time in the area's time zone; a link to the center's forecast; and **Avalanche forecast in Medi**, a link to the area's forecast page at its avalanche section (`#avalanche`).
    - **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none.
-   - **What Chris Tomer says**: the stored takeaway from his newest video, then its labelled lines (Storms, How much, How sure he is, What changed, Wind and temperature), only those with content, as on the page. Then the video's date and link. Left out when there is none ([how it is made](tomer-video-summary.md)).
+   - **What Chris Tomer says**: the stored takeaway from his newest video, then its labelled lines (Storms, How much, How sure he is, What changed, Wind and temperature), only those with content, as on the page. When the takeaway could not be checked, the lines come alone. Then the video's date and link. Left out when there is none ([how it is made](tomer-video-summary.md)).
    - **Weather**: today and the next 2 days, one line each, such as `Mon Dec 28: 2.0–9.0″ of snow (Light), gusts 35 to 52 mph from W`: the lowest and highest model, the word for the kind of snow, and the wind direction most models give. The word is the forecast page's for that day ([how it is picked](forecast-water-and-snow-math.md), MEDI-426); a day with under 0.5″ of average snow and no rain has none. The overview table shows neither the word nor a ratio. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one. The email never shows a day or total past day 7 (`MaxEmailDays`), and makes no ensemble calls; tests guard both (MEDI-342, [days 8 to 14](long-range-chances.md)).
    - **Alerts**: every weather alert's title on one line, or a sentence when they could not be read or were not checked: Environment Canada's alerts for a Canadian area, the [NWS warnings and watches](us-weather-warnings.md) for a US one. An NWS avalanche warning is left out when the center's own is in effect. The Canadian text is in Medi; the US text is on the NWS forecast page linked under the weather.
    - **Forecast discussion in Medi** (for a Canadian area, **Town forecast and alerts in Medi**): a link to the area's forecast page at its discussion section (`#discussion`).

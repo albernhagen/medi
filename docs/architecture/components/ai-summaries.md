@@ -8,6 +8,8 @@ The `internal/summary` domain package gathers what the AI summary will read for 
 
 It reads the weather and avalanche services through its own ports, marks free text untrusted and cut, never includes CAIC's Regional Discussion, and gives each bundle a share key (forecast point and avalanche zone) and a content hash ([ADR-0074](../adr/0074-summary-input-bundle.md), [feature](../../features/summary-input-bundle.md)).
 
+The bundle also holds the last 7 days: danger by elevation band, listed problems, and the snow station's new snow, depth, low and high. They come through the `HistorySource` port, which `cmd/api` joins to the service behind `GET /history`. Code works out how many days in a row each current problem has been listed, and says when there are too few days for a trend ([ADR-0308](../adr/0308-history-in-the-summary-input.md)).
+
 ## Writing and checking
 
 The package's `Writer` puts a bundle inside a data fence in the prompt, asks the `Summarizer` once, and checks the answer in code: exact JSON shape, fixed aspect and band lists, no links or markup, and ride or avoid items only while the avalanche forecast is current and only where the ratings and problems allow. The `apps/api/cmd/summarize` command runs it by hand for one point ([feature](../../features/ai-summary.md), [security](../../security/ai-summary.md)).

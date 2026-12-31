@@ -2,7 +2,8 @@
 // (MEDI-420, ADR-0146). It finds the video with the YouTube Data API, asks Gemini for the transcript
 // and stores it in Firestore (videoTranscripts/{videoId}). Then it has Claude summarize the newest video
 // for each county with a saved area (videoSummaries/, MEDI-408, ADR-0189), for the forecast page and the
-// daily email. Without MEDI_ANTHROPIC_APIKEY it skips the summaries.
+// daily email. Without MEDI_ANTHROPIC_APIKEY it skips the summaries. It ends by recording when it finished
+// and whether it worked (jobRuns, MEDI-609), for the owner's Admin page.
 //
 // It is safe to run many times a day: it stops before any Gemini request when the newest video is
 // already stored, and it sends at most 3 Gemini requests a UTC day in all, counted in Firestore
@@ -38,6 +39,8 @@ import (
 	"syscall"
 	"time"
 
+	"medi/internal/adminstatus"
+	"medi/internal/adminstatus/firestorestatus"
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/config"
 	"medi/internal/firestorerest"
@@ -73,11 +76,13 @@ type refresher interface {
 	Refresh(ctx context.Context) (videoforecast.Result, error)
 }
 
-// tasks are the command's two steps.
+// tasks are the command's two steps, and the record of how they ended.
 type tasks struct {
 	transcripts refresher
 	// summaries writes the newest video's missing summaries. Nil without a Claude key.
 	summaries func(ctx context.Context) (videosummary.Report, error)
+	// record keeps whether the run worked, for the owner's Admin page (MEDI-609). Nil in some tests.
+	record func(ctx context.Context, worked bool)
 }
 
 func main() {
@@ -129,6 +134,17 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	ctx, cancel := context.WithTimeout(signals, timeout)
 	defer cancel()
 
+	code, worked := perform(ctx, work, logger, stdout)
+	if work.record != nil {
+		work.record(ctx, worked)
+	}
+	return code
+}
+
+// perform runs both steps. It returns the exit code and whether the run worked, for the Admin page. The
+// two differ only when the day's Gemini requests are used up: that exits 0, so it sends no second alert,
+// but the newest video is still not stored.
+func perform(ctx context.Context, work tasks, logger *slog.Logger, stdout io.Writer) (code int, worked bool) {
 	result, err := work.transcripts.Refresh(ctx)
 	if err != nil {
 		attrs := []any{"video", result.Video.ID, "error", err}
@@ -140,7 +156,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		fmt.Fprintf(stdout, "No transcript stored for %s: %v\n", describe(result.Video), err)
 		// The last stored video may still lack summaries, and those need no transcript step.
 		summarize(ctx, work, logger, stdout)
-		return 1
+		return 1, false
 	}
 	if result.Outcome == videoforecast.LimitReached {
 		// The newest video isn't stored. Most likely earlier runs today used up the requests and failed.
@@ -159,7 +175,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	case videoforecast.LimitReached:
 		fmt.Fprintf(stdout, "Not stored: today's %d Gemini requests are used up; %s is tried again tomorrow (UTC).\n", videoforecast.MaxAttemptsPerDay, describe(result.Video))
 	}
-	return summarize(ctx, work, logger, stdout)
+	code = summarize(ctx, work, logger, stdout)
+	return code, code == 0 && result.Outcome != videoforecast.LimitReached
 }
 
 // summarize runs the summary step and returns the exit code. The transcript stays stored whatever happens.
@@ -248,7 +265,13 @@ func build(s settings, cfg *config.Config, e endpoints) (tasks, error) {
 	}
 	uploads := youtube.NewClient(cfg.YouTube.APIKey, cfg.App.UserAgent, e.youtube)
 	videos := firestorevideos.New(client)
-	work := tasks{transcripts: videoforecast.NewService(uploads, transcriber, videos, time.Now)}
+	work := tasks{
+		transcripts: videoforecast.NewService(uploads, transcriber, videos, time.Now),
+		record: func(ctx context.Context, worked bool) {
+			adminstatus.RecordFinish(ctx, firestorestatus.NewRuns(client), adminstatus.TomerVideo,
+				adminstatus.Run{FinishedAt: time.Now(), Worked: worked}, s.logger)
+		},
+	}
 	claude := anthropic.NewClient(s.logger, anthropic.Options{
 		APIKey: cfg.Anthropic.APIKey, Model: cfg.Anthropic.Model, DailyCap: cfg.Anthropic.DailyCap,
 		Counter: videosummary.Calls{
@@ -258,7 +281,9 @@ func build(s settings, cfg *config.Config, e endpoints) (tasks, error) {
 		UserAgent: cfg.App.UserAgent, BaseURL: e.claude,
 	})
 	if claude.Configured() {
-		saved := &savedPlaces{areas: firestoreareas.New(client), lookup: openstreetmap.NewClient(s.logger, cfg.App.UserAgent).Lookup,
+		// The client logs the point of a failed lookup, so it gets no logger: savedPlaces logs the reason.
+		places := openstreetmap.NewClient(slog.New(slog.DiscardHandler), cfg.App.UserAgent)
+		saved := &savedPlaces{areas: firestoreareas.New(client), lookup: places.Lookup,
 			pause: lookupPause, logger: s.logger}
 		service := videosummary.NewService(videos, firestorevideosummaries.New(client), videosummary.NewWriter(claude, s.logger), time.Now)
 		work.summaries = func(ctx context.Context) (videosummary.Report, error) {

@@ -20,7 +20,8 @@ const (
 	videoNone = "none"
 	// videoOld is a newest video over 48 hours old, too old to show.
 	videoOld = "old"
-	// videoBad is a new video whose summary holds an amount nobody says in it, which Medi must refuse.
+	// videoBad is a new video whose takeaway holds an amount nobody says in it, in every answer. Medi must
+	// refuse it and show the other lines.
 	videoBad = "bad"
 )
 
@@ -136,7 +137,8 @@ var conditionsAnswer = map[string]any{
 	"gaps":  []string{},
 }
 
-// claude picks the answer by the system prompt, which it reads from Medi's own packages.
+// claude picks the answer by the system prompt, which it reads from Medi's own packages. Medi adds to the
+// video's when it asks again after a refused takeaway.
 func (p *proxy) claude(w http.ResponseWriter, r *http.Request) {
 	var ask struct {
 		System string `json:"system"`
@@ -146,10 +148,10 @@ func (p *proxy) claude(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var answer any
-	switch ask.System {
-	case summary.SystemPrompt:
+	switch {
+	case ask.System == summary.SystemPrompt:
 		answer = conditionsAnswer
-	case videosummary.SystemPrompt:
+	case strings.HasPrefix(ask.System, videosummary.SystemPrompt):
 		answer = p.videoAnswer()
 	default:
 		p.unknown(w, r, "a system prompt it doesn't know")
