@@ -181,6 +181,8 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (read, error) {
 	if f.avalanche != nil {
 		av, avErr = f.avalanche(point.Coordinates.Latitude, point.Coordinates.Longitude)
 	}
+	// build takes no context, so the past days it reads for a new summary learn here when the run ends.
+	f.summaryTime.endsWith(ctx)
 	bundle, err := f.build(*point)
 	if err != nil {
 		return read{}, fmt.Errorf("gather the sources: %w", err)

@@ -19,8 +19,10 @@ import (
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/firestorerest"
+	"medi/internal/history"
 	"medi/internal/providers/absnow"
 	"medi/internal/providers/bcsnow"
+	"medi/internal/snowpack"
 	"medi/internal/summary"
 	"medi/internal/summary/summarytest"
 	"medi/internal/types"
@@ -138,7 +140,6 @@ func (r *summaryRun) run(t *testing.T) int {
 		return redMountainBundle(), nil
 	}, r.store)
 	f.logger = logger
-	f.summaryTime = &timeBudget{left: summaryBudget}
 	f.ask = openSummaries(cfg, logger, summary.CallShare{Own: &summarytest.Counter{}, Shared: r.shared, Max: digestClaudeCap}, r.store, claude.URL, now)
 	return run([]string{"-project", "demo-medi"}, localEnv, io.Discard, &r.logs, func(settings) (runner, error) {
 		return digest.NewService(boxInvites{&r.mailbox}, &r.mailbox, boxAreas{&r.mailbox}, f, boxClaims{}, &r.mailbox, logger,
@@ -337,6 +338,7 @@ func TestTimeBudgetIsSharedAndLeavesTheEndOfTheRun(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		start, b = time.Now(), &timeBudget{left: 4 * time.Minute}
+		b.endsWith(ctx)
 		if err := b.run(ctx, hang); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 2*time.Minute || ctx.Err() != nil {
 			t.Errorf("err %v after %s, want a stop a minute before the run's end", err, time.Since(start))
 		}
@@ -344,6 +346,71 @@ func TestTimeBudgetIsSharedAndLeavesTheEndOfTheRun(t *testing.T) {
 			t.Errorf("err %v, want no call in the run's last minute", err)
 		}
 	})
+}
+
+// pastDays stands in for the history service: 6 inches of new snow on every day asked for, after 5 seconds.
+type pastDays struct{ calls int }
+
+func (p *pastDays) Get(ctx context.Context, _, _ float64, from, to string) (*history.History, error) {
+	p.calls++
+	select {
+	case <-time.After(5 * time.Second):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	out := &history.History{}
+	snow := 6.0
+	first, err := time.Parse(time.DateOnly, from)
+	if err != nil {
+		return nil, err
+	}
+	for d := first; d.Format(time.DateOnly) <= to; d = d.AddDate(0, 0, 1) {
+		out.Days = append(out.Days, history.Day{Date: d.Format(time.DateOnly), Station: &snowpack.HistoryDay{NewSnowIn: &snow}})
+	}
+	return out, nil
+}
+
+// The past days are read under a 20-second limit of their own, which is not the end of the run.
+func TestDigestReadsThePastDaysForASummaryUntilTheRunsLastMinute(t *testing.T) {
+	for name, c := range map[string]struct {
+		runLeft time.Duration
+		calls   int
+		used    time.Duration
+	}{
+		"a fresh run":                {timeout, 1, 5 * time.Second},
+		"the run's last minute":      {summaryReserve, 0, 0},
+		"3 seconds before that":      {summaryReserve + 3*time.Second, 1, 3 * time.Second},
+		"a run without a time limit": {0, 1, 5 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := context.Background()
+				if c.runLeft > 0 {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, c.runLeft)
+					defer cancel()
+				}
+				days := &pastDays{}
+				f := newTestForecasts(nil, nil)
+				f.build = summary.NewBuilder(summary.Sources{History: history.SummaryDays{
+					Logger: f.logger, Service: timedHistory{service: days, budget: f.summaryTime}}}, f.now).Build
+				r, err := f.pointRead(ctx, redMountainArea)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if days.calls != c.calls || f.summaryTime.left != summaryBudget-c.used {
+					t.Errorf("%d reads, %s of the budget left; want %d reads that used %s", days.calls, f.summaryTime.left, c.calls, c.used)
+				}
+				got := r.bundle.History
+				if whole := c.used == 5*time.Second; whole != (got.Missing == "") {
+					t.Fatalf("past days missing = %q, want them in the bundle: %v", got.Missing, whole)
+				}
+				if got.Missing == "" && (len(got.Days) != summary.HistoryDays || got.Days[0].NewSnowIn == nil || *got.Days[0].NewSnowIn != 6) {
+					t.Errorf("past days = %+v, want %d days with 6 inches", got.Days, summary.HistoryDays)
+				}
+			})
+		})
+	}
 }
 
 func TestOpenForecastsMakesNewSummariesOnlyWithAClaudeKey(t *testing.T) {

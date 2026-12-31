@@ -101,10 +101,11 @@ func newTestForecasts(build func(types.ForecastPoint) (*summary.Bundle, error), 
 		locate: func(lat, lon float64) (*types.ForecastPoint, error) {
 			return &types.ForecastPoint{Coordinates: types.Coords{Latitude: lat, Longitude: lon}}, nil
 		},
-		build:  build,
-		store:  store,
-		now:    func() time.Time { return summarytest.ContractNow },
-		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		build:       build,
+		store:       store,
+		summaryTime: &timeBudget{left: summaryBudget},
+		now:         func() time.Time { return summarytest.ContractNow },
+		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 }
 

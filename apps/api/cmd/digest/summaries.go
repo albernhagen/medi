@@ -108,15 +108,26 @@ var errNoSummaryTime = errors.New("the run's time for new summaries is used up")
 type timeBudget struct {
 	mu   sync.Mutex
 	left time.Duration
+	// end is when the run itself ends; zero when it has no deadline.
+	end time.Time
+}
+
+// endsWith takes the run's end from its context. It is not read from the context of a step, which may have a
+// shorter deadline of its own, as reading the past days has (history.SummaryDays).
+func (t *timeBudget) endsWith(run context.Context) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.end, _ = run.Deadline()
 }
 
 // run calls fn with what is left of the budget as its time limit, less when the run itself ends sooner than
 // summaryReserve after that, and takes what fn used from the budget. With no time left it doesn't call fn.
+// A shorter deadline of ctx still holds.
 func (t *timeBudget) run(ctx context.Context, fn func(ctx context.Context) error) error {
 	t.mu.Lock()
-	limit := t.left
+	limit, end := t.left, t.end
 	t.mu.Unlock()
-	if end, ok := ctx.Deadline(); ok {
+	if !end.IsZero() {
 		limit = min(limit, time.Until(end)-summaryReserve)
 	}
 	if limit <= 0 {
@@ -136,8 +147,11 @@ func (t *timeBudget) run(ctx context.Context, fn func(ctx context.Context) error
 // timedHistory reads a point's past days for a new summary inside the time the run has for summaries: a
 // slow snow station can take 12 seconds a point.
 type timedHistory struct {
-	service *history.Service
-	budget  *timeBudget
+	// service is a *history.Service outside tests.
+	service interface {
+		Get(ctx context.Context, latitude, longitude float64, from, to string) (*history.History, error)
+	}
+	budget *timeBudget
 }
 
 func (h timedHistory) Get(ctx context.Context, latitude, longitude float64, from, to string) (*history.History, error) {
