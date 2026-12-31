@@ -192,7 +192,7 @@ func (s *Service) record(ctx context.Context, p openmeteo.RoundedPoint, since ti
 }
 
 // upperAir is the upper air saved with the forecast, so the record's snow uses the forecast page's snow ratios
-// (ADR-0263). It is nil when none was saved or it can't be read: the ratios then use surface temperature alone.
+// (ADR-0274). It is nil when none was saved or it can't be read: the ratios then use surface temperature alone.
 func (s *Service) upperAir(ctx context.Context, p openmeteo.RoundedPoint, forecast *openmeteo.ForecastAPIResponse) *openmeteo.UpperAirAPIResponse {
 	answer, err := s.answers.Get(ctx, openmeteo.UpperAirStoreKey(p, forecast))
 	if err == nil && answer == nil {

@@ -213,7 +213,7 @@ func (b *bench) calls() string {
 	return fmt.Sprintf("%d+%d+%d", b.meteo.forecasts, b.meteo.upperAir, b.meteo.ensemble)
 }
 
-// fittedRatio is ADR-0263's snow ratio at 20°F, with 10°F and no wind aloft.
+// fittedRatio is ADR-0274's snow ratio at 20°F, with 10°F and no wind aloft.
 const fittedRatio = 13.62 + 0.108*15 + 0.0256*10
 
 const total = "benchmarkOpenMeteoCalls/2026-12-30"

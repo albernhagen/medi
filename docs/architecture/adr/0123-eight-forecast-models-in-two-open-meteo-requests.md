@@ -1,6 +1,6 @@
 ---
 title: Eight forecast models in two Open-Meteo requests, with snow and rain water split by the API
-status: accepted; a third request added by ADR-0263
+status: accepted; a third request added by ADR-0274
 ---
 
 # ADR-0123: Eight forecast models in two Open-Meteo requests, with snow and rain water split by the API

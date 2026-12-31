@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// The upper-air request (request 3, ADR-0263): one model's temperature and wind above the ground, for the
+// The upper-air request (request 3, ADR-0274): one model's temperature and wind above the ground, for the
 // snow ratio of hours where NBM has none. It is the model MEDI-470 fetched the fit's data from.
 var upperAirModels = []string{"gfs_global"}
 

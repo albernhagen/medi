@@ -67,7 +67,7 @@ type CacheOptions struct {
 // GetForecast makes the forecast request and then, when next is also a ConditionsFetcher, the conditions
 // request, and when it is an UpperAirFetcher, the upper-air request, each with its own cache entry, stored
 // answer and cost from the same budget. When only one of those two fails, the forecast is still returned,
-// without it (MEDI-275, ADR-0263).
+// without it (MEDI-275, ADR-0274).
 type CachingClient struct {
 	*pointCache[ForecastAPIResponse]
 	conditions     *pointCache[ConditionsAPIResponse]

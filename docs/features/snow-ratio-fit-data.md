@@ -1,6 +1,6 @@
 # Snow ratio fit data
 
-A GitHub workflow fetches 60 days of past forecasts at 12 mountain points and opens a PR that adds them as one file. The snow ratio Medi falls back on when NBM has no usable ratio is fitted to it ([ADR-0263](../architecture/adr/0263-fitted-fallback-snow-ratio.md)). The running app never reads the file; `snowratiofit_test.go` works the fit out again from it. After a new fetch that test fails until the rule's constants are fitted again, and it prints the new ones.
+A GitHub workflow fetches 60 days of past forecasts at 12 mountain points and opens a PR that adds them as one file. The snow ratio Medi falls back on when NBM has no usable ratio is fitted to it ([ADR-0274](../architecture/adr/0274-fitted-fallback-snow-ratio.md)). The running app never reads the file; `snowratiofit_test.go` works the fit out again from it. After a new fetch that test fails until the rule's constants are fitted again, and it prints the new ones.
 
 ## Product
 

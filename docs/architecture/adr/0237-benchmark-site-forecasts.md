@@ -1,6 +1,6 @@
 ---
 title: Record the benchmark sites' forecasts and ensembles once a day, for good
-status: proposed; its two calls a site are three since ADR-0263
+status: proposed; its two calls a site are three since ADR-0274
 date: 2026-12-31
 ---
 

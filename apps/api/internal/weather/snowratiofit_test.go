@@ -9,7 +9,7 @@ import (
 	"medi/internal/providers/openmeteo"
 )
 
-// The fit of the fallback snow ratio, worked out again from the committed data (MEDI-337, ADR-0263). A block
+// The fit of the fallback snow ratio, worked out again from the committed data (MEDI-337, ADR-0274). A block
 // is one of the 6-hour blocks NBM's own ratio is used for (nbmBlockRatio): that ratio is what the rule should
 // give.
 

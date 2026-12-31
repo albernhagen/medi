@@ -4,7 +4,7 @@ status: proposed
 date: 2026-12-31
 ---
 
-# ADR-0263: Where NBM has no snow ratio, fit one to surface temperature and the temperature and wind 400 m up
+# ADR-0274: Where NBM has no snow ratio, fit one to surface temperature and the temperature and wind 400 m up
 
 ## Context
 

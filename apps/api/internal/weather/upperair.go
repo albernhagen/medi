@@ -6,7 +6,7 @@ import (
 	"medi/internal/providers/openmeteo"
 )
 
-// aloftMeters is how far above the ground the snow ratio's temperature and wind are taken (ADR-0263).
+// aloftMeters is how far above the ground the snow ratio's temperature and wind are taken (ADR-0274).
 const aloftMeters = 400.0
 
 // aloftHour is one hour's temperature in °F and wind speed in mph aloftMeters above the ground.

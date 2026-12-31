@@ -32,7 +32,7 @@ var EnsembleRequest = openmeteo.EnsembleRequest{
 	MemberColumns: openmeteo.EnsembleWithGusts.MemberColumns + openmeteo.EnsembleWithoutGusts.MemberColumns,
 }
 
-// errNoUpperAir means the snow ratios are not the forecast page's: ADR-0263's rule needs the upper air.
+// errNoUpperAir means the snow ratios are not the forecast page's: ADR-0274's rule needs the upper air.
 var errNoUpperAir = errors.New("upper air: none arrived, so the snow ratios use surface temperature alone")
 
 // OpenMeteo fetches a site's forecasts. Give it caching clients only.

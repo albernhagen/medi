@@ -29,7 +29,7 @@ Three requests per point, from the same cache, saved answers and daily budget ([
 - Request 1, every model: 10 hourly variables, 8 models, 14 days, 8.0 weighted calls (10 x 8 / 10).
 - Request 2, the point's conditions: no `models` parameter, 9 hourly and 2 daily variables, 14 days, 1.1 weighted calls.
 
-- Request 3, the air above the point: temperature and wind speed at six pressure levels (925 to 650 hPa) from `gfs_global`, 14 days, 1.2 weighted calls. Only the snow ratio uses it ([ADR-0263](../architecture/adr/0263-fitted-fallback-snow-ratio.md)).
+- Request 3, the air above the point: temperature and wind speed at six pressure levels (925 to 650 hPa) from `gfs_global`, 14 days, 1.2 weighted calls. Only the snow ratio uses it ([ADR-0274](../architecture/adr/0274-fitted-fallback-snow-ratio.md)).
 
 Together 10.3, down from 14.29 for the old single request (25 variables, 5 models, 16 days).
 

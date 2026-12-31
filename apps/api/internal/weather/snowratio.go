@@ -5,7 +5,7 @@ import "medi/internal/providers/openmeteo"
 // Snow depth from snow water (ADR-0109, MEDI-273). Open-Meteo's snowfall for every model but NBM, and for
 // every ensemble, is the model's snow water times a fixed 7. Medi divides by 7 to get that water back, then
 // multiplies by a ratio worked out for each hour: NBM's own ratio in a cold, wet 6-hour block, else one fitted
-// to the models' median temperature and the temperature and wind above the point (ADR-0263). NBM and
+// to the models' median temperature and the temperature and wind above the point (ADR-0274). NBM and
 // RRFS send their own snowfall, with their own ratios, and are never changed (MEDI-275).
 const (
 	// OpenMeteoSnowRatio is the fixed inches of snow per inch of water in Open-Meteo's snowfall.
@@ -48,7 +48,7 @@ func temperatureSnowRatio(fahrenheit float64) float64 {
 	return last.ratio
 }
 
-// The fitted rule (MEDI-337, ADR-0263): least squares against NBM's ratio in its usable 6-hour blocks at
+// The fitted rule (MEDI-337, ADR-0274): least squares against NBM's ratio in its usable 6-hour blocks at
 // eight mountain points. snowratiofit_test.go works the numbers out again from the committed data.
 const (
 	fitBase = 13.62
