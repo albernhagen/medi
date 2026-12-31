@@ -635,6 +635,9 @@ func TestParse_DropsAChangeOrWindLineThatOnlySaysSomethingIsMissing(t *testing.T
 		"He says nothing about wind.",
 		"He does not mention wind or temperatures.",
 		"He doesn’t compare with his last video.",
+		"No wind given for the Sable Mountains.",
+		"No temperatures given for this part of southwest Colorado.",
+		"No wind speeds given for the nearby passes this weekend.",
 	}
 	said := []string{
 		"No change since yesterday.",
@@ -649,6 +652,15 @@ func TestParse_DropsAChangeOrWindLineThatOnlySaysSomethingIsMissing(t *testing.T
 		"He gives no wind for Jan 2 and calls it cold.",
 		"Windy on Jan 2. No temperature given.",
 		"He does not see the cold lasting.",
+		// The words after "no ... given" can be the fact.
+		"He gives no speeds for the strong ridge winds.",
+		"No wind given with strong gusts on ridges.",
+		"No temperatures given for the much colder air behind the front.",
+		// Offering no changes says nothing moved.
+		"He offers no changes.",
+		"He gives no changes to his forecast.",
+		"He mentions no changes since his last video.",
+		"He does not offer any changes.",
 	}
 	try := func(field, text, want string) {
 		t.Helper()

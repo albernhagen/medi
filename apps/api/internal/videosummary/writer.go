@@ -240,16 +240,23 @@ func parse(answer, transcript string) (Content, []drop, error) {
 	return out, dropped, nil
 }
 
-// The words missingClause is built from. A thing is what may be missing; a tail says where or about what,
-// in words with no digits, so a clause with a date or a number is never taken for filler.
+// The words missingClause is built from. A thing is what may be missing. A tail says where, when or about
+// what, only in the words listed and in names, so a clause that goes on to a fact, such as "for the strong
+// ridge winds", is never taken for filler.
 const (
-	missingThing = `(?: (?:a|an|any|the|and|or|of|new|other|further|specific|particular|clear|exact|real|wind|winds|temperature|temperatures|temps?|speeds?|details?|numbers?|information|info|words?|changes?|comparisons?|forecast))`
-	missingIs    = `(?: (?:is|are|was|were))?`
-	missingTold  = ` (?:given|mentioned|said|stated|noted|provided|offered|discussed|specified|shared|reported)(?: yet| either)?`
-	missingTail  = `(?: (?:for|about|on|in|from|at|since|with|to|of)(?: \p{L}+){1,6})?`
+	thingWords   = `a|an|any|the|and|or|of|new|other|further|specific|particular|clear|exact|real|wind|winds|temperature|temperatures|temps?|speeds?|details?|numbers?|information|info|words?|comparisons?|forecast`
+	missingThing = `(?: (?:` + thingWords + `|changes?))`
+	// unchangedThing has no "changes": one who "offers no changes" says nothing moved.
+	unchangedThing = `(?: (?:` + thingWords + `))`
+	missingIs      = `(?: (?:is|are|was|were))?`
+	missingTold    = ` (?:given|mentioned|said|stated|noted|provided|offered|discussed|specified|shared|reported)(?: yet| either)?`
+	// properName stands in for a capitalized word, such as each word of "the San Juans".
+	properName  = `§`
+	tailWord    = `(?:` + properName + `|` + thingWords + `|changes?|this|that|these|those|his|its|our|your|for|on|in|at|to|from|with|about|since|area|areas|region|ranges?|mountains?|pass(?:es)?|state|province|county|corner|parts?|side|end|half|zone|interior|nearby|local|north|south|east|west|central|(?:north|south)(?:east|west)(?:ern)?|northern|southern|eastern|western|last|previous|earlier|prior|video|update|one|own|day|days|week|weekend|period|time|before|yesterday|storms?|system)`
+	missingTail = `(?: (?:for|about|on|in|from|at|since|with|to|of)(?: ` + tailWord + `){1,6})?`
 )
 
-// missingClause is a clause that says only that something was not given. It reads bareWords' text with a
+// missingClause is a clause that says only that something was not given. It reads clauseWords' text with a
 // space in front, so every word of it starts with one. "Made no changes" is not one: it says nothing moved.
 var missingClause = regexp.MustCompile(`^(?:` + strings.Join([]string{
 	// "no wind given", "nothing is said about temperatures"
@@ -259,9 +266,9 @@ var missingClause = regexp.MustCompile(`^(?:` + strings.Join([]string{
 	// "temperatures were not mentioned", "not given"
 	missingThing + `*` + missingIs + ` not` + missingTold,
 	// "he gives no wind or temperature", "he makes no comparison", "he says nothing about wind"
-	`(?: he)? (?:(?:gives?|gave|mentions?|mentioned|offers?|offered) (?:no|nothing)` + missingThing + `*|(?:makes?|made) no` + missingThing + `* (?:comparisons?|mention)|(?:says?|said) nothing(?: about` + missingThing + `+)?)`,
+	`(?: he)? (?:(?:gives?|gave|mentions?|mentioned|offers?|offered) (?:no|nothing)` + unchangedThing + `*|(?:makes?|made) no` + missingThing + `* (?:comparisons?|mention)|(?:says?|said) nothing(?: about` + missingThing + `+)?)`,
 	// "he does not mention wind", "he doesnt compare with his last video"
-	`(?: he)? (?:does not|doesnt|did not|didnt) (?:(?:give|mention|say|offer|discuss|talk about|address)(?: anything)?` + missingThing + `*|compare|make (?:a|any) comparison)`,
+	`(?: he)? (?:does not|doesnt|did not|didnt) (?:(?:give|mention|say|offer|discuss|talk about|address)(?: anything)?` + unchangedThing + `*|compare|make (?:a|any) comparison)`,
 	` (?:none|n a|unknown)`,
 }, "|") + `)` + missingTail + `$`)
 
@@ -279,12 +286,26 @@ func onlyMissing(text string) bool {
 		if words == "" {
 			continue
 		}
-		if hinge.MatchString(words) || !missingClause.MatchString(" "+words) {
+		if hinge.MatchString(words) || !missingClause.MatchString(" "+clauseWords(clause)) {
 			return false
 		}
 		found = true
 	}
 	return found
+}
+
+// clauseWords is bareWords of one clause, with properName for each capitalized word after the first, which
+// is capitalized for starting the clause.
+func clauseWords(clause string) string {
+	fields := strings.Fields(clause)
+	for i, field := range fields {
+		if r, _ := utf8.DecodeRuneInString(field); i > 0 && unicode.IsUpper(r) {
+			fields[i] = properName
+		} else {
+			fields[i] = bareWords(field)
+		}
+	}
+	return strings.Join(strings.Fields(strings.Join(fields, " ")), " ")
 }
 
 // decode reads one optional field; a missing or null one is empty.
