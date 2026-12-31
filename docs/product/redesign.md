@@ -132,7 +132,7 @@ Andy, 2026-12-29: "Maybe there should be some onboarding for a location to pick 
 
 - **Look.** On the raised colour with a 1 px rule and the 6 px radius, no shadow. At the foot of a phone's screen; 560 px wide in the middle of a wider one. The page behind is dimmed with black at 50%. No danger colours.
 - **Buttons.** Cancel and Save area, always in view under the fields. They wrap when they don't fit.
-- **After Save area** the new area's forecast page opens. A part whose data doesn't load is left out, and Save area still works. Nearby ski areas, passes and peaks are not on this screen; a follow-up offers them after the save.
+- **After Save area** the sheet says the area is saved and lists the nearby ski areas, passes and peaks, each with an Add that saves it at once (MEDI-665). Done opens the first area's forecast page. A part whose data doesn't load is left out, and Save area still works.
 
 ## Daily email
 

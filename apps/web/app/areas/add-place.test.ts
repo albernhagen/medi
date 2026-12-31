@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { NearbyPlace } from "../forecast/nearby";
 import {
+  addNearby,
   addPlace,
   firstElevations,
   forecastForChoices,
-  NAME_NOT_SAVED,
+  NEARBY_NOT_CHECKED,
   nearbyChoices,
-  placeLine,
+  placeAbout,
   placeToSave,
   readAddPlace,
+  readNearby,
   type AddPlaceInput,
   type SharedPlace,
   type SharedPlacesResult,
@@ -108,7 +110,6 @@ const input = (change: Partial<AddPlaceInput> = {}): AddPlaceInput => ({
   longitude: -107.71,
   placeId: null,
   elevations: null,
-  nearby: [],
   ...change,
 });
 const trico = { name: "Trico Peak", kind: "peak" as const, latitude: 37.95, longitude: -107.7 };
@@ -172,14 +173,14 @@ describe("forecastForChoices", () => {
   });
 });
 
-describe("placeLine", () => {
-  it("GivenEverythingIsKnown_ThenNameKindElevationAndDistance", () => {
-    expect(placeLine(pass)).toBe("Red Mountain Pass, pass, 11,018 ft, 0.3 mi away");
-  });
-  it("GivenNoKindOrElevationAndASmallDistance_ThenLeavesThemOut", () => {
-    expect(placeLine({ ...pass, kind: "other", elevationFeet: null, distanceMiles: 0.01 })).toBe(
-      "Red Mountain Pass, less than 0.1 mi away",
+describe("placeAbout", () => {
+  it("GivenEverythingIsKnown_ThenKindElevationAndDistance", () => {
+    expect(placeAbout(near({ elevationFeet: 12_493, distanceMiles: 0.94 }))).toBe(
+      "Peak, 12,493 ft, 0.9 mi away",
     );
+  });
+  it("GivenNoElevation_ThenLeavesItOut", () => {
+    expect(placeAbout(near({ kind: "ski area", elevationFeet: null }))).toBe("Ski area, 3 mi away");
   });
 });
 
@@ -200,7 +201,6 @@ describe("readAddPlace", () => {
     const sent = input({
       placeId: "p1",
       elevations: { rows: [{ label: "Pass", feet: "11018" }], ownFeet: 11_018 },
-      nearby: [trico],
     });
     expect(readAddPlace(sent)).toEqual(sent);
   });
@@ -210,12 +210,27 @@ describe("readAddPlace", () => {
     ["a point off the world", input({ latitude: 91 })],
     ["a point that isn't a number", input({ longitude: NaN })],
     ["a place id that isn't plain", input({ placeId: "../me" })],
-    ["nine nearby places", input({ nearby: Array.from({ length: 9 }, () => trico) })],
-    ["a nearby place with no point", { ...input(), nearby: [{ name: "x", kind: "peak" }] }],
     ["four elevations", { ...input(), elevations: { rows: Array(4).fill({}), ownFeet: 1 } }],
     ["no own feet", { ...input(), elevations: { rows: [{ label: "", feet: "" }] } }],
   ])("Given %s_ThenNull", (_name, odd) => {
     expect(readAddPlace(odd)).toBeNull();
+  });
+});
+
+describe("readNearby", () => {
+  it("GivenWhatAddSends_ThenKeepsItAndNothingElse", () => {
+    expect(readNearby({ ...trico, placeId: "p1" })).toEqual(trico);
+  });
+  it("GivenAKindMediDoesntKnow_ThenOther", () => {
+    expect(readNearby({ ...trico, kind: "volcano" })?.kind).toBe("other");
+  });
+  it.each([
+    ["nothing", null],
+    ["no point", { name: "x", kind: "peak" }],
+    ["a point off the world", { ...trico, longitude: 181 }],
+    ["no name", { ...trico, name: 4 }],
+  ])("Given %s_ThenNull", (_name, odd) => {
+    expect(readNearby(odd)).toBeNull();
   });
 });
 
@@ -228,7 +243,6 @@ describe("addPlace", () => {
         ...pass,
         placeId: "p1",
         elevations: { rows, ownFeet: pass.elevationFeet },
-        nearby: [],
       }),
       source,
     );
@@ -246,7 +260,11 @@ describe("addPlace", () => {
     ]);
     expect(outcome).toEqual({
       status: "saved",
+      name: "Red Mountain Pass",
       href: "/forecast?latitude=37.8986&longitude=-107.7123&area=a1",
+      latitude: pass.latitude,
+      longitude: pass.longitude,
+      unsavedName: null,
     });
   });
 
@@ -258,7 +276,11 @@ describe("addPlace", () => {
     );
     expect(created).toHaveLength(1);
     expect(renamed).toEqual([["a1", "Wolf Creek Pass"]]);
-    expect(outcome.status).toBe("saved");
+    expect(outcome).toMatchObject({
+      status: "saved",
+      name: "Wolf Creek Pass",
+      unsavedName: null,
+    });
   });
 
   it("GivenThePlacesOwnNameOrANewPlace_ThenNothingIsRenamed", async () => {
@@ -270,98 +292,22 @@ describe("addPlace", () => {
 
   it("GivenTheRenameIsntConfirmed_ThenTheAreaIsSavedAndTheAnswerSaysTheNameIsnt", async () => {
     const { source } = api({ named: { p1: "US 160" }, renames: false });
-    expect(await addPlace(input({ ...pass, name: "Wolf Creek", placeId: "p1" }), source)).toEqual({
-      status: "partly",
-      name: "US 160",
-      href: "/forecast?latitude=37.8986&longitude=-107.7123&area=a1",
-      unsaved: [{ name: "Wolf Creek", message: NAME_NOT_SAVED }],
-    });
-  });
-
-  it("GivenTickedPlaces_ThenEachIsAnAreaReusingASharedPlaceWithinAMile", async () => {
-    const summit = { ...pass, id: "p2", name: "Trico summit", kind: "peak" as const, latitude: 38 };
-    const { created, source } = api({ shared: { 37.95: { ok: true, places: [summit] } } });
-    const other = { ...trico, name: "Red Peak", latitude: 37.97 };
-    const outcome = await addPlace(input({ nearby: [trico, other] }), source);
-    expect(outcome.status).toBe("saved");
-    expect(created.map((c) => [c.name, c.placeId, c.kind])).toEqual([
-      ["Mill Creek", undefined, undefined],
-      ["Trico summit", "p2", "peak"],
-      ["Red Peak", undefined, "peak"],
-    ]);
-  });
-
-  it("GivenASharedPlaceAtATickedOnesOwnPoint_ThenTheAreaKeepsTheTickedName (MEDI-488)", async () => {
-    // Saved with no place id, the API links the area to the shared place at that point.
-    const road = { ...pass, ...trico, id: "p2", name: "US 550", distanceMiles: 0 };
-    const { created, source } = api({ shared: { 37.95: { ok: true, places: [road] } } });
-    await addPlace(input({ nearby: [trico] }), source);
-    expect(created.map((c) => [c.name, c.placeId])).toEqual([
-      ["Mill Creek", undefined],
-      ["Trico Peak", undefined],
-    ]);
-  });
-
-  it("GivenTheOnlySharedPlaceNearATickedOneIsTheOneJustSaved_ThenTheTickedOneIsItsOwnArea", async () => {
-    const { created, source } = api({
-      shared: { 37.95: { ok: true, places: [{ ...pass, distanceMiles: 0.8 }] } },
-    });
-    await addPlace(input({ ...pass, placeId: "p1", nearby: [trico] }), source);
-    expect(created.map((c) => [c.name, c.placeId])).toEqual([
-      ["Red Mountain Pass", "p1"],
-      ["Trico Peak", undefined],
-    ]);
-  });
-
-  it("GivenATickedPlaceTheUserAlreadyHas_ThenItIsntSavedAgain", async () => {
-    const mine = area("mine", { ...pass });
-    const { created, source } = api({
-      saved: [mine],
-      shared: { 37.95: { ok: true, places: [{ ...pass, distanceMiles: 0.02 }] } },
-    });
-    const outcome = await addPlace(
-      input({ nearby: [trico, { ...trico, latitude: pass.latitude, longitude: pass.longitude }] }),
-      source,
-    );
-    expect(outcome.status).toBe("saved");
-    expect(created.map((c) => c.name)).toEqual(["Mill Creek"]);
-  });
-
-  it("GivenTwoTickedPlacesNearOneSharedPlace_ThenOnlyTheFirstTakesIt", async () => {
-    const shared = { ok: true as const, places: [{ ...pass, distanceMiles: 0.6 }] };
-    const { created, source } = api({ shared: { 37.95: shared, 37.96: shared } });
-    await addPlace(input({ nearby: [trico, { ...trico, name: "Twin", latitude: 37.96 }] }), source);
-    expect(created.map((c) => c.placeId)).toEqual([undefined, "p1", undefined]);
-  });
-
-  it("GivenTheSharedPlacesCantBeRead_ThenATickedPlaceIsStillSavedUnderItsName", async () => {
-    const { created, source } = api({ shared: { 37.95: { ok: false } }, list: { ok: false } });
-    expect((await addPlace(input({ nearby: [trico] }), source)).status).toBe("saved");
-    expect(created.map((c) => c.name)).toEqual(["Mill Creek", "Trico Peak"]);
-  });
-
-  it("GivenATickedPlaceIsRefused_ThenThePlaceIsSavedAndTheAnswerSaysWhichWasnt", async () => {
-    const { source } = api({ refuse: { "Trico Peak": { ok: false, failure: "area_limit" } } });
-    expect(await addPlace(input({ nearby: [trico] }), source)).toEqual({
-      status: "partly",
-      name: "Mill Creek",
-      href: "/forecast?latitude=37.9&longitude=-107.71&area=a1",
-      unsaved: [{ name: "Trico Peak", message: CREATE_MESSAGES.area_limit }],
-    });
+    expect(
+      await addPlace(input({ ...pass, name: "Wolf Creek", placeId: "p1" }), source),
+    ).toMatchObject({ status: "saved", name: "US 160", unsavedName: "Wolf Creek" });
   });
 
   it.each([
     ["a refusal", "not_covered", { status: "failed", message: CREATE_MESSAGES.not_covered }],
     ["no clear answer", "unavailable", { status: "unconfirmed" }],
-  ] as const)("Given %s for the place_ThenNoTickedPlaceIsSaved", async (_name, failure, want) => {
-    const { created, source } = api({ refuse: { "Mill Creek": { ok: false, failure } } });
-    expect(await addPlace(input({ nearby: [trico] }), source)).toEqual(want);
-    expect(created).toHaveLength(1);
+  ] as const)("Given %s_ThenSaysSo", async (_name, failure, want) => {
+    const { source } = api({ refuse: { "Mill Creek": { ok: false, failure } } });
+    expect(await addPlace(input(), source)).toEqual(want);
   });
 
   it("GivenASharedPlaceTheUserAlreadySaved_ThenSaysSoAndSavesNothing", async () => {
     const { created, source } = api({ saved: [{ ...area("mine", pass), name: "Our pass" }] });
-    const outcome = await addPlace(input({ ...pass, placeId: "p1", nearby: [] }), source);
+    const outcome = await addPlace(input({ ...pass, placeId: "p1" }), source);
     expect(outcome).toMatchObject({ status: "failed" });
     expect(outcome.status === "failed" && outcome.message).toContain("saved this area as Our pass");
     expect(created).toEqual([]);
@@ -386,5 +332,105 @@ describe("addPlace", () => {
     const { created, source } = api();
     expect(await addPlace(odd, source)).toEqual({ status: "failed", message });
     expect(created).toEqual([]);
+  });
+});
+
+describe("addNearby (MEDI-665)", () => {
+  const sharedNear = (...places: SharedPlace[]) => ({ 37.95: { ok: true as const, places } });
+
+  it("GivenASharedPlaceWithinAMile_ThenTheAreaPointsAtIt", async () => {
+    const summit = { ...pass, id: "p2", name: "Trico summit", kind: "peak" as const, latitude: 38 };
+    const { created, source } = api({ shared: sharedNear(summit) });
+    expect(await addNearby(trico, source)).toEqual({ status: "added" });
+    expect(created).toEqual([
+      {
+        name: "Trico summit",
+        latitude: 38,
+        longitude: pass.longitude,
+        kind: "peak",
+        placeId: "p2",
+      },
+    ]);
+  });
+
+  it("GivenNoSharedPlace_ThenItIsANewPlaceOfItsKind", async () => {
+    const { created, source } = api();
+    expect(await addNearby(trico, source)).toEqual({ status: "added" });
+    expect(created).toEqual([{ ...trico, placeId: undefined }]);
+  });
+
+  it("GivenASharedPlaceAtItsOwnPoint_ThenTheAreaKeepsTheShownName (MEDI-488)", async () => {
+    // Saved with no place id, the API links the area to the shared place at that point.
+    const road = { ...pass, ...trico, id: "p2", name: "US 550", distanceMiles: 0 };
+    const { created, source } = api({ shared: sharedNear(road) });
+    await addNearby(trico, source);
+    expect(created.map((c) => [c.name, c.placeId])).toEqual([["Trico Peak", undefined]]);
+  });
+
+  it.each([
+    ["nearest", [{ ...pass, distanceMiles: 0.6 }], undefined],
+    [
+      "nearest but not the next",
+      [
+        { ...pass, distanceMiles: 0.6 },
+        { ...pass, id: "p3", latitude: 37.96, distanceMiles: 0.8 },
+      ],
+      "p3",
+    ],
+  ])("GivenTheUserHasThe %s SharedPlace_ThenItIsNotSavedTwice", async (_name, places, placeId) => {
+    const { created, source } = api({
+      saved: [area("mine", pass)],
+      shared: sharedNear(...places),
+    });
+    expect(await addNearby(trico, source)).toEqual({ status: "added" });
+    expect(created.map((c) => c.placeId)).toEqual([placeId]);
+  });
+
+  it.each([
+    ["at its own point", trico, []],
+    ["on a shared place within 0.1 mile", pass, [{ ...pass, distanceMiles: 0.02 }]],
+  ])("GivenTheUserAlreadyHasIt %s_ThenNothingIsSaved", async (_name, at, places) => {
+    const { created, source } = api({
+      saved: [area("mine", at)],
+      shared: sharedNear(...places),
+    });
+    expect(await addNearby(trico, source)).toEqual({ status: "already" });
+    expect(created).toEqual([]);
+  });
+
+  it.each([
+    ["didn't load", { ok: false as const }, NEARBY_NOT_CHECKED],
+    [
+      "were held back by the rate limit",
+      { ok: false as const, failure: "rate_limited" as const, retryAfterSeconds: 40 },
+      /Try again in 40 seconds/,
+    ],
+  ])("GivenTheSavedAreas %s_ThenNothingIsSavedBecauseItMayBeOne", async (_name, list, message) => {
+    const { created, source } = api({ list });
+    const answer = await addNearby(trico, source);
+    expect(answer).toMatchObject({ status: "failed" });
+    expect(answer.status === "failed" && answer.message).toMatch(message);
+    expect(created).toEqual([]);
+  });
+
+  it("GivenTheSharedPlacesCantBeRead_ThenItIsSavedUnderItsName", async () => {
+    const { created, source } = api({ shared: { 37.95: { ok: false } } });
+    expect(await addNearby(trico, source)).toEqual({ status: "added" });
+    expect(created.map((c) => c.name)).toEqual(["Trico Peak"]);
+  });
+
+  it.each([
+    ["area_limit", { status: "failed", message: CREATE_MESSAGES.area_limit }],
+    ["unavailable", { status: "unconfirmed" }],
+  ] as const)("GivenTheApiAnswers %s_ThenSaysSo", async (failure, want) => {
+    const { source } = api({ refuse: { "Trico Peak": { ok: false, failure } } });
+    expect(await addNearby(trico, source)).toEqual(want);
+  });
+
+  it("GivenTheSharedPlaceIsGone_ThenSaysToPressAddAndNamesNoButtonOfAnotherScreen", async () => {
+    const { source } = api({ refuse: { "Trico Peak": { ok: false, failure: "place_not_found" } } });
+    const answer = await addNearby(trico, source);
+    expect(answer.status === "failed" && answer.message).toContain("Press Add again.");
+    expect(answer.status === "failed" && answer.message).not.toContain("Cancel");
   });
 });
