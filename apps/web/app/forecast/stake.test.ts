@@ -215,6 +215,40 @@ describe("readings at the stake", () => {
   });
 });
 
+describe("a model with no value at the stake's hour (MEDI-620)", () => {
+  it("GivenOneModelsRunHasEnded_WhenRead_ThenItsFreezingLevelAndGustRowsStayAsDashes", () => {
+    const level = { nbm: 9800, gfs: 10200 } as Record<string, number>;
+    const ended = {
+      ...hourly,
+      models: hourly.models.map((m) => ({
+        ...m,
+        hours: m.hours.map((h, i) => {
+          const over = m.key === "gfs" && i >= 35;
+          return {
+            ...h,
+            gust: over ? null : h.gust,
+            freezingLevel: over ? null : (level[m.key] ?? null),
+          };
+        }),
+      })),
+    };
+    const before = readingsAt(ended, 34);
+    const after = readingsAt(ended, 35);
+    expect(before.freezing.models.map((m) => m.text)).toEqual(["9,800 ft", "10,200 ft"]);
+    expect(after.freezing.models.map((m) => [m.name, m.text])).toEqual([
+      ["NBM", "9,800 ft"],
+      ["GFS", null],
+    ]);
+    // The range reads only the models with a value.
+    expect(after.freezing.range).toBe("9,800");
+    expect(after.wind.gusts.map((m) => m.name)).toEqual(before.wind.gusts.map((m) => m.name));
+    expect(after.wind.gusts.find((m) => m.key === "gfs")!.text).toBeNull();
+    expect(after.wind.gust).not.toMatch(/NaN|Infinity/);
+    // AIFS never sends gusts, so it has no row at all.
+    expect(after.wind.gusts.some((m) => m.key === "aifs")).toBe(false);
+  });
+});
+
 describe("snow depth", () => {
   it("GivenTheSample_WhenRead_ThenOnlyModelsWithDepthShowInWholeInches", () => {
     // NBM and AIFS send no depth at all, so they are left out of the row, not shown as dashes.

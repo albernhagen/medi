@@ -1,11 +1,12 @@
 // Days 8 to 14 on the forecast page (MEDI-342): the 14-day strip shows the ensembles' chance and
 // range past day 7, and the snow total chart goes on as chance bands while every other chart keeps
 // its model lines.
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { DayStrip } from "./day-strip-view";
-import type { ApiForecast, Value } from "./forecast";
+import type { ApiForecast, HourlyForecast, Value } from "./forecast";
 import { ForecastScreen, probabilityPanel } from "./forecast-screen";
 import { addDays, SKILL_NOTE } from "./long-range";
 import { sampleForecast, sampleProbabilities } from "./sample";
@@ -286,6 +287,200 @@ describe("the hourly charts past day 7", () => {
       />,
     );
     expect(visible(row(html, "Snow total"))).toContain("the chance bands, which are off");
+  });
+});
+
+/**
+ * The same 14 days with everything a readout can do as the stake moves (MEDI-620): numbers from one
+ * digit to three, dry, snowy and rainy hours, every compass point, hours the point's own values
+ * miss, and an ensemble with holes. ECMWF still stops at the end of day 10.
+ */
+function changing(hourly: HourlyForecast): HourlyForecast {
+  const each = <T,>(pick: (i: number) => T) => hourly.times.map((_, i) => pick(i));
+  const gap = (every: number, pick: (i: number) => number) =>
+    each((i) => (i % every === 1 ? null : pick(i)));
+  return {
+    ...hourly,
+    models: hourly.models.map((m, k) => ({
+      ...m,
+      snowTotal: m.snowTotal.map((v, i) => (v === null ? null : (k + 1) * i * 0.33)),
+      hours: m.hours.map((h, i) =>
+        h.temperature === null
+          ? h
+          : {
+              ...h,
+              temperature: 40 - (i % 60),
+              snowfall: i % 48 < 24 ? 0 : 0.7 * (k + 1),
+              rainWater: i % 72 < 12 ? 0.04 : 0,
+              gust: i % 5 === 1 ? null : i % 110,
+              freezingLevel: i % 7 === 1 || i > 200 ? null : 8800 + (i % 30) * 100,
+              snowDepth: i % 9 === 1 ? null : i,
+            },
+      ),
+    })),
+    snowTotal: hourly.snowTotal.map((s, i) =>
+      s === null ? null : { ...s, low: i * 0.33, middle: i * 0.5, high: i * 0.66 },
+    ),
+    temperature: gap(11, (i) => i).map((i) =>
+      i === null ? null : { low: 40 - (i % 60), middle: 41 - (i % 60), high: 42 - (i % 60) },
+    ),
+    water: gap(4, (i) => (i % 48 < 24 ? 0 : 0.12)),
+    snowWater: gap(4, (i) => (i % 48 < 24 ? 0 : 0.1)),
+    rainWater: gap(13, (i) => (i % 72 < 36 ? 0.02 : 0)),
+    snowRatio: gap(17, (i) => 6 + (i % 14) * 1.1),
+    wind: gap(6, (i) => i % 105),
+    direction: gap(8, (i) => i * 45),
+    feelsLike: gap(5, (i) => 30 - (i % 60)),
+    cloudLow: gap(3, (i) => i % 101),
+    cloudMid: gap(3, (i) => (i * 7) % 101),
+    cloudHigh: gap(3, () => 0),
+    precipChance: gap(9, (i) => i % 101),
+    humidity: gap(10, (i) => i % 101),
+    visibility: gap(7, (i) => (i % 24) * 2400),
+    weatherCode: each((i) => (i % 50 === 0 ? 95 : i % 31 === 0 ? 45 : null)),
+  };
+}
+
+describe("the readings as the stake moves (MEDI-620)", () => {
+  const hourly = changing(view.hourly);
+  const holes = (panel: ProbabilityPanel): ProbabilityPanel => {
+    if (panel.status !== "ready") return panel;
+    const cut = <T,>(bands: (T | null)[]) => bands.map((b, i) => (i % 12 === 1 ? null : b));
+    const ensembles = panel.view.ensembles.map((e) => ({
+      ...e,
+      snowTotal: cut(e.snowTotal),
+      gust: cut(e.gust),
+    }));
+    return { status: "ready", view: { ...panel.view, ensembles } };
+  };
+
+  /** Each chart's reading column at one hour, without the pinned date and time (MEDI-423). */
+  const readings = (start: number, panel?: ProbabilityPanel, choices = {}, phone = false) =>
+    renderToStaticMarkup(
+      <SnowField
+        hourly={hourly}
+        days={view.fieldDays}
+        start={start}
+        startAsPhone={phone}
+        startDays={14}
+        startClosed={[]}
+        probabilities={panel}
+        startChoices={choices}
+        skillHours={view.skillHours}
+        elevation={view.elevation}
+      />,
+    )
+      .split('<div class="reading">')
+      .slice(2)
+      .map((part) => part.slice(0, part.indexOf('<div class="plot')));
+
+  const NOW_TEXT = /<span class="held-now">(.*?)<\/span>(?=<span class="held-longest")/g;
+  /** What the stake's hour may change: a held readout's own text and a model row's value. */
+  const frameOf = (reading: string) =>
+    reading.replace(NOW_TEXT, "").replace(/<span class="stake-value">.*?<\/li>/g, "");
+
+  /**
+   * True when `text` can't take more lines than `longest` at any width: its words are some of
+   * `longest`'s words, in order, each no longer. Digits all have one width on the page. One word
+   * always takes one line.
+   */
+  const fits = (text: string, longest: string) => {
+    const words = text.split(/\s+/).filter(Boolean);
+    if (words.length <= 1 && !/[–-]/.test(text)) return true;
+    const room = longest.split(" ");
+    return words.every((word) => {
+      const at = room.findIndex((r) => r.length >= word.length);
+      if (at < 0) return false;
+      room.splice(0, at + 1);
+      return true;
+    });
+  };
+
+  const states: [string, ProbabilityPanel | undefined, object, boolean][] = [
+    ["lines and bands", holes(ready), {}, false],
+    ["lines and bands on a phone", holes(ready), {}, true],
+    ["lines only", holes(ready), { bands: false }, false],
+    ["bands only", holes(ready), { lines: false }, false],
+    ["neither", holes(ready), { lines: false, bands: false }, false],
+    ["no chances", failed, {}, false],
+  ];
+
+  // Every 11th hour across the 14 days, so the changing data's gaps all come up, with the hours each
+  // side of day 7's end and of ECMWF's last hour, and the last one. A draw takes about 20 ms, so
+  // every hour in every state would take 40 seconds.
+  const last = hourly.times.length - 1;
+  const stops = new Set([167, 168, 239, 240, last]);
+  for (let hour = 0; hour < last; hour += 11) stops.add(hour);
+
+  it.each(states)(
+    "GivenTheStakeMovedAcross14Days_WhenDrawnWith_%s_ThenOnlyHeldTextAndValuesChange",
+    (_, panel, choices, phone) => {
+      const first = readings(0, panel, choices, phone).map(frameOf);
+      expect(first.length).toBeGreaterThanOrEqual(8);
+      for (const hour of stops) {
+        const now = readings(hour, panel, choices, phone);
+        expect(now.map(frameOf)).toEqual(first);
+        for (const held of now
+          .join("")
+          .matchAll(
+            /<span class="held-now">(.*?)<\/span>((?:<span class="held-longest"[^>]*><\/span>)+)/g,
+          )) {
+          const text = visible(held[1]!);
+          const longest = [...held[2]!.matchAll(/data-text="([^"]*)"/g)].map((m) =>
+            m[1]!.replaceAll("&#x27;", "'"),
+          );
+          expect(
+            longest.some((l) => fits(text, l)),
+            `hour ${hour}: "${text}" may take more lines than ${JSON.stringify(longest)}`,
+          ).toBe(true);
+        }
+      }
+    },
+  );
+
+  it("GivenModelsWithNoValueAtTheHour_WhenRead_ThenEachKeepsItsRowWithADash", () => {
+    // Noon on day 11: ECMWF's run has ended, and past day 7 no model's snow total shows.
+    const html = readings(10 * 24 + 12, holes(ready)).join("");
+    const lists = html.split('<ul class="model-readings">').slice(1);
+    const rows = lists.map((list) =>
+      [...list.slice(0, list.indexOf("</ul>")).matchAll(/<li>(.*?)<\/li>/g)].map((m) =>
+        visible(m[1]!),
+      ),
+    );
+    // Snow total, temperature, freezing level, gusts and depth.
+    expect(rows).toHaveLength(5);
+    const [snow, temperature, freezing, gusts, depth] = rows;
+    expect(snow).toEqual(["NBM —", "ECMWF —"]);
+    expect(temperature).toEqual([expect.stringMatching(/^NBM -?\d+°F$/), "ECMWF —"]);
+    expect(freezing).toEqual(["NBM —", "ECMWF —"]);
+    expect(gusts).toEqual([expect.stringMatching(/^NBM \d+ mph$/), "ECMWF —"]);
+    expect(depth).toEqual([expect.stringMatching(/^NBM \d+″$/), "ECMWF —"]);
+  });
+
+  it("GivenTheStyles_WhenANumberChanges_ThenItsColumnKeepsItsWidthAndItsBlockItsHeight", () => {
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    const rule = (selector: string) => {
+      const start = css.indexOf(`\n${selector} {`);
+      expect(start).toBeGreaterThan(-1);
+      return css.slice(start, css.indexOf("}", start));
+    };
+    // The longest text lies unseen in the same grid cell as the text shown, so the taller sets the
+    // height.
+    expect(rule(".held")).toContain("display: grid;");
+    expect(rule(".held")).toContain("font-variant-numeric: tabular-nums;");
+    expect(rule(".held > *")).toContain("grid-area: 1 / 1;");
+    expect(rule(".held-longest")).toContain("visibility: hidden;");
+    expect(rule(".held-longest::before")).toContain("content: attr(data-text);");
+    const value = rule(".model-readings .stake-value");
+    for (const line of [
+      "flex: none;",
+      "width: 4.5rem;",
+      "font-variant-numeric: tabular-nums;",
+      "text-align: right;",
+      "white-space: nowrap;",
+    ]) {
+      expect(value).toContain(line);
+    }
   });
 });
 
