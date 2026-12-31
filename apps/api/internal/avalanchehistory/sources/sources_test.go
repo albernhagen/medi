@@ -144,6 +144,9 @@ func TestUS_ValidDayTextsAndOtherProducts(t *testing.T) {
 		"morning":                       {"2026-12-07T07:00:00-08:00", "2026-12-08T07:00:00-08:00", "2026-12-07"},
 		"evening":                       {"2026-12-06T18:00:00-08:00", "2026-12-07T18:00:00-08:00", "2026-12-07"},
 		"afternoon, expiring that day":  {"2026-12-07T13:00:00-08:00", "2026-12-07T19:00:00-08:00", "2026-12-07"},
+		"midday update, same expiry":    {"2026-12-07T13:00:00-08:00", "2026-12-08T07:00:00-08:00", "2026-12-07"},
+		"midday update, for 24 hours":   {"2026-12-07T13:00:00-08:00", "2026-12-08T13:00:00-08:00", "2026-12-07"},
+		"evening update, same expiry":   {"2026-12-07T17:00:00-08:00", "2026-12-08T07:00:00-08:00", "2026-12-07"},
 		"evening, already the next UTC": {"2026-12-06T17:00:00-08:00", "2026-12-08T17:00:00-08:00", "2026-12-07"},
 	} {
 		records, err := sources.NewUS(fakeNAC{products: []nac.Product{product(tc.from, tc.until)}}).Forecasts(context.Background(), center, "", "")
@@ -209,6 +212,18 @@ func TestCanada_GivenTheRecordedAnswer_ThenARecordForEveryZone(t *testing.T) {
 	}
 	if err != nil || len(ids) != 25 {
 		t.Errorf("%d distinct records, %v; want 25", len(ids), err)
+	}
+}
+
+func TestCanada_GivenAForecastWithNoOwner_ThenItsCenterIsAvalancheCanada(t *testing.T) {
+	recorded := read[[]avcan.PointForecastResponse](t, "samples/avcan_products.json")
+	for name, blank := range map[string]string{"empty": "", "spaces": "  "} {
+		product := recorded[0]
+		product.Owner.Value, product.Owner.Display = blank, blank
+		records, err := sources.NewCanada(products{product}).Forecasts(context.Background())
+		if err != nil || len(records) != 1 || records[0].CenterID != "avalanche-canada" || records[0].CenterName != "Avalanche Canada" {
+			t.Errorf("%s owner: records = %+v, %v; want the center avalanche-canada, Avalanche Canada", name, records, err)
+		}
 	}
 }
 

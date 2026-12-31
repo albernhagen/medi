@@ -152,10 +152,12 @@ func usRecord(center avalanchehistory.Center, p nac.Product, zoneID, zoneName, l
 }
 
 // usValidDay is the first day a US forecast is for; avalanche.org gives only its times. Centers issue in the
-// morning for the same day, or in the afternoon or evening for the next one, as Colorado does at 16:30. So
-// a forecast from noon on is for the next day, unless it expires the day it starts.
+// morning for the same day, until the next morning at the latest, or late in the day for the next one, as
+// Colorado does from 16:30 to 16:30. So a forecast is for the next day only when it starts at 15:00 or later
+// and still holds at noon the next day. A midday update of a morning forecast stays on its own day.
 func usValidDay(from, until time.Time) time.Time {
-	if from.Hour() >= 12 && until.Format(time.DateOnly) > from.Format(time.DateOnly) {
+	noonNextDay := time.Date(from.Year(), from.Month(), from.Day()+1, 12, 0, 0, 0, from.Location())
+	if from.Hour() >= 15 && !until.Before(noonNextDay) {
 		return from.AddDate(0, 0, 1)
 	}
 	return from
@@ -197,10 +199,17 @@ func canadaRecord(p avcan.PointForecastResponse) avalanchehistory.Record {
 	report := p.Report
 	loc, zoneTime := location(report.Timezone)
 	r := avalanchehistory.Record{
-		Country: "CA", CenterID: p.Owner.Value, CenterName: strings.TrimSpace(p.Owner.Display),
+		Country: "CA", CenterID: strings.TrimSpace(p.Owner.Value), CenterName: strings.TrimSpace(p.Owner.Display),
 		ZoneID: strings.TrimSpace(p.Area.ID), ZoneName: strings.TrimSpace(report.Title), ProductID: p.ID, TimeZone: zoneTime,
 		IssuedAt: report.DateIssued.Time, ValidFrom: report.DateIssued.Time, ValidUntil: report.ValidUntil.Time,
 		SourceURL: avalanche.HTTPURL(p.URL), BottomLine: avalanche.SanitizeHTML(report.Highlights),
+	}
+	// The live forecast fills in a missing owner the same way; without a center the record can't be stored.
+	if r.CenterID == "" {
+		r.CenterID = avalanche.ZoneSourceAvalancheCanada
+	}
+	if r.CenterName == "" {
+		r.CenterName = avalanche.AvalancheCanadaName
 	}
 	if r.SourceURL == "" {
 		r.SourceURL = avalanche.AvalancheCanadaURL

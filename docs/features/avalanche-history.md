@@ -17,7 +17,7 @@ The step runs in the `digest` command after the emails and the other steps, in e
 
 A record is never changed. A later issue for the same zone and day is stored beside it, so the last one for a day is the one with the latest `issuedAt`.
 
-**The valid day** is the first day the forecast is for. Canada's forecasts name it. avalanche.org gives only times, so a forecast that starts at noon or later in the zone's time counts for the next day (Colorado issues at 16:30), unless it expires the day it starts. A forecast that runs for several days has one record, under its first day; `validUntil` says how long it holds.
+**The valid day** is the first day the forecast is for. Canada's forecasts name it. avalanche.org gives only times, so a forecast counts for the next day when it starts at 15:00 or later in the zone's time and still holds at noon the next day (Colorado's runs from 16:30 to 16:30). Else it counts for the day it starts, so a midday update stays on its own day. A forecast that runs for several days has one record, under its first day; `validUntil` says how long it holds.
 
 ## Architecture
 

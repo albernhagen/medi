@@ -19,7 +19,7 @@ avalanche.org lists a center's forecasts for a range of dates (`/v2/public/produ
 - **One new Firestore collection**, `avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}`. The issue time in the ID makes a later issue a new document. The adapter only creates documents, so an earlier issue can't be changed. Documents never expire. One zone's records for a season are one range of document IDs, so no index is needed.
 - **A forecast shared by several zones is stored once for each zone**, so a reader needs no second lookup.
 - **Values stay as the source gave them**, next to a danger level of 0 to 5 that is the same for both countries. Texts and links are sanitised as the live forecast's are.
-- **The valid day** is the first day a forecast is for. Canada says which it is. avalanche.org gives only times: a forecast that starts at noon or later, in the zone's time, is for the next day, unless it expires the day it starts.
+- **The valid day** is the first day a forecast is for. Canada says which it is. avalanche.org gives only times: a forecast is for the next day when it starts at 15:00 or later, in the zone's time, and still holds at noon the next day. Else it is for the day it starts. In the map layer recorded in February 2026, every center that issues in the morning has its forecast expire by 08:00 the next day, and every center that issues late starts at 16:30 or later and expires 24 hours on. So a midday update of a morning forecast stays on its own day.
 - **Every run saves; there is no run log.** A run lists each center's last 7 days and keeps the newest issue for each zone and day, for today and yesterday. Yesterday counts because many western centers issue after the last run, 07:30 in Denver. It asks for the problems of a forecast only when a record is missing.
 - **At most 150 calls a run**, 0.3 seconds apart. A 403 or 429 ends the calls to that source for the run. Canada goes first: it is one call.
 - **`-avalanche-samples`**, for `demo-` projects only, reads recorded answers built into the command. Compose uses it, so local stacks don't call the two sources for this step.
@@ -30,6 +30,7 @@ avalanche.org lists a center's forecasts for a range of dates (`/v2/public/produ
 - About 220 small documents a day in midwinter, half of them Colorado's small areas, and about 4,000 Firestore reads a morning, of the free 50,000 a day.
 - A US forecast whose problems can't be read is not stored until a later run reads them. If that never works by the next day's last run, the day is lost.
 - An issue replaced by a later one before Medi's next run is never seen. A forecast edited without a new issue time keeps the first version Medi stored.
+- A morning center that updates its forecast after 15:00 and also moves the expiry past noon the next day has that update stored under the next day. The times can't tell it from a new forecast.
 - A center that always answers 403 would stop the centers after it in every run. The log names it.
 - Avalanche Canada regroups its zones from day to day and gives each group a new ID. A history by place must match the area names in `zoneName`, or outlines, which are not saved.
 

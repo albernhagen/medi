@@ -46,14 +46,14 @@ With the local stack up (`docker compose up -d firebase-emulators mailpit`), an 
 ```sh
 MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
   FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
-  go run ./cmd/digest -project demo-medi
+  go run ./cmd/digest -project demo-medi -avalanche-samples
 ```
 
 The forecasts come from the same live sources as the API (Open-Meteo, avalanche.org, Avalanche Canada, NWS, Environment Canada, USGS, OpenStreetMap), so the command reads the API's settings: `MEDI_APP_USERAGENT` is required, and `MEDI_APP_ENVIRONMENT=local` lets it use the emulators. Each saved point costs one round of forecast calls per run, however many people saved it, within a cap of 60 points a run and 1,500 weighted Open-Meteo calls a UTC day for all digest runs together. That daily total is kept in Firestore (`digestOpenMeteoCalls/{YYYY-MM-DD}`), so the morning's 9 runs share it; if it can't be read or written, no Open-Meteo call is made. It reads stored summaries and never calls Claude.
 
 It prints, for example, `Sent 1 of 2 invited in project demo-medi through 127.0.0.1:1025; 1 had no saved areas, 0 already had today's, 0 waiting for a forecast, 0 failed.` A run past the cutoff that sent without a forecast adds `1 sent past the cutoff without an avalanche forecast, with a note.` Waiting is not a failure: the exit code stays 0. Run it again the same day and it sends nothing. To send again locally, delete the `digestSent` collection in the emulator UI at http://localhost:4000/firestore.
 
-Flags: `-smtp` (default `127.0.0.1:1025`; only `127.0.0.1`, `localhost`, `::1` or `mailpit` are allowed), `-from` (default `Medi <digest@medi.local>`) and `-send-cap` (default 25). `-smtp` and `-from` are for a `demo-` project only. A `demo-` project refuses `MEDI_RESEND_APIKEY`, so a local run never sends real mail.
+Flags: `-smtp` (default `127.0.0.1:1025`; only `127.0.0.1`, `localhost`, `::1` or `mailpit` are allowed), `-from` (default `Medi <digest@medi.local>`), `-send-cap` (default 25) and `-avalanche-samples`. `-smtp`, `-from` and `-avalanche-samples` are for a `demo-` project only. `-avalanche-samples` makes the last step, which [saves every zone's avalanche forecast](avalanche-history.md), read recorded answers; without it that step makes up to 150 live calls to avalanche.org and Avalanche Canada. A `demo-` project refuses `MEDI_RESEND_APIKEY`, so a local run never sends real mail.
 
 Check the result in Mailpit's inbox at http://localhost:8025, or its API:
 
