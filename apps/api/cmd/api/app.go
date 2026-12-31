@@ -13,6 +13,7 @@ import (
 	"medi/internal/avalanchehistory/firestorehistory"
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/caiclog"
 	"medi/internal/avalanchelog/firestorelog"
 	"medi/internal/config"
 	"medi/internal/digest"
@@ -34,6 +35,7 @@ import (
 	"medi/internal/providers/anthropic"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
+	"medi/internal/providers/caic"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/providers/photon"
@@ -282,10 +284,20 @@ func newPushService(cfg *config.Config, logger *slog.Logger, store push.Store, i
 	}), nil
 }
 
-// newAvalancheLog is the stored avalanche reports, filled from Avalanche Canada.
-func newAvalancheLog(cfg *config.Config, logger *slog.Logger, store avalanchelog.Store) *avalanchelog.Service {
-	return avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(avcan.NewClient(logger, cfg.App.UserAgent), time.Now)},
-		avalanchelog.Options{Now: time.Now, Logger: logger})
+// avalancheFeeds are the outside sources of the stored avalanche reports.
+type avalancheFeeds struct {
+	canada   avcanlog.Client
+	colorado caiclog.Client
+	// collectColorado is MEDI_CAIC_COLLECT. When it is off, what is stored is still served to CAIC's readers.
+	collectColorado bool
+}
+
+// newAvalancheLog is the stored avalanche reports, filled from Avalanche Canada and CAIC. Collecting knows
+// nothing about who may read CAIC's: the route decides that when it serves them (ADR-0327).
+func newAvalancheLog(feeds avalancheFeeds, userAgent string, logger *slog.Logger, store avalanchelog.Store, now func() time.Time) *avalanchelog.Service {
+	return avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(feeds.canada, now)}, avalanchelog.Options{
+		Now: now, Logger: logger, Paged: caiclog.New(feeds.colorado, userAgent, now), PagedOff: !feeds.collectColorado,
+	})
 }
 
 // NewApp creates a new application with injected dependencies
@@ -358,7 +370,9 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	registry := placeregistry.NewService(firestoreplaces.New(fsClient), time.Now)
 	areasSvc := newAreasService(fsClient, registry, areaLocator{locations: locationSvc})
 	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
-	avalancheLog := newAvalancheLog(cfg, logger, firestorelog.New(fsClient))
+	avalancheLog := newAvalancheLog(avalancheFeeds{
+		canada: avcan.NewClient(logger, cfg.App.UserAgent), colorado: caic.NewAPIClient(logger, cfg.App.UserAgent), collectColorado: cfg.CAIC.Collect,
+	}, cfg.App.UserAgent, logger, firestorelog.New(fsClient), time.Now)
 	reportsSvc := avalanche.NewReportsService(logger, avalancheLog, tzSvc, time.Now)
 
 	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast

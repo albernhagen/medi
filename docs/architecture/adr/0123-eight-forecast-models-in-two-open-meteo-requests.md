@@ -1,6 +1,6 @@
 ---
 title: Eight forecast models in two Open-Meteo requests, with snow and rain water split by the API
-status: accepted; ADR-0278 adds a third request, for the air aloft
+status: accepted; ADR-0278 adds a third request, for the air aloft; its rain or snow split for models other than NBM and RRFS superseded by ADR-0330
 ---
 
 # ADR-0123: Eight forecast models in two Open-Meteo requests, with snow and rain water split by the API

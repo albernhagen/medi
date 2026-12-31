@@ -106,6 +106,7 @@ func TestGetToday_GivenANumberTheGoodSnowRuleNeedsIsMissing_ThenNoGoodSnow(t *te
 		},
 		"dry 3 days": func(r *openmeteo.ForecastAPIResponse) {
 			r.Hourly.SnowfallGemSeamless, r.Hourly.SnowfallEcmwfIfs = hours(192, 0), hours(192, 0)
+			r.Hourly.PrecipitationGemSeamless, r.Hourly.PrecipitationEcmwfIfs = hours(192, 0), hours(192, 0)
 		},
 		"one hour without a freezing level": func(r *openmeteo.ForecastAPIResponse) {
 			r.Hourly.FreezingLevelHeightGemSeamless[40], r.Hourly.FreezingLevelHeightEcmwfIfs[40] = nil, nil

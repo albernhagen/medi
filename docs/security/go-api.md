@@ -22,7 +22,7 @@ Covers the Go API as a whole (`apps/api`) and what it calls. Each route has its 
 ## Outbound calls
 
 - **Entry point:** API outbound calls (`apps/api`)
-- **Who can reach it:** The API process, to USGS, OpenStreetMap Nominatim, avalanche.org, Open-Meteo (forecast, ensemble and elevation), NWS, Environment Canada (`api.weather.gc.ca`) CAIC (`avalanche.state.co.us`, for at most 3 accounts) and Photon (`photon.komoot.io`, place search)
+- **Who can reach it:** The API process, to USGS, OpenStreetMap Nominatim, avalanche.org, Open-Meteo (forecast, ensemble and elevation), NWS, Environment Canada (`api.weather.gc.ca`) CAIC (`avalanche.state.co.us`, for at most 3 accounts, and `api.avalanche.state.co.us`, for the stored avalanches) and Photon (`photon.komoot.io`, place search)
 - **Authn/authz:** HTTPS, no credentials; User-Agent from `MEDI_APP_USERAGENT` (a contact URL)
 - **Notes:**
   - Responses untrusted

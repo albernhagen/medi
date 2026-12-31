@@ -291,8 +291,8 @@ func mapHourlyForecast(columns []modelColumns, j int, start time.Time) HourlyFor
 
 // splitWater splits hour j's water into snow water and rain water, in inches (ADR-0123). For NBM and RRFS,
 // which send their own snowfall, rain water is their rain and snow water the rest of the water. For every
-// other model snow water is Open-Meteo's snowfall over 7, its fixed ratio, and rain water the rest of the
-// water. Neither is ever below 0. Open-Meteo's showers are not used: in ECMWF and AIFS they include
+// other model snow water is the water that is snow at the point's temperature (splitSnowfall), and rain water the
+// rest. Neither is ever below 0. Open-Meteo's showers are not used: in ECMWF and AIFS they include
 // convective snow, so a cold storm showed as rain. ok is false when a value needed is missing.
 func splitWater(ownSnowfall bool, h hourlyColumns, j int) (snow, rain float64, ok bool) {
 	water, ok := valueAt(h.precipitation, j)
@@ -306,7 +306,7 @@ func splitWater(ownSnowfall bool, h hourlyColumns, j int) (snow, rain float64, o
 		}
 		return max(0, water-rain), rain, true
 	}
-	snowfall, ok := valueAt(h.openMeteoSnowfall, j)
+	snowfall, ok := valueAt(h.sevenToOneSnowfall, j)
 	if !ok {
 		return 0, 0, false
 	}

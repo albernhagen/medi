@@ -93,7 +93,7 @@ func TestWeatherOnReadsTheRecordedForecast(t *testing.T) {
 	nearPtr(t, "GFS mean wind", gfs.WindMph, 243.8/24)
 	nearPtr(t, "GFS low", gfs.LowF, 23.1)
 	nearPtr(t, "GFS high", gfs.HighF, 36.9)
-	nearPtr(t, "GFS rain", gfs.RainIn, 0)
+	nearPtr(t, "GFS rain", gfs.RainIn, 0.0029333333) // from the few hours the models' median is over 32°F
 	nearPtr(t, "GFS lowest freezing level", gfs.FreezingLowFt, 229.659)
 	nearPtr(t, "GFS highest freezing level", gfs.FreezingHighFt, 4133.858)
 	if gfs.WindFromDeg == nil || *gfs.WindFromDeg != 274 {
@@ -132,15 +132,15 @@ func TestWeatherOnLeavesOutWhatAPartColumnFeeds(t *testing.T) {
 		}
 		h.WindGusts10MGfsSeamless, h.WindSpeed10MGfsSeamless = constant(24, 20), constant(24, 10)
 		*h.WindGusts10MGfsSeamless[5], *h.WindSpeed10MGfsSeamless[7] = 50, 34
-		h.Temperature2MGfsSeamless = constant(24, -4)
-		h.PrecipitationGfsSeamless, h.SnowfallGfsSeamless = constant(24, 0.2), constant(24, 0.7) // half rain
+		h.Temperature2MGfsSeamless = constant(24, 35)
+		h.PrecipitationGfsSeamless, h.SnowfallGfsSeamless = constant(24, 0.2), constant(24, 0.7) // half rain at 35°F
 		h.FreezingLevelHeightGfsSeamless = constant(24, 9000)
 		return resp
 	}
 	f := func(v float64) *float64 { return &v }
 	d := func(v int) *int { return &v }
 	full := func() DayWeather {
-		return DayWeather{GustMph: f(50), WindMph: f(11), WindFromDeg: d(50), LowF: f(-4), HighF: f(-4), RainIn: f(2.4),
+		return DayWeather{GustMph: f(50), WindMph: f(11), WindFromDeg: d(50), LowF: f(35), HighF: f(35), RainIn: f(2.4),
 			FreezingLowFt: f(9000), FreezingHighFt: f(9000)}
 	}
 	cases := map[string]struct {

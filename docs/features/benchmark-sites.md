@@ -47,20 +47,21 @@ In prod it is the Cloud Run job `medi-benchmark`, which runs `/app/benchmark` fr
 
 `forecastRecords/benchmark_{site id}_{issue date}`, such as `benchmark_alta_2026-12-30`. It has no `expiresAt` and nothing deletes it.
 
-| Field                                          | Meaning                                                                                                         |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `site`, `siteName`, `latitude`, `longitude`    | The site as configured that day                                                                                 |
-| `stations`                                     | Its stations, each a `network` and an `id`, the main one first                                                  |
-| `issueDate`, `timeZone`                        | The local date of the fetch, which is day 0, and the zone it is in                                              |
-| `fetchedAt`, `ensembleFetchedAt`, `recordedAt` | When Medi got each answer (the second is absent with no ensemble), and when it stored the record                |
-| `elevationM`                                   | The elevation the forecast was for                                                                              |
-| `complete`                                     | False when any of the five ensembles, or the air aloft the snow ratio needs, is missing                         |
-| `percentiles`                                  | What each percentile list holds, in order: 10, 25, 50, 75, 90                                                   |
-| `models.{model}`, such as `GfsSeamless`        | `waterIn`, `snowIn` and `snowRatio` by days ahead, `"0"` to `"14"`                                              |
-| `models.{ensemble}`, such as `GfsEnsemble`     | `waterPercentilesIn` and `snowPercentilesIn` by days ahead; `snowChance`, `gustChance`                          |
-| `models.All`                                   | The same for all ensembles together, each weighted equally, as on the forecast page. Absent when one is missing |
+| Field                                          | Meaning                                                                                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `site`, `siteName`, `latitude`, `longitude`    | The site as configured that day                                                                  |
+| `stations`                                     | Its stations, each a `network` and an `id`, the main one first                                   |
+| `issueDate`, `timeZone`                        | The local date of the fetch, which is day 0, and the zone it is in                               |
+| `fetchedAt`, `ensembleFetchedAt`, `recordedAt` | When Medi got each answer (the second is absent with no ensemble), and when it stored the record |
+| `elevationM`                                   | The elevation the forecast was for                                                               |
+| `complete`                                     | False when any of the five ensembles, or the air aloft the snow ratio needs, is missing          |
+| `percentiles`                                  | What each percentile list holds, in order: 10, 25, 50, 75, 90                                    |
+| `models.{model}`, such as `GfsSeamless`        | `waterIn`, `snowIn` and `snowRatio` by days ahead, `"0"` to `"14"`                               |
+| `models.{ensemble}`, such as `GfsEnsemble`     | `waterPercentilesIn` and `snowPercentilesIn` by days ahead; `snowChance`, `gustChance`           |
+| `models.All`                                   | The same for all ensembles together, each weighted equally. Absent when one is missing           |
 
 - Water and snow are inches for the day, with the forecast page's snow method. `snowRatio` is the day's snow over the part of the water that fell as snow. A day with under 0.01 inches of snow water has none.
+- The ensembles' numbers come from the raw members, not anchored to their parent model as on the forecast page ([ADR-0330](../architecture/adr/0330-ensemble-members-anchored-to-their-parent-model.md)), so each ensemble is scored on its own forecast. From the day MEDI-853 is deployed, snow in new records uses Medi's temperature split of rain and snow; `waterIn` and `waterPercentilesIn` are worked out as before.
 - `snowChance` holds, by days ahead, the share of members (0 to 1) with at least 1, 6 and 12 inches of snow that day. `gustChance` holds the same for a highest gust of 30 and 50 mph; only the GFS and ECMWF ensembles send gusts.
 - A day a model does not fully cover is absent, never 0. NBM and RRFS cover little or nothing in Canada, and most models stop before day 14.
 

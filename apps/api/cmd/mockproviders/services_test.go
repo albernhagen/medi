@@ -15,6 +15,7 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/caiclog"
 	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/config"
 	"medi/internal/forecastscore"
@@ -24,6 +25,7 @@ import (
 	"medi/internal/providers/anthropic"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
+	"medi/internal/providers/caic"
 	"medi/internal/providers/gemini"
 	"medi/internal/providers/nac"
 	"medi/internal/providers/openmeteo"
@@ -275,7 +277,7 @@ func TestTheAvalancheLogFillsFromTheStandInInBothShapes(t *testing.T) {
 	client := avcan.NewClient(quiet, userAgent)
 	stored := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(client, time.Now)},
 		avalanchelog.Options{Now: time.Now, Logger: quiet})
-	found, err := stored.Near(t.Context(), 51.3009, -117.5195, 30)
+	found, err := stored.Near(t.Context(), 51.3009, -117.5195, 30, avalanchelog.Access{})
 	if err != nil || len(found.Reports) != 4 || avalanchelog.Summarise(found.Reports).Avalanches != 3 || found.Credits[0].Status != avalanchelog.StatusOK {
 		t.Fatalf("%+v, %v", found, err)
 	}
@@ -476,5 +478,16 @@ func TestGivenNoUsableVideo_ThenTheBlockIsLeftOut(t *testing.T) {
 				t.Errorf("the old video came out at %v, within %v", result.Video.PublishedAt, videosummary.MaxAge)
 			}
 		})
+	}
+}
+
+func TestTheAvalancheLogFillsFromTheStandInForCAIC(t *testing.T) {
+	mustNotMissAny(t)
+	stored := avalanchelog.NewService(memorylog.New(), nil, avalanchelog.Options{Now: time.Now, Logger: quiet,
+		Paged: caiclog.New(caic.NewAPIClient(quiet, userAgent), userAgent, time.Now),
+		Sleep: func(context.Context, time.Duration) error { return nil }})
+	found, err := stored.Near(t.Context(), 39.7982, -105.7770, 7, avalanchelog.Access{CAIC: true})
+	if err != nil || len(found.Reports) != 2 || !found.Reports[0].Incident || found.Credits[0].Status == avalanchelog.StatusFailed {
+		t.Errorf("%+v, %v", found, err)
 	}
 }

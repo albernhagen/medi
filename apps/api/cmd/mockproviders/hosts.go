@@ -38,6 +38,10 @@ func (p *proxy) standIns() map[string]*http.ServeMux {
 			"GET /avid/products/all":      p.coloradoDiscussions,
 			"GET /avid/products/all/area": p.coloradoAreas,
 		},
+		"api.avalanche.state.co.us": {
+			"GET /robots.txt":                    p.coloradoRobots,
+			"GET /api/v2/avalanche_observations": p.coloradoAvalanches,
+		},
 		"api.weather.gov": {
 			"GET /points/{point}":                               p.nwsPoint,
 			"GET /products/types/AFD/locations/{office}/latest": p.nwsDiscussion,

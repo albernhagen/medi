@@ -871,7 +871,7 @@ const docTemplate = `{
         },
         "/avalanche/activity": {
             "get": {
-                "description": "Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The only source today is Avalanche Canada's public reports, so a point far from Canada has none. 503 with code store_unavailable means the store can't be read.",
+                "description": "Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches reported to CAIC. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.",
                 "produces": [
                     "application/json"
                 ],
@@ -2943,7 +2943,7 @@ const docTemplate = `{
         },
         "/weather/probabilities": {
             "get": {
-                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's water multiplied by its parent model's factor from the point's stored station fit; they equal the raw ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.",
+                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. Members are anchored to their parent single model: each day, every member's water is multiplied by one factor (daily anchorFactor, 0.5 to 2.5) that brings the ensemble's mean water to the parent's; it is 1 when either has under 0.05 in, and hours past the end of the parent's run are not multiplied. rawSnowTotal, rawPrecipitationTotal, rawSnow and rawSnowfall are the same numbers from the members before that. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio come from the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's anchored water multiplied by its parent model's factor from the point's stored station fit; they equal the unadjusted ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.",
                 "produces": [
                     "application/json"
                 ],
@@ -3159,6 +3159,10 @@ const docTemplate = `{
                 "id": {
                     "type": "string",
                     "example": "0d6f1c2e-1111-4a5b-9c1d-000000000001"
+                },
+                "incident": {
+                    "description": "Incident is true when the source marked the report as an accident or a close call. Only CAIC does.",
+                    "type": "boolean"
                 },
                 "killed": {
                     "type": "integer",
@@ -6386,7 +6390,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "adjustedSnow": {
-                    "description": "AdjustedSnow is snow with each member's water multiplied by its parent model's station fit factor\nbefore the snow is worked out; equal to snow where there is no factor.",
+                    "description": "AdjustedSnow is snow with each member's anchored water multiplied by its parent model's station fit factor\ntoo; equal to snow where there is no factor.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.ProbabilityChance"
@@ -6400,6 +6404,11 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "anchorFactor": {
+                    "description": "AnchorFactor is what every member's water was multiplied by this day, in the hours its parent single model\nhas water values for, so that the ensemble's mean water there matches the parent's: from 0.5 to 2.5, and 1 when\neither had under 0.05 in. Left out when the parent has no water for the day, so its members are the raw\nones, and on combined, which mixes them.",
+                    "type": "number",
+                    "example": 1.47
+                },
                 "date": {
                     "type": "string",
                     "example": "2026-12-25"
@@ -6411,8 +6420,23 @@ const docTemplate = `{
                         "$ref": "#/definitions/main.ProbabilityChance"
                     }
                 },
+                "rawSnow": {
+                    "description": "RawSnow is snow from the raw members, before the anchor.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilityChance"
+                    }
+                },
+                "rawSnowfall": {
+                    "description": "RawSnowfall is snowfall from the raw members.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.ProbabilityDayRange"
+                        }
+                    ]
+                },
                 "snow": {
-                    "description": "Snow is the chance the day's snowfall is at least 1, 6 and 12 inches.",
+                    "description": "Snow is the chance the day's snowfall is at least 1, 6 and 12 inches, from the anchored members.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.ProbabilityChance"
@@ -6460,7 +6484,7 @@ const docTemplate = `{
                     }
                 },
                 "adjustedSnowTotal": {
-                    "description": "AdjustedSnowTotal is snowTotal with each member's water multiplied by its parent model's station fit\nfactor before the snow is worked out, as the days' adjusted chances are. Left out when no ensemble behind\nit has a factor.",
+                    "description": "AdjustedSnowTotal is snowTotal with each member's anchored water multiplied by its parent model's station\nfit factor too, as the days' adjusted chances are. Left out when no ensemble behind\nit has a factor.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.ProbabilitySpread"
@@ -6474,14 +6498,28 @@ const docTemplate = `{
                     }
                 },
                 "precipitationTotal": {
-                    "description": "PrecipitationTotal is the precipitation, as water, from the first hour to the end of this one.",
+                    "description": "PrecipitationTotal is the precipitation, as water, from the first hour to the end of this one, from the\nsame anchored members.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
+                "rawPrecipitationTotal": {
+                    "description": "RawPrecipitationTotal is precipitationTotal from the raw members, before the anchor.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
+                "rawSnowTotal": {
+                    "description": "RawSnowTotal is snowTotal from the raw members, before the anchor.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.ProbabilitySpread"
                     }
                 },
                 "snowTotal": {
-                    "description": "SnowTotal is the snowfall from the first hour to the end of this one.",
+                    "description": "SnowTotal is the snowfall from the first hour to the end of this one, from members anchored to their parent\nmodel: every member's water is multiplied by the day's anchorFactor, in the hours the parent has values for.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.ProbabilitySpread"
@@ -6493,7 +6531,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "adjustmentFactor": {
-                    "description": "AdjustmentFactor is what this ensemble's members' water is multiplied by for the adjusted numbers: its\nparent model's factor from the station fit. Left out when it has none, and on combined.",
+                    "description": "AdjustmentFactor is what this ensemble's anchored members' water is multiplied by for the adjusted numbers:\nits parent model's factor from the station fit. Left out when it has none, and on combined.",
                     "type": "number",
                     "example": 1.22
                 },
@@ -7447,7 +7485,7 @@ const docTemplate = `{
                     "example": "Red Mountain Pass"
                 },
                 "status": {
-                    "description": "Status is adjusted when at least one model has a factor; no_fit when no station fit is stored for the\npoint; no_factor when the fit has no usable factor for any model; unavailable when the stored fit could\nnot be read. With any status but adjusted, the forecast has no adjusted values and the probabilities'\nadjusted numbers equal the raw ones.",
+                    "description": "Status is adjusted when at least one model has a factor; no_fit when no station fit is stored for the\npoint; no_factor when the fit has no usable factor for any model; unavailable when the stored fit could\nnot be read. With any status but adjusted, the forecast has no adjusted values and the probabilities'\nadjusted numbers equal the unadjusted ones (snow, not rawSnow, which is before the anchor).",
                     "type": "string",
                     "enum": [
                         "adjusted",
@@ -7922,7 +7960,7 @@ const docTemplate = `{
                     }
                 },
                 "snowWater": {
-                    "description": "SnowWater and RainWater split precipitation into the water that fell as snow and as rain. For NBM and\nRRFS rain water is the model's rain; for the others snow water is Open-Meteo's snowfall over 7.",
+                    "description": "SnowWater and RainWater split precipitation into the water that fell as snow and as rain. For NBM and\nRRFS rain water is the model's rain; the others' water is all snow when the models' median temperature\nis 32°F or colder, all rain at 38°F or warmer, and in between a share of each.",
                     "type": "array",
                     "items": {
                         "type": "number"
@@ -7996,7 +8034,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "adjustment": {
-                    "description": "Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station\nfit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the days'\nadjusted numbers equal the raw ones and the hours have no adjusted totals.",
+                    "description": "Adjustment says whether the days' adjusted snow chances differ from the unadjusted ones, and with which station\nfit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the days'\nadjusted numbers equal the unadjusted ones and the hours have no adjusted totals.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/main.WeatherAdjustment"

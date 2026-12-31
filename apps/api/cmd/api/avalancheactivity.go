@@ -15,7 +15,7 @@ const maxActivityReports = 200
 
 // AvalancheLog is Medi's stored avalanche reports near a point. avalanchelog.Service satisfies it.
 type AvalancheLog interface {
-	Near(ctx context.Context, latitude, longitude float64, days int) (avalanchelog.Found, error)
+	Near(ctx context.Context, latitude, longitude float64, days int, access avalanchelog.Access) (avalanchelog.Found, error)
 }
 
 // GetAvalancheActivityInput defines the query parameters for avalanche activity
@@ -57,8 +57,10 @@ type ActivityReportResponse struct {
 	Text         string `json:"text"`
 	SawAvalanche bool   `json:"sawAvalanche"`
 	// Caught and Killed count people over the whole report; null when the source didn't say.
-	Caught     *int                        `json:"caught" extensions:"x-nullable"`
-	Killed     *int                        `json:"killed" extensions:"x-nullable"`
+	Caught *int `json:"caught" extensions:"x-nullable"`
+	Killed *int `json:"killed" extensions:"x-nullable"`
+	// Incident is true when the source marked the report as an accident or a close call. Only CAIC does.
+	Incident   bool                        `json:"incident"`
 	Avalanches []ActivityAvalancheResponse `json:"avalanches"`
 }
 
@@ -114,7 +116,7 @@ type ActivitySourceResponse struct {
 
 // handleGetAvalancheActivity godoc
 // @Summary Get avalanche activity near a point
-// @Description Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The only source today is Avalanche Canada's public reports, so a point far from Canada has none. 503 with code store_unavailable means the store can't be read.
+// @Description Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches reported to CAIC. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.
 // @Tags avalanche
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(51.3014)
@@ -125,12 +127,16 @@ type ActivitySourceResponse struct {
 // @Failure 503 {object} ErrorResponse
 // @Router /avalanche/activity [get]
 func (app *App) handleGetAvalancheActivity(c *gin.Context) {
+	// The answer depends on the account: never let a cache share it.
+	c.Header("Cache-Control", "private, no-store")
 	var input GetAvalancheActivityInput
 	if err := c.ShouldBindQuery(&input); err != nil {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
 		return
 	}
-	found, err := app.avalancheLog.Near(c.Request.Context(), *input.Latitude, *input.Longitude, input.Days)
+	// The only place that gives access to CAIC's reports (ADR-0327).
+	access := avalanchelog.Access{CAIC: app.isCAICReader(c)}
+	found, err := app.avalancheLog.Near(c.Request.Context(), *input.Latitude, *input.Longitude, input.Days, access)
 	if err != nil {
 		app.logger.Error("failed to read avalanche activity", "error", err)
 		c.JSON(http.StatusServiceUnavailable, ErrorResponse{Error: "avalanche activity can't be read right now", Code: "store_unavailable"})
@@ -161,7 +167,7 @@ func toAvalancheActivityResponse(found avalanchelog.Found, days int) AvalancheAc
 		item := ActivityReportResponse{
 			Source: r.Source, ID: r.SourceID, URL: r.URL, Date: r.ObservedOn, Latitude: r.Latitude, Longitude: r.Longitude,
 			DistanceMiles: r.DistanceMiles(),
-			Title:         r.Title, Region: r.Region, Text: r.Text, SawAvalanche: r.SawAvalanche, Caught: r.Caught, Killed: r.Killed,
+			Title:         r.Title, Region: r.Region, Text: r.Text, SawAvalanche: r.SawAvalanche, Caught: r.Caught, Killed: r.Killed, Incident: r.Incident,
 			Avalanches: []ActivityAvalancheResponse{},
 		}
 		for _, a := range r.Avalanches {

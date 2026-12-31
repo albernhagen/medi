@@ -20,6 +20,8 @@ On a forecast page whose avalanche forecast comes from the Colorado Avalanche In
 - **The limit is 3 people in all**, counting everyone the setting names, invited or not. The API refuses to turn on a fourth, and the page says the limit is 3. If more end up chosen, because the setting grew later, people the setting names come first and then the chosen ones by email. The rest get the link, and the page says so beside their switch.
 - **When the choices can't be read,** everyone the setting doesn't name gets the link. The rest of the forecast page isn't affected.
 
+The same accounts, and nobody else, get the avalanches reported to CAIC from `GET /avalanche/activity` ([avalanche activity](avalanche-activity.md), MEDI-691).
+
 ## Setup
 
 The switch needs no setup. To name accounts in the server's settings too, set `MEDI_CAIC_OWNEREMAIL` on the API to their sign-in emails, separated by commas, the owner's first, such as `owner@example.com,friend@example.com`. It has no default. The API asks CAIC's site only for someone who may read the text. Emails are compared after trimming and lower-casing and never logged. The API refuses to start with more than 3, or with an entry that isn't one address. Being named here doesn't invite anyone: the account must also be on the [invite list](invites.md). To change it in prod, follow [the runbook](../runbooks/caic-readers.md). Copies are saved only while someone may read the text; those already saved stay until someone [deletes them](../runbooks/delete-caic-discussions.md). In the compose stack, export it in your shell before `docker compose up`.

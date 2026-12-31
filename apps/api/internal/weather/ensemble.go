@@ -42,8 +42,8 @@ var ensembleKeys = map[string]string{
 	EnsembleGFSAI:   openmeteo.EnsembleKeyGFSAI,
 }
 
-// ensembleParents maps each ensemble to the forecast model it is a run of many times over: the model whose
-// station fit factor its members' water is multiplied by (MEDI-339).
+// ensembleParents maps each ensemble to the forecast model it is a run of many times over: the model its
+// members' water is anchored to (ADR-0330), and whose station fit factor multiplies it after that (MEDI-339).
 var ensembleParents = map[string]string{
 	EnsembleGFS:     ModelGfsSeamless,
 	EnsembleECMWF:   ModelEcmwIfs,
@@ -52,11 +52,20 @@ var ensembleParents = map[string]string{
 	EnsembleGFSAI:   ModelNcepAigfs025,
 }
 
+// Limits of an ensemble's anchor factor (anchorFactor, ADR-0330).
+const (
+	MinAnchorFactor = 0.5
+	MaxAnchorFactor = 2.5
+	// minAnchorWaterInches is the least water a day must have, from the parent and from the ensemble's mean, to
+	// be anchored: under it the factor would be one small number over another.
+	minAnchorWaterInches = 0.05
+)
+
 // Reasons the adjusted chances give with each status but a full AdjustmentApplied (MEDI-339).
 const (
-	ReasonChancesNoFit         = "No station fit is stored for this point yet, so the adjusted chances are the raw ones."
-	ReasonChancesNoFactor      = "The station fit for this point has no factor for any of these ensembles, so the adjusted chances are the raw ones."
-	ReasonChancesUnavailable   = "The station fit for this point could not be read, so the adjusted chances are the raw ones."
+	ReasonChancesNoFit         = "No station fit is stored for this point yet, so the adjusted chances are the same as the unadjusted ones."
+	ReasonChancesNoFactor      = "The station fit for this point has no factor for any of these ensembles, so the adjusted chances are the same as the unadjusted ones."
+	ReasonChancesUnavailable   = "The station fit for this point could not be read, so the adjusted chances are the same as the unadjusted ones."
 	ReasonEnsembleWithNoFactor = "The station fit has no factor for the ensembles listed, so their members count as they are."
 )
 
@@ -131,15 +140,20 @@ type ModelProbabilities struct {
 	Kind ModelKind
 	// Members is how many members (control run included) had any value.
 	Members int
-	// Factor is what each member's water was multiplied by for the adjusted numbers: the parent model's
-	// station fit factor. 0 when the ensemble has none, and for EnsembleAll, which mixes them.
+	// Factor is what each member's anchored water was multiplied by for the adjusted numbers: the parent
+	// model's station fit factor. 0 when the ensemble has none, and for EnsembleAll, which mixes them.
 	Factor float64
 	// SnowTotal and PrecipitationTotal are running totals from the first hour, in inches, worked out inside
-	// each member before percentiles are taken.
+	// each member before percentiles are taken. Each member's water is anchored to its parent model first
+	// (DayChances.AnchorFactor).
 	SnowTotal          []Spread
 	PrecipitationTotal []Spread
-	// AdjustedSnowTotal and AdjustedPrecipitationTotal are the same running totals with each member's water
-	// multiplied by its parent model's factor first, from the members behind the days' adjusted chances
+	// RawSnowTotal and RawPrecipitationTotal are the same running totals from the raw members: neither
+	// anchored nor adjusted.
+	RawSnowTotal          []Spread
+	RawPrecipitationTotal []Spread
+	// AdjustedSnowTotal and AdjustedPrecipitationTotal are the anchored running totals with each member's water
+	// multiplied by its parent model's factor too, from the members behind the days' adjusted chances
 	// (MEDI-633). Nil when no ensemble behind them has a factor.
 	AdjustedSnowTotal          []Spread
 	AdjustedPrecipitationTotal []Spread
@@ -157,16 +171,25 @@ type Spread struct {
 
 // DayChances gives the chance of each threshold on one local day, and the range of the day's snowfall.
 type DayChances struct {
+	// AnchorFactor is what every member's water was multiplied by that day, in the hours the parent model has
+	// water values for, so that the ensemble's mean water there is the parent's. It is from MinAnchorFactor to
+	// MaxAnchorFactor; 1 when either had too little to compare. 0 when the parent has no water value for the
+	// day, so the members are the raw ones, and for EnsembleAll.
+	AnchorFactor float64
 	// Water is the Percentiles of the members' day water totals, in inches, with no station fit applied. The
-	// forecast records keep it (MEDI-367); no page shows it. Members is 0 when no member fully covers the day.
+	// forecast records keep it (MEDI-367), from raw members (DailyEnsembles); no page shows it. Members is 0
+	// when no member fully covers the day.
 	Water Spread
 	// Snowfall is the Percentiles of the members' day snow totals, in inches. Members is 0, and Values nil,
 	// when no member fully covers the day.
 	Snowfall    Spread
 	SnowAtLeast []Chance // one per SnowThresholdsInches entry, from each member's day total
 	GustAtLeast []Chance // one per GustThresholdsMph entry, from each member's highest gust; models without gusts are left out
-	// AdjustedSnowfall and AdjustedSnowAtLeast are Snowfall and SnowAtLeast with each member's water
-	// multiplied by its parent model's factor first (MEDI-339). A member with no factor counts as it is.
+	// RawSnowfall and RawSnowAtLeast are Snowfall and SnowAtLeast from the raw members.
+	RawSnowfall    Spread
+	RawSnowAtLeast []Chance
+	// AdjustedSnowfall and AdjustedSnowAtLeast are Snowfall and SnowAtLeast with each member's anchored water
+	// multiplied by its parent model's factor (MEDI-339). A member with no factor counts as it is.
 	AdjustedSnowfall    Spread
 	AdjustedSnowAtLeast []Chance
 }
@@ -178,8 +201,9 @@ type Chance struct {
 	Members     int
 }
 
-// ForecastSource gives the point's full forecast, whose hours carry the snow ratios the ensembles use
-// (ADR-0109). The weather Service implements it, over the shared forecast cache.
+// ForecastSource gives the point's full forecast, whose hours carry the snow ratios (ADR-0109), the
+// temperatures and the parent models' water the ensembles use (ADR-0330). The weather Service implements it,
+// over the shared forecast cache.
 type ForecastSource interface {
 	GetForecast(point types.ForecastPoint) (*Forecast, error)
 	GetForecastAtElevation(point types.ForecastPoint, elevationFeet float64) (*Forecast, error)
@@ -197,8 +221,8 @@ const EnsembleCapShare = 0.5
 
 // NewProbabilityService builds the service on the ensemble caching client. budget must be the one the
 // forecast spends from: ensemble calls count toward the same daily cap, and may use at most
-// EnsembleCapShare of it (ADR-0048, ADR-0052). forecasts gives the hourly snow ratios; pass the weather
-// service built on the shared forecast cache, so the page's own forecast is normally reused. store saves
+// EnsembleCapShare of it (ADR-0048, ADR-0052). forecasts gives what the single models say of each hour; pass
+// the weather service built on the shared forecast cache, so the page's own forecast is normally reused. store saves
 // ensemble answers for later API instances (nil keeps them in memory only). fits gives the stored station
 // fit behind the adjusted chances; nil means no fit anywhere.
 func NewProbabilityService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, forecasts ForecastSource, store openmeteo.Store, fits StationFits) ProbabilityService {
@@ -226,7 +250,7 @@ func (s *probabilityService) GetProbabilities(point types.ForecastPoint) (*Proba
 		return nil, err
 	}
 	fit, readFailed := s.stationFit(point)
-	p, err := computeProbabilities(point, merged, s.snowRatios(point), fit)
+	p, err := computeProbabilities(point, merged, s.singleModels(point), fit)
 	if err != nil {
 		return nil, err
 	}
@@ -264,9 +288,9 @@ func unavailableChances() ChanceAdjustment {
 }
 
 // GetProbabilitiesAtElevation reads the same ensembles as GetProbabilities, at the point's own elevation,
-// and the forecast worked out at elevationFeet. Ensemble members send no temperature, so each hour's
-// snow share moves with that forecast's median temperature (snowShareChange) and its snow ratio is that
-// forecast's. Without that forecast the chances can't be moved, so the call fails.
+// and the forecast worked out at elevationFeet. Each hour's rain or snow split and snow ratio come from that
+// forecast, as GetProbabilities' come from the forecast at the point's own. Without it the chances can't be
+// moved, so the call fails.
 func (s *probabilityService) GetProbabilitiesAtElevation(point types.ForecastPoint, elevationFeet float64) (*Probabilities, error) {
 	own := point.Elevation.Feet
 	if !ValidElevation(own, elevationFeet) {
@@ -283,11 +307,10 @@ func (s *probabilityService) GetProbabilitiesAtElevation(point types.ForecastPoi
 	if err != nil {
 		return nil, fmt.Errorf("failed to get the forecast at the other elevation: %w", err)
 	}
-	split := &derivedSplit{shift: TemperatureShiftF(own, elevationFeet), temperatures: medianTemperatures(forecast)}
 	derivedPoint := point
 	derivedPoint.Elevation = types.NewElevationFromFeet(elevationFeet)
 	fit, readFailed := s.stationFit(point)
-	p, err := computeProbabilitiesWith(derivedPoint, merged, forecastSnowRatios(forecast), split, fit)
+	p, err := computeProbabilities(derivedPoint, merged, newSingleModels(forecast), fit)
 	if err != nil {
 		return nil, err
 	}
@@ -295,16 +318,41 @@ func (s *probabilityService) GetProbabilitiesAtElevation(point types.ForecastPoi
 		p.Adjustment = unavailableChances()
 	}
 	p.Derived = newDerivedElevation(own, elevationFeet, false)
-	p.Derived.Notes = append(p.Derived.Notes, "Ensemble members send no temperature, so each hour's rain or snow split moves with the models' median temperature at this elevation.")
+	p.Derived.Notes = append(p.Derived.Notes, "Ensemble members send no temperature, so each hour's rain or snow split comes from the models' median temperature at this elevation.")
 	return p, nil
 }
 
-// derivedSplit moves each member's rain or snow split to another elevation: shift is the temperature
-// change in °F, and temperatures the models' median temperature there, keyed by the hour's start in Unix
-// seconds.
-type derivedSplit struct {
-	shift        float64
+// singleModels is what the single models' forecast says of each hour, keyed by the hour's start in Unix
+// seconds. The zero value knows nothing: members keep Open-Meteo's own rain or snow split, every hour uses
+// DefaultSnowRatio and nothing is anchored.
+type singleModels struct {
+	snowRatios map[int64]float64
+	// temperatures are the median temperature in °F of the models in consensus.
 	temperatures map[int64]float64
+	// water is each model's hourly water in inches, by model ID. An hour a model has no value for has no key.
+	water map[string]map[int64]float64
+}
+
+func newSingleModels(f *Forecast) singleModels {
+	return singleModels{snowRatios: forecastSnowRatios(f), temperatures: medianTemperatures(f), water: hourlyWater(f)}
+}
+
+// hourlyWater is the hourly water of every model that is an ensemble's parent.
+func hourlyWater(f *Forecast) map[string]map[int64]float64 {
+	out := map[string]map[int64]float64{}
+	for _, parent := range ensembleParents {
+		out[parent] = map[int64]float64{}
+	}
+	for _, day := range f.DailyForecasts {
+		for _, h := range day.HourlyForecasts {
+			for parent, hours := range out {
+				if water, ok := h.Precipitation[parent]; ok {
+					hours[h.Start.Unix()] = water.Inches
+				}
+			}
+		}
+	}
+	return out
 }
 
 // medianTemperatures is the median temperature of the forecast's models in consensus for each hour, keyed
@@ -439,16 +487,15 @@ func sameTimes(a, b []string) bool {
 	return true
 }
 
-// snowRatios returns the full forecast's snow ratio for each hour, keyed by the hour's start in Unix
-// seconds. When the forecast fails it logs a warning and returns nil: the chances still answer, with
-// DefaultSnowRatio for every hour.
-func (s *probabilityService) snowRatios(point types.ForecastPoint) map[int64]float64 {
+// singleModels reads the point's full forecast. When it fails it logs a warning and knows nothing: the
+// chances still answer, from the raw members with DefaultSnowRatio for every hour.
+func (s *probabilityService) singleModels(point types.ForecastPoint) singleModels {
 	forecast, err := s.forecasts.GetForecast(point)
 	if err != nil {
-		s.logger.Warn("no forecast for snow ratios; using the default ratio", "ratio", DefaultSnowRatio, "error", err)
-		return nil
+		s.logger.Warn("no forecast for the ensembles; using raw members and the default snow ratio", "ratio", DefaultSnowRatio, "error", err)
+		return singleModels{}
 	}
-	return forecastSnowRatios(forecast)
+	return newSingleModels(forecast)
 }
 
 // forecastSnowRatios is the forecast's snow ratio for each hour, keyed by the hour's start in Unix seconds.
@@ -463,21 +510,18 @@ func forecastSnowRatios(forecast *Forecast) map[int64]float64 {
 }
 
 // DailyEnsembles works out every ensemble's daily percentiles and chances from answers the caller already
-// has, with no provider call and no station fit. Snow uses the forecast answer's hourly snow ratios, as the
-// forecast page's chances do (ADR-0109).
+// has, with no provider call and no station fit. Snow uses the forecast answer's hourly temperatures and snow
+// ratios, as the forecast page's chances do. The members are the raw ones, not anchored to their parent model
+// (ADR-0330): the records kept from this score each ensemble's own forecast.
 func DailyEnsembles(ensemble *openmeteo.EnsembleAPIResponse, forecast *openmeteo.ForecastAPIResponse) (*Probabilities, error) {
-	zone, err := time.LoadLocation(forecast.Timezone)
+	// The time only picks the forecast's current conditions, which nothing here reads.
+	mapped, err := mapForecastAPIResponseToForecast(types.ForecastPoint{}, ModelGfsSeamless, forecast, time.Time{})
 	if err != nil {
-		return nil, fmt.Errorf("failed to load timezone location %s: %w", forecast.Timezone, err)
+		return nil, err
 	}
-	_, hourly, _ := snowColumns(forecast)
-	ratios := make(map[int64]float64, len(hourly))
-	for i, t := range forecast.Hourly.Time {
-		if hour, err := time.ParseInLocation("2006-01-02T15:04", t, zone); err == nil {
-			ratios[hour.Unix()] = hourly[i]
-		}
-	}
-	return computeProbabilities(types.ForecastPoint{}, ensemble, ratios, nil)
+	single := newSingleModels(mapped)
+	single.water = nil
+	return computeProbabilities(types.ForecastPoint{}, ensemble, single, nil)
 }
 
 // memberSeries is one member's values worked out before any percentile is taken. A nil element is no value.
@@ -488,18 +532,16 @@ type memberSeries struct {
 
 // computeProbabilities works out each member's running totals, day totals and day highest gusts, then
 // takes percentiles and chances across members. Percentiles of hourly values are never added up.
-// snowRatios maps an hour's start in Unix seconds to its snow ratio; an hour it lacks uses DefaultSnowRatio.
-// Each member's Open-Meteo 7:1 snowfall is turned into snow at those ratios first (ADR-0109).
+//
+// Each member's water is split into rain and snow and turned into snow as the single models' is (ADR-0109,
+// ADR-0330): by single's temperature and snow ratio for the hour. Then the water, and so its snow, is
+// multiplied by the day's anchor factor, which gives the ensemble its parent model's level; an hour the parent
+// has no water value for stays as it is. The numbers from the raw members are kept beside those.
+//
 // When fit is set, each day's adjusted snowfall and chances, and the adjusted running totals, are worked out
-// from members whose water was first multiplied by their parent model's factor (MEDI-339, MEDI-633). Without
-// one the days' equal the raw ones and there are no adjusted totals.
-func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPIResponse, snowRatios map[int64]float64, fit *StationFit) (*Probabilities, error) {
-	return computeProbabilitiesWith(point, resp, snowRatios, nil, fit)
-}
-
-// computeProbabilitiesWith is computeProbabilities with each member's rain or snow split moved by split,
-// when it is set, before the snow is worked out.
-func computeProbabilitiesWith(point types.ForecastPoint, resp *openmeteo.EnsembleAPIResponse, snowRatios map[int64]float64, split *derivedSplit, fit *StationFit) (*Probabilities, error) {
+// from the anchored members' water times their parent model's station factor (MEDI-339, MEDI-633). Without one
+// the days' equal the unadjusted ones and there are no adjusted totals.
+func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPIResponse, single singleModels, fit *StationFit) (*Probabilities, error) {
 	location, err := time.LoadLocation(resp.Timezone)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load timezone location %s: %w", resp.Timezone, err)
@@ -523,21 +565,15 @@ func computeProbabilitiesWith(point types.ForecastPoint, resp *openmeteo.Ensembl
 		dayHours[len(dayHours)-1] = append(dayHours[len(dayHours)-1], i)
 	}
 	hourRatios := make([]float64, n)
+	// hourTemps is the single models' median temperature for each hour; NaN where it is unknown.
+	hourTemps := make([]float64, n)
 	for i, h := range hours {
-		hourRatios[i] = DefaultSnowRatio
-		if r, ok := snowRatios[h.Unix()]; ok {
+		hourRatios[i], hourTemps[i] = DefaultSnowRatio, math.NaN()
+		if r, ok := single.snowRatios[h.Unix()]; ok {
 			hourRatios[i] = r
 		}
-	}
-	// hourTemps is the median temperature at the other elevation for each hour; NaN where it is unknown.
-	var hourTemps []float64
-	if split != nil {
-		hourTemps = make([]float64, n)
-		for i, h := range hours {
-			hourTemps[i] = math.NaN()
-			if t, ok := split.temperatures[h.Unix()]; ok {
-				hourTemps[i] = t
-			}
+		if t, ok := single.temperatures[h.Unix()]; ok {
+			hourTemps[i] = t
 		}
 	}
 	// A day is covered only when the time list has all of it.
@@ -555,21 +591,37 @@ func computeProbabilitiesWith(point types.ForecastPoint, resp *openmeteo.Ensembl
 	}
 
 	result.Adjustment = ChanceAdjustment{Status: AdjustmentNoFit, Reason: ReasonChancesNoFit}
-	var perModel, adjustedPerModel [][]memberSeries
+	var perModel, rawPerModel, adjustedPerModel [][]memberSeries
 	adjusted := 0
 	for _, m := range EnsembleModels {
-		build := func(factor float64) []memberSeries {
-			return modelMembers(resp, ensembleKeys[m.ID], n, dayHours, covered, hourRatios, split, hourTemps, factor)
-		}
-		members := build(1)
-		if len(members) == 0 {
+		raw := modelMembers(resp, ensembleKeys[m.ID], n, hourRatios, hourTemps)
+		if len(raw) == 0 {
 			continue // a model with no values is left out, never counted as 0
 		}
+		parent := make([]*float64, n)
+		for i, h := range hours {
+			if water, ok := single.water[ensembleParents[m.ID]][h.Unix()]; ok {
+				parent[i] = &water
+			}
+		}
+		anchors := anchorFactors(raw, parent, dayHours)
+		// anchorAt is 1 for an hour the parent has no water for: the factor was not worked out from it.
+		anchorAt := func(day, hour int) float64 {
+			if anchors[day] == 0 || parent[hour] == nil {
+				return 1
+			}
+			return anchors[day]
+		}
+		build := func(factor func(day, hour int) float64) []memberSeries {
+			return membersSeries(raw, factor, dayHours, covered)
+		}
+		members := build(anchorAt)
+		rawMembers := build(func(int, int) float64 { return 1 })
 		adjustedMembers, factor := members, 0.0
 		var adjustedGroups [][]memberSeries // nil without a factor
 		if fit != nil {
 			if f, ok := fit.Factors[ensembleParents[m.ID]]; ok && usableFactor(f) {
-				adjustedMembers, factor = build(f), f
+				adjustedMembers, factor = build(func(d, i int) float64 { return anchorAt(d, i) * f }), f
 				adjustedGroups = [][]memberSeries{adjustedMembers}
 				adjusted++
 			} else {
@@ -577,10 +629,14 @@ func computeProbabilitiesWith(point types.ForecastPoint, resp *openmeteo.Ensembl
 			}
 		}
 		perModel = append(perModel, members)
+		rawPerModel = append(rawPerModel, rawMembers)
 		adjustedPerModel = append(adjustedPerModel, adjustedMembers)
-		mp := summarize(m.ID, [][]memberSeries{members}, adjustedGroups, n, len(days))
+		mp := summarize(m.ID, [][]memberSeries{members}, [][]memberSeries{rawMembers}, adjustedGroups, n, len(days))
 		mp.Kind = m.Kind
 		mp.Factor = factor
+		for d := range mp.Days {
+			mp.Days[d].AnchorFactor = anchors[d]
+		}
 		result.Models = append(result.Models, mp)
 	}
 	if len(perModel) == 0 {
@@ -589,7 +645,7 @@ func computeProbabilitiesWith(point types.ForecastPoint, resp *openmeteo.Ensembl
 	if adjusted == 0 {
 		adjustedPerModel = nil
 	}
-	result.Combined = summarize(EnsembleAll, perModel, adjustedPerModel, n, len(days))
+	result.Combined = summarize(EnsembleAll, perModel, rawPerModel, adjustedPerModel, n, len(days))
 	if fit != nil {
 		a := &result.Adjustment
 		a.StationName, a.From, a.To = fit.StationName, fit.From, fit.To
@@ -606,25 +662,20 @@ func computeProbabilitiesWith(point types.ForecastPoint, resp *openmeteo.Ensembl
 	return result, nil
 }
 
-// modelMembers builds the series of each member of one model that has any value. Snowfall below 0 counts as
-// 0 and is turned into snow at hourRatios in new columns; the cached answer is never changed. factor
-// multiplies each member's water, and so its snowfall, before the snow is worked out; gusts stay as they are.
-func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHours [][]int, covered []bool, hourRatios []float64, split *derivedSplit, hourTemps []float64, factor float64) []memberSeries {
+// memberHours is one member's hourly values, each padded to the answer's hours. A nil element is no value.
+type memberHours struct {
+	water, snow, gust []*float64
+}
+
+// modelMembers reads the hours of each member of one model that has any total or gust, in member order, in new
+// columns: the cached answer is never changed. Snowfall below 0 counts as 0. The member's water is split into
+// rain and snow at hourTemps and turned into snow at hourRatios, as the single models' is.
+func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, hourRatios, hourTemps []float64) []memberHours {
 	precip := resp.Members(openmeteo.EnsemblePrecipitation, key)
-	for k, column := range precip {
-		precip[k] = scaled(column, factor)
-	}
-	snow := map[int][]*float64{}
-	for k, column := range resp.Members(openmeteo.EnsembleSnowfall, key) {
-		column = scaled(notBelowZero(column), factor)
-		if split != nil {
-			column = movedMemberSnowfall(column, precip[k], split.shift, hourTemps)
-		}
-		snow[k] = convertSnowfall(column, hourRatios)
-	}
+	snowfall := resp.Members(openmeteo.EnsembleSnowfall, key)
 	gust := resp.Members(openmeteo.EnsembleWindGusts, key)
 	numbers := map[int]bool{}
-	for _, columns := range []map[int][]*float64{snow, precip, gust} {
+	for _, columns := range []map[int][]*float64{snowfall, precip, gust} {
 		for k := range columns {
 			numbers[k] = true
 		}
@@ -635,83 +686,118 @@ func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHou
 	}
 	sort.Ints(ordered)
 
-	var members []memberSeries
+	var members []memberHours
 	for _, k := range ordered {
-		s := memberSeries{
-			snowTotal:   runningTotal(snow[k], n),
-			precipTotal: runningTotal(precip[k], n),
-			gust:        padded(gust[k], n),
-		}
-		if !anyValue(s.snowTotal) && !anyValue(s.precipTotal) && !anyValue(s.gust) {
+		snow := convertSnowfall(splitSnowfall(notBelowZero(snowfall[k]), precip[k], hourTemps), hourRatios)
+		m := memberHours{water: padded(precip[k], n), snow: padded(snow, n), gust: padded(gust[k], n)}
+		if !anyValue(runningTotal(m.water, n)) && !anyValue(runningTotal(m.snow, n)) && !anyValue(m.gust) {
 			continue
 		}
-		precipHourly := padded(precip[k], n)
-		snowHourly := padded(snow[k], n)
-		s.dayPrecip = make([]*float64, len(dayHours))
-		s.daySnow = make([]*float64, len(dayHours))
-		s.dayGust = make([]*float64, len(dayHours))
-		for d, idx := range dayHours {
-			if !covered[d] {
-				continue
-			}
-			add := func(a, b float64) float64 { return a + b }
-			s.dayPrecip[d] = aggregateDay(precipHourly, idx, add)
-			s.daySnow[d] = aggregateDay(snowHourly, idx, add)
-			s.dayGust[d] = aggregateDay(s.gust, idx, math.Max)
-		}
-		members = append(members, s)
+		members = append(members, m)
 	}
 	return members
 }
 
-// scaled is column times factor in a new slice, or column itself when factor is 1. nil stays nil.
-func scaled(column []*float64, factor float64) []*float64 {
-	if factor == 1 {
-		return column
-	}
-	out := make([]*float64, len(column))
-	for i, v := range column {
-		if v != nil {
-			x := *v * factor
-			out[i] = &x
+// anchorFactors is one anchorFactor per day, from the parent's water and the members' mean water over the
+// hours of the day both have. It is 0 for a day with no such hour. Each day is anchored on its own, so the
+// ensemble's mean running total meets the parent's at every midnight unless a limit was reached.
+func anchorFactors(members []memberHours, parent []*float64, dayHours [][]int) []float64 {
+	out := make([]float64, len(dayHours))
+	for d, idx := range dayHours {
+		parentWater, meanWater, compared := 0.0, 0.0, false
+		for _, i := range idx {
+			if parent[i] == nil {
+				continue
+			}
+			total, count := 0.0, 0
+			for _, m := range members {
+				if v := m.water[i]; v != nil {
+					total += *v
+					count++
+				}
+			}
+			if count == 0 {
+				continue
+			}
+			parentWater += *parent[i]
+			meanWater += total / float64(count)
+			compared = true
+		}
+		if compared {
+			out[d] = anchorFactor(parentWater, meanWater)
 		}
 	}
 	return out
 }
 
-// movedMemberSnowfall is one member's Open-Meteo 7:1 snowfall with its rain or snow split moved by shift °F
-// (movedOpenMeteoSnowfall), in a new slice, so convertSnowfall can turn it into snow as before. The temperature
-// at the member's own elevation is the hour's median at the other one less shift. An hour with no temperature
-// keeps its snowfall.
-func movedMemberSnowfall(snowfall, water []*float64, shift float64, hourTemps []float64) []*float64 {
-	out := make([]*float64, len(snowfall))
-	for i, v := range snowfall {
-		if v == nil {
-			continue
+// anchorFactor is what turns an ensemble's mean water, in inches, into its parent model's: 1 when either is
+// under minAnchorWaterInches, else limited to MinAnchorFactor and MaxAnchorFactor.
+func anchorFactor(parent, mean float64) float64 {
+	if parent < minAnchorWaterInches || mean < minAnchorWaterInches {
+		return 1
+	}
+	return max(MinAnchorFactor, min(MaxAnchorFactor, parent/mean))
+}
+
+// membersSeries works out each member's totals with its water, and so its snow, multiplied by the factor for
+// the day and hour; gusts stay as they are.
+func membersSeries(members []memberHours, factor func(day, hour int) float64, dayHours [][]int, covered []bool) []memberSeries {
+	out := make([]memberSeries, len(members))
+	add := func(a, b float64) float64 { return a + b }
+	for k, m := range members {
+		n := len(m.water)
+		water, snow := make([]*float64, n), make([]*float64, n)
+		for d, idx := range dayHours {
+			for _, i := range idx {
+				f := factor(d, i)
+				water[i], snow[i] = times(m.water[i], f), times(m.snow[i], f)
+			}
 		}
-		moved := *v
-		if i < len(hourTemps) && !math.IsNaN(hourTemps[i]) {
-			w, _ := valueAt(water, i)
-			gained, kept := snowShareChange(hourTemps[i]-shift, hourTemps[i])
-			moved = movedOpenMeteoSnowfall(*v, w, gained, kept)
+		s := memberSeries{
+			snowTotal:   runningTotal(snow, n),
+			precipTotal: runningTotal(water, n),
+			gust:        m.gust,
+			dayPrecip:   make([]*float64, len(dayHours)),
+			daySnow:     make([]*float64, len(dayHours)),
+			dayGust:     make([]*float64, len(dayHours)),
 		}
-		out[i] = &moved
+		for d, idx := range dayHours {
+			if !covered[d] {
+				continue
+			}
+			s.dayPrecip[d] = aggregateDay(water, idx, add)
+			s.daySnow[d] = aggregateDay(snow, idx, add)
+			s.dayGust[d] = aggregateDay(m.gust, idx, math.Max)
+		}
+		out[k] = s
 	}
 	return out
+}
+
+// times is v times factor; a missing value stays missing.
+func times(v *float64, factor float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	x := *v * factor
+	return &x
 }
 
 // summarize takes percentiles and chances across groups of members. Each group is one model; every group
-// gets the same total weight, so a model with more members does not count for more. adjusted holds the same
-// members with their water adjusted, for the adjusted running totals, day snowfall and chances. It is nil when
-// no factor changes any of them: the day's adjusted numbers are then the raw ones, and there are no adjusted
+// gets the same total weight, so a model with more members does not count for more. raw holds the same members
+// as the ensembles sent them, before the anchor. adjusted holds the anchored members with their water adjusted, for the adjusted running totals, day snowfall and chances. It is nil when
+// no factor changes any of them: the day's adjusted numbers are then the unadjusted ones, and there are no adjusted
 // totals.
-func summarize(model string, groups, adjusted [][]memberSeries, n, days int) ModelProbabilities {
+func summarize(model string, groups, raw, adjusted [][]memberSeries, n, days int) ModelProbabilities {
 	mp := ModelProbabilities{
 		Model:              model,
 		SnowTotal:          make([]Spread, n),
 		PrecipitationTotal: make([]Spread, n),
 		Gust:               make([]Spread, n),
 		Days:               make([]DayChances, days),
+
+		RawSnowTotal:          make([]Spread, n),
+		RawPrecipitationTotal: make([]Spread, n),
 	}
 	for _, g := range groups {
 		mp.Members += len(g)
@@ -745,17 +831,21 @@ func summarize(model string, groups, adjusted [][]memberSeries, n, days int) Mod
 	for i := 0; i < n; i++ {
 		mp.SnowTotal[i] = spread(pick(i, snowTotal))
 		mp.PrecipitationTotal[i] = spread(pick(i, precipTotal))
+		mp.RawSnowTotal[i] = spread(pickFrom(raw, i, snowTotal))
+		mp.RawPrecipitationTotal[i] = spread(pickFrom(raw, i, precipTotal))
 		mp.Gust[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.gust }))
 	}
 	for d := 0; d < days; d++ {
 		daySnow := func(m memberSeries) []*float64 { return m.daySnow }
 		snow := pick(d, daySnow)
+		rawSnow := pickFrom(raw, d, daySnow)
 		adjustedSnow := pickFrom(adjusted, d, daySnow)
 		gust := pick(d, func(m memberSeries) []*float64 { return m.dayGust })
 		water := pick(d, func(m memberSeries) []*float64 { return m.dayPrecip })
-		dc := DayChances{Water: spread(water), Snowfall: spread(snow), AdjustedSnowfall: spread(adjustedSnow)}
+		dc := DayChances{Water: spread(water), Snowfall: spread(snow), RawSnowfall: spread(rawSnow), AdjustedSnowfall: spread(adjustedSnow)}
 		for _, th := range SnowThresholdsInches {
 			dc.SnowAtLeast = append(dc.SnowAtLeast, chance(snow, th))
+			dc.RawSnowAtLeast = append(dc.RawSnowAtLeast, chance(rawSnow, th))
 			dc.AdjustedSnowAtLeast = append(dc.AdjustedSnowAtLeast, chance(adjustedSnow, th))
 		}
 		for _, th := range GustThresholdsMph {
