@@ -6,7 +6,10 @@ import type { RateLimited } from "../../lib/rate-limit";
 import { savedAt, type AreasResult } from "../areas/areas";
 
 export type ApiVideoSummary = {
-  /** The takeaway: one or two plain sentences. An API from before MEDI-667 sends one paragraph here. */
+  /**
+   * The takeaway: one or two plain sentences. Empty when it failed the API's check and only lines are
+   * left (MEDI-772). An API from before MEDI-667 sends one paragraph here.
+   */
   summary: string;
   /** The lines after it, each empty when he says nothing for it or the API doesn't send it. */
   storms: { when: string; what: string }[];

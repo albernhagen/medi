@@ -1,7 +1,7 @@
 // The third forecaster on the page (MEDI-408): what Chris Tomer's newest video says for the saved
 // area, after the avalanche center's and the weather office's own words: a takeaway, then a labelled
-// line for each thing he says (MEDI-667). It and its line in Sources stream in on their own and leave
-// nothing behind when there is no summary.
+// line for each thing he says (MEDI-667), or the lines alone. It and its line in Sources stream in on
+// their own and leave nothing behind when there is no summary.
 import { Suspense } from "react";
 import { dated } from "./freshness";
 import { FreshnessLine } from "./freshness-line";
@@ -21,7 +21,11 @@ export function VideoSummarySection({ video, zone }: { video: ApiVideoSummary; z
           Watch it on YouTube
         </a>
       </p>
-      <p className={lines.length > 0 ? "full-text video-takeaway" : "full-text"}>{video.summary}</p>
+      {video.summary ? (
+        <p className={lines.length > 0 ? "full-text video-takeaway" : "full-text"}>
+          {video.summary}
+        </p>
+      ) : null}
       {lines.length > 0 ? (
         <dl className="video-lines">
           {lines.map(({ label, items }) => (

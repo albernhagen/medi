@@ -211,9 +211,21 @@ func TestComposeShowsWhatChrisTomerSays(t *testing.T) {
 			}
 		}
 	}
-	fc.Video = nil
-	if msg := compose(t, AreaForecast{redMountain, fc}); strings.Contains(msg.HTML+msg.Body, "Tomer") {
-		t.Error("the section shows without a summary")
+	// The takeaway failed its check (MEDI-772): the lines show, with no gap or word about it.
+	fc.Video = &Video{Changed: "Slower."}
+	msg = compose(t, AreaForecast{redMountain, fc})
+	html, _ = visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		inOrder(t, name, part, "What Chris Tomer says", "What changed", "Slower.", "Summarized by AI")
+	}
+	if !strings.Contains(msg.Body, "What Chris Tomer says\n\nWhat changed\nSlower.\n") || strings.Contains(msg.HTML, `font-weight:600"></p>`) {
+		t.Errorf("an empty takeaway leaves a gap:\n%s", msg.Body)
+	}
+	for _, none := range []*Video{nil, {URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1"}} {
+		fc.Video = none
+		if msg := compose(t, AreaForecast{redMountain, fc}); strings.Contains(msg.HTML+msg.Body, "Tomer") {
+			t.Error("the section shows without a summary")
+		}
 	}
 }
 

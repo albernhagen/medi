@@ -165,10 +165,11 @@ import {
   type SummaryResult,
   type SummarySource,
 } from "../app/areas/summary";
-import type {
-  ApiVideoSummary,
-  VideoSummaryResult,
-  VideoSummarySource,
+import {
+  videoLines,
+  type ApiVideoSummary,
+  type VideoSummaryResult,
+  type VideoSummarySource,
 } from "../app/forecast/video-summary";
 import {
   WELCOMES,
@@ -1638,14 +1639,15 @@ export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undef
   if (!isRecord(body)) return undefined;
   if (body.video === null) return null;
   if (!isRecord(body.video)) return undefined;
-  const summary = shortText(body.summary, SUMMARY_TEXT_MAX_CHARS);
+  // The API leaves the takeaway out when it failed its check and only lines are left (MEDI-772).
+  const summary = shortText(body.summary ?? "", SUMMARY_TEXT_MAX_CHARS);
   const title = shortText(body.video.title, SUMMARY_TEXT_MAX_CHARS);
   const url = httpsUrl(body.video.url);
   const publishedAt = timeOrNull(body.video.publishedAt);
-  if (!summary || title === undefined || !url || !publishedAt) return undefined;
-  // A line that is missing or odd drops only itself: the takeaway is still worth showing.
+  if (summary === undefined || title === undefined || !url || !publishedAt) return undefined;
+  // A line that is missing or odd drops only itself: the rest is still worth showing.
   const line = (value: unknown) => shortText(value, SUMMARY_TEXT_MAX_CHARS) ?? "";
-  return {
+  const video = {
     summary,
     storms: summaryListOf(body.storms, videoStormOf) ?? [],
     amounts: line(body.amounts),
@@ -1654,6 +1656,7 @@ export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undef
     windAndTemperature: line(body.windAndTemperature),
     video: { title, url, publishedAt },
   };
+  return summary || videoLines(video).length > 0 ? video : undefined;
 }
 
 function videoStormOf(value: unknown): ApiVideoSummary["storms"][number] | undefined {

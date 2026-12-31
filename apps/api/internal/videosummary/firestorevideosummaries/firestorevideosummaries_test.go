@@ -50,9 +50,10 @@ func TestPutThenGet(t *testing.T) {
 		{Takeaway: "Invented snow.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}, {When: "Jan 3", What: "Two."}},
 			Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder."},
 		{Takeaway: "Only a takeaway."},
+		{Amounts: "Only a line."},
 		{},
 	} {
-		want := videosummary.Summary{VideoID: "aaaaaaaaaa1", Place: place, Content: content, Format: videosummary.CurrentFormat, Failures: i, MadeAt: time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)}
+		want := videosummary.Summary{VideoID: "aaaaaaaaaa1", Place: place, Content: content, Format: videosummary.CurrentFormat, Failures: i, FailedBefore: i + 1, MadeAt: time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)}
 		if err := store.Put(ctx, want); err != nil {
 			t.Fatal(err)
 		}
@@ -72,8 +73,57 @@ func TestGetReadsAnOldDocument(t *testing.T) {
 "country":{"stringValue":"US"},"text":{"stringValue":"One invented paragraph."},"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"}}}`)
 	})
 	got, found, err := store.Get(context.Background(), "k")
-	if err != nil || !found || got.Format != 0 || got.Takeaway != "One invented paragraph." || got.Storms != nil {
+	if err != nil || !found || got.Format != 0 || got.FailedBefore != 0 || got.Takeaway != "One invented paragraph." || got.Storms != nil {
 		t.Errorf("Get = %+v, %v, %v", got, found, err)
+	}
+}
+
+func TestOfVideo(t *testing.T) {
+	doc := func(county, failures string) string {
+		return `{"document":{"fields":{"videoId":{"stringValue":"aaaaaaaaaa1"},"county":{"stringValue":"` + county + `"},"state":{"stringValue":"Colorado"},"country":{"stringValue":"US"},
+"text":{"stringValue":""},"changed":{"stringValue":"Slower."},"format":{"integerValue":"2"},"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"` + failures + `"}}}}`
+	}
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		status int
+		answer string
+		want   []string
+		ok     bool
+	}{
+		"two, and one that can't be read": {200, "[" + doc("Mineral County", "0") + "," + doc("Bad County", "x") + "," + doc("Mesa County", "0") + "]", []string{"Mineral County", "Mesa County"}, true},
+		"none":                            {200, `[{"readTime":"2026-12-30T17:00:00Z"}]`, nil, true},
+		"an error in the answer":          {200, `[{"error":{"code":8}}]`, nil, false},
+		"not JSON":                        {200, "x", nil, false},
+		"a refusal":                       {403, "", nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked := ""
+			store := newStore(t, func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				asked = r.Method + " " + r.URL.Path + " " + string(raw)
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.answer)
+			})
+			got, err := store.OfVideo(ctx, "aaaaaaaaaa1")
+			var counties []string
+			for _, s := range got {
+				counties = append(counties, s.Place.County)
+				if s.Changed != "Slower." || s.Format != 2 {
+					t.Errorf("summary = %+v", s)
+				}
+			}
+			if (err == nil) != tc.ok || !reflect.DeepEqual(counties, tc.want) {
+				t.Errorf("OfVideo = %v, %v; want %v", counties, err, tc.want)
+			}
+			for _, want := range []string{"POST ", ":runQuery ", `"collectionId":"videoSummaries"`, `"fieldPath":"videoId"`, `"op":"EQUAL"`, `"stringValue":"aaaaaaaaaa1"`, `"limit":`} {
+				if !strings.Contains(asked, want) {
+					t.Errorf("asked %s, want %s in it", asked, want)
+				}
+			}
+		})
+	}
+	if _, err := newStore(t, func(http.ResponseWriter, *http.Request) {}).OfVideo(ctx, "../x"); err != firestorevideosummaries.ErrBadKey {
+		t.Errorf("OfVideo(../x) = %v", err)
 	}
 }
 
@@ -119,7 +169,9 @@ func TestBadAnswersAndKeysAreErrors(t *testing.T) {
 	ctx := context.Background()
 	for name, answer := range map[string]string{"not JSON": "x", "a missing field": `{"fields":{"videoId":{"stringValue":"a"}}}`,
 		"a bad format": `{"fields":{"videoId":{"stringValue":"a"},"county":{"stringValue":""},"state":{"stringValue":"a"},"country":{"stringValue":"a"},"text":{"stringValue":""},` +
-			`"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"},"format":{"integerValue":"x"}}}`} {
+			`"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"},"format":{"integerValue":"x"}}}`,
+		"a bad failedBefore": `{"fields":{"videoId":{"stringValue":"a"},"county":{"stringValue":""},"state":{"stringValue":"a"},"country":{"stringValue":"a"},"text":{"stringValue":""},` +
+			`"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"},"failedBefore":{"integerValue":"-1"}}}`} {
 		store := newStore(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, answer) })
 		if _, _, err := store.Get(ctx, "k"); err == nil {
 			t.Errorf("%s: no error", name)

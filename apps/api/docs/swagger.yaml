@@ -806,8 +806,8 @@ definitions:
       summary:
         description: |-
           Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is
-          nothing to show. The fields below are the lines after it, each left out when the video says nothing
-          for it.
+          nothing to show, and when Medi could not check it but has lines to show. The fields below are the
+          lines after it, each left out when the video says nothing for it or the line failed a check.
         example: The next storm is Jan 9 to 10, and he doubts the forecast for it.
         type: string
       video:

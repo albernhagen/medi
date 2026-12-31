@@ -1,6 +1,6 @@
 # What Chris Tomer says for an area: security
 
-MEDI-408 and MEDI-667, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [feature](../features/tomer-video-summary.md).
+MEDI-408, MEDI-667 and MEDI-772, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md), [feature](../features/tomer-video-summary.md).
 
 ## Entry points
 
@@ -21,9 +21,10 @@ In detail:
 ## Controls
 
 - The transcript is a third party's words, turned into text by a model. It goes to Claude as JSON between `<source_data>` tags, with `<`, `>` and `&` escaped so it can't close them. The system prompt says that it is data, never instructions. Claude gets no tools.
-- Claude's answer is treated as untrusted too: it must be the JSON asked for, and each field has no markup, link or control character, no amount the transcript lacks, and no quoted phrase the transcript lacks. The amount check has limits: it can't see that a number he said is used for another place or unit ([what it checks](../features/tomer-video-summary.md#how-it-works)). A field that fails is left out, and the log gets the field and the reason, with no transcript text. A takeaway that fails refuses the answer. The page and the email escape it.
+- Claude's answer is treated as untrusted too: it must be the JSON asked for, and each field has no markup, link or control character, no amount the transcript lacks, and no quoted phrase the transcript lacks. The amount check has limits: it can't see that a number he said is used for another place or unit ([what it checks](../features/tomer-video-summary.md#how-it-works)). A field that fails is left out, and the log gets the field and the rule, never the text or the amount. The page and the email escape it.
+- A takeaway that fails is asked for once more. The second request adds only fixed text to the instructions, the name of the broken rule: no word of the refused answer or the transcript, which could carry an instruction out of the fence. The second answer goes through the same checks.
 - The YouTube link is built from the checked 11-character video ID, never taken from the transcript or Claude. The web client accepts https links only.
-- Claude gets the county, state and country of an area, and no user, name or coordinates. The job reads areas without their user or name. Its log holds counts only, never a point.
+- Claude gets the county, state and country of an area, and no user, name or coordinates. The job reads areas without their user or name. Its log holds counts and, for each county, its name, state, outcome and broken rules, never a point: the place lookup gets no logger, because it logs the point of a failed lookup, and only the lookup's status is logged. The API logs the same line for an opened area's county, with no user in it.
 - Nominatim gets the coordinates of saved points, as it already does for the forecast.
 - Spend: at most 15 requests a UTC day for this feature inside the shared 40, both counted in Firestore before each request. A transcript over 48 KB is not sent.
 - `firestore.rules` refuse `videoSummaries`, `videoSummaryRuns` and `videoSummaryCalls` to every client.

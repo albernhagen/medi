@@ -55,12 +55,12 @@ curl -X POST 'http://localhost:8899/_mock/fail?host=api.weather.gov&status=503'
 
 The API keeps answers in memory and in Firestore, so set a failure before you open the page, or start the stack over.
 
-| Video  | What happens                                                                                     |
-| ------ | ------------------------------------------------------------------------------------------------ |
-| `new`  | The default: a video from this morning. The page and the email show "What Chris Tomer says"      |
-| `none` | The channel has no forecast video. The block is left out                                         |
-| `old`  | The newest video is over 48 hours old. The block is left out                                     |
-| `bad`  | Claude's summary holds an amount the transcript lacks, so Medi refuses it. The block is left out |
+| Video  | What happens                                                                                |
+| ------ | ------------------------------------------------------------------------------------------- |
+| `new`  | The default: a video from this morning. The page and the email show "What Chris Tomer says" |
+| `none` | The channel has no forecast video. The block is left out                                    |
+| `old`  | The newest video is over 48 hours old. The block is left out                                |
+| `bad`  | Claude's takeaway holds an amount the transcript lacks. The block shows without a takeaway  |
 
 Set the video before the first run of the video job. A summary stored earlier stays until the stack starts over.
 

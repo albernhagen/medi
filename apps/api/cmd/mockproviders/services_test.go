@@ -360,6 +360,15 @@ func (s summaryStore) Put(_ context.Context, v videosummary.Summary) error {
 	s.summaries[videosummary.Key(v.VideoID, v.Place)] = v
 	return nil
 }
+func (s summaryStore) OfVideo(_ context.Context, videoID string) ([]videosummary.Summary, error) {
+	var out []videosummary.Summary
+	for _, v := range s.summaries {
+		if v.VideoID == videoID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
 func (summaryStore) Covered(context.Context, string) (string, error)   { return "", nil }
 func (summaryStore) MarkCovered(context.Context, string, string) error { return nil }
 
@@ -397,20 +406,28 @@ func TestGivenTheNewVideo_ThenEveryLineOfItsSummaryShows(t *testing.T) {
 	}
 }
 
+func TestGivenATakeawayWithAMadeUpAmount_ThenOnlyTheOtherLinesShow(t *testing.T) {
+	mustNotMissAny(t)
+	setVideo(t, videoBad)
+	result, shown, err := runVideoJob(t)
+	if err != nil || result.Outcome != videoforecast.Stored || shown == nil {
+		t.Fatalf("%+v, %+v, %v", result, shown, err)
+	}
+	if shown.Takeaway != "" || len(shown.Storms) != 1 || shown.Amounts == "" || shown.DependsOn == "" || shown.Changed == "" || shown.WindAndTemperature == "" {
+		t.Errorf("shown = %+v, want every line but the takeaway", shown.Content)
+	}
+}
+
 func TestGivenNoUsableVideo_ThenTheBlockIsLeftOut(t *testing.T) {
-	for scenario, want := range map[string]struct {
-		outcome videoforecast.Outcome
-		err     error
-	}{
-		videoNone: {videoforecast.NoVideo, nil},
-		videoOld:  {videoforecast.Stored, nil},
-		videoBad:  {videoforecast.Stored, videosummary.ErrBadAnswer},
+	for scenario, want := range map[string]videoforecast.Outcome{
+		videoNone: videoforecast.NoVideo,
+		videoOld:  videoforecast.Stored,
 	} {
 		t.Run(scenario, func(t *testing.T) {
 			mustNotMissAny(t)
 			setVideo(t, scenario)
 			result, shown, err := runVideoJob(t)
-			if result.Outcome != want.outcome || shown != nil || !errors.Is(err, want.err) {
+			if result.Outcome != want || shown != nil || err != nil {
 				t.Errorf("outcome %q, shown %+v, error %v", result.Outcome, shown, err)
 			}
 			if scenario == videoOld && time.Since(result.Video.PublishedAt) <= videosummary.MaxAge {

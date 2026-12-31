@@ -25,8 +25,8 @@ type AreaVideoSummaryResponse struct {
 	// Video is the video the summary comes from; null when there is nothing to show.
 	Video *AreaVideo `json:"video" extensions:"x-nullable"`
 	// Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is
-	// nothing to show. The fields below are the lines after it, each left out when the video says nothing
-	// for it.
+	// nothing to show, and when Medi could not check it but has lines to show. The fields below are the
+	// lines after it, each left out when the video says nothing for it or the line failed a check.
 	Summary string `json:"summary,omitempty" example:"The next storm is Jan 9 to 10, and he doubts the forecast for it."`
 	// Storms are at most 4, in date order.
 	Storms []AreaVideoStorm `json:"storms,omitempty"`

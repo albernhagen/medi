@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"regexp"
 	"slices"
 	"time"
 
@@ -74,8 +75,9 @@ func (s *savedPlaces) Fingerprint(ctx context.Context) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// Places looks up each distinct point. A point that can't be looked up is left out and logged without
-// its coordinates; when none can be, it is an error.
+// Places looks up each distinct point. A point that can't be looked up, or whose answer names no state, is
+// left out and logged without its coordinates, and the answer is not complete. When every lookup fails, it is
+// an error.
 func (s *savedPlaces) Places(ctx context.Context) (places []videosummary.Place, complete bool, err error) {
 	if err := s.read(ctx); err != nil {
 		return nil, false, err
@@ -85,7 +87,7 @@ func (s *savedPlaces) Places(ctx context.Context) (places []videosummary.Place, 
 		s.logger.Warn("video summaries: too many saved points for one run; the rest are written when opened", "limit", maxLookups)
 		points = points[:maxLookups]
 	}
-	failed := 0
+	failed, unnamed := 0, 0
 	var last error
 	for i, p := range points {
 		if i > 0 {
@@ -102,13 +104,32 @@ func (s *savedPlaces) Places(ctx context.Context) (places []videosummary.Place, 
 		}
 		if place, ok := videosummary.PlaceOf(location.InfoFrom(answer)); ok {
 			places = append(places, place)
+		} else {
+			unnamed++
 		}
+	}
+	if unnamed > 0 {
+		s.logger.Warn("video summaries: some saved points have no state or country in their lookup; asked again next run", "points", unnamed)
 	}
 	if failed > 0 {
-		s.logger.Warn("video summaries: some saved points could not be looked up", "failed", failed, "looked_up", len(points))
+		s.logger.Warn("video summaries: some saved points could not be looked up", "failed", failed, "looked_up", len(points), "last_reason", lookupReason(last))
 		if failed == len(points) {
-			return nil, false, fmt.Errorf("look up the saved areas' places: %w", last)
+			return nil, false, fmt.Errorf("look up the saved areas' places: %s", lookupReason(last))
 		}
 	}
-	return places, failed == 0, nil
+	return places, failed+unnamed == 0, nil
+}
+
+// lookupStatus is the part of a lookup's error that is fit for the log.
+var lookupStatus = regexp.MustCompile(`\bstatus \d{3}\b`)
+
+// lookupReason says why a lookup failed. The error itself may hold the request's address, with the saved
+// point in it.
+func lookupReason(err error) string {
+	if err != nil {
+		if status := lookupStatus.FindString(err.Error()); status != "" {
+			return status
+		}
+	}
+	return "no usable answer"
 }

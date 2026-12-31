@@ -58,7 +58,7 @@ Each view's sections, in this order on every width:
 
 - **What the avalanche center says:** the bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes and CAIC's Regional Discussion.
 - **What the weather office says:** the key messages show, or its first section when it has none, and "Read the full discussion" opens the rest in place. Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line.
-- **What Chris Tomer says (MEDI-408):** a quiet line with the video's time and link, then the takeaway at 18 px and weight 600, then a label with its text for each thing he talks about, in this order: Storms, How much, How sure he is, What changed, Wind and temperature (MEDI-667). A label sits in the 216 px column with its text beside it, and above its text on a phone. A line with nothing to say is left out. It shows only for a saved area with a summary.
+- **What Chris Tomer says (MEDI-408):** a quiet line with the video's time and link, then the takeaway at 18 px and weight 600, then a label with its text for each thing he talks about, in this order: Storms, How much, How sure he is, What changed, Wind and temperature (MEDI-667). A label sits in the 216 px column with its text beside it, and above its text on a phone. A line with nothing to say is left out, and so is a takeaway Medi could not check: the lines then follow the time line directly, with no word about it (MEDI-772). It shows only for a saved area with a summary.
 - **Footer, under every view:** Sources, closed, listing what that view used; the Open-Meteo credit, always shown; and the Light and Dark switch.
 
 **Overview**

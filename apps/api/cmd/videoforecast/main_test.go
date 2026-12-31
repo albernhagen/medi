@@ -16,7 +16,9 @@ import (
 
 	"medi/internal/areas"
 	"medi/internal/config"
+	"medi/internal/location"
 	"medi/internal/providers/openstreetmap"
+	"medi/internal/providers/usgs"
 	"medi/internal/summary"
 	"medi/internal/videoforecast"
 	"medi/internal/videosummary"
@@ -274,5 +276,89 @@ func TestSavedPlacesLooksUpEachPointOnce(t *testing.T) {
 	}
 	if _, _, err := s.Places(context.Background()); err == nil {
 		t.Error("no point could be looked up, and no error")
+	}
+}
+
+func TestSavedPlacesAFailedLookupIsNeverDoneNorInTheLog(t *testing.T) {
+	const url = "https://nominatim.openstreetmap.org/reverse?lat=37.898900&lon=-107.712800"
+	for name, tc := range map[string]struct {
+		answer *openstreetmap.LookupAPIResponse
+		err    error
+		reason string
+	}{
+		"a status":       {err: errors.New("fetch returned status 403: " + url), reason: "status 403"},
+		"no connection":  {err: fmt.Errorf("failed to fetch: Get %q: timeout", url), reason: "no usable answer"},
+		"no answer":      {reason: "no usable answer"},
+		"names no state": {answer: &openstreetmap.LookupAPIResponse{}, reason: "no state or country"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			s := &savedPlaces{areas: fakeAreas{{Latitude: 37.4833, Longitude: -106.8021}, {Latitude: 37.8989, Longitude: -107.7128}},
+				logger: slog.New(slog.NewTextHandler(&logs, nil)),
+				lookup: func(lat, _ float64) (*openstreetmap.LookupAPIResponse, error) {
+					if lat > 37.5 {
+						return tc.answer, tc.err
+					}
+					return inColorado("Mineral County"), nil
+				}}
+			places, complete, err := s.Places(context.Background())
+			if err != nil || complete || len(places) != 1 {
+				t.Errorf("Places = %v, complete %v, %v; want one place, and not complete", places, complete, err)
+			}
+			s = &savedPlaces{areas: fakeAreas{{Latitude: 37.8989, Longitude: -107.7128}}, lookup: s.lookup, logger: s.logger}
+			_, complete, err = s.Places(context.Background())
+			if out := fmt.Sprint(logs.String(), err); complete || !strings.Contains(out, tc.reason) || strings.Contains(out, "37.8") || strings.Contains(out, "107.7") {
+				t.Errorf("complete %v, logs and error = %s; want %q and no point", complete, out, tc.reason)
+			}
+		})
+	}
+}
+
+func inColorado(county string) *openstreetmap.LookupAPIResponse {
+	var r openstreetmap.LookupAPIResponse
+	r.Address.County, r.Address.State, r.Address.CountryCode = county, "Colorado", "us"
+	return &r
+}
+
+type lookupFunc func(lat, lon float64) (*openstreetmap.LookupAPIResponse, error)
+
+func (f lookupFunc) Lookup(lat, lon float64) (*openstreetmap.LookupAPIResponse, error) {
+	return f(lat, lon)
+}
+
+type flatEarth struct{}
+
+func (flatEarth) GetElevationPoint(_, _ float64) (*usgs.ElevationPointAPIResponse, error) {
+	return &usgs.ElevationPointAPIResponse{Value: 11000}, nil
+}
+
+func (flatEarth) GetTimezone(_, _ float64) (string, error) { return "America/Denver", nil }
+
+// The digest reads the key of the point location.Service gives it, and so does the page (cmd/digest's
+// videoFor, cmd/api's handleGetAreaVideoSummary). The job looks points up itself.
+func TestTheJobAndTheDigestUseTheSameKeyForAPointInOurayCounty(t *testing.T) {
+	// Red Mountain Pass, as a map click saves it.
+	point := areas.Point{Latitude: 37.898904999, Longitude: -107.712804999}
+	var asked [][2]float64
+	lookup := lookupFunc(func(lat, lon float64) (*openstreetmap.LookupAPIResponse, error) {
+		asked = append(asked, [2]float64{lat, lon})
+		return inColorado("Ouray County"), nil
+	})
+	quiet := slog.New(slog.DiscardHandler)
+	places, complete, err := (&savedPlaces{areas: fakeAreas{point}, lookup: lookup, logger: quiet}).Places(context.Background())
+	if err != nil || !complete || len(places) != 1 {
+		t.Fatalf("Places = %v, %v, %v", places, complete, err)
+	}
+	digestPoint, err := location.NewLocationServiceWithProviders(quiet, flatEarth{}, nil, lookup, flatEarth{}).GetForecastPoint(point.Latitude, point.Longitude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	place, ok := videosummary.PlaceOf(digestPoint.Location)
+	want := videosummary.Place{County: "Ouray County", State: "Colorado", Country: "US"}
+	if !ok || place != want || videosummary.Key("aaaaaaaaaa1", place) != videosummary.Key("aaaaaaaaaa1", places[0]) {
+		t.Errorf("the digest's place = %+v, the job's = %+v; want %+v for both", place, places[0], want)
+	}
+	if len(asked) != 2 || asked[0] != asked[1] {
+		t.Errorf("points looked up = %v, want the same one twice", asked)
 	}
 }

@@ -1,11 +1,12 @@
 // Package firestorevideosummaries is the adapter for videosummary.Store (MEDI-408, ADR-0189). Each
 // summary is the Firestore document videoSummaries/{videosummary.Key}, with the fields videoId, county,
-// state, country, text (the takeaway, empty when the video says nothing for the place), storms (a list of
-// when and what), amounts, dependsOn, changed, windAndTemperature, format (the version of these fields,
-// ADR-0273), failures (unusable answers) and madeAt (a timestamp). A document from before ADR-0273 has no
-// format and no line but text, which was the whole summary: it is read as format 0. Put replaces the whole document with one PATCH. videoSummaryRuns/{videoId} holds
-// the fingerprint of the saved areas the video was written for. It calls Firestore's REST API through
-// internal/firestorerest. firestore.rules refuse the collection to every client.
+// state, country, text (the takeaway), storms (a list of when and what), amounts, dependsOn, changed,
+// windAndTemperature, format (the version of these fields, ADR-0273), failures (tries with no usable answer),
+// failedBefore (those tries from before this answer; none counts as 0) and madeAt (a timestamp). The takeaway is empty when it failed its check (ADR-0298); with every line empty
+// too, the video says nothing for the place. A document from before ADR-0273 has no format and no line but
+// text, which was the whole summary: it is read as format 0. Put replaces the whole document with one PATCH.
+// videoSummaryRuns/{videoId} holds the fingerprint of the saved areas the video was written for. It calls
+// Firestore's REST API through internal/firestorerest. firestore.rules refuse the collection to every client.
 package firestorevideosummaries
 
 import (
@@ -88,41 +89,96 @@ func (s *Store) Get(ctx context.Context, key string) (videosummary.Summary, bool
 	if err := json.Unmarshal(body, &d); err != nil {
 		return videosummary.Summary{}, false, errors.New("firestore video summary answer is not JSON")
 	}
+	out, err := d.summary()
+	return out, err == nil, err
+}
+
+// maxOfVideo caps the summaries read for one video, so the answer stays under firestorerest.MaxBodyBytes at
+// up to about 4.5 KB each. The job looks up at most 60 places a run.
+const maxOfVideo = 200
+
+// OfVideo reads every summary stored for the video. One that can't be read is left out.
+func (s *Store) OfVideo(ctx context.Context, videoID string) ([]videosummary.Summary, error) {
+	if !videoforecast.ValidVideoID(videoID) {
+		return nil, ErrBadKey
+	}
+	status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("runQuery"), map[string]any{"structuredQuery": map[string]any{
+		"from":  []map[string]any{{"collectionId": Collection}},
+		"where": map[string]any{"fieldFilter": map[string]any{"field": map[string]any{"fieldPath": "videoId"}, "op": "EQUAL", "value": str(videoID)}},
+		"limit": maxOfVideo,
+	}})
+	switch {
+	case err != nil:
+		return nil, err
+	case status != http.StatusOK:
+		return nil, &firestorerest.StatusError{Status: status}
+	}
+	var entries []struct {
+		Document *fields         `json:"document"`
+		Error    json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, errors.New("firestore video summary query answer is not JSON")
+	}
+	var out []videosummary.Summary
+	for _, e := range entries {
+		if e.Error != nil {
+			return nil, errors.New("firestore video summary query answer holds an error")
+		}
+		if e.Document == nil {
+			continue
+		}
+		if v, err := e.Document.summary(); err == nil {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+// summary reads one document's fields.
+func (d fields) summary() (videosummary.Summary, error) {
 	text := map[string]string{}
 	for _, name := range []string{"videoId", "county", "state", "country", "text"} {
 		v := d.Fields[name].StringValue
 		if v == nil {
-			return videosummary.Summary{}, false, errors.New("firestore video summary document is missing a field")
+			return videosummary.Summary{}, errors.New("firestore video summary document is missing a field")
 		}
 		text[name] = *v
 	}
 	made := d.Fields["madeAt"].TimestampValue
 	if made == nil {
-		return videosummary.Summary{}, false, errors.New("firestore video summary document is missing a field")
+		return videosummary.Summary{}, errors.New("firestore video summary document is missing a field")
 	}
 	madeAt, err := time.Parse(time.RFC3339Nano, *made)
 	if err != nil {
-		return videosummary.Summary{}, false, errors.New("firestore video summary document has a bad madeAt")
+		return videosummary.Summary{}, errors.New("firestore video summary document has a bad madeAt")
 	}
 	failed := d.Fields["failures"].IntegerValue
 	if failed == nil {
-		return videosummary.Summary{}, false, errors.New("firestore video summary document is missing a field")
+		return videosummary.Summary{}, errors.New("firestore video summary document is missing a field")
 	}
 	failures, err := strconv.Atoi(*failed)
 	if err != nil || failures < 0 {
-		return videosummary.Summary{}, false, errors.New("firestore video summary document has a bad failures")
+		return videosummary.Summary{}, errors.New("firestore video summary document has a bad failures")
 	}
 	format := 0
 	if v := d.Fields["format"].IntegerValue; v != nil {
 		if format, err = strconv.Atoi(*v); err != nil {
-			return videosummary.Summary{}, false, errors.New("firestore video summary document has a bad format")
+			return videosummary.Summary{}, errors.New("firestore video summary document has a bad format")
+		}
+	}
+	failedBefore := 0
+	if v := d.Fields["failedBefore"].IntegerValue; v != nil {
+		if failedBefore, err = strconv.Atoi(*v); err != nil || failedBefore < 0 {
+			return videosummary.Summary{}, errors.New("firestore video summary document has a bad failedBefore")
 		}
 	}
 	out := videosummary.Summary{
-		Failures: failures,
-		Format:   format,
-		VideoID:  text["videoId"],
-		Place:    videosummary.Place{County: text["county"], State: text["state"], Country: text["country"]},
+		Failures:     failures,
+		FailedBefore: failedBefore,
+		Format:       format,
+		VideoID:      text["videoId"],
+		Place:        videosummary.Place{County: text["county"], State: text["state"], Country: text["country"]},
 		Content: videosummary.Content{
 			Takeaway:           text["text"],
 			Amounts:            d.text("amounts"),
@@ -139,7 +195,7 @@ func (s *Store) Get(ctx context.Context, key string) (videosummary.Summary, bool
 			}
 		}
 	}
-	return out, true, nil
+	return out, nil
 }
 
 // Put replaces the summary's document.
@@ -147,7 +203,7 @@ func (s *Store) Put(ctx context.Context, v videosummary.Summary) error {
 	if !videoforecast.ValidVideoID(v.VideoID) {
 		return ErrBadKey
 	}
-	failures, format := strconv.Itoa(v.Failures), strconv.Itoa(v.Format)
+	failures, failedBefore, format := strconv.Itoa(v.Failures), strconv.Itoa(v.FailedBefore), strconv.Itoa(v.Format)
 	storms := array{Values: []value{}}
 	for _, s := range v.Storms {
 		storms.Values = append(storms.Values, value{MapValue: &fields{Fields: map[string]value{"when": str(s.When), "what": str(s.What)}}})
@@ -159,7 +215,7 @@ func (s *Store) Put(ctx context.Context, v videosummary.Summary) error {
 			"country": str(v.Place.Country), "text": str(v.Takeaway), "storms": {ArrayValue: &storms},
 			"amounts": str(v.Amounts), "dependsOn": str(v.DependsOn), "changed": str(v.Changed),
 			"windAndTemperature": str(v.WindAndTemperature), "madeAt": {TimestampValue: &madeAt},
-			"failures": {IntegerValue: &failures}, "format": {IntegerValue: &format},
+			"failures": {IntegerValue: &failures}, "failedBefore": {IntegerValue: &failedBefore}, "format": {IntegerValue: &format},
 		},
 	})
 	if err != nil {

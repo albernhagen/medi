@@ -9,7 +9,8 @@
 // afternoon would not be found by the next morning's email.
 //
 // A video over MaxAge old has no summary to show. A video that says nothing about the area's state or
-// region is kept as an empty summary, so it isn't asked about again, and shows nothing.
+// region is kept as an empty summary, so it isn't asked about again, and shows nothing. That answer is not
+// believed at first when the same video has a summary for another county in the state (ADR-0298).
 //
 // The package has no network or database imports; its adapters are
 // internal/videosummary/firestorevideosummaries, internal/videoforecast/firestorevideos and
@@ -22,7 +23,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,8 +41,8 @@ const MaxAge = 48 * time.Hour
 // MaxPerRun caps the summaries one Cover call writes.
 const MaxPerRun = 10
 
-// maxFailures is how many unusable answers a county gets for one video. After that it counts as nothing
-// to show, so it can't use up the day's requests.
+// maxFailures is how many tries with no usable answer a county gets for one video, each of at most two
+// requests. After that it counts as nothing to show, so it can't use up the day's requests.
 const maxFailures = 2
 
 // failureWait is how long Get waits after a request that made no summary before it asks again for the
@@ -75,9 +78,10 @@ func Current(v videoforecast.Video, now time.Time) bool { return now.Sub(v.Publi
 // what 2 asked for.
 const CurrentFormat = 3
 
-// Content is what one video says for one place, in plain text. Every field but Takeaway may be empty.
+// Content is what one video says for one place, in plain text. Any field may be empty; with all of them empty
+// the video says nothing for the place.
 type Content struct {
-	// Takeaway is the one thing to know. Empty means the video says nothing for the place.
+	// Takeaway is the one thing to know. It is empty beside other lines when it failed its check twice.
 	Takeaway string
 	// Storms are in date order, but for a last entry of dates he only lists.
 	Storms []Storm
@@ -88,6 +92,11 @@ type Content struct {
 	// Changed is what he says moved since his last video.
 	Changed            string
 	WindAndTemperature string
+}
+
+// empty reports whether there is nothing to show.
+func (c Content) empty() bool {
+	return len(c.Storms) == 0 && c.Takeaway+c.Amounts+c.DependsOn+c.Changed+c.WindAndTemperature == ""
 }
 
 // Storm is one storm: its dates, such as "Jan 2 to 4", and what he says of it. The dates he only lists may
@@ -105,8 +114,11 @@ type Summary struct {
 	// Format is the version of Content it was written in.
 	Format int
 	MadeAt time.Time
-	// Failures counts the answers that could not be used; Content is empty while it isn't 0.
+	// Failures counts the tries that gave no usable answer; Content is empty while it isn't 0.
 	Failures int
+	// FailedBefore counts those tries from before this answer, so they still count if the answer is doubted
+	// later.
+	FailedBefore int
 }
 
 // settled is false while another request may still give a summary.
@@ -118,6 +130,8 @@ type Store interface {
 	Get(ctx context.Context, key string) (s Summary, found bool, err error)
 	// Put stores s under Key(s.VideoID, s.Place), replacing what was there.
 	Put(ctx context.Context, s Summary) error
+	// OfVideo returns every summary stored for the video, in any format.
+	OfVideo(ctx context.Context, videoID string) ([]Summary, error)
 	// Covered returns the fingerprint of the saved areas the video has been written for in full, or "".
 	Covered(ctx context.Context, videoID string) (string, error)
 	// MarkCovered replaces it.
@@ -227,6 +241,7 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 		return r, err
 	}
 	seen := map[string]bool{}
+	var none []answered // believed to be not covered
 	for _, p := range places {
 		key := Key(t.Video.ID, p)
 		if seen[key] {
@@ -237,7 +252,7 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 			r.Skipped++
 			continue
 		}
-		_, wrote, err := s.ensure(ctx, t, p)
+		got, wrote, err := s.ensure(ctx, t, p)
 		switch {
 		case unusable(err):
 			r.Failed++
@@ -247,6 +262,33 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 			r.Written++
 		default:
 			r.Stored++
+			s.log(got, before(got), nil)
+		}
+		if err == nil && got.Failures == 0 && got.empty() {
+			none = append(none, answered{got, wrote})
+		}
+	}
+	// Another county in the state may have got its summary only after the answer that this one isn't covered.
+	var all []Summary
+	if len(none) > 0 {
+		if all, err = s.ofVideo(ctx, t.Video.ID); err != nil {
+			return r, err
+		}
+	}
+	for _, a := range none {
+		if !stateHasSummary(all, a.Place) {
+			continue
+		}
+		a.Failures, a.FailedBefore = a.FailedBefore+1, 0
+		if err := s.store.Put(ctx, a.Summary); err != nil {
+			return r, fmt.Errorf("count an unusable answer: %w", err)
+		}
+		s.log(a.Summary, refusedOutcome, []string{errDoubted.Error()})
+		r.Failed++
+		if a.wrote {
+			r.Written--
+		} else {
+			r.Stored--
 		}
 	}
 	if complete && r.Failed == 0 && r.Skipped == 0 {
@@ -255,6 +297,56 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 		}
 	}
 	return r, nil
+}
+
+// answered is a stored summary, and whether this run wrote it.
+type answered struct {
+	Summary
+	wrote bool
+}
+
+// errDoubted is an answer that a county isn't covered, when another in its state has a summary.
+var errDoubted = fmt.Errorf("%w: not covered, but another county in the state has a summary", ErrBadAnswer)
+
+// ofVideo returns every summary stored for the video.
+func (s *Service) ofVideo(ctx context.Context, videoID string) ([]Summary, error) {
+	all, err := s.store.OfVideo(ctx, videoID)
+	if err != nil {
+		return nil, fmt.Errorf("read the video's summaries: %w", err)
+	}
+	return all, nil
+}
+
+// stateHasSummary reports whether one of the video's summaries has something to show for a county in p's state.
+func stateHasSummary(all []Summary, p Place) bool {
+	return slices.ContainsFunc(all, func(o Summary) bool {
+		return o.Format == CurrentFormat && !o.empty() && strings.EqualFold(o.Place.State, p.State) && strings.EqualFold(o.Place.Country, p.Country)
+	})
+}
+
+const refusedOutcome = "refused"
+
+// before is the outcome to log for a summary an earlier run or an opened page stored.
+func before(s Summary) string {
+	switch {
+	case s.Failures > 0:
+		return "given up on before"
+	case s.empty():
+		return "not covered before"
+	}
+	return "written before"
+}
+
+// log says how one place ended, and each rule its answers failed. It holds nothing the video or an answer
+// says.
+func (s *Service) log(got Summary, outcome string, failed []string) {
+	level := slog.LevelInfo
+	attrs := []any{"video", got.VideoID, "county", got.Place.County, "state", got.Place.State, "outcome", outcome}
+	if len(failed) > 0 {
+		level = slog.LevelWarn
+		attrs = append(attrs, "failed", strings.Join(failed, "; "))
+	}
+	s.writer.logger.Log(context.Background(), level, "video summary: a county is done", attrs...)
 }
 
 // unusable reports whether err is about this place's answer alone, not about Claude or the store.
@@ -283,25 +375,42 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 	if cause := s.recentFailure(key); cause != nil {
 		return Summary{}, false, cause
 	}
-	content, err := s.writer.Write(ctx, t, p)
+	content, failed, err := s.writer.Write(ctx, t, p)
+	out = Summary{VideoID: t.Video.ID, Place: p, Content: content, Format: CurrentFormat, MadeAt: s.now().UTC().Truncate(time.Second)}
+	if err == nil && content.empty() {
+		var all []Summary
+		if all, err = s.ofVideo(ctx, t.Video.ID); err == nil && stateHasSummary(all, p) {
+			err = errDoubted
+			failed = append(failed, err.Error())
+		}
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			s.remember(key, err)
 		}
 		if unusable(err) {
-			failed := Summary{VideoID: t.Video.ID, Place: p, Format: CurrentFormat, MadeAt: s.now().UTC().Truncate(time.Second), Failures: failures + 1}
-			if perr := s.store.Put(ctx, failed); perr != nil {
+			out.Failures = failures + 1
+			s.log(out, refusedOutcome, failed)
+			if perr := s.store.Put(ctx, out); perr != nil {
 				// Without the count this place could be asked about again and again.
 				return Summary{}, false, fmt.Errorf("count an unusable answer (%v): %w", err, perr)
 			}
 		}
 		return Summary{}, false, err
 	}
-	out = Summary{VideoID: t.Video.ID, Place: p, Content: content, Format: CurrentFormat, MadeAt: s.now().UTC().Truncate(time.Second)}
+	out.FailedBefore = failures
 	if err := s.store.Put(ctx, out); err != nil {
 		s.remember(key, err)
 		return Summary{}, false, fmt.Errorf("store the video summary: %w", err)
 	}
+	outcome := "written"
+	switch {
+	case content.empty():
+		outcome = "not covered"
+	case slices.ContainsFunc(failed, func(f string) bool { return !strings.HasPrefix(f, firstAnswer) }):
+		outcome = "written, fields dropped"
+	}
+	s.log(out, outcome, failed)
 	return out, true, nil
 }
 
@@ -379,7 +488,7 @@ func newest(ctx context.Context, transcripts Transcripts, now time.Time) (videof
 }
 
 func shown(v videoforecast.Video, s Summary) *Shown {
-	if s.Takeaway == "" {
+	if s.empty() {
 		return nil
 	}
 	return &Shown{Video: v, Content: s.Content}
