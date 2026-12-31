@@ -1996,6 +1996,23 @@ button:disabled {
   text-align: center;
 }
 
+/* The adjusted rows (MEDI-339): the same 14 px, since nothing is smaller, but not bold, so the
+   raw chances above stay the main figures. */
+.chance-rows.adjusted .chance-cells li {
+  font-weight: 400;
+}
+
+.chance-set {
+  margin: var(--space-2) 0 var(--space-1);
+  color: var(--on-field);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.chance-note {
+  margin: var(--space-2) 0 0;
+}
+
 .chance-bar {
   display: block;
   height: 4px;

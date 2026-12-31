@@ -31,6 +31,10 @@ type WeatherProbabilitiesResponse struct {
 	// FetchedAt is when the data came from Open-Meteo, in UTC. Left out when unknown.
 	FetchedAt *time.Time    `json:"fetchedAt,omitempty" example:"2026-12-25T17:00:00Z"`
 	Source    WeatherSource `json:"source"`
+	// Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station
+	// fit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the adjusted
+	// numbers equal the raw ones.
+	Adjustment WeatherAdjustment `json:"adjustment"`
 	DerivedElevationInfo
 }
 
@@ -62,9 +66,12 @@ type ProbabilityModel struct {
 	// which mixes both.
 	Kind string `json:"kind,omitempty" enums:"conventional,ai" example:"conventional"`
 	// Members is how many members, control run included, had any value.
-	Members int               `json:"members" example:"51"`
-	Hourly  ProbabilityHourly `json:"hourly"`
-	Daily   []ProbabilityDay  `json:"daily"`
+	Members int `json:"members" example:"51"`
+	// AdjustmentFactor is what this ensemble's members' water is multiplied by for the adjusted numbers: its
+	// parent model's factor from the station fit. Left out when it has none, and on combined.
+	AdjustmentFactor *float64          `json:"adjustmentFactor,omitempty" example:"1.22"`
+	Hourly           ProbabilityHourly `json:"hourly"`
+	Daily            []ProbabilityDay  `json:"daily"`
 }
 
 // ProbabilityHourly holds one spread per hour. null means no member had a value that hour.
@@ -96,6 +103,11 @@ type ProbabilityDay struct {
 	Snowfall ProbabilityDayRange `json:"snowfall"`
 	// Gust is the chance the day's highest gust is at least 30 and 50 mph, from the models that send gusts.
 	Gust []ProbabilityChance `json:"gust"`
+	// AdjustedSnow is snow with each member's water multiplied by its parent model's station fit factor
+	// before the snow is worked out; equal to snow where there is no factor.
+	AdjustedSnow []ProbabilityChance `json:"adjustedSnow"`
+	// AdjustedSnowfall is snowfall with the same adjustment.
+	AdjustedSnowfall ProbabilityDayRange `json:"adjustedSnowfall"`
 }
 
 // ProbabilityChance is the chance of reaching AtLeast. Chance is null, and Members 0, when no member fully
@@ -119,7 +131,7 @@ var probabilityUnits = ProbabilityUnits{Snowfall: "in", Precipitation: "in", Win
 
 // handleGetWeatherProbabilities godoc
 // @Summary Get ensemble percentiles and chances of snow, precipitation and gusts for a point
-// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation.
+// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's water multiplied by its parent model's factor from the point's stored station fit; they equal the raw ones when there is no factor, and adjustment says why. Hourly percentiles and gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.
 // @Tags weather
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
@@ -182,6 +194,14 @@ func newWeatherProbabilitiesResponse(p *weather.Probabilities) WeatherProbabilit
 		Models:      make([]ProbabilityModel, 0, len(p.Models)),
 		FetchedAt:   fetchedAt(p.FetchedAt),
 		Source:      openMeteoSource,
+		Adjustment: WeatherAdjustment{
+			Status:              string(p.Adjustment.Status),
+			Reason:              p.Adjustment.Reason,
+			StationName:         p.Adjustment.StationName,
+			From:                p.Adjustment.From,
+			To:                  p.Adjustment.To,
+			ModelsWithoutFactor: append([]string{}, p.Adjustment.ModelsWithoutFactor...),
+		},
 
 		DerivedElevationInfo: newDerivedElevationInfo(p.Derived),
 	}
@@ -218,12 +238,19 @@ func newProbabilityModel(m weather.ModelProbabilities, name string, dates []stri
 		},
 		Daily: make([]ProbabilityDay, len(m.Days)),
 	}
+	if m.Factor > 0 {
+		factor := m.Factor
+		out.AdjustmentFactor = &factor
+	}
 	for i, d := range m.Days {
 		out.Daily[i] = ProbabilityDay{
 			Date:     dates[i],
 			Snow:     chances(d.SnowAtLeast, weather.SnowThresholdsInches),
 			Snowfall: dayRange(d.Snowfall),
 			Gust:     chances(d.GustAtLeast, weather.GustThresholdsMph),
+
+			AdjustedSnow:     chances(d.AdjustedSnowAtLeast, weather.SnowThresholdsInches),
+			AdjustedSnowfall: dayRange(d.AdjustedSnowfall),
 		}
 	}
 	return out

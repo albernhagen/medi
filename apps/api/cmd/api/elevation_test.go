@@ -103,7 +103,7 @@ func TestHandleGetWeatherProbabilities_GivenElevationFeet_ThenDerivedFromTheSame
 	logger := slog.New(slog.DiscardHandler)
 	cache := openmeteo.NewCachingClient(fetcher, openmeteo.NewDailyBudget(100, nil, logger), openmeteo.CacheOptions{}, logger)
 	forecasts := weather.NewWeatherServiceWithProvider(cache, nil, denverTimezone{}, &config.Config{App: config.AppConfig{ForecastDays: 16}}, logger)
-	app.probabilityService = weather.NewProbabilityServiceWithProvider(&ensembleSnapshot{t: t}, forecasts, logger)
+	app.probabilityService = weather.NewProbabilityServiceWithProvider(&ensembleSnapshot{t: t}, forecasts, nil, logger)
 
 	w, body := getProbabilitiesAt(t, app, probabilitiesURL+"&elevationFeet=11818")
 	if w.Code != http.StatusOK {

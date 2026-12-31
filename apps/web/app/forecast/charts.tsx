@@ -42,6 +42,7 @@ import {
   COMBINED_ID,
   ENSEMBLE_GRID_KM,
   chanceRows,
+  type AdjustedChances,
   chanceText,
   gustNote,
   gustWords,
@@ -1381,21 +1382,23 @@ function LayerControls({
  * Each cell is the chance as a number over a small bar, white on the field.
  */
 function ChanceRows({
-  ensemble,
+  days,
   times,
   short = false,
+  adjusted = false,
 }: {
-  ensemble: EnsembleView;
+  days: AdjustedChances["days"];
   times: string[];
   short?: boolean;
+  adjusted?: boolean;
 }) {
   const cells = dayCells(times);
   const rows = chanceRows(
-    ensemble.days,
+    days,
     cells.map((c) => c.date),
   );
   return (
-    <div className="chance-rows">
+    <div className={adjusted ? "chance-rows adjusted" : "chance-rows"}>
       {rows.map((row) => (
         <div key={row.atLeast} className="chance-row">
           <p className="chance-label">
@@ -1403,7 +1406,7 @@ function ChanceRows({
           </p>
           <ol
             className={short ? "chance-cells short" : "chance-cells"}
-            aria-label={`Chance of ${spokenLengths(row.label)}`}
+            aria-label={`${adjusted ? "Adjusted chance" : "Chance"} of ${spokenLengths(row.label)}`}
           >
             {row.cells.map((cell, i) => {
               const text = chanceText(cell.chance);
@@ -1939,7 +1942,22 @@ export function SnowField({
                 </>
               }
             >
-              <ChanceRows ensemble={ensemble} times={hourly.times} short={span === 14} />
+              {ensemble.adjusted ? <p className="chance-set">Raw</p> : null}
+              <ChanceRows days={ensemble.days} times={hourly.times} short={span === 14} />
+              {ensemble.adjusted ? (
+                <>
+                  <p className="chance-set">Adjusted for terrain</p>
+                  <ChanceRows
+                    days={ensemble.adjusted.days}
+                    times={hourly.times}
+                    short={span === 14}
+                    adjusted
+                  />
+                  <p className="field-quiet chance-note">{ensemble.adjusted.note}</p>
+                </>
+              ) : ensemble.unadjustedNote ? (
+                <p className="field-quiet chance-note">{ensemble.unadjustedNote}</p>
+              ) : null}
             </Row>
           ) : null}
 
