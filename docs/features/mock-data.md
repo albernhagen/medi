@@ -66,7 +66,7 @@ Set the video before the first run of the video job. A summary stored earlier st
 
 ## What the made-up data looks like
 
-- **Weather:** dry today, then one storm on days 2 to 4 with about 0.9 inches of water. The models differ by up to twice, and the shorter ones end early. The numbers follow from the point, the day and the model, so the same page shows the same numbers all day.
+- **Weather:** dry today, then one storm on days 2 to 4 with about 0.9 inches of water. The models differ by up to twice, and the shorter ones end early. The numbers follow from the point, the day and the model, so the same page shows the same numbers all day. Temperature and wind aloft, which the snow ratios use, follow the same rule at each pressure level's height.
 - **Avalanche danger:** Considerable everywhere, except Snoqualmie Pass, which is High with an avalanche warning. The zones' outlines and names come from recorded answers; no recorded rating or text is used.
 - **Forecast times:** every avalanche, weather office and town forecast is dated 04:00 in its zone's own time and lasts 36 hours. Between midnight and 04:00 the one from the day before is still in force, so the email finds a forecast at any hour.
 - **Alerts:** a Winter Storm Warning at Red Mountain Pass and a snowfall warning at Rogers Pass.
