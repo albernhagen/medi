@@ -166,6 +166,8 @@ func TestZoneDays_ReturnsWhatCreateStoredForTheZoneAndDays(t *testing.T) {
 	first := record()
 	later := first
 	later.IssuedAt, later.BottomLine = first.IssuedAt.Add(12*time.Hour), "later"
+	// The first one's problems were never read, which must read back too.
+	first.Problems, first.ProblemsSkipped = nil, true
 	other, before, after := first, first, first
 	other.ZoneID, before.ValidDay, after.ValidDay = "27201", "2026-12-06", "2026-12-08"
 	for _, r := range []avalanchehistory.Record{later, first, other, before, after} {

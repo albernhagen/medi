@@ -25,18 +25,19 @@ type Past interface {
 	ForecastsOn(ctx context.Context, day time.Time) ([]Record, error)
 }
 
-// Progress is how far a country's backfill has come. It is finished when NextDay is after LastDay.
+// Progress is how far a backfill has come: Canada's, or one US center's. It is finished when NextDay is after
+// LastDay.
 type Progress struct {
 	// NextDay is the first day not saved yet, and LastDay the last one to ask for. Both are midnight UTC.
 	NextDay, LastDay time.Time
 }
 
-// BackfillStore is Store plus each country's Progress.
+// BackfillStore is Store plus each backfill's Progress, by name: "CA", or a US center's such as "US_CAIC".
 type BackfillStore interface {
 	Store
-	// Progress returns a zero Progress for a country whose backfill has not begun.
-	Progress(ctx context.Context, country string) (Progress, error)
-	SaveProgress(ctx context.Context, country string, p Progress) error
+	// Progress returns a zero Progress for a backfill that has not begun.
+	Progress(ctx context.Context, name string) (Progress, error)
+	SaveProgress(ctx context.Context, name string, p Progress) error
 }
 
 // BackfillReport says what one backfill run did.
@@ -65,8 +66,8 @@ type Backfill struct {
 	service *Service
 }
 
-// NewBackfill returns the backfill of one country, "CA" or "US". A zero MaxCalls or Pause means
-// BackfillCalls or BackfillPause.
+// NewBackfill returns the backfill of one country, such as "CA"; the US has USBackfill. A zero MaxCalls or
+// Pause means BackfillCalls or BackfillPause.
 func NewBackfill(country string, past Past, store BackfillStore, logger *slog.Logger, opts Options) *Backfill {
 	opts.MaxCalls = cmp.Or(opts.MaxCalls, BackfillCalls)
 	opts.Pause = cmp.Or(opts.Pause, BackfillPause)

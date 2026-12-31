@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/areas"
 	"medi/internal/avalanchehistory"
 	"medi/internal/digest"
 	"medi/internal/firestorerest"
@@ -83,7 +84,7 @@ func (o onlyHost) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestAvalancheHistory_GivenADemoProjectWithSamples_ThenItStoresRecordsAndCallsNoSource(t *testing.T) {
 	stored, tiles := map[string]int{}, 0
-	var progress json.RawMessage
+	progress := map[string]json.RawMessage{}
 	emulator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, ":batchGet") {
 			var ask struct{ Documents []string }
@@ -92,9 +93,10 @@ func TestAvalancheHistory_GivenADemoProjectWithSamples_ThenItStoresRecordsAndCal
 			}
 			answers := []map[string]any{}
 			for _, name := range ask.Documents {
-				if strings.HasSuffix(name, "/avalancheBackfills/CA") && progress != nil {
-					answers = append(answers, map[string]any{"found": map[string]any{"name": name, "fields": progress}})
-				} else if stored[name[strings.LastIndex(name, "/")+1:]] > 0 {
+				id := name[strings.LastIndex(name, "/")+1:]
+				if fields := progress[id]; strings.HasSuffix(name, "/avalancheBackfills/"+id) && fields != nil {
+					answers = append(answers, map[string]any{"found": map[string]any{"name": name, "fields": fields}})
+				} else if stored[id] > 0 {
 					answers = append(answers, map[string]any{"found": map[string]any{"name": name}})
 				} else {
 					answers = append(answers, map[string]any{"missing": name})
@@ -121,12 +123,12 @@ func TestAvalancheHistory_GivenADemoProjectWithSamples_ThenItStoresRecordsAndCal
 			_, _ = io.WriteString(w, "{}")
 			return
 		}
-		if r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/documents/avalancheBackfills/CA") {
+		if _, name, ok := strings.Cut(r.URL.Path, "/documents/avalancheBackfills/"); ok && r.Method == http.MethodPatch {
 			var doc struct{ Fields json.RawMessage }
 			if err := json.NewDecoder(r.Body).Decode(&doc); err != nil {
 				t.Error(err)
 			}
-			progress = doc.Fields
+			progress[name] = doc.Fields
 			return
 		}
 		if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/documents/avalancheForecasts") {
@@ -152,7 +154,7 @@ func TestAvalancheHistory_GivenADemoProjectWithSamples_ThenItStoresRecordsAndCal
 	if err != nil {
 		t.Fatal(err)
 	}
-	step := openAvalancheHistory(s, adapters{client: client})
+	step := openAvalancheHistory(s, adapters{client: client, invites: stubInvites{}, accounts: stubAccounts{}})
 	// The digest runs several times a morning; the second run stores nothing twice.
 	step.run(context.Background())
 	step.run(context.Background())
@@ -165,8 +167,12 @@ func TestAvalancheHistory_GivenADemoProjectWithSamples_ThenItStoresRecordsAndCal
 		}
 	}
 	// Each run went back over 10 of the days since October 1; the recorded forecasts of those days were none.
-	if !strings.Contains(string(progress), `"nextDay":{"stringValue":"2026-10-21"}`) || !strings.Contains(string(progress), `"lastDay":{"stringValue":"2026-12-06"}`) {
-		t.Errorf("the backfill's progress = %s", progress)
+	// The US backfill went through every week of both recorded centers.
+	for name, next := range map[string]string{"CA": "2026-10-21", "US_BAC": "2026-12-12", "US_CAIC": "2026-12-12"} {
+		got := string(progress[name])
+		if !strings.Contains(got, `"nextDay":{"stringValue":"`+next+`"}`) || !strings.Contains(got, `"lastDay":{"stringValue":"2026-12-06"}`) {
+			t.Errorf("the progress of %s = %s, want the next day %s", name, got, next)
+		}
 	}
 }
 
@@ -224,5 +230,88 @@ func TestAvalancheHistory_RunsTheBackfillOnlyAfterCanadasForecastsWereRead(t *te
 		if canada.past != tc.want {
 			t.Errorf("%s: %d backfill calls, want %d", name, canada.past, tc.want)
 		}
+	}
+}
+
+// oneUS has one center, whose nightly list answers with err. It counts the backfill's lists.
+type oneUS struct {
+	avalanchehistory.US
+	err  error
+	past int
+}
+
+func (u *oneUS) Centers(context.Context) ([]avalanchehistory.Center, error) {
+	return []avalanchehistory.Center{{ID: "A"}}, nil
+}
+func (u *oneUS) Forecasts(ctx context.Context, _ avalanchehistory.Center, _, _ string) ([]avalanchehistory.Record, error) {
+	// In this test only the backfill's calls have a time limit.
+	limit, ok := ctx.Deadline()
+	if !ok {
+		return nil, u.err
+	}
+	if time.Until(limit) <= usAvalancheBackfillTimeout {
+		u.past++
+	}
+	return nil, nil
+}
+
+// noRecords is a store with no records and the progress it is told.
+type noRecords struct {
+	avalanchehistory.USBackfillStore
+	progress map[string]avalanchehistory.Progress
+}
+
+func (n noRecords) Progress(_ context.Context, name string) (avalanchehistory.Progress, error) {
+	return n.progress[name], nil
+}
+func (n noRecords) SaveProgress(_ context.Context, name string, p avalanchehistory.Progress) error {
+	n.progress[name] = p
+	return nil
+}
+
+func TestAvalancheHistory_RunsTheUSBackfillAfterTheNightlyRunUntilItIsFinished(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	opts := avalanchehistory.Options{Pause: time.Nanosecond, Now: func() time.Time { return time.Date(2026, 12, 31, 12, 30, 0, 0, time.UTC) }}
+	nobody := func(context.Context) ([]avalanchehistory.Point, error) { return nil, nil }
+	for name, tc := range map[string]struct {
+		err   error
+		areas func(context.Context) ([]avalanchehistory.Point, error)
+		want  int
+	}{
+		// October 1 to December 30 in steps of 6 days.
+		"the nightly list worked":      {nil, nobody, 16},
+		"the nightly list failed":      {errors.New("status 503"), nobody, 0},
+		"the nightly list was refused": {fmt.Errorf("%w: status 429", avalanchehistory.ErrBlocked), nobody, 0},
+		"the areas could not be read":  {nil, func(context.Context) ([]avalanchehistory.Point, error) { return nil, errors.New("status 503") }, 0},
+	} {
+		us, store := &oneUS{err: tc.err}, noRecords{progress: map[string]avalanchehistory.Progress{}}
+		step := avalancheHistoryStep{logger: logger, areas: tc.areas, usBackfill: avalanchehistory.NewUSBackfill(us, store, logger, opts),
+			service: avalanchehistory.NewService(&oneCanada{err: errors.New("status 503")}, us, store, logger, opts)}
+		step.run(context.Background())
+		step.run(context.Background())
+		if us.past != tc.want {
+			t.Errorf("%s: %d backfill calls, want %d", name, us.past, tc.want)
+		}
+	}
+}
+
+func TestSavedPoints_GivenOnePersonsAreasCantBeRead_ThenAnError(t *testing.T) {
+	accounts := stubAccounts{"a@example.com": {"uid-a"}, "b@example.com": {"uid-b"}}
+	broken := ""
+	list := areasList(func(_ context.Context, userID string) ([]areas.Area, error) {
+		if userID == broken {
+			return nil, errors.New("status 503")
+		}
+		return []areas.Area{{Latitude: 39.6, Longitude: -105.9}}, nil
+	})
+	read := func() ([]avalanchehistory.Point, error) {
+		return savedPoints(context.Background(), stubInvites{"a@example.com", "b@example.com"}, accounts, list, slog.New(slog.DiscardHandler))
+	}
+	if got, err := read(); err != nil || len(got) != 2 || got[0] != (avalanchehistory.Point{Latitude: 39.6, Longitude: -105.9}) {
+		t.Errorf("points = %+v, %v", got, err)
+	}
+	broken = "uid-b"
+	if got, err := read(); err == nil {
+		t.Errorf("one unreadable person gave %+v, want an error", got)
 	}
 }

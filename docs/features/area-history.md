@@ -34,7 +34,7 @@ The History section and a Trend column on the Areas page will read it, each with
 
 **Not in it:** Colorado's Regional Discussion, reported avalanches and past seasons as a comparison.
 
-**When history starts:** the avalanche part on the first morning the zone outlines are stored, the weather part when an area at that point (rounded to 0.01 degrees) was first saved, the station part as far back as its network goes, and `hasSummary` on the day this shipped. Canadian forecasts filled in for earlier days ([backfill](canadian-avalanche-backfill.md)) are not shown, because those days have no zone outlines. Today's avalanche part shows after the morning's digest run.
+**When history starts:** the avalanche part on the first morning the zone outlines are stored, the weather part when an area at that point (rounded to 0.01 degrees) was first saved, the station part as far back as its network goes, and `hasSummary` on the day this shipped. Forecasts filled in for earlier days ([Canada](canadian-avalanche-backfill.md), [US](avalanche-history-backfill.md)) are not shown, because those days have no zone outlines. Today's avalanche part shows after the morning's digest run.
 
 ## Architecture
 

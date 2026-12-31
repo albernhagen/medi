@@ -24,6 +24,8 @@ The avalanche log (`internal/avalanchelog`) keeps what the public reported in Fi
 
 `GET /history` returns what Medi stored about a point for each day of a range: the avalanche forecast, the weather models' forecast, the snow station's readings and whether an AI summary was kept. `internal/history` joins them through its own ports, over the Firestore adapters of the jobs that wrote them. The digest job stores each morning's zone outlines, so the route finds the point's zone for each day without calling a center ([ADR-0290](../adr/0290-area-history-route.md), [feature](../../features/area-history.md)).
 
+The same job fills in the avalanche forecasts back to October 1, 2026, a few on each run: Canada's ([ADR-0286](../adr/0286-canadian-avalanche-backfill.md), [feature](../../features/canadian-avalanche-backfill.md)) and each US center's ([ADR-0320](../adr/0320-avalanche-history-backfill.md), [feature](../../features/avalanche-history-backfill.md)).
+
 ## CAIC Regional Discussion
 
 `GET /avalanche/discussion` serves CAIC's Regional Discussion through its own adapter (`internal/providers/caic`) and service: only the accounts `MEDI_CAIC_OWNEREMAIL` names (at most 3) get the text, read from CAIC's own JSON after robots.txt and cached once for all of Colorado; everyone else gets a link, with no call to CAIC. `/forecast` streams it under a CAIC forecast's text ([ADR-0068](../adr/0068-caic-regional-discussion-for-one-account.md), [ADR-0144](../adr/0144-caic-regional-discussion-for-named-accounts.md), [feature](../../features/caic-regional-discussion.md)).
