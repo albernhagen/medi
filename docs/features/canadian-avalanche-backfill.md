@@ -24,7 +24,7 @@ The avalanche history step of the `digest` command runs it after saving the day'
 
 ## The progress document
 
-`avalancheBackfills/{country}`, such as `avalancheBackfills/CA`:
+`avalancheBackfills/CA`:
 
 | Field       | Meaning                                                                           |
 | ----------- | --------------------------------------------------------------------------------- |
@@ -45,7 +45,7 @@ With `-avalanche-samples` (local projects) it reads the recorded forecasts and c
 - `internal/avalanchehistory/firestorehistory`: the progress document.
 - `cmd/digest/avalanchehistory.go`: runs it.
 
-The US backfill can use the same code with its own `Past` adapter.
+The [US backfill](avalanche-history-backfill.md) has its own rules and shares the records, the progress document and the call limits.
 
 ## Security
 

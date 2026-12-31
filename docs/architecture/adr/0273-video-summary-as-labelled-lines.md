@@ -1,6 +1,6 @@
 ---
 title: Store Chris Tomer's video summary as a takeaway and labelled lines, with a format number
-status: proposed; "a bad takeaway refuses the answer" amended by ADR-0298 (asked once more, then the lines are kept without it)
+status: proposed; "a bad takeaway refuses the answer" amended by ADR-0298 (asked once more, then the lines are kept without it); the fields amended by ADR-0321 (a line for the rest of the state)
 date: 2026-12-31
 ---
 

@@ -188,6 +188,11 @@ func TestBuild_GivenNoCurrentDangerRating_ThenTheHistoryLeavesOutPastDangerAndPr
 func TestBuild_GivenCurrentProblems_ThenEachHasItsFirstDayAndRunOfDays(t *testing.T) {
 	const slab, wet = "Persistent Slab", "Wet Loose"
 	level := avalanche.DangerModerate
+	unread := func(n int) PastDay {
+		d := pastDay(usDay(n), level)
+		d.Avalanche.ProblemsUnknown = true
+		return d
+	}
 	for name, tc := range map[string]struct {
 		days []PastDay
 		want ProblemRun
@@ -208,6 +213,10 @@ func TestBuild_GivenCurrentProblems_ThenEachHasItsFirstDayAndRunOfDays(t *testin
 			[]PastDay{pastDay(usDay(1), level, slab), pastDay(usDay(3), level, slab), pastDay(usDay(4), level, slab)},
 			ProblemRun{slab, usDay(4), 2, true},
 		},
+		"a day whose problems were not read ends the run, which may be longer": {
+			[]PastDay{pastDay(usDay(1), level, slab), unread(2), pastDay(usDay(3), level, slab)},
+			ProblemRun{slab, usDay(3), 2, true},
+		},
 		"on all 7 days": {
 			[]PastDay{pastDay(usDay(1), level, slab), pastDay(usDay(2), level, slab), pastDay(usDay(3), level, slab), pastDay(usDay(4), level, slab),
 				pastDay(usDay(5), level, slab), pastDay(usDay(6), level, slab), pastDay(usDay(7), level, slab)},
@@ -227,6 +236,18 @@ func TestBuild_GivenCurrentProblems_ThenEachHasItsFirstDayAndRunOfDays(t *testin
 				t.Errorf("%s: %s lists %d problems", name, d.Date, len(d.Problems))
 			}
 		}
+	}
+}
+
+func TestBuild_GivenADayWhoseProblemsWereNotRead_ThenItsProblemsAreNullAndItsDangerStays(t *testing.T) {
+	day := pastDay(usDay(1), avalanche.DangerModerate)
+	day.Avalanche.ProblemsUnknown = true
+	h := build(t, Sources{Avalanche: forecastWith(), History: &stubHistory{days: []PastDay{day, pastDay(usDay(2), avalanche.DangerModerate)}}}, aspen, usNow).History
+	if last := h.Days[6]; last.Problems != nil || last.Danger == nil {
+		t.Errorf("day = %+v, want null problems and its danger", last)
+	}
+	if none := h.Days[5]; none.Problems == nil {
+		t.Errorf("a day that lists no problem = %+v, want an empty list", none)
 	}
 }
 

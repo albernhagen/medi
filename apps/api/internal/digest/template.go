@@ -106,6 +106,9 @@ type Video struct {
 	DependsOn          string
 	Changed            string
 	WindAndTemperature string
+	// RestOfState is what he says for the other parts of State, the area's state or province. The email shows it
+	// once a state.
+	RestOfState, State string
 	// URL is the video on YouTube.
 	URL         string
 	PublishedAt time.Time
@@ -352,6 +355,24 @@ type videoView struct {
 	Lines    []videoLine
 	Note     string // "Summarized by AI from his video of Wed Dec 30."
 	URL      string // empty for a bad link
+	// Rest is the label of the line for the rest of the state, such as "Rest of Colorado"; empty without one.
+	Rest string
+}
+
+// onceAState takes out the line for the rest of the state when seen holds its label, else adds the label. It
+// returns nil when nothing is left to show.
+func (v *videoView) onceAState(seen map[string]bool) *videoView {
+	if v == nil || v.Rest == "" {
+		return v
+	}
+	if seen[v.Rest] {
+		v.Lines = slices.DeleteFunc(v.Lines, func(l videoLine) bool { return l.Label == v.Rest })
+		if v.Takeaway == "" && len(v.Lines) == 0 {
+			return nil
+		}
+	}
+	seen[v.Rest] = true
+	return v
 }
 
 // videoLine is a label with its text, one line per storm under "Storms".
@@ -373,15 +394,25 @@ func videoLines(v Video) []videoLine {
 	}
 	for _, l := range []struct{ label, text string }{
 		{"How much", v.Amounts},
+		{restLabel(v), v.RestOfState},
 		{"How sure he is", v.DependsOn},
 		{"What changed", v.Changed},
 		{"Wind and temperature", v.WindAndTemperature},
 	} {
-		if text := clean(l.text); text != "" {
+		if text := clean(l.text); text != "" && l.label != "" {
 			out = append(out, videoLine{l.label, []string{text}})
 		}
 	}
 	return out
+}
+
+// restLabel is the label of RestOfState, such as "Rest of Colorado", or "" when either is missing.
+func restLabel(v Video) string {
+	state := clean(v.State)
+	if state == "" || clean(v.RestOfState) == "" {
+		return ""
+	}
+	return "Rest of " + state
 }
 
 // areaView is one area's short block, with Chris Tomer's summary (Video) after Summary.
@@ -469,6 +500,7 @@ func render(to string, sorted []AreaForecast, maxBlocks int, someLeftOut bool) (
 		v.Count = "You have 1 saved area in Medi."
 	}
 	var notOut, quiet, more []string
+	states := map[string]bool{} // whose "Rest of" line is already in a block
 	v.AreasURL, v.NotificationsURL = portalPage(sorted, "/areas"), portalPage(sorted, "/notifications")
 	for _, ar := range sorted {
 		area := areaOf(ar)
@@ -489,6 +521,7 @@ func render(to string, sorted []AreaForecast, maxBlocks int, someLeftOut bool) (
 		case area.Anchor == "":
 			more = append(more, area.Name)
 		default:
+			area.Video = area.Video.onceAState(states)
 			v.Areas = append(v.Areas, area)
 		}
 	}
@@ -584,7 +617,7 @@ func areaOf(ar AreaForecast) areaView {
 			v.Video = &videoView{
 				Takeaway: takeaway, Lines: lines,
 				Note: "Summarized by AI from his video of " + vid.PublishedAt.In(location(vid.TimeZone)).Format("Mon Jan 2") + ".",
-				URL:  httpURL(vid.URL),
+				URL:  httpURL(vid.URL), Rest: restLabel(*vid),
 			}
 		}
 	}

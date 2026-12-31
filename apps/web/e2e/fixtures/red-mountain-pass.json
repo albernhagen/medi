@@ -301,6 +301,9 @@
     },
     "/areas/video-summary": {
       "summary": "The San Juans pick up the most snow of this storm, with the heaviest hours overnight.",
+      "amounts": "San Juans: 10 to 18 inches by the end of the storm.",
+      "restOfState": "The northern mountains get less, 3 to 6 inches at Steamboat. The Front Range misses out.",
+      "state": "Colorado",
       "video": {
         "title": "Invented video title for tests",
         "url": "https://www.youtube.com/watch?v=invented",

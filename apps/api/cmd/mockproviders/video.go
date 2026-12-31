@@ -86,7 +86,8 @@ const madeUpTranscript = `00:00 This is a made-up transcript for testing Medi. N
 00:20 It is dry today across the mountains of the US and Canada. The next storm starts tomorrow and lasts 3 days.
 01:10 I like 10 to 18 inches on the high passes by the end of it, from Colorado and Wyoming to Washington, British Columbia and Alberta. That only happens if the low stays to the south, and I am not sure of it yet.
 02:30 Compared to yesterday the storm is about 6 hours slower.
-03:00 Ahead of it, gusts near 45 miles an hour on the ridges, and it turns colder behind it.`
+03:00 Ahead of it, gusts near 45 miles an hour on the ridges, and it turns colder behind it.
+03:30 Away from the high passes it is less, 3 to 5 inches in the lower ranges.`
 
 // transcript answers for Gemini, whatever the model.
 func (p *proxy) transcript(w http.ResponseWriter, r *http.Request) {
@@ -124,6 +125,7 @@ func (p *proxy) videoAnswer() any {
 		"dependsOn":          `Only if the low stays to the south: "I am not sure of it yet".`,
 		"changed":            "The storm is about 6 hours slower than the day before.",
 		"windAndTemperature": "Gusts near 45 miles an hour on the ridges, then colder behind the storm.",
+		"restOfState":        "3 to 5 inches in the lower ranges, away from the high passes.",
 	}
 }
 

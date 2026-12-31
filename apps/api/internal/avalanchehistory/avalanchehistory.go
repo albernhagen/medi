@@ -1,6 +1,6 @@
 // Package avalanchehistory keeps every zone's avalanche forecast as it was issued (MEDI-674, ADR-0246),
 // because Medi's pages hold only the newest ones. Backfill adds the season's days from before the first
-// nightly run (MEDI-680, ADR-0286).
+// nightly run (MEDI-680, ADR-0286), and USBackfill does the same for the US (MEDI-679, ADR-0320).
 //
 // A run asks Avalanche Canada once for every Canadian forecast, then avalanche.org for each US center's
 // latest forecasts and each new forecast's avalanche problems. It creates records and never changes one: a
@@ -57,8 +57,11 @@ type Record struct {
 	// SourceURL is the center's page for the forecast.
 	SourceURL string
 	// Danger is one entry for each day the center rated.
-	Danger   []DangerDay
-	Problems []Problem
+	Danger []DangerDay
+	// Problems are the problems the forecast lists. When ProblemsSkipped is true Medi never read them, so none
+	// here means not known. Only the US backfill sets it.
+	Problems        []Problem
+	ProblemsSkipped bool
 	// BottomLine is the center's short text, sanitised HTML.
 	BottomLine string
 }
@@ -202,6 +205,8 @@ type Service struct {
 	store  Store
 	logger *slog.Logger
 	opts   Options
+	// seen is what SeenUS returns.
+	seen []SeenCenter
 }
 
 // NewService returns a Service over its ports.
@@ -217,11 +222,16 @@ func NewService(canada Canada, us US, store Store, logger *slog.Logger, opts Opt
 // Run saves the forecasts not saved yet. What fails is logged, counted and left for the next run. The
 // error is non-nil only when ctx ended first; what was stored by then stays.
 func (s *Service) Run(ctx context.Context) (Report, error) {
+	s.seen = nil
 	r := &run{Service: s}
 	r.saveCanada(ctx)
 	r.saveUS(ctx)
 	return r.report, ctx.Err()
 }
+
+// SeenUS returns the US centers whose forecasts the last Run listed, or none when avalanche.org refused a call.
+// The US backfill goes on with these, so it needs no zone map call of its own.
+func (s *Service) SeenUS() []SeenCenter { return s.seen }
 
 // run is one run's state.
 type run struct {
@@ -345,7 +355,11 @@ func (r *run) saveUS(ctx context.Context) {
 	}
 	r.saveMap(ctx, "US", zones)
 	for _, center := range centers {
+		blocked := r.report.Blocked
 		if !r.saveCenter(ctx, center) {
+			if r.report.Blocked > blocked {
+				r.seen = nil
+			}
 			return
 		}
 	}
@@ -363,6 +377,9 @@ func (r *run) saveCenter(ctx context.Context, center Center) bool {
 		r.report.CentersFailed++
 		r.logger.Error("avalanche history: could not read a center's forecasts; skipping it", "center", center.ID, "error", err)
 		return !r.stops(ctx, "avalanche.org", err)
+	}
+	if idPart.MatchString(center.ID) {
+		r.seen = append(r.seen, SeenCenter{Center: center, Records: slices.Clone(records)})
 	}
 	// Yesterday counts too: a center that issues in the morning, after the last run, is stored the next day.
 	oldest := now.AddDate(0, 0, -1).Format(time.DateOnly)

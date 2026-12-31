@@ -39,7 +39,8 @@
 // the season chart, in one call a station and 30 seconds at most (MEDI-496, ADR-0204), on the same terms.
 // Then it saves every zone's avalanche forecast as issued, in at most 150 calls and 3 minutes (MEDI-674,
 // ADR-0246), also on the same terms, and fills in up to 10 of the season's earlier Canadian days, one call
-// each, until none is left (MEDI-680, ADR-0286). With -avalanche-samples, demo- projects only, that step
+// each, and then the earlier US weeks, in at most 40 calls a run, until none is left (MEDI-680, ADR-0286;
+// MEDI-679, ADR-0320). With -avalanche-samples, demo- projects only, that step
 // reads recorded answers and calls neither avalanche.org nor Avalanche Canada.
 //
 // Last, it records when it finished and whether it worked, for the owner's Admin page (MEDI-609, ADR-0258);

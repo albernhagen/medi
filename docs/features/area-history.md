@@ -12,7 +12,7 @@ The History section and a Trend column on the Areas page will read it, each with
 
 **Each day** has these parts. A part with nothing stored is null.
 
-- `avalanche`: the last forecast issued for the day, for the zone the point was in that day. It has the zone, the center, the center's page, the danger by elevation band, the problems and the bottom line. Null means Medi has no forecast, never low danger. A band off the danger scale has no level and its own rating, such as `earlySeason` or `noRating`. A forecast that runs for several days shows on its first day only.
+- `avalanche`: the last forecast issued for the day, for the zone the point was in that day. It has the zone, the center, the center's page, the danger by elevation band, the problems and the bottom line. Null means Medi has no forecast, never low danger. `problems` is null when Medi stored the forecast without reading its problems ([US backfill](avalanche-history-backfill.md)), and empty when the forecast lists none. A band off the danger scale has no level and its own rating, such as `earlySeason` or `noRating`. A forecast that runs for several days shows on its first day only.
 - `weather`: what the weather models forecast that morning. Gust, wind, low and high temperature, lowest and highest freezing level, water and snow each have the mean, the lowest, the highest and the number of models. The wind direction has the mean and how far the furthest model is from it. AIGFS (a machine-learned US model) is left out, as in every mean on the site.
 - `station`: the depth, new snow, snow water, low and high at the snow station near the point ([station history](station-history.md)).
 - `hasSummary`: whether an AI summary was kept for the day. The text is not in the answer.
@@ -21,20 +21,20 @@ The History section and a Trend column on the Areas page will read it, each with
 
 **`season`** is worked out from the days of the answer, so it covers the range asked for. A day with a value missing counts for nothing.
 
-| Field               | Meaning                                                                                                                                                                                 |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dangerDays`        | How many days had each level, by the highest band                                                                                                                                       |
-| `highDays`          | The dates at High or Extreme                                                                                                                                                            |
-| `problems`          | Each avalanche problem's first day, and how many days in a row it has been listed up to the last forecast (0 when that one doesn't list it). A day without a stored forecast ends a run |
-| `snowfalls`         | The 3 largest 3-day falls at the station that share no day. All 3 days need a reading                                                                                                   |
-| `drySpell`          | The longest run of days with under 0.5 inches of new snow at the station. Depth sensors drift by less than that on a dry day                                                            |
-| `lastAboveFreezing` | The last day the station's high was above 32 °F                                                                                                                                         |
+| Field               | Meaning                                                                                                                                                                                                           |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dangerDays`        | How many days had each level, by the highest band                                                                                                                                                                 |
+| `highDays`          | The dates at High or Extreme                                                                                                                                                                                      |
+| `problems`          | Each avalanche problem's first day, and how many days in a row it has been listed up to the last forecast (0 when that one doesn't list it). A day without a stored forecast, or with `problems` null, ends a run |
+| `snowfalls`         | The 3 largest 3-day falls at the station that share no day. All 3 days need a reading                                                                                                                             |
+| `drySpell`          | The longest run of days with under 0.5 inches of new snow at the station. Depth sensors drift by less than that on a dry day                                                                                      |
+| `lastAboveFreezing` | The last day the station's high was above 32 °F                                                                                                                                                                   |
 
 **Errors:** 400 for a bad point or range, 401 without a sign-in, 429 over the rate limit, 503 `history_unavailable` when Firestore can't be read and 503 `daily_limit` when the day's reads for everyone are used up.
 
 **Not in it:** Colorado's Regional Discussion, reported avalanches and past seasons as a comparison.
 
-**When history starts:** the avalanche part on the first morning the zone outlines are stored, the weather part when an area at that point (rounded to 0.01 degrees) was first saved, the station part as far back as its network goes, and `hasSummary` on the day this shipped. Canadian forecasts filled in for earlier days ([backfill](canadian-avalanche-backfill.md)) are not shown, because those days have no zone outlines. Today's avalanche part shows after the morning's digest run.
+**When history starts:** the avalanche part on the first morning the zone outlines are stored, the weather part when an area at that point (rounded to 0.01 degrees) was first saved, the station part as far back as its network goes, and `hasSummary` on the day this shipped. Forecasts filled in for earlier days ([Canada](canadian-avalanche-backfill.md), [US](avalanche-history-backfill.md)) are not shown, because those days have no zone outlines. Today's avalanche part shows after the morning's digest run.
 
 ## Architecture
 

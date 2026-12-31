@@ -25,7 +25,8 @@ type AreaVideoSummaryResponse struct {
 	// Video is the video the summary comes from; null when there is nothing to show.
 	Video *AreaVideo `json:"video" extensions:"x-nullable"`
 	// Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is
-	// nothing to show, and when Medi could not check it but has lines to show. The fields below are the
+	// nothing to show, when Medi could not check it but has lines to show, and when restOfState is the only
+	// line. The fields below are the
 	// lines after it, each left out when the video says nothing for it or the line failed a check.
 	Summary string `json:"summary,omitempty" example:"The next storm is Jan 9 to 10, and he doubts the forecast for it."`
 	// Storms are at most 4, in date order.
@@ -37,6 +38,11 @@ type AreaVideoSummaryResponse struct {
 	// Changed is what he says moved since his last video.
 	Changed            string `json:"changed,omitempty" example:"The Jan 9 storm is slower than the day before."`
 	WindAndTemperature string `json:"windAndTemperature,omitempty" example:"Colder behind the storm on Jan 11."`
+	// RestOfState is what he says for the other parts of the area's state or province, at most 50 words. The
+	// page shows it as "Rest of" State.
+	RestOfState string `json:"restOfState,omitempty" example:"He favors the north: 6 to 10 inches at Steamboat by Jan 10. The Front Range misses out."`
+	// State is the area's state or province; left out without restOfState.
+	State string `json:"state,omitempty" example:"Colorado"`
 }
 
 // AreaVideoStorm is one storm the video names.
@@ -54,7 +60,7 @@ type AreaVideo struct {
 
 // handleGetAreaVideoSummary godoc
 // @Summary      What Chris Tomer's newest video says for a saved area
-// @Description  For one of the signed-in user's areas: an AI summary of what the newest "Mountain Weather Update" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, and wind and temperature, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.
+// @Description  For one of the signed-in user's areas: an AI summary of what the newest "Mountain Weather Update" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, wind and temperature, and the rest of the state, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -102,6 +108,9 @@ func (app *App) handleGetAreaVideoSummary(c *gin.Context) {
 	case shown != nil:
 		resp.Summary, resp.Amounts, resp.DependsOn = shown.Takeaway, shown.Amounts, shown.DependsOn
 		resp.Changed, resp.WindAndTemperature = shown.Changed, shown.WindAndTemperature
+		if shown.RestOfState != "" {
+			resp.RestOfState, resp.State = shown.RestOfState, place.State
+		}
 		for _, s := range shown.Storms {
 			resp.Storms = append(resp.Storms, AreaVideoStorm(s))
 		}

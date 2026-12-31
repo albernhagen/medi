@@ -8,7 +8,7 @@ import { savedAt, type AreasResult } from "../areas/areas";
 export type ApiVideoSummary = {
   /**
    * The takeaway: one or two plain sentences. Empty when it failed the API's check and only lines are
-   * left (MEDI-772). An API from before MEDI-667 sends one paragraph here.
+   * left (MEDI-772), or when he speaks only of the rest of the state (MEDI-775). An API from before MEDI-667 sends one paragraph here.
    */
   summary: string;
   /** The lines after it, each empty when he says nothing for it or the API doesn't send it. */
@@ -17,6 +17,9 @@ export type ApiVideoSummary = {
   dependsOn: string;
   changed: string;
   windAndTemperature: string;
+  /** What he says for the other parts of the state or province, and its name (MEDI-775). Both or neither. */
+  restOfState: string;
+  state: string;
   video: {
     title: string;
     /** The video on YouTube, https. */
@@ -60,6 +63,7 @@ export function videoLines(video: ApiVideoSummary): { label: string; items: stri
   return [
     { label: "Storms", items: video.storms.map(({ when, what }) => `${when}: ${what}`) },
     line("How much", video.amounts),
+    line(`Rest of ${video.state}`, video.state ? video.restOfState : ""),
     line("How sure he is", video.dependsOn),
     line("What changed", video.changed),
     line("Wind and temperature", video.windAndTemperature),

@@ -413,7 +413,7 @@ func TestSummarizeSendsNoOversizedPrompt(t *testing.T) {
 	c, calls := newTestClient(t, Options{APIKey: "k"}, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, okAnswer)
 	})
-	req := summary.Request{System: "s", Prompt: strings.Repeat("a", maxPromptBytes-1)}
+	req := summary.Request{System: "s", Prompt: strings.Repeat("a", summary.MaxPromptBytes-1)}
 	if _, err := c.Summarize(context.Background(), req); err != nil {
 		t.Errorf("at the cap: %v", err)
 	}
