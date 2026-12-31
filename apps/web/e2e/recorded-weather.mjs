@@ -223,6 +223,7 @@ export function probabilitiesAnswer({ hourly, daily }) {
     hourly.models.map((model) => runningTotal(model.precipitation)),
   );
   const gust = spreads(hourly.models.map((model) => model.windGust));
+  const temperature = spreads(hourly.models.map((model) => model.temperature));
   const days = daily.dates.map((date, d) => {
     const snowfall = present(daily.models.map((m) => (m.partial[d] ? null : m.snowfall[d])));
     return { date, snowfall: snowfall.sort((a, b) => a - b) };
@@ -236,6 +237,7 @@ export function probabilitiesAnswer({ hourly, daily }) {
         snowTotal: counted(snowTotal),
         precipitationTotal: counted(precipitationTotal),
         gust: counted(gust),
+        temperature: counted(temperature),
       },
       daily: days.map(({ date, snowfall }) => {
         const covered = snowfall.length > 1;

@@ -12,9 +12,9 @@ The API's location service asks USGS for a point's elevation (8 second timeout);
 
 `GET /weather/forecast` is the API's entry point over the location and weather services: it looks up the point, then returns every model's hourly and daily forecast in its own response types ([feature](../../features/weather-forecast-api.md)).
 
-`GET /weather/probabilities` does the same over Open-Meteo's ensemble host: it makes two requests at once (the models that send gusts, and the models that don't), anchors each member's daily water to the ensemble's parent single model ([ADR-0330](../adr/0330-ensemble-members-anchored-to-their-parent-model.md)), totals each member of the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles, then returns percentiles per hour and chances per day for 14 days, each model weighted equally. When one request fails, the other's models still answer.
+`GET /weather/probabilities` does the same over Open-Meteo's ensemble host: it makes two requests at once (the models that send gusts, and the models that don't), anchors each member's daily water to the ensemble's parent single model ([ADR-0330](../adr/0330-ensemble-members-anchored-to-their-parent-model.md)), totals each member of the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles, then returns percentiles per hour (snow, water, gusts and temperature) and chances per day for 14 days, each model weighted equally. When one request fails, the other's models still answer.
 
-Its ensemble caching client shares the forecast's cache rules and the same daily budget, so both hosts draw on one cap ([ADR-0052](../adr/0052-ensemble-probabilities.md), [ADR-0130](../adr/0130-five-ensembles-in-two-requests-for-14-days.md), [feature](../../features/weather-probabilities.md)).
+Its ensemble caching client shares the forecast's cache rules and the same daily budget, so both hosts draw on one cap ([ADR-0052](../adr/0052-ensemble-probabilities.md), [ADR-0130](../adr/0130-five-ensembles-in-two-requests-for-14-days.md), [ADR-0341](../adr/0341-ensemble-temperature-on-both-requests.md), [feature](../../features/weather-probabilities.md)).
 
 ## Snow from water
 

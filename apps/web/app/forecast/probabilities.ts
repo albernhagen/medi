@@ -63,6 +63,11 @@ export interface ApiProbabilityModel {
      * has a factor. The API also sends adjustedPrecipitationTotal, which the page draws nowhere.
      */
     adjustedSnowTotal?: (ApiSpread | null)[];
+    /**
+     * The members' temperature in °F at the shown elevation (MEDI-854), null where the ensemble sends
+     * none. Left out when the API sent no list, or a bad one.
+     */
+    temperature?: (ApiSpread | null)[];
   };
   /** `snowfall` is null when no member fully covers the day, or an older API sent none. */
   daily: {
@@ -190,6 +195,9 @@ export interface EnsembleView {
   gust: (Band | null)[];
   /** Whether any shown hour has a gust band. AI ensembles send no gusts. */
   hasGust: boolean;
+  temperature: (Band | null)[];
+  /** Whether any shown hour has a temperature band. */
+  hasTemperature: boolean;
   days: ChanceDay[];
   /** Null when no factor changes these chances: the page then shows the raw numbers alone. */
   adjusted: AdjustedChances | null;
@@ -202,6 +210,8 @@ export interface ProbabilityView {
   ensembles: EnsembleView[];
   /** The names of the ensembles that send gusts, such as "GFS ensemble". */
   gustNames: string[];
+  /** The names of the ensembles that send temperature. */
+  temperatureNames: string[];
 }
 
 function toBand(spread: ApiSpread | null | undefined): Band | null {
@@ -313,6 +323,7 @@ export function toProbabilityView(api: ApiProbabilities, times: string[]): Proba
     source: string,
   ): EnsembleView => {
     const gust = line(model.hourly.gust);
+    const temperature = line(model.hourly.temperature ?? []);
     return {
       id,
       name: model.name,
@@ -322,6 +333,8 @@ export function toProbabilityView(api: ApiProbabilities, times: string[]): Proba
       snowTotal: line(model.hourly.snowTotal),
       gust,
       hasGust: gust.some((b) => b !== null),
+      temperature,
+      hasTemperature: temperature.some((b) => b !== null),
       days: model.daily.map((day): ChanceDay => {
         const picked = SNOW_THRESHOLDS.map((at) => day.snow.find((c) => c.atLeast === at));
         return {
@@ -353,9 +366,15 @@ export function toProbabilityView(api: ApiProbabilities, times: string[]): Proba
       ensemble(m, m.id, `${m.name}, ${runs(m.members)}`, `From the ${m.name}, ${runs(m.members)}.`),
     ),
   ];
+  const namesWith = (has: (e: EnsembleView) => boolean) =>
+    ensembles
+      .slice(1)
+      .filter(has)
+      .map((e) => e.name);
   return {
     ensembles,
-    gustNames: api.models.filter((_, i) => ensembles[i + 1]!.hasGust).map((m) => m.name),
+    gustNames: namesWith((e) => e.hasGust),
+    temperatureNames: namesWith((e) => e.hasTemperature),
   };
 }
 
@@ -369,14 +388,32 @@ export function pickEnsemble(view: ProbabilityView, id: string | null): Ensemble
  * when only some send gusts. Empty when every ensemble behind the bands sends gusts.
  */
 export function gustNote(view: ProbabilityView, ensemble: EnsembleView): string {
-  if (!ensemble.hasGust) {
+  return sentNote(view, ensemble, "gusts", "Gust", ensemble.hasGust, view.gustNames);
+}
+
+/** The same line on the temperature row (MEDI-854). */
+export function temperatureNote(view: ProbabilityView, ensemble: EnsembleView): string {
+  const { hasTemperature } = ensemble;
+  const names = view.temperatureNames;
+  return sentNote(view, ensemble, "temperature", "Temperature", hasTemperature, names);
+}
+
+function sentNote(
+  view: ProbabilityView,
+  ensemble: EnsembleView,
+  what: string,
+  bands: string,
+  has: boolean,
+  names: string[],
+): string {
+  if (!has) {
     return ensemble.id === COMBINED_ID
-      ? "No ensemble sends gusts here, so this row has no bands."
-      : `The ${ensemble.name} sends no gusts, so this row has no bands.`;
+      ? `No ensemble sends ${what} here, so this row has no bands.`
+      : `The ${ensemble.name} sends no ${what}, so this row has no bands.`;
   }
   if (ensemble.id !== COMBINED_ID) return "";
-  if (view.gustNames.length >= view.ensembles.length - 1) return "";
-  return `Gust bands come from the ${listWords(view.gustNames)} only.`;
+  if (names.length >= view.ensembles.length - 1) return "";
+  return `${bands} bands come from the ${listWords(names)} only.`;
 }
 
 /** One row of the chance rows: a threshold and a cell for each day the charts show. */
@@ -435,7 +472,10 @@ export const snowWords = (band: Band | null) =>
     (v) => length(v, SNOW_TENTHS),
     (low, high) => lengthRange(low, high, SNOW_TENTHS),
   );
-export const gustWords = (band: Band | null) => bandWords(band, (v) => String(Math.round(v)));
+/** Gusts in whole mph and temperatures in whole °F: "18 to 27", "-5 to 3". */
+const wholeWords = (band: Band | null) => bandWords(band, (v) => String(Math.round(v)));
+export const gustWords = wholeWords;
+export const temperatureWords = wholeWords;
 
 /**
  * "35%", or "<1%" for a chance that rounds to 0 but isn't 0 (short, so a day's cell fits 360 px;

@@ -75,6 +75,10 @@ func TestFetch_GivesEveryModelsDaysAndEveryEnsembles(t *testing.T) {
 	if forecast.days != 15 || ensemble.days != 15 || len(ensemble.requests) != 1 || len(ensemble.requests[0].Models) != 5 || ensemble.requests[0].MemberColumns != 185 {
 		t.Errorf("asked %d and %d days, ensembles %+v", forecast.days, ensemble.days, ensemble.requests)
 	}
+	// The pages also ask for temperature (MEDI-854). The records keep none, so this job must not pay for it.
+	if got := strings.Join(EnsembleRequest.Variables, ","); got != "snowfall,precipitation,wind_gusts_10m" {
+		t.Errorf("variables = %s, want no temperature", got)
+	}
 	if !got.FetchedAt.Equal(fetched) || !got.EnsembleFetchedAt.Equal(fetched.Add(-time.Hour)) || got.ElevationMeters != forecast.resp.Elevation {
 		t.Errorf("fetched %v, ensemble %v, elevation %v", got.FetchedAt, got.EnsembleFetchedAt, got.ElevationMeters)
 	}

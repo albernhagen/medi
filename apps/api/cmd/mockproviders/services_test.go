@@ -145,6 +145,11 @@ func TestTheForecastPagesSourcesAnswerForEverySeededArea(t *testing.T) {
 			if len(odds.Models) != 5 {
 				t.Errorf("%d ensembles, want 5", len(odds.Models))
 			}
+			for _, m := range append(odds.Models, odds.Combined) {
+				if t12 := m.Temperature[12]; len(t12.Values) != 5 || t12.Values[4]-t12.Values[0] < 2 {
+					t.Errorf("%s temperature = %+v, want a spread wide enough to draw", m.Model, t12)
+				}
+			}
 
 			danger, err := centers.GetForecast(area.lat, area.lon)
 			if err != nil {

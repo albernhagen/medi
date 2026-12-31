@@ -5,15 +5,16 @@
     "latitude": "39.120000",
     "longitude": "-107.660000",
     "elevation": "3145.000000",
-    "hourly": "snowfall,precipitation,wind_gusts_10m",
+    "hourly": "snowfall,precipitation,temperature_2m,wind_gusts_10m",
     "models": "gfs_seamless,ecmwf_ifs025",
     "timezone": "America/Denver",
     "forecast_days": "14",
     "timeformat": "iso8601",
     "wind_speed_unit": "mph",
-    "precipitation_unit": "inch"
+    "precipitation_unit": "inch",
+    "temperature_unit": "fahrenheit"
   },
   "headers": {},
   "body": null,
-  "notes": "The first of the two Open-Meteo ensemble requests (ADR-0130): GFS (31 columns with the control) and ECMWF (51) near Mesa Lakes, CO. No authentication. The response file keeps the first 51 hours: 2 full local days and 3 hours of the third, so the third day is not fully covered. It comes from a real answer of 2026-12-25 to the earlier single request, cut to this request's variables and models, with the GFS key renamed from ncep_gefs025 to ncep_gefs_seamless. TestCaptureSnapshots/openmeteo_ensemble refreshes it."
+  "notes": "The first of the two Open-Meteo ensemble requests (ADR-0130): GFS (31 columns with the control) and ECMWF (51) near Mesa Lakes, CO. No authentication. The response file keeps the first 51 hours: 2 full local days and 3 hours of the third, so the third day is not fully covered. It comes from a real answer of 2026-12-25 to the earlier single request, cut to this request's variables and models, with the GFS key renamed from ncep_gefs025 to ncep_gefs_seamless. Medi has asked for temperature_2m since MEDI-854 (ADR-0341); the saved answer is from before and has no temperature columns. TestCaptureSnapshots/openmeteo_ensemble refreshes it."
 }

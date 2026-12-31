@@ -1700,6 +1700,12 @@ button:disabled {
   stroke-linecap: round;
 }
 
+/* Over the chance bands, a rim of the field colour keeps the two white lines readable (MEDI-854). */
+.plot .feels-like.rim {
+  stroke: var(--field);
+  stroke-width: 5;
+}
+
 .plot .middle {
   fill: none;
   stroke: var(--on-field);
@@ -1774,6 +1780,11 @@ button:disabled {
   stroke: var(--on-field);
   stroke-width: 1.5;
   stroke-dasharray: 6 4;
+}
+
+.plot .freezing.rim {
+  stroke: var(--field);
+  stroke-width: 4.5;
 }
 
 /* Dashed while the stake follows the pointer, solid while its time is pinned (MEDI-622). */

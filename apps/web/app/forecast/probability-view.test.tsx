@@ -291,6 +291,75 @@ describe("chance bands and model lines", () => {
     expect(layout(html)).toEqual(layout(field(ready)));
   });
 
+  it("GivenTemperatureBands_WhenOn_ThenTheySitBehindTheLinesInPlaceOfTheShading", () => {
+    const band = readyView!.ensembles[0]!.temperature[35]!;
+    const likely = `Likely ${Math.round(band.innerLow)} to ${Math.round(band.innerHigh)}°F`;
+    const html = field(ready, {}, false, 936);
+    const temperature = row(html, "Temperature");
+    const chart = temperature.slice(temperature.indexOf('<div class="plot'));
+    const marks = [
+      'class="band-outer"',
+      'class="band-inner"',
+      'class="band-middle"',
+      'class="freezing rim"',
+      'class="freezing"',
+      'class="feels-like rim"',
+      'class="feels-like"',
+      'class="line model-',
+    ].map((mark) => chart.indexOf(mark));
+    expect(marks.every((at) => at >= 0)).toBe(true);
+    expect([...marks].sort((a, b) => a - b)).toEqual(marks);
+    expect(temperature).not.toContain('class="range"');
+    // The reading column and the stake's card say the likely range beside the models' own.
+    expect(visible(temperature).split(likely)).toHaveLength(3);
+    expect(visible(temperature)).toMatch(/All models \d/);
+    const bandsOnly = row(field(ready, { lines: false }, false, 936), "Temperature");
+    expect(bandsOnly).toContain('class="band-outer"');
+    expect(bandsOnly).toContain('class="dot band-dot"');
+    expect(visible(bandsOnly).split(likely)).toHaveLength(3);
+  });
+
+  it("GivenTheBandsSwitchedOff_WhenDrawn_ThenTheTemperatureChartIsTheModelsOwnOnTheSameScale", () => {
+    const on = row(field(ready), "Temperature");
+    const off = row(field(ready, { bands: false }), "Temperature");
+    expect(off).not.toContain("band-");
+    expect(off).not.toContain(" rim");
+    expect(off).toContain('class="range"');
+    expect(plain(off)).not.toContain("Likely");
+    // The same model line in the same place: the scale did not move.
+    const line = (html: string) => /class="line model-nbm" d="([^"]+)"/.exec(html)![1];
+    expect(line(off)).toBe(line(on));
+  });
+
+  it("GivenABandColderThanEveryModel_WhenDrawn_ThenTheTemperatureScaleTakesItIn", () => {
+    const p = structuredClone(sampleProbabilities(forecast));
+    p.combined.hourly.temperature = p.combined.hourly.temperature!.map(
+      (s) => s && { ...s, p10: -38 },
+    );
+    const panel = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
+    const temperature = row(field(panel), "Temperature");
+    const outer = /class="band-outer" d="([^"]+)"/.exec(temperature)![1]!;
+    const heights = [...outer.matchAll(/,(-?[\d.]+)/g)].map((m) => Number(m[1]));
+    expect(Math.max(...heights)).toBeLessThanOrEqual(128);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(0);
+  });
+
+  it("GivenAnEnsembleWithNoTemperature_WhenChosen_ThenTheRowHasNoBandsAndSaysWhy", () => {
+    const p = structuredClone(sampleProbabilities(forecast));
+    p.models[1]!.hourly.temperature = p.models[1]!.hourly.temperature!.map(() => null);
+    const panel = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
+    const temperature = row(field(panel, { ensemble: "EcmwfEnsemble" }), "Temperature");
+    expect(temperature).not.toContain("band-");
+    expect(temperature).toContain('class="range"');
+    expect(plain(temperature)).toContain(
+      "The ECMWF ensemble sends no temperature, so this row has no bands.",
+    );
+    expect(plain(row(field(panel), "Temperature"))).toContain(
+      "Temperature bands come from the GFS ensemble only.",
+    );
+    expect(plain(row(field(panel, { bands: false }), "Temperature"))).not.toContain("bands");
+  });
+
   it("GivenThePageIsWaiting_WhenItFirstRenders_ThenTheLinesShowAndTheBandsAreLoading", async () => {
     const screen = (probabilities: Promise<ProbabilityResult | null>) => (
       <ForecastScreen
