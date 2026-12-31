@@ -302,3 +302,48 @@ func parseWaterFile(body io.Reader, d dailyFile, fetchedAt time.Time) (*waterFil
 	}
 	return out, nil
 }
+
+// minTempReadings is how many hourly temperatures a day needs, of 24, for its low and high to be given. A few
+// hours' lowest and highest are not the day's.
+const minTempReadings = 18
+
+var _ snowpack.DailySeasonNetwork = (*Client)(nil)
+
+// DailySeason returns one station's depth, water, low and high temperature for each day of the current-season
+// files, which run from October 1 to now, dated in snowpack.BCDayZone (MEDI-682, ADR-0272). It reads the same
+// three cached files as Readings, and fails when any of them fails. No archive of past depths or temperatures
+// is known, so past seasons have neither here.
+func (c *Client) DailySeason(stationID string) (snowpack.DailySeason, error) {
+	tables, err := c.loadAll([]File{SnowDepth, SnowWater, AirTemp})
+	if err != nil {
+		return snowpack.DailySeason{}, err
+	}
+	depth, water, temp := tables[0], tables[1], tables[2]
+	from := func(t *table) string {
+		if !t.columns[stationID] {
+			return ""
+		}
+		return t.firstFullDay
+	}
+	out := snowpack.DailySeason{DepthFrom: from(depth), WaterFrom: from(water), TempFrom: from(temp),
+		Days: map[string]snowpack.DayReadings{}}
+	for date, d := range depth.localDays[stationID] {
+		day := out.Days[date]
+		day.DepthIn = &d.last
+		out.Days[date] = day
+	}
+	for date, d := range water.localDays[stationID] {
+		day := out.Days[date]
+		day.WaterIn = &d.last
+		out.Days[date] = day
+	}
+	for date, d := range temp.localDays[stationID] {
+		if d.count < minTempReadings {
+			continue
+		}
+		day := out.Days[date]
+		day.LowF, day.HighF = &d.low, &d.high
+		out.Days[date] = day
+	}
+	return out, nil
+}
