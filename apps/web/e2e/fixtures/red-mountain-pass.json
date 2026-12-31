@@ -61,7 +61,114 @@
           "likelyLow": 9.5,
           "likelyHigh": 16.2,
           "modelsSplit": false
-        }
+        },
+        "days": [
+          {
+            "date": "2026-12-28",
+            "high": {
+              "average": 21.4,
+              "likelyLow": 18.6,
+              "likelyHigh": 23.2
+            },
+            "low": {
+              "average": 9.1,
+              "likelyLow": 6.2,
+              "likelyHigh": 12.4
+            },
+            "sky": {
+              "word": "Snow",
+              "agree": 5,
+              "models": 7
+            },
+            "gust": {
+              "average": 41.3,
+              "likelyLow": 33.8,
+              "likelyHigh": 48.1,
+              "peaksAt": "2026-12-28T14:00:00-07:00",
+              "windFromDeg": 270
+            },
+            "wind": {
+              "average": 16.2,
+              "likelyLow": 12.9,
+              "likelyHigh": 19.4
+            },
+            "freezing": {
+              "average": 9420,
+              "likelyLow": 8960,
+              "likelyHigh": 9810
+            }
+          },
+          {
+            "date": "2026-12-29",
+            "high": {
+              "average": 24.8,
+              "likelyLow": 21.9,
+              "likelyHigh": 27.6
+            },
+            "low": {
+              "average": 11.7,
+              "likelyLow": 8.3,
+              "likelyHigh": 14.2
+            },
+            "sky": {
+              "word": "Partly cloudy",
+              "agree": 5,
+              "models": 7
+            },
+            "gust": {
+              "average": 32.2,
+              "likelyLow": 26.4,
+              "likelyHigh": 37.9,
+              "peaksAt": "2026-12-29T01:00:00-07:00",
+              "windFromDeg": 315
+            },
+            "wind": {
+              "average": 12.4,
+              "likelyLow": 9.7,
+              "likelyHigh": 15.1
+            },
+            "freezing": {
+              "average": 10140,
+              "likelyLow": 9730,
+              "likelyHigh": 10620
+            }
+          },
+          {
+            "date": "2026-12-30",
+            "high": {
+              "average": 17.3,
+              "likelyLow": 13.2,
+              "likelyHigh": 21.4
+            },
+            "low": {
+              "average": -3.6,
+              "likelyLow": -8.2,
+              "likelyHigh": 1.4
+            },
+            "sky": {
+              "word": "Sunny",
+              "agree": 5,
+              "models": 7
+            },
+            "gust": {
+              "average": 18.4,
+              "likelyLow": 14.2,
+              "likelyHigh": 23.3,
+              "peaksAt": "2026-12-30T12:00:00-07:00",
+              "windFromDeg": 225
+            },
+            "wind": {
+              "average": 7.9,
+              "likelyLow": 5.6,
+              "likelyHigh": 10.2
+            },
+            "freezing": {
+              "average": 7880,
+              "likelyLow": 7210,
+              "likelyHigh": 8460
+            }
+          }
+        ]
       },
       "avalanche": {
         "status": "rated",

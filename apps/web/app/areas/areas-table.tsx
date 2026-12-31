@@ -3,13 +3,13 @@
 // saved area, every column a sort button, names A to Z until the user picks a sort, which
 // is kept on the device. Each row's glance is a promise from the Next.js server (the browser never
 // calls the API, ADR-0032): a row streams in on its own behind a placeholder of its own height, and
-// the table re-sorts as rows arrive. Where the seven columns don't fit, Snow and Snowpack buttons
-// choose which column group shows beside the Area column, which then holds the danger. An area's row
+// the table re-sorts as rows arrive. The buttons above the table choose which column group shows
+// beside the Area column, which holds the danger in a narrow table (MEDI-641). An area's row
 // shows its default elevation (MEDI-652); its other elevations are rows of their own under it, opened
 // from its button (MEDI-637). Choosing a row
 // marks its pin on the map, and a chosen pin marks its row (MEDI-322, area-choice.tsx). A phone shows
 // the table or the map, so "Show on map" switches to the map (MEDI-649).
-import { Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
@@ -20,11 +20,15 @@ import {
   areaFacts,
   bandLevel,
   COLUMN_GROUPS,
+  columnLabel,
+  columnOf,
   COLUMNS,
+  dayCell,
   DEFAULT_SORT,
   goodSnowReason,
   GROUP_LABELS,
   hasRatedDay,
+  headingGroup,
   highestDanger,
   leadSentence,
   mainSnowCell,
@@ -37,6 +41,7 @@ import {
   SAME,
   snowpackCell,
   snowpackSources,
+  sortedByText,
   sortRows,
   subRows,
   toggleOpen,
@@ -46,6 +51,7 @@ import {
   writeOpenAreas,
   writeSort,
   type AreaSort,
+  type CellLine,
   type Column,
   type ColumnGroup,
   type CompareRow,
@@ -77,11 +83,15 @@ function tabStore(): Storage | null {
 /** The class that ties a cell to its column group, which a narrow table shows one at a time. */
 const groupClass = (column: Column): string => `col-${column.group}`;
 
-const column = (key: SortKey): Column => COLUMNS.find((c) => c.key === key) ?? COLUMNS[0]!;
+/** The weather and wind columns: the last ones, each cell worded by `dayCell`. */
+const DAY_COLUMNS = COLUMNS.filter((c) => c.day !== undefined);
 
 /** The sort's direction in words for the table's caption. */
 function sortWords(sort: AreaSort): string {
   if (sort.key === "area") return sort.direction === "ascending" ? "A to Z" : "Z to A";
+  if (columnOf(sort.key).day !== undefined) {
+    return sort.direction === "ascending" ? "lowest first" : "highest first";
+  }
   return sort.direction === "ascending" ? "least first" : "most first";
 }
 
@@ -173,13 +183,13 @@ function SnowLines({ cell }: { cell: SnowCellWords | string }) {
   if (typeof cell === "string") return cell;
   return (
     <>
-      <span className="snow-average">
+      <span className="cell-main">
         <Measure text={cell.average} />
       </span>
       {cell.likely ? (
         <Quiet>
           likely{" "}
-          <span className="snow-likely">
+          <span className="cell-part">
             <Measure text={cell.likely} />
           </span>
         </Quiet>
@@ -187,6 +197,32 @@ function SnowLines({ cell }: { cell: SnowCellWords | string }) {
       {cell.modelsSplit ? <Quiet>Models split</Quiet> : null}
     </>
   );
+}
+
+const LOOKS = { main: "cell-main", plain: undefined, quiet: "muted" };
+
+/** A weather or wind cell's lines; what a screen reader hears can differ from what shows. */
+function DayLines({ lines }: { lines: readonly CellLine[] }) {
+  return lines.map(({ parts, spoken, look }, i) => {
+    const shown = parts.map((part, n) => (
+      <Fragment key={n}>
+        {n > 0 ? " " : null}
+        <span className="cell-part">{part}</span>
+      </Fragment>
+    ));
+    return (
+      <span key={i} className={LOOKS[look]}>
+        {spoken === parts.join(" ") ? (
+          shown
+        ) : (
+          <>
+            <span aria-hidden="true">{shown}</span>
+            <span className="visually-hidden">{spoken}</span>
+          </>
+        )}
+      </span>
+    );
+  });
 }
 
 /**
@@ -343,7 +379,13 @@ function ElevationRow({ area, row, scale }: { area: ApiArea; row: SubRow; scale:
       {row.cells.map(({ column, cell }) => (
         <td key={column.key} role="cell" className={groupClass(column)}>
           <span className="cell-lines">
-            {cell === SAME ? <Quiet>{cell}</Quiet> : <SnowLines cell={cell} />}
+            {cell === SAME ? (
+              <Quiet>{cell}</Quiet>
+            ) : Array.isArray(cell) ? (
+              <DayLines lines={cell} />
+            ) : (
+              <SnowLines cell={cell} />
+            )}
             {column.key === "next7d" ? <SnowBar week={row.week} scale={scale} /> : null}
           </span>
         </td>
@@ -431,6 +473,13 @@ function GlanceRow({ area, result, scale, elevations }: RowProps & { result: Gla
         {snow("next24h")}
         {snow("next3d")}
         {snow("next7d")}
+        {DAY_COLUMNS.map((c) => (
+          <td key={c.key} role="cell" className={groupClass(c)}>
+            <Lines>
+              <DayLines lines={dayCell(glance, c)} />
+            </Lines>
+          </td>
+        ))}
       </AreaRow>
       {open
         ? others.map((row, i) => <ElevationRow key={i} area={area} row={row} scale={scale} />)
@@ -488,7 +537,7 @@ export function SnowpackCredit({ rows }: { rows: readonly CompareRow[] }) {
 }
 
 /**
- * The lead, the narrow table's column buttons and the table. `glances` holds each area's glance by
+ * The lead, the column buttons and the table. `glances` holds each area's glance by
  * area id, still streaming in or already here; `notice` is the page's daily-limit sentence;
  * `allOpen` shows every sub-row with no button, for a page that runs without JavaScript.
  */
@@ -510,10 +559,14 @@ export function AreasTable({
   const loaded = useLoadedGlances(glances);
 
   // The saved sort and the open areas are read after the first paint, so the server's markup and
-  // the browser's agree.
+  // the browser's agree. The saved sort's column shows, so the rows' order is explained on screen.
   useEffect(() => {
     const saved = readSort(deviceStore());
-    if (saved) setSort(saved);
+    if (saved) {
+      setSort(saved);
+      const { group: sorted } = columnOf(saved.key);
+      if (sorted !== "area") setGroup(sorted);
+    }
     setOpenAreas(readOpenAreas(tabStore()));
   }, []);
 
@@ -537,7 +590,6 @@ export function AreasTable({
     setOpenAreas(next);
     writeOpenAreas(tabStore(), next);
   };
-  const sortedBy = column(sort.key);
 
   return (
     <>
@@ -561,7 +613,7 @@ export function AreasTable({
       <div className="areas-table-wrap">
         <table className="areas-table" role="table" data-group={group}>
           <caption className="visually-hidden">
-            Your areas, sorted by {sortedBy.label}, {sortWords(sort)}
+            Your areas, sorted by {sortedByText(columnOf(sort.key), rows)}, {sortWords(sort)}
           </caption>
           <thead role="rowgroup">
             <tr role="row">
@@ -576,7 +628,10 @@ export function AreasTable({
                     aria-sort={active ? sort.direction : undefined}
                   >
                     <button type="button" className="sort-button" onClick={() => choose(c.key)}>
-                      {c.label}
+                      {headingGroup(c) ? (
+                        <span className="visually-hidden heading-group">{headingGroup(c)} </span>
+                      ) : null}
+                      {columnLabel(c, rows)}
                       <span className="sort-mark" aria-hidden="true">
                         {active ? (sort.direction === "ascending" ? "▲" : "▼") : ""}
                       </span>
