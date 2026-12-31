@@ -56,7 +56,7 @@ func TestAvalancheFreshnessSaysWhichDayTheForecastIsForAndWhenItWasIssued(t *tes
 		"no publish time":    {time.Time{}, at(27, 16, 30), at(27, 5, 30), denverZone, ""},
 		"no longer in force": {at(25, 16, 30), at(26, 16, 30), at(27, 5, 30), denverZone, ""},
 	} {
-		if got := avalancheFreshness(Avalanche{PublishedAt: c.published, ExpiresAt: c.expires, TimeZone: c.zone}, c.now); got != c.want {
+		if got, _ := avalancheFreshness(Avalanche{PublishedAt: c.published, ExpiresAt: c.expires, TimeZone: c.zone}, c.now); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
@@ -130,6 +130,55 @@ func TestRunGivenYesterdaysForecastStillInForceThenItsBlockSaysSoAndTheNoteLeave
 		inOrder(t, name, part, notOutLine+" for Berthoud Pass. Check", stillInForce, "No new avalanche forecast since Fri, Dec 25.")
 		if strings.Count(part, "still in force") != 1 {
 			t.Errorf("%s part labels the wrong areas:\n%s", name, part)
+		}
+	}
+}
+
+// Past the cutoff the center's newest forecast began last evening and ends at 08:00: its line says "for today",
+// so only the note says that a newer one was expected.
+func TestRunGivenAForTodayForecastThatEndsThisMorningThenTheNoteStillNamesTheArea(t *testing.T) {
+	overnight := AvalancheForecast{Published: at(26, 20, 0), Expires: at(27, 8, 0)}
+	mailer := &fakeMailer{}
+	s := NewService(
+		fakeInvites{emails: []string{"a@example.com"}},
+		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
+		fakeAreas{byUser: map[string][]Area{"uid-a": {alta}}},
+		fakeConditions{byName: map[string]Forecast{alta.Name: {Avalanche: Avalanche{
+			Bands: []Band{{Name: "Above treeline", Level: 1}}, PublishedAt: overnight.Published, ExpiresAt: overnight.Expires, TimeZone: denverZone,
+		}}}}, newSentLog(), mailer, slog.New(slog.DiscardHandler),
+		Options{Now: func() time.Time { return at(27, 7, 30) },
+			Avalanche: &fakeAvalanche{byLat: map[float64]AvalancheForecast{alta.Latitude: overnight}}},
+	)
+	if report, err := s.Run(context.Background()); err != nil || len(mailer.sent) != 1 {
+		t.Fatalf("report %+v, err %v; want one email", report, err)
+	}
+	html, _ := visibleText(t, mailer.sent[0].HTML)
+	for name, part := range map[string]string{"text": mailer.sent[0].Body, "html": html} {
+		inOrder(t, name, part, notOutLine+" for "+alta.Name+". Check", "Avalanche forecast for today, issued yesterday 8:00 PM.")
+	}
+}
+
+// NotOut is also set when the run's lookup failed. The note goes by what the block says.
+func TestRenderGivenANotOutAreaThenTheNoteNamesItOnlyWhenItsBlockHidesThatANewerForecastIsDue(t *testing.T) {
+	for name, c := range map[string]struct {
+		published, expires time.Time
+		zone               string
+		want               bool
+	}{
+		"for today, ends before noon":                      {at(26, 20, 0), at(27, 8, 0), denverZone, true},
+		"for today, ends at noon in Denver":                {at(26, 20, 0), at(27, 12, 0), denverZone, true},
+		"for today, ends between the area's noon and ours": {at(26, 7, 0), at(27, 11, 0), "America/New_York", true},
+		"for today, in force at noon":                      {at(26, 16, 30), at(27, 16, 30), denverZone, false},
+		"yesterday's":                                      {at(26, 7, 0), at(27, 7, 0), denverZone, false},
+		"older, still in force":                            {at(24, 16, 0), at(27, 7, 0), denverZone, false},
+		"no publish time":                                  {time.Time{}, at(27, 16, 30), denverZone, true},
+	} {
+		fc := redMountainForecast()
+		fc.NotOut = true
+		fc.Avalanche.PublishedAt, fc.Avalanche.ExpiresAt, fc.Avalanche.TimeZone = c.published, c.expires, c.zone
+		msg := compose(t, AreaForecast{redMountain, fc})
+		if got := strings.Contains(msg.Body, notOutLine+" for Red Mountain Pass."); got != c.want {
+			t.Errorf("%s: note = %v, want %v:\n%s", name, got, c.want, msg.Body)
 		}
 	}
 }

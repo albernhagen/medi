@@ -31,9 +31,12 @@ func dayAndTime(t, now time.Time, loc *time.Location) string {
 // A forecast is for the days whose noon, in the area's zone, falls while it is in force; one with no noon in
 // it, such as an update at 1 PM that ends at dawn, is for the date halfway through. The area page has the same
 // rule and shares these test cases (forecastDay in apps/web/app/forecast/avalanche-forecast.ts): change both.
-func avalancheFreshness(av Avalanche, now time.Time) string {
+//
+// newerDue means the line says "for today" but the forecast ends by noon in Denver, so it is not the one the
+// run waits for (ValidFor). The line alone doesn't tell the reader that a newer one is still to come.
+func avalancheFreshness(av Avalanche, now time.Time) (line string, newerDue bool) {
 	if av.PublishedAt.IsZero() || !now.Before(av.ExpiresAt) {
-		return ""
+		return "", false
 	}
 	loc := location(av.TimeZone)
 	issued := ", issued " + dayAndTime(av.PublishedAt, now, loc) + "."
@@ -49,14 +52,14 @@ func avalancheFreshness(av Avalanche, now time.Time) string {
 	switch {
 	case first.After(today):
 		// Only in a run after noon, such as one by hand on the local stack.
-		return "Avalanche forecast for tomorrow" + issued
+		return "Avalanche forecast for tomorrow" + issued, false
 	case !last.Before(today):
-		return "Avalanche forecast for today" + issued
+		return "Avalanche forecast for today" + issued, !av.ExpiresAt.After(noonOf(now, denver))
 	case first.Equal(today.AddDate(0, 0, -1)):
-		return "Yesterday's avalanche forecast, still in force."
+		return "Yesterday's avalanche forecast, still in force.", false
 	}
 	// One for several days that ends this morning is older than yesterday's, so it gets its date.
-	return "Avalanche forecast still in force" + issued
+	return "Avalanche forecast still in force" + issued, false
 }
 
 // noonOf is noon on t's calendar day in loc.

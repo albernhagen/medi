@@ -68,8 +68,8 @@ type Forecast struct {
 	// WeatherNote is one sentence when there is no weather, such as "The weather source failed."
 	WeatherNote string
 	// NotOut means the area's avalanche forecast for today was not out when the digest was sent, past
-	// the cutoff. The email names these areas in a note at the top, but for one whose block says that
-	// yesterday's forecast is still in force.
+	// the cutoff. The email names these areas in a note at the top, but for one whose block says that an
+	// older forecast is still in force, or has today's after all (the run's lookup failed, the read worked).
 	NotOut bool
 	// Stopped means there is no avalanche forecast for today and the run did not wait for one: the
 	// center's newest is older than the day before, or it has none. The note at the top leaves the area
@@ -432,6 +432,7 @@ type areaView struct {
 	Failed      string
 	Notices     []string // "Avalanche watch in effect. Read it on the center's page, linked below."
 	Fresh       string   // "Avalanche forecast for today, issued yesterday 4:30 PM."; empty when not known
+	NewerDue    bool     // Fresh says "for today", but that forecast ends this morning and a newer one is due
 	Note        string
 	Bands       []bandView
 	Quote       []string
@@ -515,8 +516,9 @@ func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, some
 			area.Anchor = fmt.Sprintf("area-%d", len(v.Areas)+1)
 		}
 		v.Rows = append(v.Rows, rowOf(ar, area))
-		// A block that says which day its forecast is for needs no note; an area with no block does.
-		if ar.Forecast.NotOut && (area.Fresh == "" || area.Anchor == "") {
+		// A block that says its forecast is an older one, or has the day's, needs no note. An area with no
+		// block does, and so does one whose "for today" forecast ends this morning.
+		if ar.Forecast.NotOut && (area.Fresh == "" || area.NewerDue || area.Anchor == "") {
 			notOut = append(notOut, area.Name)
 		}
 		// A row with no block still shows Open-Meteo's snow, so its weather counts for the credit.
@@ -592,7 +594,7 @@ func areaOf(ar AreaForecast, now time.Time) areaView {
 	}
 	av := r.Avalanche
 	loc := location(av.TimeZone)
-	v.Fresh = avalancheFreshness(av, now)
+	v.Fresh, v.NewerDue = avalancheFreshness(av, now)
 	v.Note = clean(av.Note)
 	if v.Note == "" {
 		for _, b := range av.Bands {
