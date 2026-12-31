@@ -1,0 +1,284 @@
+// Package firestorelog is the Firestore adapter for avalanchelog.Store (MEDI-690, ADR-0287). Each report
+// is the document avalancheReports/{source}_{source ID}, and each source's state is
+// avalancheSources/{source}. docs/features/avalanche-activity.md lists the fields.
+//
+// Two fields exist only to be queried, because a range on one field needs no composite index:
+// sourceDay ("avcan_2026-12-24") and cellDay ("51_-118_2026-12-24", the whole degrees below the report's
+// position and its day).
+//
+// Only the API and its commands read and write it; firestore.rules refuses every client.
+package firestorelog
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"time"
+
+	"medi/internal/avalanchelog"
+	"medi/internal/firestorerest"
+)
+
+const (
+	// ReportCollection holds one document per report.
+	ReportCollection = "avalancheReports"
+	// StateCollection holds one document per source.
+	StateCollection = "avalancheSources"
+
+	// saveBatch is how many documents one commit writes.
+	saveBatch = 100
+	// nearPage keeps one answer of whole reports, of at most about 20 KB of text each, under
+	// firestorerest.MaxBodyBytes. maxNearPages caps the reads of one degree cell at 2,000 reports; the
+	// oldest are left out.
+	nearPage     = 40
+	maxNearPages = 50
+	// marksPage is for documents cut to three short fields. A collection never holds more than 5,000
+	// reports, so maxMarksPages is never reached unless something is wrong.
+	marksPage     = 300
+	maxMarksPages = 40
+)
+
+// Store keeps the avalanche log in Firestore.
+type Store struct {
+	client *firestorerest.Client
+}
+
+var _ avalanchelog.Store = (*Store)(nil)
+
+// New returns a Store over a Firestore client.
+func New(client *firestorerest.Client) *Store { return &Store{client: client} }
+
+func cell(latitude, longitude float64) (int, int) {
+	return int(math.Floor(latitude)), int(math.Floor(longitude))
+}
+
+func cellDay(lat, lon int, day string) string { return fmt.Sprintf("%d_%d_%s", lat, lon, day) }
+
+func sourceDay(source, day string) string { return source + "_" + day }
+
+func documentID(source, sourceID string) (string, error) {
+	id := source + "_" + sourceID
+	if !firestorerest.ValidDocumentID(id) {
+		return "", errors.New("a report's ID can't be a document ID")
+	}
+	return id, nil
+}
+
+// Near reads each degree cell the box touches: one query a cell, newest days first.
+func (s *Store) Near(ctx context.Context, box avalanchelog.Box, from, to string) ([]avalanchelog.Report, error) {
+	minLat, minLon := cell(box.MinLatitude, box.MinLongitude)
+	maxLat, maxLon := cell(box.MaxLatitude, box.MaxLongitude)
+	var out []avalanchelog.Report
+	for lat := minLat; lat <= maxLat; lat++ {
+		for lon := minLon; lon <= maxLon; lon++ {
+			_, err := s.query(ctx, rangeQuery{field: "cellDay", from: cellDay(lat, lon, from), to: cellDay(lat, lon, to), page: nearPage, maxPages: maxNearPages},
+				func(d document) error {
+					r, err := d.report()
+					out = append(out, r)
+					return err
+				})
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+// Marks reads the hash of each of a source's reports in the days.
+func (s *Store) Marks(ctx context.Context, source, from, to string) (map[string]avalanchelog.Mark, error) {
+	out := map[string]avalanchelog.Mark{}
+	all, err := s.query(ctx, rangeQuery{field: "sourceDay", from: sourceDay(source, from), to: sourceDay(source, to),
+		page: marksPage, maxPages: maxMarksPages, only: []string{"sourceDay", "sourceId", "hash", "removedAt"}},
+		func(d document) error {
+			id := d.Fields["sourceId"].text()
+			if id == "" {
+				return errors.New("firestore avalanche report has no sourceId")
+			}
+			out[id] = avalanchelog.Mark{Hash: d.Fields["hash"].text(), Removed: d.Fields["removedAt"].TimestampValue != nil}
+			return nil
+		})
+	if err == nil && !all {
+		err = errors.New("more avalanche reports are stored for these days than can be read")
+	}
+	return out, err
+}
+
+type rangeQuery struct {
+	field, from, to string
+	page, maxPages  int
+	// only names the fields to read; empty reads them all.
+	only []string
+}
+
+// query reads the documents whose field is in the range, highest first, page by page, and reports whether
+// it read them all.
+func (s *Store) query(ctx context.Context, q rangeQuery, each func(document) error) (bool, error) {
+	bound := func(op, text string) map[string]any {
+		return map[string]any{"fieldFilter": map[string]any{
+			"field": map[string]any{"fieldPath": q.field}, "op": op, "value": stringValue(text)}}
+	}
+	order := func(path string) map[string]any {
+		return map[string]any{"field": map[string]any{"fieldPath": path}, "direction": "DESCENDING"}
+	}
+	structured := map[string]any{
+		"from": []any{map[string]any{"collectionId": ReportCollection}},
+		"where": map[string]any{"compositeFilter": map[string]any{"op": "AND", "filters": []any{
+			bound("GREATER_THAN_OR_EQUAL", q.from), bound("LESS_THAN_OR_EQUAL", q.to)}}},
+		"orderBy": []any{order(q.field), order("__name__")},
+		"limit":   q.page,
+	}
+	if len(q.only) > 0 {
+		var paths []any
+		for _, path := range q.only {
+			paths = append(paths, map[string]any{"fieldPath": path})
+		}
+		structured["select"] = map[string]any{"fields": paths}
+	}
+	for range q.maxPages {
+		status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("runQuery"), map[string]any{"structuredQuery": structured})
+		if err != nil {
+			return false, err
+		}
+		if status != http.StatusOK {
+			return false, &firestorerest.StatusError{Status: status}
+		}
+		// One entry per document, and at least one without a document that only carries the read time.
+		var entries []struct {
+			Document *document       `json:"document"`
+			Error    json.RawMessage `json:"error"`
+		}
+		if err := json.Unmarshal(body, &entries); err != nil {
+			return false, errors.New("firestore query answer is not JSON")
+		}
+		read := 0
+		var last document
+		for _, e := range entries {
+			if e.Error != nil {
+				return false, errors.New("firestore query answer holds an error")
+			}
+			if e.Document == nil {
+				continue
+			}
+			read, last = read+1, *e.Document
+			if err := each(last); err != nil {
+				return false, err
+			}
+		}
+		if read < q.page {
+			return true, nil
+		}
+		structured["startAt"] = map[string]any{"before": false, "values": []any{
+			last.Fields[q.field], map[string]any{"referenceValue": last.Name}}}
+	}
+	return false, nil
+}
+
+// Save replaces the reports' documents, saveBatch a commit. A commit is all or nothing; the reports of
+// earlier commits stay.
+func (s *Store) Save(ctx context.Context, reports []avalanchelog.Report) error {
+	writes := make([]firestorerest.Write, 0, len(reports))
+	for _, r := range reports {
+		id, err := documentID(r.Source, r.SourceID)
+		if err != nil {
+			return err
+		}
+		writes = append(writes, firestorerest.Write{"update": map[string]any{
+			"name": s.client.Name(ReportCollection, id), "fields": reportFields(r)}})
+	}
+	return s.commit(ctx, writes)
+}
+
+// MarkRemoved sets removedAt on the reports and leaves the rest of each as it was.
+func (s *Store) MarkRemoved(ctx context.Context, source string, sourceIDs []string, at time.Time) error {
+	writes := make([]firestorerest.Write, 0, len(sourceIDs))
+	for _, sourceID := range sourceIDs {
+		id, err := documentID(source, sourceID)
+		if err != nil {
+			return err
+		}
+		writes = append(writes, firestorerest.Write{
+			"update": map[string]any{
+				"name": s.client.Name(ReportCollection, id), "fields": map[string]any{"removedAt": timestampValue(at)}},
+			"updateMask":      map[string]any{"fieldPaths": []string{"removedAt"}},
+			"currentDocument": map[string]any{"exists": true},
+		})
+	}
+	return s.commit(ctx, writes)
+}
+
+func (s *Store) commit(ctx context.Context, writes []firestorerest.Write) error {
+	for len(writes) > 0 {
+		n := min(saveBatch, len(writes))
+		status, _, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("commit"), map[string]any{"writes": writes[:n]})
+		if err != nil {
+			return err
+		}
+		if status != http.StatusOK {
+			return &firestorerest.StatusError{Status: status}
+		}
+		writes = writes[n:]
+	}
+	return nil
+}
+
+// State reads the source's state.
+func (s *Store) State(ctx context.Context, source string) (avalanchelog.State, error) {
+	return s.state(ctx, source, "")
+}
+
+// UpdateState changes the source's state in a transaction.
+func (s *Store) UpdateState(ctx context.Context, source string, change func(avalanchelog.State) (avalanchelog.State, bool)) error {
+	return s.client.RunInTransaction(ctx, func(tx firestorerest.Tx) ([]firestorerest.Write, error) {
+		state, err := s.state(ctx, source, tx.ID)
+		if err != nil {
+			return nil, err
+		}
+		next, ok := change(state)
+		if !ok {
+			return nil, nil
+		}
+		return []firestorerest.Write{{"update": map[string]any{
+			"name": s.client.Name(StateCollection, source), "fields": stateFields(next)}}}, nil
+	})
+}
+
+// state reads with POST (batchGet), in a transaction when one is given: the emulator never answers a GET
+// with a transaction in its URL (ADR-0069).
+func (s *Store) state(ctx context.Context, source, transaction string) (avalanchelog.State, error) {
+	if !firestorerest.ValidDocumentID(source) {
+		return avalanchelog.State{}, errors.New("the source's ID can't be a document ID")
+	}
+	request := map[string]any{"documents": []string{s.client.Name(StateCollection, source)}}
+	if transaction != "" {
+		request["transaction"] = transaction
+	}
+	status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("batchGet"), request)
+	switch {
+	case err != nil:
+		return avalanchelog.State{}, err
+	case transaction != "" && firestorerest.Contention(status):
+		return avalanchelog.State{}, firestorerest.ErrContention
+	case status != http.StatusOK:
+		return avalanchelog.State{}, &firestorerest.StatusError{Status: status}
+	}
+	var entries []struct {
+		Found   *document `json:"found"`
+		Missing string    `json:"missing"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return avalanchelog.State{}, errors.New("firestore batchGet answer is not JSON")
+	}
+	for _, e := range entries {
+		switch {
+		case e.Found != nil:
+			return e.Found.state()
+		case e.Missing != "":
+			return avalanchelog.State{}, nil
+		}
+	}
+	return avalanchelog.State{}, errors.New("firestore batchGet did not answer for the source's state")
+}

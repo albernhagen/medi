@@ -23,9 +23,13 @@ import (
 	"time"
 
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/config"
 	"medi/internal/location"
 	"medi/internal/providers/anthropic"
+	"medi/internal/providers/avcan"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/summary"
 	"medi/internal/timezone"
@@ -80,13 +84,16 @@ func openDeps(model string) (*deps, error) {
 		return nil, err
 	}
 	locationSvc := location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget)
+	// The command has no Firestore: the reports are collected into memory, without the older months.
+	avalancheLog := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(avcan.NewClient(logger, cfg.App.UserAgent), time.Now)},
+		avalanchelog.Options{Now: time.Now, Logger: logger, RecentOnly: true})
 	builder := summary.NewBuilder(summary.Sources{
 		Forecast:     weatherSvc,
 		Discussion:   weatherSvc,
 		Avalanche:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
 		TownForecast: townSvc,
 		USAlerts:     usAlertSvc,
-		Observations: avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc),
+		Observations: avalanche.NewReportsService(logger, avalancheLog, tzSvc, time.Now),
 	}, time.Now)
 	client := anthropic.NewClient(logger, anthropic.Options{
 		APIKey:    cfg.Anthropic.APIKey,

@@ -40,6 +40,9 @@ services:
       # commit a key.
       MEDI_PUSH_PRIVATEKEY: ${MEDI_PUSH_PRIVATEKEY:-}
       MEDI_PUBLIC_URL: ${MEDI_PUBLIC_URL:-}
+      # Fill the stored avalanche reports from made-up samples near Rogers Pass and Whistler instead of
+      # Avalanche Canada's site (MEDI-690). Export false in your shell for the live reports.
+      MEDI_AVALANCHE_SAMPLES: ${MEDI_AVALANCHE_SAMPLES:-true}
     healthcheck:
       # Distroless image: no shell or curl, so the API binary probes GET /health itself.
       test: ["CMD", "/app/api", "healthcheck"]
@@ -56,7 +59,8 @@ services:
   # in your shell) and run `docker compose up -d digest-cron`; no rebuild. Read the runs with
   # `docker compose logs digest-cron`. Same image as api; the entrypoint is the scheduler.
   # -avalanche-samples saves the avalanche history from recorded answers, so a local stack doesn't ask
-  # avalanche.org for every center's forecasts nine times a morning (MEDI-674).
+  # avalanche.org for every center's forecasts nine times a morning (MEDI-674). It also fills the stored
+  # avalanche reports from the samples, as the api service does by default (MEDI-690).
   digest-cron:
     build:
       context: apps/api

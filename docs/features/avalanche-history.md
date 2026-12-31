@@ -54,6 +54,6 @@ The log line `avalanche history: ran` gives the counts: `stored`, `already_store
 
 ## Running it locally
 
-`go run ./cmd/digest -project demo-medi -avalanche-samples`, with the digest's usual settings ([runbook](../runbooks/local-dev.md)), stores 6 records from recorded answers and calls neither source for this step. Compose's `digest-cron` runs it this way. Without the flag the step calls both sources. A real project refuses the flag.
+`go run ./cmd/digest -project demo-medi -avalanche-samples`, with the digest's usual settings ([runbook](../runbooks/local-dev.md)), stores 6 records from recorded answers and calls neither source for this step. Compose's `digest-cron` runs it this way. The flag also fills the [stored avalanche reports](avalanche-activity.md) from made-up samples. Without the flag the step calls both sources. A real project refuses the flag.
 
 The samples and how to record them again are in `apps/api/internal/avalanchehistory/sources/samples/README.md`. The emulator test is `internal/avalanchehistory/emulator_integration_test.go`.

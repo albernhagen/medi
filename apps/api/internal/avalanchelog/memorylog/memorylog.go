@@ -1,0 +1,95 @@
+// Package memorylog keeps the avalanche log in memory: for a command that has no Firestore, and as the
+// fake in tests. It passes the same contract as firestorelog.
+package memorylog
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"medi/internal/avalanchelog"
+)
+
+type key struct{ source, id string }
+
+// Store is an avalanchelog.Store that is lost with the process.
+type Store struct {
+	mu      sync.Mutex
+	reports map[key]avalanchelog.Report
+	states  map[string]avalanchelog.State
+}
+
+var _ avalanchelog.Store = (*Store)(nil)
+
+// New returns an empty Store.
+func New() *Store {
+	return &Store{reports: map[key]avalanchelog.Report{}, states: map[string]avalanchelog.State{}}
+}
+
+// State returns the source's state.
+func (s *Store) State(_ context.Context, source string) (avalanchelog.State, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.states[source], nil
+}
+
+// UpdateState changes the source's state.
+func (s *Store) UpdateState(_ context.Context, source string, change func(avalanchelog.State) (avalanchelog.State, bool)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if next, ok := change(s.states[source]); ok {
+		s.states[source] = next
+	}
+	return nil
+}
+
+// Near returns the reports in the box and the days.
+func (s *Store) Near(_ context.Context, box avalanchelog.Box, from, to string) ([]avalanchelog.Report, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []avalanchelog.Report
+	for _, r := range s.reports {
+		if r.ObservedOn >= from && r.ObservedOn <= to &&
+			r.Latitude >= box.MinLatitude && r.Latitude <= box.MaxLatitude &&
+			r.Longitude >= box.MinLongitude && r.Longitude <= box.MaxLongitude {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// Marks returns the marks of a source's reports in the days.
+func (s *Store) Marks(_ context.Context, source, from, to string) (map[string]avalanchelog.Mark, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]avalanchelog.Mark{}
+	for k, r := range s.reports {
+		if k.source == source && r.ObservedOn >= from && r.ObservedOn <= to {
+			out[k.id] = avalanchelog.Mark{Hash: r.Hash(), Removed: !r.RemovedAt.IsZero()}
+		}
+	}
+	return out, nil
+}
+
+// Save writes the reports.
+func (s *Store) Save(_ context.Context, reports []avalanchelog.Report) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range reports {
+		s.reports[key{r.Source, r.SourceID}] = r
+	}
+	return nil
+}
+
+// MarkRemoved sets RemovedAt on a source's reports.
+func (s *Store) MarkRemoved(_ context.Context, source string, sourceIDs []string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range sourceIDs {
+		if r, ok := s.reports[key{source, id}]; ok {
+			r.RemovedAt = at
+			s.reports[key{source, id}] = r
+		}
+	}
+	return nil
+}

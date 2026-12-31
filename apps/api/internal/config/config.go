@@ -32,6 +32,14 @@ type Config struct {
 	Invites   InvitesConfig
 	Benchmark BenchmarkConfig
 	Push      PushConfig
+	Avalanche AvalancheConfig
+}
+
+// AvalancheConfig sets where the stored avalanche reports come from (MEDI-690).
+type AvalancheConfig struct {
+	// Samples is MEDI_AVALANCHE_SAMPLES: true fills the store from made-up sample reports and never asks
+	// Avalanche Canada for them. Validate allows it only on a developer machine with a demo- project.
+	Samples bool
 }
 
 // PushConfig sets up phone notifications (MEDI-583, ADR-0251).
@@ -229,8 +237,9 @@ func Load() (*Config, error) {
 	viper.SetDefault("anthropic.dailycap", anthropicMaxDailyCap)
 	viper.SetDefault("gemini.apikey", "") // known key, so MEDI_GEMINI_APIKEY is read
 	viper.SetDefault("gemini.model", "gemini-3.8-flash")
-	viper.SetDefault("youtube.apikey", "")  // known key, so MEDI_YOUTUBE_APIKEY is read
-	viper.SetDefault("push.privatekey", "") // known key, so MEDI_PUSH_PRIVATEKEY is read
+	viper.SetDefault("youtube.apikey", "")       // known key, so MEDI_YOUTUBE_APIKEY is read
+	viper.SetDefault("push.privatekey", "")      // known key, so MEDI_PUSH_PRIVATEKEY is read
+	viper.SetDefault("avalanche.samples", false) // known key, so MEDI_AVALANCHE_SAMPLES is read
 	viper.SetDefault("ratelimit.perminute", defaultRateLimitPerMinute)
 	// 1 matches Cloud Run's maximum for the API in infra/prod/services.tf, so a user keeps the
 	// whole limit. Raise both in the same change.
@@ -343,6 +352,9 @@ func (c *Config) Validate() error {
 	}
 	if strings.TrimSpace(c.Invites.SMTPAddr) != "" && !c.IsLocal() {
 		return errors.New(`MEDI_SMTP_ADDR is set, but the API is not running locally (MEDI_APP_ENVIRONMENT is not "local", or K_SERVICE is set): it is for a local test mailbox only`)
+	}
+	if c.Avalanche.Samples && (!c.IsLocal() || !strings.HasPrefix(c.Auth.ProjectID, "demo-")) {
+		return errors.New(`MEDI_AVALANCHE_SAMPLES is true, but the API is not running locally with a demo- project: refusing to show made-up avalanche reports`)
 	}
 	if strings.TrimSpace(c.Anthropic.Model) == "" {
 		return errors.New("MEDI_ANTHROPIC_MODEL must name a Claude model, such as claude-haiku-5-5, or be unset")

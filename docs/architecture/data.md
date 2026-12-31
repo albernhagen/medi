@@ -27,6 +27,8 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `forecastRecords/benchmark_{site}_{date}`: what each model and ensemble forecast for one benchmark site on one date, for 0 to 14 days ahead. Never expires. Written by the `benchmark` command (ADR-0237).
 - `benchmarkOpenMeteoCalls/{YYYY-MM-DD}`: the `benchmark` command's Open-Meteo calls for the day, at most 450. Written by that command (ADR-0237).
 - `avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}`: one zone's avalanche forecast as issued, for every US and Canadian zone. Only created, never changed; a later issue is a new document. Never expires. Written by the digest job; nothing reads it yet (ADR-0246).
+- `avalancheReports/{source}_{source ID}`: one report of what someone saw outdoors, with the avalanches in it, in the same form for every source. Never the poster's name or user ID, or a photo. Replaced when the source changes it; hidden with `removedAt`, not deleted, when the source removes it. Never expires. Written by the API and the digest job, the only readers too (ADR-0287).
+- `avalancheSources/{source}`: when a source was last collected or failed, how far back its history is read, and the lease of a running collection. Written by the API and the digest job (ADR-0287).
 - `forecastBackfill/{point}`: the past water forecasts for one rounded point; the document existing means the point is done. Written by the digest job (ADR-0182).
 - `measuredWater/{triplet}_{date}`: the water one SNOTEL or British Columbia snow station gained in a day. Written by the digest job (ADR-0148, ADR-0178).
 - `measuredWaterRuns/{date}`: the days already recorded in `measuredWater`. Written by the digest job (ADR-0148).
@@ -39,7 +41,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 
 - Location: elevation and place name per point, kept 30 days (a fallback elevation 1 hour, a failure 1 minute).
 - Open-Meteo forecast and ensemble answers, kept an hour, with stale answers served up to 6 hours. The daily Open-Meteo call count is also kept in memory.
-- Avalanche forecasts, NWS discussions, Environment Canada forecasts, Avalanche Canada public reports (refreshed at most every 30 minutes) and CAIC's Regional Discussion.
+- Avalanche forecasts, NWS discussions, Environment Canada forecasts and CAIC's Regional Discussion.
 - SNOTEL: the station list for 24 hours, one station's depth for an hour.
 - Station history by day: each station's measured days for 30 days, and today's for 3 hours, at most 100 stations of 800 days ([ADR-0272](adr/0272-station-history-by-day.md)). No route uses it yet.
 - Per-user request counts for the rate limit. They are correct only with one API instance (ADR-0093).

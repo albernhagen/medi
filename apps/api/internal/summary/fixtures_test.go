@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/config"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/eccc"
@@ -132,7 +135,9 @@ func (f nwsAlertsFixture) GetActiveAlerts(_, _ float64) (*nws.AlertsAPIResponse,
 
 type reportsFixture struct{ list []avcan.Submission }
 
-func (f reportsFixture) GetSubmissions(_ string) ([]avcan.Submission, error) { return f.list, nil }
+func (f reportsFixture) GetSubmissions(_, _ string) (avcan.SubmissionList, error) {
+	return avcan.SubmissionList{Items: f.list}, nil
+}
 
 // weatherService is the real weather service on the Open-Meteo and NWS snapshots.
 func weatherService(t *testing.T, zone string, nwsSource *nwsFixture) weather.Service {
@@ -179,7 +184,9 @@ func canadaSources(t *testing.T) (Sources, *nwsFixture) {
 		towns:  loadJSON[eccc.CityPageResponse](t, weatherTestdata+"eccc_citypages_response.json"),
 		alerts: loadJSON[eccc.AlertResponse](t, weatherTestdata+"eccc_alerts_response.json"),
 	}, zone, discard(), clock(townNow))
-	reports := avalanche.NewReportsServiceWithProviders(discard(), reportsFixture{list: loadSubmissions(t)}, zone, clock(reportsNow))
+	log := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(reportsFixture{list: loadSubmissions(t)}, clock(reportsNow))},
+		avalanchelog.Options{Now: clock(reportsNow), Logger: discard()})
+	reports := avalanche.NewReportsService(discard(), log, zone, clock(reportsNow))
 	return Sources{Forecast: w, Discussion: w, Avalanche: av, TownForecast: town, Observations: reports}, nwsSource
 }
 

@@ -1,0 +1,77 @@
+{
+  "items": [
+    {
+      "submissionID": "00000000-0000-4000-8000-000000000001",
+      "title": "Sample: storm slab on the ridge",
+      "date": "2026-12-25",
+      "submissionDatetime": "2026-12-25T23:10:00.000Z",
+      "activities": ["skiing"],
+      "location": { "latitude": 51.3, "longitude": -117.52 },
+      "region": "Glacier",
+      "sawAvalanche": "yes",
+      "instability": ["whumpfing", "shootingCracks"],
+      "comments": "Sample report, made up for local use.\nTwo avalanches seen. One was set off by a skier.",
+      "userID": "sample-user-id",
+      "username": "sample_username",
+      "images": [{ "url": "https://example.invalid/sample.jpg" }],
+      "avalanches": [
+        {
+          "when": "today",
+          "date": "2026-12-25",
+          "startedBy": ["skier"],
+          "aspect": ["N", "NE"],
+          "elevation": "alpine",
+          "size": "2.5",
+          "problem": "stormSlab"
+        },
+        {
+          "when": "yesterday",
+          "date": "2026-12-24",
+          "startedBy": ["natural"],
+          "aspect": ["E"],
+          "elevation": "treeline",
+          "size": "1.5",
+          "problem": "windSlab"
+        }
+      ],
+      "caught": 1,
+      "incident": 0
+    },
+    {
+      "submissionID": "00000000-0000-4000-8000-000000000002",
+      "title": "Sample: quiet day in the trees",
+      "date": "2026-12-23",
+      "submissionDatetime": "2026-12-23T22:00:00Z",
+      "activities": ["snowmobiling", "iceClimbing"],
+      "location": { "latitude": "51.4", "longitude": "-117.3" },
+      "region": "Glacier",
+      "sawAvalanche": "no",
+      "userID": "sample-user-id",
+      "username": "sample_username",
+      "images": []
+    },
+    {
+      "submissionID": "00000000-0000-4000-8000-000000000003",
+      "title": "Sample: loose snow near Whistler",
+      "date": "2026-12-22",
+      "submissionDatetime": "2026-12-22T20:00:00Z",
+      "activities": ["snowboarding"],
+      "location": { "latitude": 50.07, "longitude": -122.95 },
+      "region": "Sea to Sky",
+      "sawAvalanche": "yes",
+      "instability": ["none"],
+      "comments": "Sample report, made up for local use.",
+      "userID": "sample-user-id",
+      "username": "sample_username",
+      "avalanches": [
+        {
+          "startedBy": "unsure",
+          "aspect": null,
+          "elevation": "belowTreeline",
+          "size": "1",
+          "problem": "looseDry"
+        }
+      ]
+    }
+  ]
+}

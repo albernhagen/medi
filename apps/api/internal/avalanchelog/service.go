@@ -1,0 +1,414 @@
+package avalanchelog
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"slices"
+	"sync"
+	"time"
+)
+
+const (
+	// RadiusKm is how far from the point a report may be.
+	RadiusKm = 50
+	// freshFor is how old a source's last collection may be before a read collects again.
+	freshFor = 30 * time.Minute
+	// retryAfter is how long after a failure a read tries the source again.
+	retryAfter = time.Minute
+	// recentDays is how many days back each collection reads again.
+	recentDays = 7
+	// BackfillUntil is the first day of the history Medi wants.
+	BackfillUntil = "2016-01-01"
+	// backfillDays is how far back one backfill request goes. Both ends count, so it asks for 31 days, the
+	// most Avalanche Canada allows. Each request starts from the day the last one ended on, so no day is lost
+	// if the source leaves its last day out.
+	backfillDays = 30
+	// backfillRequests is how many older months one collection reads.
+	backfillRequests = 2
+	// runTimeout bounds one collection's Firestore calls and the start of its last request. leaseFor is
+	// longer by more than one request's own timeout, so a collection is over before another may start.
+	runTimeout = 90 * time.Second
+	leaseFor   = 2 * time.Minute
+	// stateTimeout bounds writing down how a collection ended.
+	stateTimeout = 10 * time.Second
+	// defaultWait is how long a read waits for a collection before it answers with what is stored.
+	defaultWait = 10 * time.Second
+	// maxLatitude is the farthest north or south a read looks. Longitudes close up near the poles, and no
+	// source reaches there.
+	maxLatitude = 85
+)
+
+// Statuses of a source in an answer.
+const (
+	// StatusOK means the source was read in the last 30 minutes.
+	StatusOK = "ok"
+	// StatusStale means the stored reports are older than that.
+	StatusStale = "stale"
+	// StatusFailed means the source was never read, so nothing is stored.
+	StatusFailed = "failed"
+)
+
+// Info names a source and gives its page, for the credit every answer carries.
+type Info struct {
+	ID   string
+	Name string
+	URL  string
+}
+
+// Batch is one answer from a source.
+type Batch struct {
+	Reports []Report
+	// IDs are the source's IDs of every report in the answer, including one that can't be stored because it
+	// has no usable day or position.
+	IDs []string
+	// Unreadable is how many items could not be read.
+	Unreadable int
+}
+
+// Source reads one publisher's reports.
+type Source interface {
+	Info() Info
+	// Collect returns the reports from one day to another (YYYY-MM-DD), both included and at most 31 days
+	// apart. An empty to means everything from from on.
+	Collect(ctx context.Context, from, to string) (Batch, error)
+}
+
+// State is what the store remembers about a source.
+type State struct {
+	// CollectedAt is when the last successful collection started; zero when there was none.
+	CollectedAt time.Time
+	// FailedAt is when the last collection failed; zero when it worked.
+	FailedAt time.Time
+	// BackfilledTo is the oldest day the backfill has read (YYYY-MM-DD), empty before its first request.
+	BackfilledTo string
+	// Lease names the collection that is running, until LeaseUntil.
+	Lease      string
+	LeaseUntil time.Time
+}
+
+// Mark is what the store knows of a report without reading it whole.
+type Mark struct {
+	Hash    string
+	Removed bool
+}
+
+// Store keeps the reports and each source's state.
+type Store interface {
+	// State returns the source's state, zero when there is none.
+	State(ctx context.Context, source string) (State, error)
+	// UpdateState changes the source's state in a transaction, or leaves it when change returns false. change
+	// may run more than once.
+	UpdateState(ctx context.Context, source string, change func(State) (State, bool)) error
+	// Near returns the reports of every source from one day to another, both included. It returns every one
+	// in the box and may return others close to it, removed ones too.
+	Near(ctx context.Context, box Box, from, to string) ([]Report, error)
+	// Marks returns the mark of each of a source's reports from one day to another, both included, by the
+	// source's ID.
+	Marks(ctx context.Context, source, from, to string) (map[string]Mark, error)
+	// Save writes the reports, replacing any with the same source and ID.
+	Save(ctx context.Context, reports []Report) error
+	// MarkRemoved sets RemovedAt on a source's reports.
+	MarkRemoved(ctx context.Context, source string, sourceIDs []string, at time.Time) error
+}
+
+// Options configures a Service.
+type Options struct {
+	Now    func() time.Time
+	Logger *slog.Logger
+	// RecentOnly leaves out the backfill, for a command whose store does not outlive it.
+	RecentOnly bool
+	// Wait replaces defaultWait, for tests.
+	Wait time.Duration
+}
+
+// Service answers what was reported near a point.
+type Service struct {
+	store   Store
+	sources []Source
+	opts    Options
+
+	mu sync.Mutex
+	// running holds one channel for each source being collected by this process, closed when it is done.
+	running map[string]chan struct{}
+}
+
+// NewService returns a Service over a store and the sources that fill it.
+func NewService(store Store, sources []Source, opts Options) *Service {
+	if opts.Wait <= 0 {
+		opts.Wait = defaultWait
+	}
+	opts.Logger = opts.Logger.With("component", "avalanche-log")
+	return &Service{store: store, sources: sources, opts: opts, running: map[string]chan struct{}{}}
+}
+
+// Credit names a source of an answer and says how current it is.
+type Credit struct {
+	Info
+	Status string
+	// CollectedAt is when the source was last read; zero for StatusFailed.
+	CollectedAt time.Time
+}
+
+// Found is what was reported near a point.
+type Found struct {
+	// Reports are all of them, newest first, without the removed ones.
+	Reports []Nearby
+	Credits []Credit
+}
+
+// Near returns the reports within RadiusKm of a point, dated from days ago to today (UTC). It first
+// collects each source whose last collection is older than 30 minutes, and waits for that at most 10
+// seconds. An error means the store failed; a source that fails only shows in its credit.
+func (s *Service) Near(ctx context.Context, latitude, longitude float64, days int) (Found, error) {
+	found := Found{Reports: []Nearby{}}
+	for _, source := range s.sources {
+		state, err := s.refreshed(ctx, source)
+		if err != nil {
+			return Found{}, fmt.Errorf("avalanche log state: %w", err)
+		}
+		found.Credits = append(found.Credits, Credit{Info: source.Info(), Status: s.status(state), CollectedAt: state.CollectedAt})
+	}
+	if math.Abs(latitude) > maxLatitude {
+		return found, nil
+	}
+	now := s.opts.Now()
+	stored, err := s.store.Near(ctx, boxAround(latitude, longitude, RadiusKm), day(now.UTC().AddDate(0, 0, -days)), day(now))
+	if err != nil {
+		return Found{}, fmt.Errorf("avalanche log reports: %w", err)
+	}
+	for _, r := range stored {
+		km := DistanceKm(latitude, longitude, r.Latitude, r.Longitude)
+		if r.RemovedAt.IsZero() && km <= RadiusKm {
+			found.Reports = append(found.Reports, Nearby{Report: r, DistanceKm: km})
+		}
+	}
+	slices.SortFunc(found.Reports, newestFirst)
+	return found, nil
+}
+
+func (s *Service) fresh(state State) bool {
+	return !state.CollectedAt.IsZero() && s.opts.Now().Sub(state.CollectedAt) <= freshFor
+}
+
+func (s *Service) status(state State) string {
+	switch {
+	case s.fresh(state):
+		return StatusOK
+	case state.CollectedAt.IsZero():
+		return StatusFailed
+	default:
+		return StatusStale
+	}
+}
+
+// due reports whether a collection may start: the last is too old, none is running anywhere, and the last
+// failure is a minute past.
+func (s *Service) due(state State) bool {
+	now := s.opts.Now()
+	return !s.fresh(state) && !now.Before(state.LeaseUntil) && (state.FailedAt.IsZero() || now.Sub(state.FailedAt) >= retryAfter)
+}
+
+// refreshed returns the source's state after a collection, when one was due.
+func (s *Service) refreshed(ctx context.Context, source Source) (State, error) {
+	id := source.Info().ID
+	state, err := s.store.State(ctx, id)
+	if err != nil || s.fresh(state) {
+		return state, err
+	}
+	done := s.collecting(source, s.due(state))
+	if done == nil {
+		return state, nil
+	}
+	timer := time.NewTimer(s.opts.Wait)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	return s.store.State(ctx, id)
+}
+
+// collecting returns the channel of this process's running collection, starting one when start is true.
+// Nil when there is none. The collection doesn't end with the read that started it.
+func (s *Service) collecting(source Source, start bool) <-chan struct{} {
+	id := source.Info().ID
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if done, ok := s.running[id]; ok {
+		return done
+	}
+	if !start {
+		return nil
+	}
+	done := make(chan struct{})
+	s.running[id] = done
+	go func() {
+		defer func() {
+			// A panic here would end the whole API. The lease runs out by itself.
+			if p := recover(); p != nil {
+				s.opts.Logger.Error("avalanche collection panicked", "source", id, "panic", fmt.Sprint(p))
+			}
+			s.mu.Lock()
+			delete(s.running, id)
+			s.mu.Unlock()
+			close(done)
+		}()
+		s.collect(source)
+	}()
+	return done
+}
+
+// collect is one collection: the last days again, then some older months.
+func (s *Service) collect(source Source) {
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	id := source.Info().ID
+	logger := s.opts.Logger.With("source", id)
+	started := s.opts.Now()
+	lease := rand.Text()
+
+	claimed := false
+	err := s.store.UpdateState(ctx, id, func(state State) (State, bool) {
+		if claimed = s.due(state); claimed {
+			state.Lease, state.LeaseUntil = lease, started.Add(leaseFor)
+		}
+		return state, claimed
+	})
+	if err != nil {
+		logger.Error("avalanche collection could not start", "error", err)
+		return
+	}
+	if !claimed {
+		return
+	}
+
+	if err := s.collectRecent(ctx, source, started); err != nil {
+		logger.Error("avalanche collection failed; serving what is stored", "error", err)
+		s.update(id, lease, func(state *State) { state.FailedAt, state.LeaseUntil = s.opts.Now(), time.Time{} })
+		return
+	}
+	backfilledTo := ""
+	if !s.update(id, lease, func(state *State) {
+		state.CollectedAt, state.FailedAt = started, time.Time{}
+		backfilledTo = state.BackfilledTo
+	}) {
+		return
+	}
+	if !s.opts.RecentOnly {
+		s.backfill(ctx, source, lease, backfilledTo, started)
+	}
+	s.update(id, lease, func(state *State) { state.LeaseUntil = time.Time{} })
+}
+
+// update changes the state while the lease is still this collection's, and reports whether it did. It has
+// its own time, so a collection that ran out of time can still say so.
+func (s *Service) update(id, lease string, change func(*State)) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), stateTimeout)
+	defer cancel()
+	changed := false
+	err := s.store.UpdateState(ctx, id, func(state State) (State, bool) {
+		if changed = state.Lease == lease; changed {
+			change(&state)
+		}
+		return state, changed
+	})
+	if err != nil {
+		s.opts.Logger.Error("avalanche collection state could not be saved", "source", id, "error", err)
+		return false
+	}
+	return changed
+}
+
+// collectRecent reads the last days again, writes what changed, and marks as removed what the source no
+// longer has.
+func (s *Service) collectRecent(ctx context.Context, source Source, now time.Time) error {
+	id := source.Info().ID
+	from := day(now.UTC().AddDate(0, 0, -recentDays))
+	batch, err := source.Collect(ctx, from, "")
+	if err != nil {
+		return err
+	}
+	// Most likely the source changed its answer. Calling that fresh would show a quiet week.
+	if batch.Unreadable > 0 && len(batch.IDs) == 0 {
+		return fmt.Errorf("none of the %d reports could be read", batch.Unreadable)
+	}
+	stored, err := s.store.Marks(ctx, id, from, day(now))
+	if err != nil {
+		return err
+	}
+	var changed []Report
+	for _, r := range batch.Reports {
+		if mark, ok := stored[r.SourceID]; !ok || mark.Removed || mark.Hash != r.Hash() {
+			r.CollectedAt = now
+			changed = append(changed, r)
+		}
+	}
+	if err := s.store.Save(ctx, changed); err != nil {
+		return err
+	}
+	// An empty or partly unreadable answer can't say that a report is gone.
+	if batch.Unreadable > 0 || len(batch.IDs) == 0 {
+		return nil
+	}
+	for _, seen := range batch.IDs {
+		delete(stored, seen)
+	}
+	var gone []string
+	for sourceID, mark := range stored {
+		if !mark.Removed {
+			gone = append(gone, sourceID)
+		}
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	slices.Sort(gone)
+	s.opts.Logger.Info("avalanche reports removed by their source are now hidden", "source", id, "count", len(gone))
+	return s.store.MarkRemoved(ctx, id, gone, now)
+}
+
+// backfill reads at most backfillRequests older months, going back from to (today when empty), and
+// writes down each one's end. A failure leaves the rest to the next collection. It never marks a report
+// as removed: it reads each month once.
+func (s *Service) backfill(ctx context.Context, source Source, lease, to string, now time.Time) {
+	id := source.Info().ID
+	if to == "" {
+		to = day(now)
+	}
+	for range backfillRequests {
+		if to <= BackfillUntil {
+			return
+		}
+		from, reports, err := s.backfillMonth(ctx, source, to, now)
+		if err != nil {
+			s.opts.Logger.Error("avalanche backfill failed; the next collection tries again", "source", id, "to", to, "error", err)
+			return
+		}
+		if !s.update(id, lease, func(state *State) { state.BackfilledTo = from }) {
+			return
+		}
+		s.opts.Logger.Info("avalanche backfill", "source", id, "from", from, "to", to, "reports", reports)
+		to = from
+	}
+}
+
+func (s *Service) backfillMonth(ctx context.Context, source Source, to string, now time.Time) (string, int, error) {
+	last, err := time.Parse(time.DateOnly, to)
+	if err != nil {
+		return "", 0, errors.New("the stored backfill day is not a date")
+	}
+	from := max(day(last.AddDate(0, 0, -backfillDays)), BackfillUntil)
+	batch, err := source.Collect(ctx, from, to)
+	if err != nil {
+		return "", 0, err
+	}
+	for i := range batch.Reports {
+		batch.Reports[i].CollectedAt = now
+	}
+	return from, len(batch.Reports), s.store.Save(ctx, batch.Reports)
+}

@@ -211,6 +211,30 @@ func TestLoad(t *testing.T) {
 			}
 		}
 	})
+	t.Run("MEDI_AVALANCHE_SAMPLES is off by default and only for a local demo- project", func(t *testing.T) {
+		for _, tc := range []struct {
+			value, environment, project string
+			want, refused               bool
+		}{
+			{"", "", "medi-prod", false, false},
+			{"true", "local", "demo-medi", true, false},
+			{"true", "", "demo-medi", false, true},
+			{"true", "local", "medi-prod", false, true},
+		} {
+			viper.Reset()
+			t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+			t.Setenv("MEDI_AVALANCHE_SAMPLES", tc.value)
+			t.Setenv("MEDI_APP_ENVIRONMENT", tc.environment)
+			t.Setenv("MEDI_AUTH_PROJECTID", tc.project)
+			cfg, err := Load()
+			if refused := err != nil && strings.Contains(err.Error(), "MEDI_AVALANCHE_SAMPLES"); refused != tc.refused {
+				t.Errorf("%+v: err = %v", tc, err)
+			}
+			if err == nil && cfg.Avalanche.Samples != tc.want {
+				t.Errorf("%+v: samples = %v", tc, cfg.Avalanche.Samples)
+			}
+		}
+	})
 	t.Run("Claude summarizer defaults to no key and claude-haiku-5-5", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
