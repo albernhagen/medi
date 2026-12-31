@@ -57,6 +57,7 @@ type Sources struct {
 	TownForecast TownForecastSource
 	USAlerts     AlertSource
 	Observations ObservationSource
+	History      HistorySource
 }
 
 // Builder gathers one area's bundle.
@@ -86,11 +87,12 @@ func (b *Builder) Build(point types.ForecastPoint) (*Bundle, error) {
 		Point:   roundedPoint(point),
 	}
 
-	// The avalanche zone comes from the exact point: rounding could move an area by a zone border into the
-	// wrong zone. The zone is part of the share key. Every other source is asked about the rounded point,
-	// so areas that share a key also share the content.
+	// The avalanche zone comes from the exact point, and so does the history, which has past days' danger:
+	// rounding could move an area by a zone border into the wrong zone. The zone is part of the share key.
+	// Every other source is asked about the rounded point, so areas that share a key also share the content.
 	var avTZ string
 	bundle.Avalanche, avTZ = b.avalanche(lat, lon)
+	exact := point.Coordinates
 	lat, lon = bundle.Point.Latitude, bundle.Point.Longitude
 	point.Coordinates = types.Coords{Latitude: lat, Longitude: lon}
 
@@ -141,6 +143,8 @@ func (b *Builder) Build(point types.ForecastPoint) (*Bundle, error) {
 		// avalanche.org has no observations Medi reads yet.
 		bundle.Observations = ObservationsSection{Missing: MissingNoSource, Reports: []Observation{}}
 	}
+
+	bundle.History = b.history(exact.Latitude, exact.Longitude, bundle)
 
 	bundle.ShareKey = ShareKey(bundle)
 	hash, err := ContentHash(bundle)
@@ -379,7 +383,7 @@ func ShareKey(b *Bundle) string {
 	if av.Missing == "" {
 		zone = av.Source + "/" + av.CenterID + "/" + av.ZoneID
 	}
-	key := fmt.Sprintf("v%d|%.2f,%.2f|%s|%s", BundleVersion, p.Latitude, p.Longitude, b.TimeZone, zone)
+	key := fmt.Sprintf("v%d|%.2f,%.2f|%s|%s", shareKeyVersion, p.Latitude, p.Longitude, b.TimeZone, zone)
 	sum := sha256.Sum256([]byte(key))
 	return "sk2-" + hex.EncodeToString(sum[:16])
 }
