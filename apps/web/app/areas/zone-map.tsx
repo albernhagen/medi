@@ -56,6 +56,7 @@ import {
   type ZonesResult,
 } from "./areas-map";
 import { keepBaseMap } from "./base-map";
+import { useAddPlaceSheet, type SaveAreaFields } from "./save-area-form";
 import { BASE_MAP_UNAVAILABLE, TERRAIN_ATTRIBUTION_URL, type ZoneMapPin } from "./map-style";
 
 export type Lookup = (latitude: number, longitude: number) => Promise<PlaceLookupResult>;
@@ -124,7 +125,10 @@ export function ZonesNote({ zones }: { zones: ZonesResult }) {
   );
 }
 
-/** One press saves the place: the existing add-area action, named after it. */
+/**
+ * A press opens the add-place sheet (MEDI-349). Without JavaScript, the place list's button posts
+ * its form, which saves the place in one step, named after it.
+ */
 export function SaveButton({
   action,
   fields,
@@ -132,37 +136,46 @@ export function SaveButton({
   savedText = (name) => `Saved as ${name}.`,
 }: {
   action: SaveAction;
-  fields: Record<string, string>;
+  fields: SaveAreaFields;
   /** What a screen reader hears for the button, where "Save" alone doesn't say what. */
   about?: string;
   savedText?: (name: string) => string;
 }) {
   const [state, formAction, pending] = useActionState(action, SAVE_IDLE);
+  const { onSubmit, sheet } = useAddPlaceSheet(fields);
   const done = state.status === "saved" || state.status === "unconfirmed";
   return (
-    <form action={formAction} className="map-save" aria-busy={pending || undefined}>
-      {Object.entries(fields).map(([name, value]) => (
-        <input key={name} type="hidden" name={name} value={value} />
-      ))}
-      {done ? null : (
-        <button type="submit" disabled={pending} aria-label={pending ? undefined : about}>
-          {pending ? "Saving…" : "Save"}
-        </button>
-      )}
-      <p className="quiet" role="status">
-        {state.status === "saved" && !pending ? savedText(state.name) : null}
-      </p>
-      {state.status === "failed" && !pending ? (
-        <p className="error" role="alert">
-          {state.message}
+    <>
+      <form
+        action={formAction}
+        onSubmit={onSubmit}
+        className="map-save"
+        aria-busy={pending || undefined}
+      >
+        {Object.entries(fields).map(([name, value]) => (
+          <input key={name} type="hidden" name={name} value={value} />
+        ))}
+        {done ? null : (
+          <button type="submit" disabled={pending} aria-label={pending ? undefined : about}>
+            {pending ? "Saving…" : "Save"}
+          </button>
+        )}
+        <p className="quiet" role="status">
+          {state.status === "saved" && !pending ? savedText(state.name) : null}
         </p>
-      ) : null}
-      {state.status === "unconfirmed" && !pending ? (
-        <p className="error" role="alert">
-          {CREATE_MESSAGES.unavailable}
-        </p>
-      ) : null}
-    </form>
+        {state.status === "failed" && !pending ? (
+          <p className="error" role="alert">
+            {state.message}
+          </p>
+        ) : null}
+        {state.status === "unconfirmed" && !pending ? (
+          <p className="error" role="alert">
+            {CREATE_MESSAGES.unavailable}
+          </p>
+        ) : null}
+      </form>
+      {sheet}
+    </>
   );
 }
 

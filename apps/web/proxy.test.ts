@@ -38,7 +38,7 @@ describe("proxy", () => {
     expect(open.sort()).toEqual(OPEN);
   });
 
-  it.each(["/", "/nope", "/robots.txt", "/sign-in/other", "/sign-inx"])(
+  it.each(["/", "/welcome", "/nope", "/robots.txt", "/sign-in/other", "/sign-inx"])(
     "GivenNoSession_When%sIsOpened_ThenGoesToSignIn",
     (path) => {
       const response = visit(path);

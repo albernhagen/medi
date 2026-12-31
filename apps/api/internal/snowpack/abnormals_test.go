@@ -34,7 +34,7 @@ func newABTestService(snotelStations []Station, p *fakeNormalsProvider, bc, ab *
 	if ab != nil {
 		abNet = ab
 	}
-	return NewSeasonServiceWithNetworks(fakeLister{stations: snotelStations}, NewSNOTELNormals(p), bcNet, abNet,
+	return NewSeasonServiceWithNetworks(fakeLister{stations: snotelStations}, NewSNOTELNormals(p), bcNet, abNet, nil,
 		slog.New(slog.DiscardHandler), func() time.Time { return bcNormalsNow })
 }
 
@@ -145,7 +145,7 @@ func (c *countingNetwork) Stations() ([]NetworkStation, error) {
 
 func TestGetSnowpackSummary_FarFromAlbertaNeverAsksIt(t *testing.T) {
 	ab := &countingNetwork{}
-	svc := NewSeasonServiceWithNetworks(fakeLister{}, NewSNOTELNormals(&fakeNormalsProvider{}), nil, ab,
+	svc := NewSeasonServiceWithNetworks(fakeLister{}, NewSNOTELNormals(&fakeNormalsProvider{}), nil, ab, nil,
 		slog.New(slog.DiscardHandler), func() time.Time { return bcNormalsNow })
 	if _, err := svc.GetSnowpackSummary(37.9, -107.7); !errors.Is(err, ErrNoNormalStation) {
 		t.Errorf("err = %v, want no station", err)

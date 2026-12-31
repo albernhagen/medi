@@ -60,8 +60,8 @@ type NormalsSource interface {
 	// RecentWater returns the station's daily water from begin to end, both YYYY-MM-DD and included, with each
 	// day's normal, and the station's usual peak. One small request.
 	RecentWater(st Station, begin, end string) (RecentWater, error)
-	// WaterRecord returns every daily water value the station has up to end, in any order. One large request.
-	WaterRecord(st Station, end string) ([]WaterValue, error)
+	// WaterRecord returns every daily water value the station has up to end. One large request.
+	WaterRecord(st Station, end string) (WaterRecord, error)
 }
 
 // StationLister gives the stations a point's nearest are chosen from. Service implements it, so the season
@@ -75,6 +75,15 @@ type RecentWater struct {
 	Days []NormalDay
 	// Peak is the station's median peak; nil when the source has none.
 	Peak *UsualPeak
+	// SavedErr is why the past seasons Medi saved are left out; nil when none are.
+	SavedErr error
+}
+
+// WaterRecord is a station's daily water, in any order.
+type WaterRecord struct {
+	Values []WaterValue
+	// SavedErr is why the days Medi saved are left out; nil when none are.
+	SavedErr error
 }
 
 // NormalDay is one day's water and the normal for that date, in inches. Each is nil when missing, never 0.
@@ -230,6 +239,8 @@ type normalsNetwork struct {
 type recentAnswer struct {
 	summary SnowpackSummary
 	found   bool
+	// partial is true when the saved past seasons could not be read, so the answer is kept only briefly.
+	partial bool
 }
 
 // seasonHistory is one station's cached, computed season history.
@@ -238,23 +249,25 @@ type seasonHistory struct {
 	days      []SeasonDay
 	past      []PastSeason
 	fetchedAt time.Time
+	// partial is true when the saved days could not be read, so the answer is kept only briefly.
+	partial bool
 }
 
 // NewSeasonService builds the season service on the real SNOTEL client and the given station list, and on
-// British Columbia's and Alberta's stations when bc or ab is not nil.
-func NewSeasonService(stations StationLister, bc, ab WaterRecordNetwork, logger *slog.Logger, userAgent string) SeasonService {
-	return NewSeasonServiceWithNetworks(stations, NewSNOTELNormals(snotel.NewClient(logger, userAgent)), bc, ab, logger, time.Now)
+// British Columbia's and Alberta's stations when bc or ab is not nil. abSaved holds Alberta's saved days.
+func NewSeasonService(stations StationLister, bc, ab WaterRecordNetwork, abSaved StationWaterStore, logger *slog.Logger, userAgent string) SeasonService {
+	return NewSeasonServiceWithNetworks(stations, NewSNOTELNormals(snotel.NewClient(logger, userAgent)), bc, ab, abSaved, logger, time.Now)
 }
 
 // NewSeasonServiceWithSource builds the season service on SNOTEL only, with any station list, source and
 // clock, for tests.
 func NewSeasonServiceWithSource(stations StationLister, source NormalsSource, logger *slog.Logger, now func() time.Time) SeasonService {
-	return NewSeasonServiceWithNetworks(stations, source, nil, nil, logger, now)
+	return NewSeasonServiceWithNetworks(stations, source, nil, nil, nil, logger, now)
 }
 
 // NewSeasonServiceWithNetworks builds the season service on any SNOTEL station list and source, British
-// Columbia and Alberta networks (nil for none) and clock.
-func NewSeasonServiceWithNetworks(stations StationLister, source NormalsSource, bc, ab WaterRecordNetwork, logger *slog.Logger, now func() time.Time) SeasonService {
+// Columbia and Alberta networks (nil for none), Alberta's saved days (nil for none) and clock.
+func NewSeasonServiceWithNetworks(stations StationLister, source NormalsSource, bc, ab WaterRecordNetwork, abSaved StationWaterStore, logger *slog.Logger, now func() time.Time) SeasonService {
 	s := &seasonService{
 		stations: stations,
 		snotel: normalsNetwork{
@@ -270,23 +283,23 @@ func NewSeasonServiceWithNetworks(stations StationLister, source NormalsSource, 
 	}
 	if bc != nil {
 		// One cached file pair serves every British Columbia station, so they cost no call of their own.
-		s.records = append(s.records, newRecordNetwork(bc, NetworkBC, BCNormalPeriod, bcDayZone,
+		s.records = append(s.records, newRecordNetwork(bc, NewRecordNormals(bc, nil, ""), NetworkBC, BCNormalPeriod, bcDayZone,
 			Credit{Name: BCSourceName, URL: BCSourceURL, Attribution: BCAttribution}, inBCArea, 0))
 	}
 	if ab != nil {
 		// Each Alberta station is its own call, so they are limited like SNOTEL's.
-		s.records = append(s.records, newRecordNetwork(ab, NetworkAB, ABNormalPeriod, abDayZone,
+		s.records = append(s.records, newRecordNetwork(ab, NewRecordNormals(ab, abSaved, SavedNetworkAB), NetworkAB, ABNormalPeriod, abDayZone,
 			Credit{Name: ABSourceName, URL: ABSourceURL, Attribution: ABAttribution}, inABArea, MaxNormalStationsTried))
 	}
 	return s
 }
 
-// newRecordNetwork wraps a WaterRecordNetwork: its normal is the median of every past season.
-func newRecordNetwork(n WaterRecordNetwork, name, period string, zone *time.Location, credit Credit,
+// newRecordNetwork wraps a WaterRecordNetwork and its normals: the normal is the median of every past season.
+func newRecordNetwork(n WaterRecordNetwork, source NormalsSource, name, period string, zone *time.Location, credit Credit,
 	inArea func(latitude, longitude float64) bool, stationLimit int) recordNetwork {
 	return recordNetwork{
 		net: normalsNetwork{
-			name: name, source: NewRecordNormals(n),
+			name: name, source: source,
 			normal:       NormalInfo{Kind: NormalKind, Period: period},
 			allYears:     true,
 			credit:       credit,
@@ -418,11 +431,12 @@ func (s *seasonService) recentAt(st Station, net *normalsNetwork, now time.Time)
 			s.logger.Error("failed to get recent snow water and normals", "station", stationKey(st), "error", err)
 			return recentAnswer{}, fmt.Errorf("failed to get snow water for station %s: %w", stationKey(st), err)
 		}
+		s.warnSaved(st, rw.SavedErr)
 		sum, found := summarize(rw, oldest, endDate)
 		sum.FetchedAt = now
-		return recentAnswer{summary: sum, found: found}, nil
-	}, func(_ recentAnswer, err error) time.Duration {
-		if err != nil {
+		return recentAnswer{summary: sum, found: found, partial: rw.SavedErr != nil}, nil
+	}, func(a recentAnswer, err error) time.Duration {
+		if err != nil || a.partial {
 			return retryTTL
 		}
 		return SummaryTTL
@@ -479,18 +493,26 @@ func (s *seasonService) history(st Station, net *normalsNetwork, now time.Time) 
 	today := now.In(st.TimeZone())
 	endDate := today.Format(dateLayout)
 	return s.histories.Load(stationKey(st)+"|"+endDate, now, func() (seasonHistory, error) {
-		values, err := net.source.WaterRecord(st, endDate)
+		record, err := net.source.WaterRecord(st, endDate)
 		if err != nil {
 			s.logger.Error("failed to get the snow water record", "station", stationKey(st), "error", err)
 			return seasonHistory{}, fmt.Errorf("failed to get the snow water record for station %s: %w", stationKey(st), err)
 		}
-		h := buildSeason(values, today, net.allYears)
-		h.fetchedAt = now
+		s.warnSaved(st, record.SavedErr)
+		h := buildSeason(record.Values, today, net.allYears)
+		h.fetchedAt, h.partial = now, record.SavedErr != nil
 		return h, nil
-	}, func(_ seasonHistory, err error) time.Duration {
-		if err != nil {
+	}, func(h seasonHistory, err error) time.Duration {
+		if err != nil || h.partial {
 			return retryTTL
 		}
 		return RecordTTL
 	})
+}
+
+// warnSaved logs that an answer goes without the saved days. It does nothing when err is nil.
+func (s *seasonService) warnSaved(st Station, err error) {
+	if err != nil {
+		s.logger.Warn("answering without the saved snow water", "station", stationKey(st), "error", err)
+	}
 }

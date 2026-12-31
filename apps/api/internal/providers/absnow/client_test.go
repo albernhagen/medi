@@ -1,6 +1,7 @@
 package absnow
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"math"
@@ -236,6 +237,49 @@ func TestHTTPSOnly_RefusesARedirectOffHTTPS(t *testing.T) {
 	}
 }
 
+func TestRecentReadings_GivesEachDaysLastReadingInOneCall(t *testing.T) {
+	src := newSource(t)
+	now := sampleNow
+	c := testClient(src, &now)
+	got, err := c.RecentReadings(context.Background(), "05BB803")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// December 27 has no reading, and the rows after now are ignored.
+	want := map[string]float64{"2026-12-25": 170, "2026-12-26": 172, "2026-12-28": 176, "2026-12-29": 179}
+	if len(got) != len(want) {
+		t.Errorf("got %+v, want %d days", got, len(want))
+	}
+	for _, r := range got {
+		if r.WaterMM != want[r.Date] {
+			t.Errorf("%s = %v mm, want %v", r.Date, r.WaterMM, want[r.Date])
+		}
+	}
+	// 21:45 on December 29, Mountain Standard Time.
+	if last := got[len(got)-1]; !last.ReadAt.Equal(time.Date(2026, 12, 30, 4, 45, 0, 0, time.UTC)) {
+		t.Errorf("read at %v", last.ReadAt)
+	}
+	if src.count() != 1 {
+		t.Errorf("calls = %d, want 1", src.count())
+	}
+	if none, err := c.RecentReadings(context.Background(), "../../x"); err != nil || none != nil || src.count() != 1 {
+		t.Errorf("an unknown station = %v, %v after %d calls; want none and no call", none, err, src.count())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := c.RecentReadings(ctx, "05BB803"); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want the caller's time limit to stop the call", err)
+	}
+}
+
+func TestStations_FitTheNightlyLimit(t *testing.T) {
+	now := sampleNow
+	stations, err := testClient(newSource(t), &now).Stations()
+	if err != nil || len(stations) > snowpack.MaxStationsSaved {
+		t.Errorf("%d stations, %v; the digest command saves at most %d", len(stations), err, snowpack.MaxStationsSaved)
+	}
+}
+
 func TestParseLive_FindsSnowWaterByItsParameterName(t *testing.T) {
 	// SW is listed first but sits in the second column; SW-SS and SD-SS are manual and never read.
 	body := []byte(`{"station_no":"05CA805","ts_metadata":[
@@ -247,8 +291,8 @@ func TestParseLive_FindsSnowWaterByItsParameterName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := waterOn(got, "2026-12-29"); !ok || v != 114 {
-		t.Errorf("2026-12-29 = %v (%v), want 114 mm from the SW column", v, ok)
+	if len(got) != 1 || got[0].Date != "2026-12-29" || got[0].WaterMM != 114 {
+		t.Errorf("got %+v, want 114 mm on December 29 from the SW column", got)
 	}
 }
 

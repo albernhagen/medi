@@ -17,8 +17,8 @@ func (noSNOTEL) ListStations() ([]snowpack.Station, error) { return nil, nil }
 func (noSNOTEL) RecentWater(snowpack.Station, string, string) (snowpack.RecentWater, error) {
 	return snowpack.RecentWater{}, errors.New("no SNOTEL station")
 }
-func (noSNOTEL) WaterRecord(snowpack.Station, string) ([]snowpack.WaterValue, error) {
-	return nil, errors.New("no SNOTEL station")
+func (noSNOTEL) WaterRecord(snowpack.Station, string) (snowpack.WaterRecord, error) {
+	return snowpack.WaterRecord{}, errors.New("no SNOTEL station")
 }
 
 // TestGetSnowSeason_NearBanffAnswersFromSunshineVillage runs the season service on this adapter, the real
@@ -27,7 +27,7 @@ func (noSNOTEL) WaterRecord(snowpack.Station, string) ([]snowpack.WaterValue, er
 func TestGetSnowSeason_NearBanffAnswersFromSunshineVillage(t *testing.T) {
 	src := newSource(t)
 	now := sampleNow
-	svc := snowpack.NewSeasonServiceWithNetworks(noSNOTEL{}, noSNOTEL{}, nil, testClient(src, &now),
+	svc := snowpack.NewSeasonServiceWithNetworks(noSNOTEL{}, noSNOTEL{}, nil, testClient(src, &now), nil,
 		slog.New(slog.DiscardHandler), func() time.Time { return now })
 	got, err := svc.GetSnowSeason(banffLat, banffLon)
 	if err != nil {

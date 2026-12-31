@@ -1,0 +1,404 @@
+/* The marketing page at /welcome (design.md). It keeps its styles here, not in globals.css. Colours
+   and sizes are globals.css tokens only; phones are 700 px and narrower. */
+
+/* The page has a top bar and footer of its own, so the app shell's are not drawn, and phones keep no
+   room for the bottom navigation. The same way as the sign-in page (globals.css). */
+body:has(.welcome) .shell-bar,
+body:has(.welcome) .shell-foot {
+  display: none;
+}
+
+body:has(.welcome) {
+  padding-bottom: 0;
+}
+
+.welcome main {
+  max-width: none;
+  padding: 0;
+}
+
+.welcome ul,
+.welcome figure {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.welcome-wrap {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 var(--space-8);
+}
+
+.welcome h2 {
+  font-size: var(--text-h2);
+  line-height: 1.2;
+}
+
+.welcome h3,
+.welcome-row-heading {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.welcome-note {
+  color: var(--quiet);
+  font-size: var(--text-sm);
+}
+
+/* Top bar and footer */
+
+.welcome-bar {
+  border-bottom: 1px solid var(--rule);
+}
+
+.welcome-bar .welcome-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 64px;
+}
+
+.welcome-bar a,
+.welcome-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.welcome-foot-band {
+  padding: var(--space-14) 0;
+  background: var(--footer);
+  color: var(--on-footer);
+}
+
+.welcome-foot-band a {
+  color: var(--footer-link);
+}
+
+.welcome-foot-band :focus-visible {
+  outline-color: var(--footer-link);
+}
+
+.welcome-footer {
+  padding: var(--space-6) 0;
+}
+
+.welcome-footer .welcome-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-8);
+}
+
+/* Opening */
+
+.welcome-opening {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-6);
+  padding-top: var(--space-14);
+  padding-bottom: var(--space-14);
+}
+
+.welcome h1 {
+  max-width: 18em;
+  margin: 0;
+  font-size: var(--text-hero);
+  text-wrap: balance;
+}
+
+.welcome-opening > p:not(.welcome-note) {
+  max-width: 40em;
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+
+.welcome-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius);
+  background: var(--link);
+  color: var(--on-link);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* Sections on the ground, a 1 px rule apart */
+
+.welcome-section {
+  padding: var(--space-14) 0;
+}
+
+.welcome-section + .welcome-section {
+  border-top: 1px solid var(--rule);
+}
+
+.welcome-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-10) 64px;
+}
+
+.welcome-text {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+}
+
+.welcome-text > p {
+  max-width: 70ch;
+}
+
+.welcome-rating {
+  white-space: nowrap;
+}
+
+/* Sample chart, on the snow field */
+
+.welcome-field {
+  padding: var(--space-14) 0;
+  background: var(--field);
+  color: var(--on-field);
+}
+
+.welcome-field .field-quiet {
+  margin-top: var(--space-2);
+}
+
+.welcome-field :focus-visible {
+  outline-color: var(--on-field);
+}
+
+.welcome-board {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: var(--space-8);
+  margin-top: var(--space-10);
+}
+
+.welcome-range {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-summary);
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+/* Room at the right for the line names, "ECMWF" the widest. */
+.welcome-chart {
+  min-width: 0;
+  padding-right: 48px;
+}
+
+.welcome-plot {
+  height: 300px;
+}
+
+.welcome-tick,
+.welcome-name,
+.welcome-dot,
+.welcome-stake {
+  position: absolute;
+}
+
+/* A scale label sits on its own gridline. */
+.welcome-tick {
+  left: var(--space-1);
+  color: var(--on-field-quiet);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  transform: translateY(-100%);
+}
+
+.welcome-name {
+  margin-left: 6px;
+  font-size: var(--text-sm);
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.welcome-plot .welcome-stake {
+  top: 0;
+  width: 8px;
+  height: 100%;
+  margin-left: -4px;
+  outline: 1px solid var(--stake-ink);
+}
+
+.welcome-dot {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--stake-ink);
+  border-radius: 50%;
+  background: currentcolor;
+  transform: translate(-50%, -50%);
+}
+
+.welcome-nbm {
+  color: var(--model-nbm);
+}
+
+.welcome-gem {
+  color: var(--model-gem);
+}
+
+.welcome-gfs {
+  color: var(--model-gfs);
+}
+
+.welcome-icon {
+  color: var(--model-icon);
+}
+
+/* AIFS learns from ECMWF, so it takes its colour, with a dashed line (design.md: Model colours). */
+.welcome-ecmwf,
+.welcome-aifs {
+  color: var(--model-ecmwf);
+}
+
+.welcome-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  color: var(--on-field-quiet);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.welcome-slider-label {
+  display: block;
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* Areas table: it scrolls in this box, never the page. The box is positioned so the words hidden
+   for screen readers stay inside it too. */
+.welcome-table-box {
+  position: relative;
+  margin: var(--space-6) 0 var(--space-3);
+  overflow-x: auto;
+}
+
+.welcome-table-box table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.welcome-table-box th,
+.welcome-table-box td {
+  padding: var(--space-3) var(--space-6) var(--space-3) 0;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.welcome-table-box thead th {
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.welcome-table-box th .welcome-note {
+  display: block;
+}
+
+/* Sample email: white in both themes, as the real one is, so it takes the tokens that never go
+   dark. */
+.welcome figcaption {
+  margin-bottom: var(--space-2);
+  color: var(--on-footer-quiet);
+  font-size: var(--text-sm);
+}
+
+.welcome-mail {
+  padding: var(--space-6);
+  background: var(--map-ground);
+  color: var(--map-ink);
+}
+
+.welcome-mail li {
+  display: grid;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--on-field-quiet);
+}
+
+.welcome-mail > p:last-child {
+  margin-top: var(--space-3);
+}
+
+/* Also on every forecast */
+
+.welcome .welcome-also {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+}
+
+.welcome-also li {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rule);
+}
+
+.welcome-also p {
+  margin-top: var(--space-1);
+}
+
+@media (max-width: 1000px) {
+  .welcome-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .welcome-wrap {
+    padding-right: var(--space-4);
+    padding-left: var(--space-4);
+  }
+
+  .welcome-bar .welcome-wrap {
+    min-height: 56px;
+  }
+
+  /* design.md: an area name over 20 characters is 28 px on phones. */
+  .welcome h1 {
+    font-size: var(--text-h2);
+  }
+
+  .welcome h2 {
+    font-size: var(--text-lg);
+  }
+
+  .welcome-opening,
+  .welcome-section,
+  .welcome-field,
+  .welcome-foot-band:not(.welcome-footer) {
+    padding-top: var(--space-10);
+    padding-bottom: var(--space-10);
+  }
+
+  .welcome-board {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+    margin-top: var(--space-6);
+  }
+
+  .welcome-range {
+    font-size: var(--text-large-sm);
+  }
+
+  .welcome-plot {
+    height: 230px;
+  }
+
+  .welcome .welcome-also {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+}

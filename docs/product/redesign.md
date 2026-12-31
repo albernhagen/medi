@@ -44,7 +44,7 @@ Top to bottom:
 2. One sentence naming where the most snow falls this week and any avalanche warning.
 3. The map and the comparison table, side by side above 1000 px, map first below that.
 
-**Map.** Avalanche zones shaded by today's highest danger, with the five-level key under it. A pin for each saved area, labelled with its name and 7-day snow range. Choosing a pin marks its row, and choosing a row marks its pin. A click elsewhere drops a pin that shows the name, elevation and zone, with Open and Save.
+**Map.** Avalanche zones shaded by today's highest danger, with the five-level key under it. A pin for each saved area, labelled with its name and 7-day snow range. Choosing a pin marks its row, and choosing a row marks its pin. A click elsewhere drops a pin that shows the name, elevation and zone, with Open and Save (see [Adding a place](#adding-a-place)).
 
 **Table.** One row per area. Any column sorts. The default is by name, A to Z.
 
@@ -120,6 +120,18 @@ Andy, 2026-12-29: "i'm curious at the pass but i'm also curious 1500ft up to whe
 - **The note.** While another elevation is shown, a quiet line under the switch says it was worked out from the forecast at the place's own elevation, that temperature and the rain or snow line follow the height, and that water and wind are the same at every elevation.
 - **Areas table.** For an area with more than one elevation, each snow column is the lowest to highest across them ("4–7"), and "Snow at N elevations" under the name lists each one's numbers. The glance works them out from the stored forecast: no Open-Meteo call.
 - **Daily email.** Unchanged: the place's own elevation only.
+
+## Adding a place
+
+Andy, 2026-12-29: "Maybe there should be some onboarding for a location to pick nearby points (or ski resorts, also important!) and to also pick/suggest different elevations (maybe up to 3)." Every Save opens one sheet with three steps (MEDI-349). See `docs/features/add-a-place.md`.
+
+1. **The place.** Places already on Medi within 1 mile, the nearest one chosen as "Use this place", then "Save as a new place" with a name field. With none nearby, only the name field.
+2. **Nearby places.** Ski areas, passes and peaks within 10 miles, ski areas first, at most 8, each with a checkbox. Ticked ones are saved as areas too.
+3. **Elevations.** The place's own, fixed, and suggestions such as "1,500 ft above", up to three in total, each with a label and feet to edit.
+
+- **Look.** On the raised colour with a 1 px rule and the 6 px radius, no shadow. At the foot of a phone's screen; 560 px wide in the middle of a wider one. The page behind is dimmed with black at 50%. No danger colours.
+- **Buttons.** Back and Skip on every step, Save from the second step on. They stay in view while a step scrolls, and wrap at 360 px.
+- **After Save** the new area's forecast page opens. A step whose data doesn't load says so and can be skipped.
 
 ## Daily email
 

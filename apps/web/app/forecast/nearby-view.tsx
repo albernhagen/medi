@@ -225,7 +225,7 @@ export function StationTable({
   );
 }
 
-/** The nearby places, each a link to its forecast with one press to save it under its name. */
+/** The nearby places, each a link to its forecast, with Save. */
 export function PlaceList({ rows, save }: { rows: readonly PlaceRow[]; save: SaveAction }) {
   return (
     <ul className="nearby-places">

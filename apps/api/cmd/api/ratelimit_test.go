@@ -59,11 +59,12 @@ func TestRateLimit_GivenOverTheLimit_Then429WithRetryAfterAndOthersServed(t *tes
 }
 
 // The API requests the web app makes for each step (MEDI-487), counted by
-// apps/web/app/areas/request-count.test.tsx and listed in docs/features/rate-limit.md. A save or a
-// rename is its own request plus one more forecast page, which Next.js renders in the action's answer.
+// apps/web/app/areas/request-count.test.tsx and listed in docs/features/rate-limit.md. A save
+// through the add-place sheet (MEDI-349) with five nearby places ticked is 15 requests, a rename is
+// one, and each brings one more forecast page, which Next.js renders in the action's answer.
 const (
 	forecastPageRequests = 13
-	saveRequests         = 1 + forecastPageRequests
+	saveRequests         = 15 + forecastPageRequests
 	renameRequests       = 1 + forecastPageRequests
 )
 

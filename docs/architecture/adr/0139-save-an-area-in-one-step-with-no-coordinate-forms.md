@@ -1,6 +1,6 @@
 ---
 title: Areas are saved in one step from a forecast, and the web has no coordinate forms
-status: proposed
+status: proposed; its one-press save superseded by ADR-0210 where JavaScript runs
 date: 2026-12-29
 ---
 
