@@ -162,3 +162,37 @@ func TestNoNewForecast_GivenAPublishTimeAndZone_ThenNamesTheDayInThatZone(t *tes
 		t.Errorf("published day = %q, want 2026-12-28", day)
 	}
 }
+
+func TestRowDanger_GivenTodayAndTomorrow_ThenTheHigherOfTheTwoOrNone(t *testing.T) {
+	day := func(validDay string, upper, lower DangerLevel) DangerRating {
+		return DangerRating{ValidDay: validDay, Upper: upper, Lower: lower}
+	}
+	expired := ratedForecast(day("current", DangerHigh, DangerHigh))
+	expired.Expired = true
+	early := day("current", DangerModerate, DangerNone)
+	early.UpperDetail = BandDetail{State: StateEarlySeason}
+	for _, tc := range []struct {
+		name string
+		f    *AvalancheForecast
+		want DangerLevel
+	}{
+		{"today is higher", ratedForecast(day("current", DangerModerate, DangerHigh), day("tomorrow", DangerModerate, DangerLow)), DangerHigh},
+		{"tomorrow is higher", ratedForecast(day("current", DangerLow, DangerLow), day("tomorrow", DangerExtreme, DangerLow)), DangerExtreme},
+		{"only today is known", ratedForecast(day("current", DangerConsiderable, DangerLow)), DangerConsiderable},
+		{"only tomorrow is known", ratedForecast(day("current", DangerNone, DangerNone), day("tomorrow", DangerModerate, DangerLow)), DangerModerate},
+		{"a later day doesn't count", ratedForecast(day("current", DangerLow, DangerLow), day("later", DangerHigh, DangerHigh)), DangerLow},
+		{"neither is rated", ratedForecast(day("current", DangerNone, DangerNone), day("tomorrow", DangerNone, DangerNone)), DangerNone},
+		{"early season", ratedForecast(early), DangerNone},
+		{"expired", expired, DangerNone},
+		{"link only", &AvalancheForecast{LinkOnly: true, OverallDanger: DangerHigh}, DangerNone},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Glance(tc.f, nil).RowDanger(); got != tc.want {
+				t.Errorf("row danger = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if got := Glance(nil, ErrNoZone).RowDanger(); got != DangerNone {
+		t.Errorf("no zone: %v", got)
+	}
+}

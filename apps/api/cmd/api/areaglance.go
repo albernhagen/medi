@@ -46,7 +46,31 @@ type AreaGlanceResponse struct {
 	// with a normal, within 50 miles (MEDI-475); null when none is in range, the source failed or it took
 	// over 4 seconds (glanceSnowpackWait).
 	Snowpack *AreaGlanceSnowpack `json:"snowpack"`
-	Source   WeatherSource       `json:"source"`
+	// GoodSnow is there only when the next 3 days meet every good-snow rule (MEDI-636,
+	// internal/weather/goodsnow.go), with avalanche danger today and tomorrow known and below High.
+	GoodSnow *AreaGlanceGoodSnow `json:"goodSnow,omitempty"`
+	// ThawNote is there only when the freezing level is above the area's own elevation in the next 3 days.
+	ThawNote *AreaGlanceThawNote `json:"thawNote,omitempty"`
+	// RowDanger is the higher of today's and tomorrow's avalanche danger, 1 (Low) to 5 (Extreme); left out
+	// when neither is known.
+	RowDanger *int          `json:"rowDanger,omitempty" example:"3"`
+	Source    WeatherSource `json:"source"`
+}
+
+// AreaGlanceGoodSnow says why the area's next 3 days are good snow.
+type AreaGlanceGoodSnow struct {
+	// Reason is one short plain sentence.
+	Reason string `json:"reason" example:"9″ of dry snow by Friday, light wind"`
+}
+
+// AreaGlanceThawNote is the first day the freezing level is above the area's own elevation.
+type AreaGlanceThawNote struct {
+	// Date is that day, YYYY-MM-DD in the area's time zone.
+	Date string `json:"date" example:"2026-12-31"`
+	// Precipitation is true when precipitation falls that day while the freezing level is above the area.
+	Precipitation bool `json:"precipitation" example:"true"`
+	// Text is the note in a few words: "Rain possible" with precipitation, else "Thaw", and when.
+	Text string `json:"text" example:"Rain possible Thu afternoon"`
 }
 
 // AreaGlanceSnowpack is the numbers of GET /snow/season's summary, from the cheap summary call only: it never
@@ -100,6 +124,19 @@ type AreaGlanceSnowRange struct {
 	High float64 `json:"high" example:"6.4"`
 	// Models is how many models cover the whole window.
 	Models int `json:"models" example:"6"`
+	AreaGlanceLikelySnow
+}
+
+// AreaGlanceLikelySnow is a snow period's main number and likely range across its models, in inches.
+type AreaGlanceLikelySnow struct {
+	// Average is the mean of the models' totals: the main number.
+	Average float64 `json:"average" example:"4.2"`
+	// LikelyLow and LikelyHigh are the 25th and 75th percentile of the models' totals; the lowest and
+	// highest model with fewer than 4 models.
+	LikelyLow  float64 `json:"likelyLow" example:"3.4"`
+	LikelyHigh float64 `json:"likelyHigh" example:"5.1"`
+	// ModelsSplit is true when the highest model is at least twice the lowest and 4 inches or more above it.
+	ModelsSplit bool `json:"modelsSplit" example:"true"`
 }
 
 // AreaGlanceGust is the middle of the models' highest gusts over the next 24 hours.
@@ -167,6 +204,7 @@ type AreaGlanceSnow struct {
 	Low    float64 `json:"low" example:"1.2"`
 	Middle float64 `json:"middle" example:"2.4"`
 	High   float64 `json:"high" example:"3.1"`
+	AreaGlanceLikelySnow
 }
 
 // AreaGlanceAvalanche is the highest danger of the forecast's first rated day.
@@ -210,7 +248,7 @@ type AreaGlanceAvalanche struct {
 
 // handleGetAreaGlance godoc
 // @Summary      Snow, wind, temperature, avalanche danger and the nearest station for a saved area
-// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust, high and low in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the peak gust in the next 24 hours with its direction; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
+// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust, high and low in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the peak gust in the next 24 hours with its direction; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -238,11 +276,13 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 	defer snowpackDeadline.Stop()
 	snowpackDone := make(chan *AreaGlanceSnowpack, 1)
 	go func() { snowpackDone <- app.glanceSnowpack(area) }()
+	var today *weather.Today
+	var danger avalanche.DangerGlance
 	var wg sync.WaitGroup
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		resp.Weather, resp.ElevationFeet, resp.Elevations = app.glanceWeather(area)
+		resp.Weather, resp.ElevationFeet, resp.Elevations, today = app.glanceWeather(area)
 	}()
 	go func() {
 		defer wg.Done()
@@ -254,12 +294,15 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 		if err != nil && !errors.Is(err, avalanche.ErrNoZone) && !errors.Is(err, avalanche.ErrNoForecast) {
 			app.logger.Error("failed to get the avalanche forecast for a saved area", "error", err)
 		}
-		resp.Avalanche = newAreaGlanceAvalanche(avalanche.Glance(f, err))
+		danger = avalanche.Glance(f, err)
+		resp.Avalanche = newAreaGlanceAvalanche(danger)
 		if f != nil {
 			resp.Avalanche.IssuedDate = avalanche.PublishedDay(f.PublishedTime, app.forecastZone(f, area))
 		}
 	}()
 	wg.Wait()
+	resp.GoodSnow, resp.ThawNote = newAreaGlanceGoodSnow(today, danger), newAreaGlanceThawNote(today)
+	resp.RowDanger = dangerLevelOrNil(danger.RowDanger())
 	// An answer that is already in wins over a deadline that has also passed: select alone picks at random.
 	select {
 	case resp.Snowpack = <-snowpackDone:
@@ -326,19 +369,20 @@ func (app *App) forecastZone(f *avalanche.AvalancheForecast, area areas.Area) st
 }
 
 // glanceWeather looks the area's point up (cached) and reads its weather, with the snow ranges at each
-// elevation the area follows. The elevation is nil when the point can't be looked up.
-func (app *App) glanceWeather(area areas.Area) (AreaGlanceWeather, *float64, []AreaGlanceElevation) {
+// elevation the area follows. The elevation is nil when the point can't be looked up, and the last value is
+// nil when there is no weather.
+func (app *App) glanceWeather(area areas.Area) (AreaGlanceWeather, *float64, []AreaGlanceElevation, *weather.Today) {
 	none := []AreaGlanceElevation{}
 	point, err := app.locationService.GetForecastPoint(area.Latitude, area.Longitude)
 	switch {
 	case errors.Is(err, location.ErrNotCovered):
-		return AreaGlanceWeather{Status: glanceWeatherNotCovered}, nil, none
+		return AreaGlanceWeather{Status: glanceWeatherNotCovered}, nil, none, nil
 	case errors.Is(err, openmeteo.ErrDailyLimit):
 		// USGS failed and the fallback elevation call was refused at the limit.
-		return newGlanceDailyLimit(err), nil, none
+		return newGlanceDailyLimit(err), nil, none, nil
 	case err != nil || point == nil:
 		app.logger.Error("failed to look up the point of a saved area", "error", err)
-		return AreaGlanceWeather{Status: glanceWeatherFailed}, nil, none
+		return AreaGlanceWeather{Status: glanceWeatherFailed}, nil, none, nil
 	}
 	elevation := math.Round(point.Elevation.Feet)
 	var others []float64
@@ -349,13 +393,13 @@ func (app *App) glanceWeather(area areas.Area) (AreaGlanceWeather, *float64, []A
 	}
 	today, err := app.todayService.GetToday(*point, others...)
 	if errors.Is(err, openmeteo.ErrDailyLimit) {
-		return newGlanceDailyLimit(err), &elevation, none
+		return newGlanceDailyLimit(err), &elevation, none, nil
 	}
 	if err != nil {
 		app.logger.Error("failed to get the weather for a saved area", "error", err)
-		return AreaGlanceWeather{Status: glanceWeatherFailed}, &elevation, none
+		return AreaGlanceWeather{Status: glanceWeatherFailed}, &elevation, none, nil
 	}
-	return newAreaGlanceWeather(today), &elevation, newAreaGlanceElevations(area.Elevations, today)
+	return newAreaGlanceWeather(today), &elevation, newAreaGlanceElevations(area.Elevations, today), today
 }
 
 // newAreaGlanceElevations pairs the area's elevations with their snow ranges: the place's own takes the
@@ -436,7 +480,7 @@ func newAreaGlanceWeather(t *weather.Today) AreaGlanceWeather {
 		FreezingTomorrow: newAreaGlanceFreezing(t.FreezingTomorrow),
 	}
 	if t.Snow != nil {
-		w.Snow = &AreaGlanceSnow{Low: t.Snow.Low, Middle: t.Snow.Middle, High: t.Snow.High}
+		w.Snow = &AreaGlanceSnow{Low: t.Snow.Low, Middle: t.Snow.Average, High: t.Snow.High, AreaGlanceLikelySnow: newAreaGlanceLikelySnow(t.Snow)}
 	}
 	if t.PeakGust != nil {
 		w.PeakGust = &AreaGlanceGust{Mph: t.PeakGust.Mph, DirectionDeg: t.PeakGust.DirectionDeg}
@@ -455,21 +499,47 @@ func newAreaGlanceSnowRange(r *weather.SnowRange) *AreaGlanceSnowRange {
 	if r == nil {
 		return nil
 	}
-	return &AreaGlanceSnowRange{Low: r.Low, High: r.High, Models: r.Models}
+	return &AreaGlanceSnowRange{Low: r.Low, High: r.High, Models: r.Models, AreaGlanceLikelySnow: newAreaGlanceLikelySnow(r)}
+}
+
+func newAreaGlanceLikelySnow(r *weather.SnowRange) AreaGlanceLikelySnow {
+	return AreaGlanceLikelySnow{Average: r.Average, LikelyLow: r.LikelyLow, LikelyHigh: r.LikelyHigh, ModelsSplit: r.Split}
+}
+
+// newAreaGlanceGoodSnow gives the weather's good-snow rule the avalanche danger; nil when it isn't met or
+// there is no weather.
+func newAreaGlanceGoodSnow(t *weather.Today, g avalanche.DangerGlance) *AreaGlanceGoodSnow {
+	if t == nil {
+		return nil
+	}
+	reason := t.GoodSnowReason(weather.AvalancheDanger{Today: int(g.Today.Highest()), Tomorrow: int(g.Tomorrow.Highest()), Warning: g.Warning})
+	if reason == "" {
+		return nil
+	}
+	return &AreaGlanceGoodSnow{Reason: reason}
+}
+
+func newAreaGlanceThawNote(t *weather.Today) *AreaGlanceThawNote {
+	if t == nil || t.Thaw == nil {
+		return nil
+	}
+	return &AreaGlanceThawNote{Date: t.Thaw.Date(), Precipitation: t.Thaw.Precipitation, Text: t.Thaw.Text()}
+}
+
+// dangerLevelOrNil is the level as a number, 1 to 5, or nil when it isn't rated.
+func dangerLevelOrNil(l avalanche.DangerLevel) *int {
+	if !l.Rated() {
+		return nil
+	}
+	n := int(l)
+	return &n
 }
 
 func newAreaGlanceBands(b *avalanche.BandDangers) *AreaGlanceBands {
 	if b == nil {
 		return nil
 	}
-	level := func(l avalanche.DangerLevel) *int {
-		if !l.Rated() {
-			return nil
-		}
-		n := int(l)
-		return &n
-	}
-	return &AreaGlanceBands{Above: level(b.Upper), Near: level(b.Middle), Below: level(b.Lower)}
+	return &AreaGlanceBands{Above: dangerLevelOrNil(b.Upper), Near: dangerLevelOrNil(b.Middle), Below: dangerLevelOrNil(b.Lower)}
 }
 
 func newAreaGlanceAvalanche(g avalanche.DangerGlance) AreaGlanceAvalanche {
@@ -491,8 +561,7 @@ func newAreaGlanceAvalanche(g avalanche.DangerGlance) AreaGlanceAvalanche {
 		a.Problems = []string{}
 	}
 	if g.Level.Rated() {
-		level := int(g.Level)
-		a.Level = &level
+		a.Level = dangerLevelOrNil(g.Level)
 		a.Rating = dangerRatingNames[g.Level]
 	}
 	if !g.ExpiresAt.IsZero() {

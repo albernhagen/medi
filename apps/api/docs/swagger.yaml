@@ -153,6 +153,13 @@ definitions:
         example: 6
         type: integer
     type: object
+  main.AreaGlanceGoodSnow:
+    properties:
+      reason:
+        description: Reason is one short plain sentence.
+        example: 9″ of dry snow by Friday, light wind
+        type: string
+    type: object
   main.AreaGlanceGust:
     properties:
       directionDeg:
@@ -184,6 +191,18 @@ definitions:
         items:
           $ref: '#/definitions/main.AreaGlanceElevation'
         type: array
+      goodSnow:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceGoodSnow'
+        description: |-
+          GoodSnow is there only when the next 3 days meet every good-snow rule (MEDI-636,
+          internal/weather/goodsnow.go), with avalanche danger today and tomorrow known and below High.
+      rowDanger:
+        description: |-
+          RowDanger is the higher of today's and tomorrow's avalanche danger, 1 (Low) to 5 (Extreme); left out
+          when neither is known.
+        example: 3
+        type: integer
       snowpack:
         allOf:
         - $ref: '#/definitions/main.AreaGlanceSnowpack'
@@ -199,13 +218,31 @@ definitions:
         description: |-
           Station is the nearest SNOTEL station with a recent reading, within 15 miles; null when there is none
           or SNOTEL failed.
+      thawNote:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceThawNote'
+        description: ThawNote is there only when the freezing level is above the area's
+          own elevation in the next 3 days.
       weather:
         $ref: '#/definitions/main.AreaGlanceWeather'
     type: object
   main.AreaGlanceSnow:
     properties:
+      average:
+        description: 'Average is the mean of the models'' totals: the main number.'
+        example: 4.2
+        type: number
       high:
         example: 3.1
+        type: number
+      likelyHigh:
+        example: 5.1
+        type: number
+      likelyLow:
+        description: |-
+          LikelyLow and LikelyHigh are the 25th and 75th percentile of the models' totals; the lowest and
+          highest model with fewer than 4 models.
+        example: 3.4
         type: number
       low:
         example: 1.2
@@ -213,11 +250,29 @@ definitions:
       middle:
         example: 2.4
         type: number
+      modelsSplit:
+        description: ModelsSplit is true when the highest model is at least twice
+          the lowest and 4 inches or more above it.
+        example: true
+        type: boolean
     type: object
   main.AreaGlanceSnowRange:
     properties:
+      average:
+        description: 'Average is the mean of the models'' totals: the main number.'
+        example: 4.2
+        type: number
       high:
         example: 6.4
+        type: number
+      likelyHigh:
+        example: 5.1
+        type: number
+      likelyLow:
+        description: |-
+          LikelyLow and LikelyHigh are the 25th and 75th percentile of the models' totals; the lowest and
+          highest model with fewer than 4 models.
+        example: 3.4
         type: number
       low:
         example: 2.1
@@ -226,6 +281,11 @@ definitions:
         description: Models is how many models cover the whole window.
         example: 6
         type: integer
+      modelsSplit:
+        description: ModelsSplit is true when the highest model is at least twice
+          the lowest and 4 inches or more above it.
+        example: true
+        type: boolean
     type: object
   main.AreaGlanceSnowpack:
     properties:
@@ -286,6 +346,23 @@ definitions:
           never below 0; null when not measured.
         example: 4
         type: number
+    type: object
+  main.AreaGlanceThawNote:
+    properties:
+      date:
+        description: Date is that day, YYYY-MM-DD in the area's time zone.
+        example: "2026-12-31"
+        type: string
+      precipitation:
+        description: Precipitation is true when precipitation falls that day while
+          the freezing level is above the area.
+        example: true
+        type: boolean
+      text:
+        description: 'Text is the note in a few words: "Rain possible" with precipitation,
+          else "Thaw", and when.'
+        example: Rain possible Thu afternoon
+        type: string
     type: object
   main.AreaGlanceWeather:
     properties:
@@ -3207,12 +3284,15 @@ paths:
         with today''s problems; the nearest SNOTEL station''s new snow and depth;
         and the snowpack against normal at the nearest station with a normal within
         50 miles, from the summary call only (null when none is in range, the source
-        failed or it took over 4 seconds). Each part has its own status, and a value
-        that can''t be worked out is null. The weather comes from the point''s full
-        forecast: the forecast page''s cache, else the forecast saved in Firestore,
-        with no Open-Meteo call; only a forecast not saved in the last 3 hours costs
-        a call, from the glance''s quarter of the daily cap. No chances of snow. Another
-        user''s area answers 404, like a missing one.'
+        failed or it took over 4 seconds). Each snow period also has the average of
+        its models, the likely range (25th to 75th percentile, or the lowest and highest
+        with fewer than 4 models) and whether the models are split. The answer has
+        goodSnow, thawNote and rowDanger only when they apply. Each part has its own
+        status, and a value that can''t be worked out is null. The weather comes from
+        the point''s full forecast: the forecast page''s cache, else the forecast
+        saved in Firestore, with no Open-Meteo call; only a forecast not saved in
+        the last 3 hours costs a call, from the glance''s quarter of the daily cap.
+        No chances of snow. Another user''s area answers 404, like a missing one.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header

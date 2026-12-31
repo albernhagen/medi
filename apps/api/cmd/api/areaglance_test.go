@@ -35,8 +35,9 @@ func sampleToday() *weather.Today {
 	gust, high, low, west := 34.0, 24.0, 9.0, 270
 	return &weather.Today{
 		Date: "2026-12-26", TimeZone: "America/Denver", FetchedAt: time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC),
-		Snow: &weather.ModelSpread{Low: 0.5, Middle: 1.4, High: 3.0}, GustMph: &gust,
-		Next24h: &weather.SnowRange{Low: 1, High: 3, Models: 7}, Next3d: &weather.SnowRange{Low: 4, High: 9, Models: 7},
+		Snow: &weather.SnowRange{Low: 0.5, High: 3.0, Average: 1.4, LikelyLow: 0.9, LikelyHigh: 2.1, Models: 7}, GustMph: &gust,
+		Next24h:  &weather.SnowRange{Low: 1, High: 3, Models: 7},
+		Next3d:   &weather.SnowRange{Low: 4, High: 9, Average: 6.5, LikelyLow: 5, LikelyHigh: 7.5, Split: true, Models: 7},
 		Next7d:   &weather.SnowRange{Low: 6, High: 14, Models: 5},
 		PeakGust: &weather.PeakGust{Mph: 41, DirectionDeg: &west}, HighF: &high, LowF: &low,
 		FreezingToday: &weather.FreezingRange{LowFt: 8200, HighFt: 10400, Models: 6},
@@ -245,9 +246,10 @@ func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t 
 	raw := w.Body.String()
 	for _, want := range []string{
 		`"elevationFeet":10318`,
-		`"next24h":{"low":1,"high":3,"models":7}`,
-		`"next3d":{"low":4,"high":9,"models":7}`,
-		`"next7d":{"low":6,"high":14,"models":5}`,
+		`"snow":{"low":0.5,"middle":1.4,"high":3,"average":1.4,"likelyLow":0.9,"likelyHigh":2.1,"modelsSplit":false}`,
+		`"next24h":{"low":1,"high":3,"models":7,`,
+		`"next3d":{"low":4,"high":9,"models":7,"average":6.5,"likelyLow":5,"likelyHigh":7.5,"modelsSplit":true}`,
+		`"next7d":{"low":6,"high":14,"models":5,`,
 		`"peakGust":{"mph":41,"directionDeg":270}`,
 		`"freezingToday":{"lowFt":8200,"highFt":10400,"models":6}`, `"freezingTomorrow":null`,
 		`"highF":24`, `"lowF":9`,
@@ -255,6 +257,7 @@ func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t 
 		`"today":{"above":3,"near":2,"below":null}`,
 		`"tomorrow":{"above":4,"near":3,"below":2}`,
 		`"problems":["Wind Slab"]`,
+		`"rowDanger":4`,
 		`"station":{"name":"Mesa Lakes","distanceMiles":0.8,"date":"2026-12-26","newSnow24hInches":4,"depthInches":48}`,
 	} {
 		if !strings.Contains(raw, want) {
@@ -482,5 +485,63 @@ func TestGetAreaGlance_GivenAnExpiredForecast_ThenTheDayItWasPublishedInItsZone(
 	_, body = getGlance(t, app, id, "uid-1")
 	if body.Avalanche.IssuedDate != "" {
 		t.Errorf("issuedDate = %q, want none", body.Avalanche.IssuedDate)
+	}
+}
+
+// goodSnowToday is sampleToday with 3 days that meet the good-snow rule.
+func goodSnowToday() *weather.Today {
+	today := sampleToday()
+	today.GoodSnow = &weather.GoodSnowInputs{AverageInches: 9.2, SnowRatio: 14, PeakGustMph: 18, FreezingLevelFt: 7000, ElevationFt: 10318, LastDay: time.Friday}
+	return today
+}
+
+func TestGetAreaGlance_GivenGoodSnow_ThenTheReasonOnlyWhenTheDangerIsKnownAndBelowHigh(t *testing.T) {
+	forecast := func(today, tomorrow avalanche.DangerLevel, notices ...avalanche.Notice) *stubAvalancheService {
+		f := sampleAvalanche()
+		f.DangerRatings = []avalanche.DangerRating{{ValidDay: "current", Lower: today}, {ValidDay: "tomorrow", Upper: tomorrow}}
+		f.Notices = notices
+		return &stubAvalancheService{forecast: f}
+	}
+	const reason = `"goodSnow":{"reason":"9″ of dry snow by Friday, light wind"}`
+	for _, tc := range []struct {
+		name      string
+		today     *stubTodayService
+		avalanche *stubAvalancheService
+		good      bool
+		rowDanger string
+	}{
+		{"danger below High", &stubTodayService{today: goodSnowToday()}, forecast(avalanche.DangerModerate, avalanche.DangerConsiderable), true, `"rowDanger":3`},
+		{"High today", &stubTodayService{today: goodSnowToday()}, forecast(avalanche.DangerHigh, avalanche.DangerLow), false, `"rowDanger":4`},
+		{"Extreme tomorrow", &stubTodayService{today: goodSnowToday()}, forecast(avalanche.DangerLow, avalanche.DangerExtreme), false, `"rowDanger":5`},
+		{"a warning", &stubTodayService{today: goodSnowToday()}, forecast(avalanche.DangerLow, avalanche.DangerLow, avalanche.Notice{Kind: avalanche.NoticeWarning}), false, `"rowDanger":1`},
+		{"no danger known", &stubTodayService{today: goodSnowToday()}, &stubAvalancheService{err: avalanche.ErrNoZone}, false, ""},
+		{"the weather doesn't meet it", &stubTodayService{today: sampleToday()}, forecast(avalanche.DangerLow, avalanche.DangerLow), false, `"rowDanger":1`},
+		{"no weather", &stubTodayService{err: errors.New("open-meteo down")}, forecast(avalanche.DangerLow, avalanche.DangerLow), false, `"rowDanger":1`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, tc.today, tc.avalanche)
+			raw := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
+			if tc.good != strings.Contains(raw, reason) || tc.good != strings.Contains(raw, "goodSnow") {
+				t.Errorf("good snow should be %v: %s", tc.good, raw)
+			}
+			if !strings.Contains(raw, tc.rowDanger) || (tc.rowDanger == "") == strings.Contains(raw, "rowDanger") {
+				t.Errorf("body lacks %q: %s", tc.rowDanger, raw)
+			}
+		})
+	}
+}
+
+func TestGetAreaGlance_GivenAThaw_ThenItsDayAndWhetherPrecipitationFalls(t *testing.T) {
+	today := sampleToday()
+	today.Thaw = &weather.ThawNote{At: time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC), Precipitation: true}
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: today}, &stubAvalancheService{forecast: sampleAvalanche()})
+	raw := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
+	if want := `"thawNote":{"date":"2026-12-31","precipitation":true,"text":"Rain possible Thu afternoon"}`; !strings.Contains(raw, want) {
+		t.Errorf("body = %s, want %s", raw, want)
+	}
+	today.Thaw = nil
+	raw = areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
+	if strings.Contains(raw, "thawNote") {
+		t.Errorf("body = %s, want no thawNote", raw)
 	}
 }

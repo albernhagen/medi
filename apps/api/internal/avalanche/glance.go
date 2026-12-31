@@ -63,6 +63,20 @@ type BandDangers struct {
 	Lower  DangerLevel // below treeline
 }
 
+// Highest is the day's highest rated band, DangerNone when no band is rated or there is no such day.
+func (b *BandDangers) Highest() DangerLevel {
+	if b == nil {
+		return DangerNone
+	}
+	return max(DangerNone, b.Upper, b.Middle, b.Lower)
+}
+
+// RowDanger is the higher of today's and tomorrow's danger, DangerNone when neither is known (MEDI-636). A
+// link-only zone's single map rating names no day, so it doesn't count.
+func (g DangerGlance) RowDanger() DangerLevel {
+	return max(g.Today.Highest(), g.Tomorrow.Highest())
+}
+
 var dayOrder = map[string]int{"current": 0, "today": 0, "tomorrow": 1, "later": 2}
 
 // Glance turns the avalanche service's answer for a point into one line. err is GetForecast's error.

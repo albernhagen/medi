@@ -452,7 +452,7 @@ const docTemplate = `{
         },
         "/areas/{id}/glance": {
             "get": {
-                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust, high and low in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the peak gust in the next 24 hours with its direction; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust, high and low in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the peak gust in the next 24 hours with its direction; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
@@ -2198,6 +2198,16 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AreaGlanceGoodSnow": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "description": "Reason is one short plain sentence.",
+                    "type": "string",
+                    "example": "9″ of dry snow by Friday, light wind"
+                }
+            }
+        },
         "main.AreaGlanceGust": {
             "type": "object",
             "properties": {
@@ -2234,6 +2244,19 @@ const docTemplate = `{
                         "$ref": "#/definitions/main.AreaGlanceElevation"
                     }
                 },
+                "goodSnow": {
+                    "description": "GoodSnow is there only when the next 3 days meet every good-snow rule (MEDI-636,\ninternal/weather/goodsnow.go), with avalanche danger today and tomorrow known and below High.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceGoodSnow"
+                        }
+                    ]
+                },
+                "rowDanger": {
+                    "description": "RowDanger is the higher of today's and tomorrow's avalanche danger, 1 (Low) to 5 (Extreme); left out\nwhen neither is known.",
+                    "type": "integer",
+                    "example": 3
+                },
                 "snowpack": {
                     "description": "Snowpack is the snow water now against normal at the nearest SNOTEL, British Columbia or Alberta station\nwith a normal, within 50 miles (MEDI-475); null when none is in range, the source failed or it took\nover 4 seconds (glanceSnowpackWait).",
                     "allOf": [
@@ -2253,6 +2276,14 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "thawNote": {
+                    "description": "ThawNote is there only when the freezing level is above the area's own elevation in the next 3 days.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceThawNote"
+                        }
+                    ]
+                },
                 "weather": {
                     "$ref": "#/definitions/main.AreaGlanceWeather"
                 }
@@ -2261,9 +2292,23 @@ const docTemplate = `{
         "main.AreaGlanceSnow": {
             "type": "object",
             "properties": {
+                "average": {
+                    "description": "Average is the mean of the models' totals: the main number.",
+                    "type": "number",
+                    "example": 4.2
+                },
                 "high": {
                     "type": "number",
                     "example": 3.1
+                },
+                "likelyHigh": {
+                    "type": "number",
+                    "example": 5.1
+                },
+                "likelyLow": {
+                    "description": "LikelyLow and LikelyHigh are the 25th and 75th percentile of the models' totals; the lowest and\nhighest model with fewer than 4 models.",
+                    "type": "number",
+                    "example": 3.4
                 },
                 "low": {
                     "type": "number",
@@ -2272,15 +2317,34 @@ const docTemplate = `{
                 "middle": {
                     "type": "number",
                     "example": 2.4
+                },
+                "modelsSplit": {
+                    "description": "ModelsSplit is true when the highest model is at least twice the lowest and 4 inches or more above it.",
+                    "type": "boolean",
+                    "example": true
                 }
             }
         },
         "main.AreaGlanceSnowRange": {
             "type": "object",
             "properties": {
+                "average": {
+                    "description": "Average is the mean of the models' totals: the main number.",
+                    "type": "number",
+                    "example": 4.2
+                },
                 "high": {
                     "type": "number",
                     "example": 6.4
+                },
+                "likelyHigh": {
+                    "type": "number",
+                    "example": 5.1
+                },
+                "likelyLow": {
+                    "description": "LikelyLow and LikelyHigh are the 25th and 75th percentile of the models' totals; the lowest and\nhighest model with fewer than 4 models.",
+                    "type": "number",
+                    "example": 3.4
                 },
                 "low": {
                     "type": "number",
@@ -2290,6 +2354,11 @@ const docTemplate = `{
                     "description": "Models is how many models cover the whole window.",
                     "type": "integer",
                     "example": 6
+                },
+                "modelsSplit": {
+                    "description": "ModelsSplit is true when the highest model is at least twice the lowest and 4 inches or more above it.",
+                    "type": "boolean",
+                    "example": true
                 }
             }
         },
@@ -2366,6 +2435,26 @@ const docTemplate = `{
                     "description": "NewSnow24hInches is the rise in depth over the last 24 hours, never below 0; null when not measured.",
                     "type": "number",
                     "example": 4
+                }
+            }
+        },
+        "main.AreaGlanceThawNote": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "description": "Date is that day, YYYY-MM-DD in the area's time zone.",
+                    "type": "string",
+                    "example": "2026-12-31"
+                },
+                "precipitation": {
+                    "description": "Precipitation is true when precipitation falls that day while the freezing level is above the area.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "text": {
+                    "description": "Text is the note in a few words: \"Rain possible\" with precipitation, else \"Thaw\", and when.",
+                    "type": "string",
+                    "example": "Rain possible Thu afternoon"
                 }
             }
         },
