@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
-import { toApiAvalancheForecast } from "../../lib/medi-api-client";
+import { toApiAvalancheForecast, toApiSummary } from "../../lib/medi-api-client";
 import type { AreasResult } from "../areas/areas";
 import type { ApiSummary, SummaryResult } from "../areas/summary";
 import { AiSummary, AiSummarySlot, SavedAreaSummary } from "./ai-summary";
@@ -121,6 +121,15 @@ describe("AiSummary on the forecast screen", () => {
       "Suggestion, not safety guidance. Read the full forecast from Colorado Avalanche Information Center.",
     );
     expect(html).toContain('<a href="https://avalanche.state.co.us/forecasts/" rel="noreferrer">');
+  });
+
+  it("GivenAnAnswerWithAnHttpForecastLink_WhenShown_ThenTheSummaryAndItsLink", () => {
+    // From the API's answer to the page: NWAC's forecast pages are http (MEDI-668).
+    const forecastUrl = "http://www.nwac.us/avalanche-forecast/#/snoqualmie-pass";
+    const read = toApiSummary({ status: "ready", summary: "Light snow overnight.", forecastUrl });
+    const { html, text } = view(read ? { ok: true, summary: read } : { ok: false });
+    expect(text).toContain("Light snow overnight.");
+    expect(html).toContain(`<a href="${forecastUrl}" rel="noreferrer">`);
   });
 
   it.each([

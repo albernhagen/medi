@@ -79,6 +79,32 @@ describe("getAreaSummary (GET /areas/{id}/summary)", () => {
     });
   });
 
+  it("GivenAnHttpForecastLink_WhenAsked_ThenTheSummaryKeepsTheLink", async () => {
+    // Some centers' own pages are still http, such as NWAC's (MEDI-668).
+    const forecastUrl = "http://www.nwac.us/avalanche-forecast/#/snoqualmie-pass";
+    const { client } = api(() => reply({ ...answer, forecastUrl }));
+    expect(await client.getAreaSummary("a1")).toMatchObject({
+      ok: true,
+      summary: { summary: answer.summary, forecastUrl },
+    });
+  });
+
+  it.each([
+    ["a script", "javascript:alert(1)"],
+    ["a data URL", "data:text/html,hello"],
+    ["a relative path", "/forecasts"],
+    ["not a string", 7],
+  ])(
+    "GivenAForecastLinkThatIs %s_WhenAsked_ThenTheSummaryWithoutTheLink",
+    async (_name, forecastUrl) => {
+      const { client } = api(() => reply({ ...answer, forecastUrl }));
+      expect(await client.getAreaSummary("a1")).toMatchObject({
+        ok: true,
+        summary: { summary: answer.summary, forecastUrl: "" },
+      });
+    },
+  );
+
   it("GivenAnIdThatIsntPlain_WhenAsked_ThenNoCall", async () => {
     const { client, fetch } = api(() => reply(answer));
     expect(await client.getAreaSummary("../me")).toEqual({ ok: false });
@@ -101,7 +127,6 @@ describe("getAreaSummary (GET /areas/{id}/summary)", () => {
       "a line with no title and no place",
       () => reply({ ...answer, suggestions: { ride: [{ ...ride, where: "" }] } }),
     ],
-    ["a link that isn't https", () => reply({ ...answer, forecastUrl: "javascript:alert(1)" })],
   ])("GivenTheApiAnswers %s_WhenAsked_ThenItDidntLoad", async (_name, respond) => {
     expect(await api(respond).client.getAreaSummary("a1")).toEqual({ ok: false });
   });
