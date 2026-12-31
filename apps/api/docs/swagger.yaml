@@ -1,5 +1,21 @@
 basePath: /
 definitions:
+  main.AdminStatusResponse:
+    properties:
+      caps:
+        items:
+          $ref: '#/definitions/main.CapStatus'
+        type: array
+      dayEndsAt:
+        description: DayEndsAt is the next midnight UTC, when every count starts again
+          at 0.
+        example: "2027-01-01T00:00:00Z"
+        type: string
+      jobs:
+        items:
+          $ref: '#/definitions/main.JobStatus'
+        type: array
+    type: object
   main.AreaElevation:
     properties:
       feet:
@@ -1142,6 +1158,29 @@ definitions:
         example: "2026-12-29"
         type: string
     type: object
+  main.CapStatus:
+    properties:
+      limit:
+        example: 40
+        type: integer
+      name:
+        enum:
+        - open_meteo_site
+        - open_meteo_email
+        - claude
+        - welcome_emails
+        example: claude
+        type: string
+      reached:
+        description: Reached is true when one more use no longer fits, so Medi makes
+          none until dayEndsAt.
+        example: false
+        type: boolean
+      used:
+        description: Used is absent when the day's count can't be read.
+        example: 7
+        type: integer
+    type: object
   main.CreateAreaRequest:
     properties:
       elevations:
@@ -1391,6 +1430,35 @@ definitions:
         items:
           $ref: '#/definitions/main.InvitedPerson'
         type: array
+    type: object
+  main.JobStatus:
+    properties:
+      finishedAt:
+        description: FinishedAt is when the last run ended, absent with no_record
+          and unknown.
+        example: "2026-12-31T14:30:12Z"
+        type: string
+      job:
+        enum:
+        - morning_email
+        - forecast_check
+        - tomer_video
+        example: morning_email
+        type: string
+      late:
+        description: Late is true when that is more than 26 hours ago.
+        example: false
+        type: boolean
+      state:
+        description: State is no_record when no run is recorded yet, and unknown when
+          the record can't be read.
+        enum:
+        - worked
+        - failed
+        - no_record
+        - unknown
+        example: worked
+        type: string
     type: object
   main.MeResponse:
     properties:
@@ -2921,6 +2989,37 @@ info:
   title: Medi API
   version: 1.0.0
 paths:
+  /admin/status:
+    get:
+      description: 'When the morning email, the forecast check and the Chris Tomer
+        video job last finished and whether they worked, and today''s use of each
+        daily cap. Reads only what Medi''s own Firestore holds: it calls no data source
+        and spends nothing from a cap. A line that can''t be read is unknown and the
+        rest stand. Only for the owner.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AdminStatusResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_owner, or not_invited
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get the state of the daily jobs and caps
+      tags:
+      - admin
   /areas:
     get:
       description: Returns the signed-in user's saved areas, oldest first, at most

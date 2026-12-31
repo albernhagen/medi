@@ -19,17 +19,20 @@ const waterTimeout = 45 * time.Second
 const maxAWDBCalls = 50
 
 // nightly runs the digest, then records the measured SNOTEL water near the saved areas (MEDI-344,
-// ADR-0148), Alberta's snow water (MEDI-496) and the water history backfill (MEDI-356). These steps never
-// change the report or the exit code: their failures are logged only.
+// ADR-0148), Alberta's snow water (MEDI-496) and the water history backfill (MEDI-356), then records how the
+// digest ended (MEDI-609). These steps never change the report or the exit code: their failures are logged only.
 type nightly struct {
 	digest runner
 	// water is nil when the step is off.
 	water func(ctx context.Context)
 	// snowWater is nil when the step is off. It runs after the water step (MEDI-496).
 	snowWater func(ctx context.Context)
-	// backfill is nil when the step is off. It runs last (MEDI-356).
+	// backfill is nil when the step is off. It runs after the other water steps (MEDI-356).
 	backfill func(ctx context.Context)
-	logger   *slog.Logger
+	// record keeps whether the digest worked, for the Admin page. It runs last, also when time is up. Nil in
+	// some tests.
+	record func(ctx context.Context, worked bool)
+	logger *slog.Logger
 }
 
 func (n nightly) Run(ctx context.Context) (digest.Report, error) {
@@ -37,6 +40,9 @@ func (n nightly) Run(ctx context.Context) (digest.Report, error) {
 	n.step(ctx, "measured water", n.water, waterTimeout)
 	n.step(ctx, "snow water", n.snowWater, snowWaterTimeout)
 	n.step(ctx, "water history backfill", n.backfill, backfillTimeout)
+	if n.record != nil {
+		n.record(ctx, worked(report, err))
+	}
 	return report, err
 }
 

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 
 	"medi/internal/auth/firestoreinvites/invitestest"
 	"medi/internal/digest"
+	"medi/internal/firestorerest"
 )
 
 type fakeRunner struct {
@@ -328,6 +330,40 @@ func TestRunEndToEnd(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "Sent 0 of 3 invited") || !strings.Contains(stdout.String(), "2 already had today's") {
 		t.Fatalf("second run stdout %q", stdout.String())
+	}
+}
+
+// TestRecordRun_GivenFirestoreTakesOrRefusesIt_ThenTheExitCodeIsTheSame runs the command with only the
+// record going to Firestore.
+func TestRecordRun_GivenFirestoreTakesOrRefusesIt_ThenTheExitCodeIsTheSame(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status, code int
+		report       digest.Report
+		worked       string
+	}{
+		"worked, record taken":   {200, 0, digest.Report{Invited: 1, Sent: 1}, `"worked":{"booleanValue":true}`},
+		"worked, record refused": {503, 0, digest.Report{Invited: 1, Sent: 1}, `"worked":{"booleanValue":true}`},
+		"failed, record taken":   {200, 1, digest.Report{Invited: 1, Failed: 1}, `"worked":{"booleanValue":false}`},
+		"failed, record refused": {503, 1, digest.Report{Invited: 1, Failed: 1}, `"worked":{"booleanValue":false}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var written []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				written = append(written, r.Method+" "+r.URL.Path+" "+string(body))
+				w.WriteHeader(tc.status)
+			}))
+			defer server.Close()
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"-project", "demo-medi"}, localEnv, &stdout, &stderr, func(s settings) (runner, error) {
+				client, err := firestorerest.New(firestorerest.Options{ProjectID: s.project, EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+				return nightly{digest: &fakeRunner{report: tc.report}, record: recordRun(s, adapters{client: client}), logger: s.logger}, err
+			})
+			if code != tc.code || len(written) != 1 || !strings.HasPrefix(written[0], "PATCH /v1/projects/demo-medi/databases/(default)/documents/jobRuns/morning_email ") ||
+				!strings.Contains(written[0], tc.worked) {
+				t.Errorf("code %d, want %d; written %v", code, tc.code, written)
+			}
+		})
 	}
 }
 

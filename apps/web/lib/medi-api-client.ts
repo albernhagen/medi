@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiConditions,
@@ -161,6 +161,14 @@ import {
   type RemoveInviteResult,
 } from "../app/invites/invites";
 import {
+  CAPS,
+  JOBS,
+  type AdminStatusResult,
+  type AdminStatusSource,
+  type CapStatus,
+  type JobStatus,
+} from "../app/admin/status";
+import {
   BC_NETWORK,
   SITE_STATUSES,
   type BenchmarkResult,
@@ -292,6 +300,8 @@ export const PLACE_LOOKUP_TIMEOUT_MS = 15_000;
 
 /** Inviting reads and writes the list (5 s each) and sends an email (10 s) before it answers. */
 export const INVITES_TIMEOUT_MS = 10_000;
+// The Admin page's status (MEDI-609): the API reads Firestore, for at most 5 s after its sign-in check.
+export const ADMIN_STATUS_TIMEOUT_MS = 10_000;
 // The benchmark scores (MEDI-369): one scores call per site, each as slow as an area's first one.
 export const BENCHMARK_TIMEOUT_MS = 30_000;
 export const INVITE_TIMEOUT_MS = 25_000;
@@ -358,6 +368,7 @@ export type MediApiClient = WeatherForecastSource &
   VideoSummarySource &
   PlaceSearchSource &
   InvitesSource &
+  AdminStatusSource &
   BenchmarkScoresSource &
   AvalancheZonesSource &
   PlaceLookupSource;
@@ -1017,6 +1028,22 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return { ok: true };
     },
 
+    async getAdminStatus(): Promise<AdminStatusResult> {
+      const name = "admin status";
+      const answer = await send(apiUrl("/admin/status"), name, ADMIN_STATUS_TIMEOUT_MS);
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false };
+      }
+      const status = toAdminStatus(answer.body);
+      if (!status) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, ...status };
+    },
+
     async searchPlaces(query: string): Promise<PlaceSearchResult> {
       const name = "place search";
       const unavailable = { ok: false, failure: "unavailable" } as const;
@@ -1649,6 +1676,41 @@ function toInviteList(body: unknown): { people: InvitedPerson[]; owner: string }
     people.push({ email, lastUsedOn, notUsedYet: person.notUsedYet === true });
   }
   return { people, owner };
+}
+
+/** The status from the API: every line the page shows, each one that is missing or odd as unknown. */
+function toAdminStatus(
+  body: unknown,
+): { jobs: JobStatus[]; caps: CapStatus[]; dayEndsAt: string | null } | undefined {
+  if (!isRecord(body) || !Array.isArray(body.jobs) || !Array.isArray(body.caps)) return undefined;
+  const jobs = body.jobs.filter(isRecord);
+  const caps = body.caps.filter(isRecord);
+  return {
+    jobs: JOBS.map((job): JobStatus => {
+      const line = jobs.find((item) => item.job === job);
+      if (line?.state === "no_record") return { job, state: "no_record" };
+      const finishedAt = momentOf(line?.finishedAt);
+      if ((line?.state !== "worked" && line?.state !== "failed") || !finishedAt) {
+        return { job, state: "unknown" };
+      }
+      return { job, state: line.state, finishedAt, late: line.late === true };
+    }),
+    caps: CAPS.map((name): CapStatus => {
+      const line = caps.find((item) => item.name === name);
+      const used = finite(line?.used);
+      const limit = finite(line?.limit);
+      if (used === undefined || limit === undefined || used < 0 || limit < 0) {
+        return { name, use: null };
+      }
+      return { name, use: { used, limit, reached: line?.reached === true } };
+    }),
+    dayEndsAt: momentOf(body.dayEndsAt) ?? null,
+  };
+}
+
+/** A time the page can format, as the API sent it. */
+function momentOf(value: unknown): string | undefined {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : undefined;
 }
 
 const CAIC_STATUSES = new Set(["shown", "link_only", "paused", "none", "failed"]);

@@ -198,6 +198,10 @@ func TestBuildEndToEnd(t *testing.T) {
 	if work.summaries != nil {
 		t.Error("summaries are on without a Claude key")
 	}
+	work.record(context.Background(), true)
+	if !docs["/v1/projects/demo-medi/databases/(default)/documents/jobRuns/tomer_video"] {
+		t.Errorf("the run was not recorded: docs = %v", docs)
+	}
 	if geminiCalls != 1 {
 		t.Errorf("Gemini calls = %d, want 1", geminiCalls)
 	}
@@ -233,6 +237,35 @@ func TestSummariesRunAfterTheTranscript(t *testing.T) {
 			code := run([]string{"-project", "demo-medi"}, env(goodEnv()), &out, &logs, func(settings) (tasks, error) { return work, nil })
 			if code != tc.code || calls != tc.calls || !strings.Contains(logs.String(), tc.logs) {
 				t.Errorf("code = %d, calls = %d, logs = %s", code, calls, logs.String())
+			}
+		})
+	}
+}
+
+func TestRecordsWhetherTheRunWorkedAndKeepsTheExitCode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		outcome        videoforecast.Outcome
+		err, summaries error
+		code           int
+		worked         bool
+	}{
+		"stored":                  {outcome: videoforecast.Stored, worked: true},
+		"already stored":          {outcome: videoforecast.AlreadyStored, worked: true},
+		"no video":                {outcome: videoforecast.NoVideo, worked: true},
+		"no Gemini requests left": {outcome: videoforecast.LimitReached},
+		"no transcript":           {outcome: videoforecast.Failed, err: errors.New("down"), code: 1},
+		"the summaries failed":    {outcome: videoforecast.Stored, summaries: errors.New("down"), code: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var recorded []bool
+			work := tasks{
+				transcripts: &fakeRefresher{result: videoforecast.Result{Outcome: tc.outcome}, err: tc.err},
+				summaries:   func(context.Context) (videosummary.Report, error) { return videosummary.Report{}, tc.summaries },
+				record:      func(_ context.Context, worked bool) { recorded = append(recorded, worked) },
+			}
+			code := run([]string{"-project", "demo-medi"}, env(goodEnv()), io.Discard, io.Discard, func(settings) (tasks, error) { return work, nil })
+			if code != tc.code || len(recorded) != 1 || recorded[0] != tc.worked {
+				t.Errorf("code = %d, recorded %v; want %d and one %v", code, recorded, tc.code, tc.worked)
 			}
 		})
 	}

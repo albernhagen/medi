@@ -16,6 +16,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `digestSent/{date}_{email hash}`: claimed before each digest, so each person gets at most one a day (date in America/Denver). Written by the digest job (ADR-0090).
 - `digestSends/{YYYY-MM-DD}`: the day's emails sent through Resend, for its daily cap; digests and welcome emails share it. Written by the digest job and the API (ADR-0088).
 - `welcomeSends/{YYYY-MM-DD}`: the day's welcome emails, at most 20. Written by the API (ADR-0149).
+- `jobRuns/{job}`: when the last run of the morning email, the forecast check or the video job ended (`finishedAt`) and whether it worked (`worked`). One document per job, replaced by each run. Written by each job when it ends; read by the API for the owner's Admin page (ADR-0258).
 - `videoTranscripts/{videoId}`: a transcript of each Chris Tomer video. Written by the video job (ADR-0146).
 - `geminiCalls/{YYYY-MM-DD}`: the day's Gemini requests. Written by the video job (ADR-0146).
 - `videoSummaries/{videoId}-{place hash}`: what one video says for one county, written once; empty text means it says nothing, or two answers could not be used. Written by the video job (ADR-0189).

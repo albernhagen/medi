@@ -32,13 +32,37 @@ const list = () =>
     owner: "owner@example.com",
   });
 
-/** A fake API: GET /me answers as `me`, GET /invites as `invites`. Returns the paths asked. */
-function stubApi(me: () => Promise<Response>, invites: () => Promise<Response> = list) {
+const status = () =>
+  reply({
+    jobs: [
+      { job: "morning_email", state: "worked", finishedAt: "2026-12-31T14:30:12Z", late: false },
+      { job: "forecast_check", state: "failed", finishedAt: "2026-12-31T14:50:00Z", late: false },
+      { job: "tomer_video", state: "no_record", late: false },
+    ],
+    caps: [
+      { name: "open_meteo_site", limit: 8000, used: 1234, reached: false },
+      { name: "open_meteo_email", limit: 1500, used: 1495, reached: true },
+      { name: "claude", limit: 40, reached: false },
+      { name: "welcome_emails", limit: 20, used: 0, reached: false },
+    ],
+    dayEndsAt: "2027-01-01T00:00:00Z",
+  });
+
+/**
+ * A fake API: GET /me answers as `me`, GET /invites as `invites`, GET /admin/status as `state`. Returns
+ * the paths asked.
+ */
+function stubApi(
+  me: () => Promise<Response>,
+  invites: () => Promise<Response> = list,
+  state: () => Promise<Response> = status,
+) {
   const asked: string[] = [];
   vi.stubGlobal("fetch", (url: string) => {
     const path = new URL(url).pathname;
     asked.push(path);
-    return path === "/me" ? me() : invites();
+    if (path === "/me") return me();
+    return path === "/admin/status" ? state() : invites();
   });
   return asked;
 }
@@ -123,6 +147,90 @@ describe("AdminPage", () => {
   );
 });
 
+describe("the Status section", () => {
+  /** Each line's text, by its label. */
+  const lines = (html: string) =>
+    Object.fromEntries(
+      [
+        ...html.matchAll(
+          /<p class="status-name">(.*?)<\/p><p class="muted status-text">(.*?)<\/p>/g,
+        ),
+      ].map(([, label = "", text = ""]) => [
+        plain(label).replaceAll("&#x27;", "'"),
+        plain(text).replaceAll("&#x27;", "'").trim(),
+      ]),
+    );
+
+  it("GivenTheOwner_WhenOpened_ThenSaysEachJobAndCapInWordsAfterTheInvites", async () => {
+    stubApi(owner);
+    const html = await streamed(AdminPage);
+    expect(html.indexOf('id="admin-status"')).toBeGreaterThan(html.indexOf('id="admin-invites"'));
+    expect(lines(html)).toEqual({
+      "Morning email": "Worked. Finished Thu, Dec 31, 7:30 AM MST.",
+      "Forecast check":
+        "Failed. Finished Thu, Dec 31, 7:50 AM MST. The job's next run tries again.",
+      "Chris Tomer's video": "No record yet. It shows here after the job's next run.",
+      "Open-Meteo, for the site": "1,234 of 8,000 calls used.",
+      "Open-Meteo, for the morning email":
+        "1,495 of 1,500 calls used. Cap reached. No new forecasts for the email until midnight UTC.",
+      Claude: "Unknown. This line didn't load. Reload the page in a few minutes.",
+      "Welcome emails": "0 of 20 emails used.",
+    });
+    expect(plain(html)).toContain("The day ends at midnight UTC (Thu, Dec 31, 5:00 PM MST).");
+  });
+
+  it.each([
+    ["worked", "The last one worked and finished Tue, Dec 29, 7:30 AM MST."],
+    ["failed", "The last one failed and finished Tue, Dec 29, 7:30 AM MST."],
+  ])("GivenALateJobThat %s_WhenOpened_ThenSaysItIsLate", async (state, last) => {
+    const job = {
+      job: "morning_email",
+      state,
+      finishedAt: "2026-12-29T14:30:00Z",
+      late: true,
+    };
+    stubApi(owner, list, () => reply({ jobs: [job], caps: [] }));
+    const html = await streamed(AdminPage);
+    expect(lines(html)["Morning email"]).toBe(
+      `Late. No run has finished in the last 26 hours. ${last} Check in Google Cloud that it still runs.`,
+    );
+    // Lines the API left out are unknown, not failed.
+    expect(lines(html)["Forecast check"]).toMatch(/^Unknown\./);
+    expect(lines(html)["Welcome emails"]).toMatch(/^Unknown\./);
+    expect(plain(html)).toContain("The day ends at midnight UTC. Then each count");
+  });
+
+  it.each([
+    ["503", () => reply({ error: "raw detail someone@example.com" }, 503)],
+    ["a timeout", () => Promise.reject(new DOMException("raw detail", "TimeoutError"))],
+    ["an odd body", () => reply({ jobs: "raw detail" })],
+  ])(
+    "GivenTheStatusAnswers %s_WhenOpened_ThenOnlyThatSectionSaysItDidntLoad",
+    async (_name, state) => {
+      stubApi(owner, list, state);
+      const text = plain(await streamed(AdminPage));
+      expect(text).toContain("The status didn&#x27;t load. Reload the page in a few minutes.");
+      expect(text).toContain("3 people are invited.");
+      expect(text).not.toMatch(/raw detail|someone@/);
+    },
+  );
+
+  it("GivenASlowStatus_WhenOpened_ThenTheInvitesShowWithoutWaitingForIt", async () => {
+    const stop = new AbortController();
+    stubApi(owner, list, () => {
+      setTimeout(() => stop.abort(), 50);
+      return new Promise(() => {});
+    });
+    const { prelude } = await prerender(await AdminPage(), {
+      signal: stop.signal,
+      onError: () => {},
+    });
+    const text = plain(await new Response(prelude).text());
+    expect(text).toContain("3 people are invited.");
+    expect(text).toContain("Loading the status.");
+  });
+});
+
 describe.each(PAGES)("the owner check on %s", (_path, page) => {
   it("GivenAnotherInvitedAccount_WhenOpened_ThenThePageDoesntExistAndNoListIsRead", async () => {
     const asked = stubApi(other);
@@ -149,6 +257,7 @@ describe.each(PAGES)("the owner check on %s", (_path, page) => {
     const asked = stubApi(me);
     expect((await thrown(page)).split(";")[2]).toBe(target);
     expect(asked).not.toContain("/invites");
+    expect(asked).not.toContain("/admin/status");
   });
 
   it.each([

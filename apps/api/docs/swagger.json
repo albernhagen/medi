@@ -12,6 +12,47 @@
     "host": "localhost:8080",
     "basePath": "/",
     "paths": {
+        "/admin/status": {
+            "get": {
+                "description": "When the morning email, the forecast check and the Chris Tomer video job last finished and whether they worked, and today's use of each daily cap. Reads only what Medi's own Firestore holds: it calls no data source and spends nothing from a cap. A line that can't be read is unknown and the rest stand. Only for the owner.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Get the state of the daily jobs and caps",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AdminStatusResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_owner, or not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/areas": {
             "get": {
                 "description": "Returns the signed-in user's saved areas, oldest first, at most 25. The user comes only from the token.",
@@ -2009,6 +2050,28 @@
         }
     },
     "definitions": {
+        "main.AdminStatusResponse": {
+            "type": "object",
+            "properties": {
+                "caps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.CapStatus"
+                    }
+                },
+                "dayEndsAt": {
+                    "description": "DayEndsAt is the next midnight UTC, when every count starts again at 0.",
+                    "type": "string",
+                    "example": "2027-01-01T00:00:00Z"
+                },
+                "jobs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.JobStatus"
+                    }
+                }
+            }
+        },
         "main.AreaElevation": {
             "type": "object",
             "properties": {
@@ -3440,6 +3503,35 @@
                 }
             }
         },
+        "main.CapStatus": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "example": 40
+                },
+                "name": {
+                    "type": "string",
+                    "enum": [
+                        "open_meteo_site",
+                        "open_meteo_email",
+                        "claude",
+                        "welcome_emails"
+                    ],
+                    "example": "claude"
+                },
+                "reached": {
+                    "description": "Reached is true when one more use no longer fits, so Medi makes none until dayEndsAt.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "used": {
+                    "description": "Used is absent when the day's count can't be read.",
+                    "type": "integer",
+                    "example": 7
+                }
+            }
+        },
         "main.CreateAreaRequest": {
             "type": "object",
             "properties": {
@@ -3750,6 +3842,41 @@
                     "items": {
                         "$ref": "#/definitions/main.InvitedPerson"
                     }
+                }
+            }
+        },
+        "main.JobStatus": {
+            "type": "object",
+            "properties": {
+                "finishedAt": {
+                    "description": "FinishedAt is when the last run ended, absent with no_record and unknown.",
+                    "type": "string",
+                    "example": "2026-12-31T14:30:12Z"
+                },
+                "job": {
+                    "type": "string",
+                    "enum": [
+                        "morning_email",
+                        "forecast_check",
+                        "tomer_video"
+                    ],
+                    "example": "morning_email"
+                },
+                "late": {
+                    "description": "Late is true when that is more than 26 hours ago.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "state": {
+                    "description": "State is no_record when no run is recorded yet, and unknown when the record can't be read.",
+                    "type": "string",
+                    "enum": [
+                        "worked",
+                        "failed",
+                        "no_record",
+                        "unknown"
+                    ],
+                    "example": "worked"
                 }
             }
         },
