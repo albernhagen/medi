@@ -1369,6 +1369,7 @@ function glanceElevationsOf(value: unknown): ApiGlanceElevation[] | undefined {
     if (!elevation || !isRecord(item)) return undefined;
     out.push({
       ...elevation,
+      ...(item.default === true ? { default: true } : {}),
       next24h: snowRangeOf(item.next24h),
       next3d: snowRangeOf(item.next3d),
       next7d: snowRangeOf(item.next7d),
@@ -1495,7 +1496,10 @@ export function toApiArea(value: unknown): ApiArea | undefined {
   if (typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt))) return undefined;
   const elevations = areaElevationsOf(value.elevations);
   if (!elevations) return undefined;
-  return { id, name, latitude, longitude, placeName, createdAt, elevations };
+  const area = { id, name, latitude, longitude, placeName, createdAt, elevations };
+  // Missing from an API before MEDI-652, and null for an area with no elevations yet.
+  const defaultElevationFeet = finite(value.defaultElevationFeet);
+  return defaultElevationFeet === undefined ? area : { ...area, defaultElevationFeet };
 }
 
 /**

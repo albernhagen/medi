@@ -17,7 +17,8 @@ export interface AreaElevation {
 /**
  * One saved area, as GET /areas and POST /areas send it. `placeName` may be "". `elevations` are
  * the 1 to 3 elevations it follows, the place's own first (MEDI-348); empty or missing when the API
- * doesn't know them yet (see elevations.ts).
+ * doesn't know them yet (see elevations.ts). `defaultElevationFeet` is the one of them the Areas
+ * table shows (MEDI-652); missing means the place's own.
  */
 export interface ApiArea {
   id: string;
@@ -27,6 +28,7 @@ export interface ApiArea {
   placeName: string;
   createdAt: string;
   elevations?: AreaElevation[];
+  defaultElevationFeet?: number;
 }
 
 /**

@@ -244,7 +244,7 @@ func (s savedForecast) Cached(_, _, _ float64, _ int, _ string) *openmeteo.Forec
 }
 
 func (s savedForecast) CachedStale(_, _, _ float64, _ int, _ string) *openmeteo.ForecastAPIResponse {
-	return nil
+	return s.answer
 }
 
 type denver struct{}

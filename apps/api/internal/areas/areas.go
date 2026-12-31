@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -69,7 +70,10 @@ type Area struct {
 	// Elevations are the 1 to MaxElevations elevations the user follows at the area (MEDI-348). The first
 	// is always the place's own, ElevationFeet; the Service fills it in on every read.
 	Elevations []Elevation
-	CreatedAt  time.Time
+	// DefaultElevationFeet is the elevation the Areas list and the daily email use for the area
+	// (MEDI-652); nil means the place's own. DefaultElevation finds it in Elevations.
+	DefaultElevationFeet *float64
+	CreatedAt            time.Time
 }
 
 // NewArea is what a user asks to save. With PlaceID set, the area takes that place's name, point
@@ -123,8 +127,12 @@ type Store interface {
 	Rename(ctx context.Context, userID, areaID, name string) (Area, error)
 	// LinkPlace sets an area's place ID and elevation and returns the area, or ErrNotFound.
 	LinkPlace(ctx context.Context, userID, areaID, placeID string, elevationFeet float64) (Area, error)
-	// SetElevations replaces an area's elevations and returns the area, or ErrNotFound.
-	SetElevations(ctx context.Context, userID, areaID string, elevations []Elevation) (Area, error)
+	// SetElevations replaces an area's elevations, and in the same write clears its default elevation
+	// when clearDefault is true. It returns the area, or ErrNotFound.
+	SetElevations(ctx context.Context, userID, areaID string, elevations []Elevation, clearDefault bool) (Area, error)
+	// SetDefaultElevation sets an area's default elevation, or clears it for nil, and returns the area, or
+	// ErrNotFound.
+	SetDefaultElevation(ctx context.Context, userID, areaID string, feet *float64) (Area, error)
 	// Delete removes an area, or returns ErrNotFound.
 	Delete(ctx context.Context, userID, areaID string) error
 }
@@ -208,7 +216,7 @@ func (s *Service) List(ctx context.Context, userID string) ([]Area, error) {
 			linked++
 			list[i] = s.linkPlace(ctx, userID, list[i])
 		}
-		list[i] = withOwnElevation(list[i])
+		list[i] = WithOwnElevation(list[i])
 	}
 	return list, nil
 }
@@ -254,7 +262,7 @@ func (s *Service) Get(ctx context.Context, userID, areaID string) (Area, error) 
 	if err != nil {
 		return Area{}, err
 	}
-	return withOwnElevation(s.linkPlace(ctx, userID, a)), nil
+	return WithOwnElevation(s.linkPlace(ctx, userID, a)), nil
 }
 
 // Create saves an area. With a place ID, the place must exist and the area takes its name, point
@@ -321,7 +329,7 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 		CreatedAt: s.now().UTC().Truncate(time.Microsecond),
 	}, MaxAreas)
 	if err != nil || area.PlaceID != "" {
-		return withOwnElevation(area), err
+		return WithOwnElevation(area), err
 	}
 	// Not linked yet: the answer uses the lookup's elevation, which the extras were checked against.
 	// Later reads leave the elevations out until the area is linked.
@@ -337,7 +345,7 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 	}
 	// The place may have been there already, at another elevation: extras that no longer fit are
 	// left out of the answer (see elevationsAt).
-	return withOwnElevation(linked), nil
+	return WithOwnElevation(linked), nil
 }
 
 // PublicName is the name a shared place gets when it is made: the location service's name for the point, cut at a comma to fit MaxNameRunes, or
@@ -374,7 +382,7 @@ func (s *Service) Rename(ctx context.Context, userID, areaID, name string) (Area
 		return Area{}, err
 	}
 	a, err := s.store.Rename(ctx, userID, areaID, name)
-	return withOwnElevation(a), err
+	return WithOwnElevation(a), err
 }
 
 // Delete removes the user's area. The shared place stays.
@@ -431,6 +439,8 @@ var (
 	ErrInvalidElevationLabel = errors.New("an elevation label must be at most 60 characters, with no control characters")
 	// ErrNoOwnElevation means the area is not yet linked to its place, so its own elevation is not known.
 	ErrNoOwnElevation = errors.New("the area's own elevation is not known yet")
+	// ErrNotAreaElevation means the default elevation asked for is not one the area follows.
+	ErrNotAreaElevation = errors.New("the default must be one of the area's own elevations")
 )
 
 // Elevation is one elevation a user follows at an area.
@@ -504,17 +514,37 @@ func feetLabel(feet float64) string {
 	return s + " ft"
 }
 
-// withOwnElevation fills in a linked area's elevations: only the place's own when none are stored (an
+// WithOwnElevation fills in a linked area's elevations: only the place's own when none are stored (an
 // area saved before MEDI-348), and the first set to the place's current elevation, so a place whose
 // elevation was linked after the save is right. An area not yet linked to its place has no own
-// elevation, so it gets no elevations at all rather than a first entry at 0 ft.
-func withOwnElevation(a Area) Area {
+// elevation, so it gets no elevations at all rather than a first entry at 0 ft. A stored default that is
+// no longer among the elevations is dropped, so the place's own is used. The Service does this on every
+// read; a caller that reads a Store itself must do it too.
+func WithOwnElevation(a Area) Area {
 	if a.PlaceID == "" {
-		a.Elevations = nil
+		a.Elevations, a.DefaultElevationFeet = nil, nil
 		return a
 	}
 	a.Elevations = elevationsAt(a.ElevationFeet, a.Elevations)
+	if a.DefaultElevation() == 0 {
+		a.DefaultElevationFeet = nil
+	}
 	return a
+}
+
+// DefaultElevation is the index in Elevations of the area's default elevation: 0, the place's own, when
+// none is stored or the stored one is not among them.
+func (a Area) DefaultElevation() int {
+	if a.DefaultElevationFeet == nil {
+		return 0
+	}
+	return max(0, elevationIndex(a.Elevations, *a.DefaultElevationFeet))
+}
+
+// elevationIndex is the first elevation in list at feet, to the whole foot, or -1 for none. The web shows
+// and sends whole feet, while a place's own elevation can have decimals.
+func elevationIndex(list []Elevation, feet float64) int {
+	return slices.IndexFunc(list, func(e Elevation) bool { return math.Round(e.Feet) == math.Round(feet) })
 }
 
 // elevationsAt is the stored list as read for a place at own feet. The first entry is the place's own.
@@ -541,7 +571,8 @@ func elevationsAt(own float64, stored []Elevation) []Elevation {
 
 // SetElevations checks and replaces the elevations of the user's area. The first is always the place's
 // own. Nothing changes when any entry is refused. An area not yet linked to its place answers
-// ErrNoOwnElevation, since the limits depend on the place's elevation.
+// ErrNoOwnElevation, since the limits depend on the place's elevation. A default elevation that is not in
+// the new list is cleared, so the place's own is the default again.
 func (s *Service) SetElevations(ctx context.Context, userID, areaID string, in []Elevation) (Area, error) {
 	if len(in) > MaxElevations {
 		return Area{}, ErrTooManyElevations
@@ -557,8 +588,32 @@ func (s *Service) SetElevations(ctx context.Context, userID, areaID string, in [
 	if err != nil {
 		return Area{}, err
 	}
-	updated, err := s.store.SetElevations(ctx, userID, areaID, elevations)
-	return withOwnElevation(updated), err
+	keepsDefault := a.DefaultElevationFeet != nil && elevationIndex(elevations, *a.DefaultElevationFeet) > 0
+	updated, err := s.store.SetElevations(ctx, userID, areaID, elevations, !keepsDefault)
+	return WithOwnElevation(updated), err
+}
+
+// SetDefaultElevation makes one of the elevations the user's area follows its default (MEDI-652), given by
+// its feet, to the whole foot. The place's own is stored as no default, so it keeps following the place.
+// Any other feet is ErrNotAreaElevation, and an area not yet linked to its place ErrNoOwnElevation; both
+// change nothing.
+func (s *Service) SetDefaultElevation(ctx context.Context, userID, areaID string, feet float64) (Area, error) {
+	a, err := s.Get(ctx, userID, areaID)
+	if err != nil {
+		return Area{}, err
+	}
+	if a.PlaceID == "" {
+		return Area{}, ErrNoOwnElevation
+	}
+	var chosen *float64
+	switch i := elevationIndex(a.Elevations, feet); {
+	case i < 0:
+		return Area{}, ErrNotAreaElevation
+	case i > 0:
+		chosen = &a.Elevations[i].Feet
+	}
+	updated, err := s.store.SetDefaultElevation(ctx, userID, areaID, chosen)
+	return WithOwnElevation(updated), err
 }
 
 // SuggestedElevations are elevations worth following at the user's area: the place's own and

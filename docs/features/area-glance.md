@@ -110,6 +110,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
     {
       "label": "Lake",
       "feet": 10318,
+      "default": true,
       "next24h": { "low": 1, "high": 3, "models": 7 },
       "next3d": { "low": 4, "high": 9, "models": 7 },
       "next7d": { "low": 6, "high": 14, "models": 5 }
@@ -117,6 +118,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
     {
       "label": "Ridge",
       "feet": 11800,
+      "default": false,
       "next24h": { "low": 2, "high": 4, "models": 7 },
       "next3d": { "low": 5, "high": 11, "models": 7 },
       "next7d": { "low": 8, "high": 17, "models": 5 }
@@ -153,8 +155,9 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 - There are no chances (probabilities) in the answer.
 - `snowpack` (MEDI-475) is the summary of `GET /snow/season` ([snowpack against normal](snowpack-normals.md)) at the same station that route would pick: the nearest SNOTEL, British Columbia or Alberta station within 50 miles with a recent water reading and a normal. It comes from the summary call only (the recent-water call, cached 1 hour), never the station's full record. `percentOfNormal` is `null` with `percentReason` `too_early` when the normal is under 1 inch; `percentOfPeak` is `null` when the station has no usual peak. `source` credits the station's network, with the licence's statement in `attribution` for British Columbia and Alberta (empty for SNOTEL). The whole part is `null` when no station qualifies, the source fails, or it hasn't answered 4 seconds after the request began once the other parts are done; a late answer still fills the cache, so the next load has it. It runs beside the other parts and never changes them.
 - `average`, `likelyLow`, `likelyHigh` and `modelsSplit` (MEDI-636) are on every snow period: today (`weather.snow`, where `average` equals `middle`), the next 24 hours, 3 days and 7 days, and the same three windows in `elevations` (left out of the example there). The web no longer reads `low`, `high`, `models`, `freezingToday` or `freezingTomorrow` (MEDI-637); the API still sends them.
+- **Default elevation** (MEDI-652, [area elevations](area-elevations.md)): `weather`'s snow, `goodSnow` and `thawNote` are for the area's default elevation, and exactly one entry of `elevations` has `default: true` to say which. It is the place's own when no default is set or the default is out of range for the point. Gusts and freezing levels are the same at every elevation. `elevationFeet` stays the point's own.
 - `goodSnow`, `thawNote` and `rowDanger` (MEDI-636) are left out, not null, when they don't apply. The example shows all three only to show their shape: an area with a thaw note never has `goodSnow`.
-- `elevations` (MEDI-350, [forecast elevations](forecast-elevations.md)) has the three snow windows at each elevation the area follows, the place's own first with the same numbers as `weather`. The others are worked out from the same full forecast with the forecast route's derived columns ([ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)), in the same request and with no Open-Meteo call. It is `[]` when the weather part has no numbers or the area's elevations aren't known yet.
+- `elevations` (MEDI-350, [forecast elevations](forecast-elevations.md)) has the three snow windows at each elevation the area follows, the place's own first; the one marked `default` has the same numbers as `weather`. The others are worked out from the same full forecast with the forecast route's derived columns ([ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)), in the same request and with no Open-Meteo call. It is `[]` when the weather part has no numbers. An area not yet linked to its place has one entry, the point's own.
 
 ### How today's snow and wind are worked out
 
@@ -169,11 +172,11 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
   - 6 inches or more average over the next 3 days;
   - a snow ratio of 12:1 or drier: the models' snow over their snow water for the 3 days, as the email's snow type word works it out;
   - peak gusts under 25 mph over the 3 days, the middle of the models' highest, each from a model with a gust for every hour;
-  - the freezing level below the area's own elevation in every hour of the 3 days, each hour the middle of the models that have one;
+  - the freezing level below the default elevation in every hour of the 3 days, each hour the middle of the models that have one;
   - avalanche danger today and tomorrow both known and below High, with no avalanche warning in effect. Danger that isn't known (no zone, off-season, expired, a link-only center, or a forecast that rates only one of the days) never counts as low. A day is known only when all three bands are rated.
   - US ratings carry no date, only "current" and "tomorrow". For a morning forecast they count only on the day it was published, in the area's time zone. It is still valid after midnight, but its "tomorrow" is by then today, so the new tomorrow is not known. An evening forecast is one published at 15:00 or later that lasts until noon the next day or longer. Its "current" day is the day after it was published, so its ratings count only on that day. On the evening it comes out, today's rating is no longer in it, so today is not known and the flag is left out until midnight.
   - An avalanche watch doesn't hold the flag back: the rule reads the center's ratings for today and tomorrow, and the row says "Avalanche watch" beside it.
-- **Rain or thaw note** (MEDI-636): `thawNote` is for the first day in the next 3 with an hour whose freezing level (the middle of the models, by hour) is above the area's own elevation. `precipitation` is true when, in such an hour of that day, the models average 0.01 inches of water or more. `text` names the first wet hour's part of the day, "Rain possible Thu afternoon", or the first hour's when it is dry, "Thaw Thu afternoon". Before 06:00 it says "early Thu"; from 18:00, "Thu evening". Rain on a later day is not mentioned.
+- **Rain or thaw note** (MEDI-636): `thawNote` is for the first day in the next 3 with an hour whose freezing level (the middle of the models, by hour) is above the default elevation. `precipitation` is true when, in such an hour of that day, the models average 0.01 inches of water or more. `text` names the first wet hour's part of the day, "Rain possible Thu afternoon", or the first hour's when it is dry, "Thaw Thu afternoon". Before 06:00 it says "early Thu"; from 18:00, "Thu evening". Rain on a later day is not mentioned.
 - **Which day a US rating is for** (MEDI-638): US ratings say only "current" and "tomorrow", and a forecast can still be valid when its "current" day is not today. `OnDay` in `glance.go` names each rating for the day it is now in the area's time zone, by the same day rule as the good-snow label. After midnight a morning forecast's "tomorrow" becomes `today`, and `tomorrow` is `null`. On the evening an evening forecast comes out, its first day is `tomorrow` and `today` is `null`. `level`, `day` and `rowDanger` follow. With no publish time or time zone the center's words are kept. The email uses the same code.
 - **Row danger** (MEDI-636): `rowDanger` is the highest band of today and tomorrow, 1 to 5. It is left out when neither day is rated. A link-only zone's map rating names no day, so it is only in `avalanche.level`.
 - **Station:** the nearest of the stations `GET /snow/stations` lists ([snow stations](snow-stations.md)), with its own caches.

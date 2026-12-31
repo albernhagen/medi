@@ -442,10 +442,10 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		Observations: avalanche.NewReportsService(s.logger, cfg.App.UserAgent, tzSvc),
 	}, time.Now)
 	return &forecasts{
-		locate: location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
-		build:  builder.Build,
-		// The email follows the place's own elevation only (MEDI-350 leaves it unchanged).
+		locate:    location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
+		build:     builder.Build,
 		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
+		heights:   newHeights(cfg, forecastCache, tzSvc, time.Now, s.logger).at,
 		avalanche: avalancheSvc.GetForecast,
 		video:     videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
 		store:     store,

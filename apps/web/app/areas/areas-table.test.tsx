@@ -565,6 +565,25 @@ describe("an area's other elevations as rows (MEDI-637)", () => {
     expect(headers).toEqual(["Mesa Lakes, Ski line, 12,500 ft", "Mesa Lakes, 9,500 ft"]);
   });
 
+  it("GivenADefaultElevation_WhenRendered_ThenItIsTheMainRowAndTheOthersAreSubRows", () => {
+    const [pass, line, low] = three.elevations!;
+    const marked: ApiGlance = {
+      ...three,
+      weather: { ...three.weather, next7d: line!.next7d },
+      elevations: [pass!, { ...line!, default: true }, low!],
+    };
+    const html = renderToStaticMarkup(
+      <AreasTable areas={[areas[0]!]} glances={{ a1: { ok: true, glance: marked } }} allOpen />,
+    );
+    const rows = rowsOf(html).map(plain);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain("Ski line, 12,500 ft, CAIC");
+    expect(rows[0]).toContain("likely 14–28″");
+    expect(rows[1]).toContain("Mesa Lakes, Pass, 10,318 ft");
+    expect(rows[1]).toContain("likely 6–14″");
+    expect(rows[2]).toContain("Mesa Lakes, 9,500 ft");
+  });
+
   it("GivenABiggerSubRow_WhenRendered_ThenTheMainRowsBarIsOnTheSameScaleOpenOrClosed", () => {
     for (const allOpen of [true, false]) {
       const html = renderToStaticMarkup(

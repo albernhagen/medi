@@ -461,3 +461,74 @@ func TestGetSuggestedElevations_GivenTheOwner_ThenOwnAnd1500FeetUp(t *testing.T)
 		t.Errorf("another user: status %d, want 404", w.Code)
 	}
 }
+
+func TestPatchAreas_GivenADefaultElevation_ThenStoredForThatUserAndReturnedLater(t *testing.T) {
+	app, store := newAreasTestApp(t)
+	const body = `{"name":"Mesa","latitude":39.1,"longitude":-107.6,"elevations":[{"label":"Lake"},{"label":"Ridge","feet":11500}]}`
+	mine := decodeArea(t, areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), body))
+	theirs := decodeArea(t, areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-2"), body))
+	if mine.DefaultElevationFeet == nil || *mine.DefaultElevationFeet != 10000 || mine.PlaceID != theirs.PlaceID {
+		t.Fatalf("new area = %+v, want the place's own as the default", mine)
+	}
+	listed := func(uid string) float64 {
+		t.Helper()
+		var list AreasResponse
+		w := areasRequest(app, http.MethodGet, "/areas", tokenFor(uid), "")
+		if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || len(list.Areas) != 1 || list.Areas[0].DefaultElevationFeet == nil {
+			t.Fatalf("list: %d %s", w.Code, w.Body)
+		}
+		return *list.Areas[0].DefaultElevationFeet
+	}
+	w := areasRequest(app, http.MethodPatch, "/areas/"+mine.ID, tokenFor("uid-1"), `{"defaultElevationFeet":11500}`)
+	if w.Code != http.StatusOK || *decodeArea(t, w).DefaultElevationFeet != 11500 || decodeArea(t, w).Name != "Mesa" {
+		t.Fatalf("set: %d %s", w.Code, w.Body)
+	}
+	if got, other := listed("uid-1"), listed("uid-2"); got != 11500 || other != 10000 {
+		t.Errorf("listed defaults = %v and %v, want 11500 and the other user's 10000", got, other)
+	}
+
+	for body, code := range map[string]string{
+		`{"defaultElevationFeet":12000}`:                errorCodeNotAreaElevation,
+		`{"defaultElevationFeet":"11500"}`:              errorCodeInvalidRequest,
+		`{"name":"New","defaultElevationFeet":10000}`:   errorCodeInvalidRequest,
+		`{"name":null,"defaultElevationFeet":null}`:     errorCodeInvalidName,
+		`{"defaultElevationFeet":11500.9,"name":"New"}`: errorCodeInvalidRequest,
+	} {
+		w := areasRequest(app, http.MethodPatch, "/areas/"+mine.ID, tokenFor("uid-1"), body)
+		if w.Code != http.StatusBadRequest || errorCode(t, w) != code {
+			t.Errorf("%s: %d %s, want 400 %s", body, w.Code, w.Body, code)
+		}
+	}
+	if a := store.Users["uid-1"][mine.ID]; a.Name != "Mesa" || a.DefaultElevationFeet == nil || *a.DefaultElevationFeet != 11500 {
+		t.Errorf("after the refusals the area is %+v", a)
+	}
+
+	// Removing the default elevation goes back to the place's own.
+	w = areasRequest(app, http.MethodPut, "/areas/"+mine.ID+"/elevations", tokenFor("uid-1"), `{"elevations":[{"label":"Lake"}]}`)
+	if w.Code != http.StatusOK || *decodeArea(t, w).DefaultElevationFeet != 10000 || listed("uid-1") != 10000 {
+		t.Errorf("after removing it: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestPatchAreas_GivenADefaultForAnotherUsersNoSessionOrAnUnlinkedArea_ThenRefused(t *testing.T) {
+	app, store, places := newAreasTestAppWithPlaces(t)
+	const id, body = "A0000000000000000001", `{"defaultElevationFeet":10000}`
+	store.Users["uid-1"] = map[string]areas.Area{id: {ID: id, Name: "Old area", Latitude: 39, Longitude: -107, CreatedAt: meNow}}
+	places.Err = errors.New("places are down")
+	for _, c := range []struct {
+		name, token string
+		status      int
+		code        string
+	}{
+		{"no session", "", http.StatusUnauthorized, "unauthenticated"},
+		{"another user", tokenFor("uid-2"), http.StatusNotFound, errorCodeAreaNotFound},
+		{"not linked", tokenFor("uid-1"), http.StatusConflict, errorCodeNoOwnElevation},
+	} {
+		if w := areasRequest(app, http.MethodPatch, "/areas/"+id, c.token, body); w.Code != c.status || errorCode(t, w) != c.code {
+			t.Errorf("%s: %d %s, want %d %s", c.name, w.Code, w.Body, c.status, c.code)
+		}
+	}
+	if w := areasRequest(app, http.MethodGet, "/areas", tokenFor("uid-1"), ""); !strings.Contains(w.Body.String(), `"defaultElevationFeet":null`) {
+		t.Errorf("unlinked area = %s, want a null default", w.Body)
+	}
+}
