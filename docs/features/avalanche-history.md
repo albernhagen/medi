@@ -4,7 +4,7 @@ MEDI-674, [ADR-0246](../architecture/adr/0246-save-avalanche-forecasts-each-nigh
 
 ## Product
 
-No user-visible change yet. [`GET /history`](area-history.md) reads the records. Each morning Medi saves every zone's avalanche forecast as the center issued it, for the US and Canada. Until now only the newest forecast was held. The history starts on the first morning this runs; earlier days are not filled in.
+No user-visible change yet. [`GET /history`](area-history.md) reads the records. Each morning Medi saves every zone's avalanche forecast as the center issued it, for the US and Canada. Until now only the newest forecast was held. The history starts on the first morning this ran. For Canada, the [backfill](canadian-avalanche-backfill.md) fills in the earlier days from October 1, 2026.
 
 ## How it works
 
@@ -15,6 +15,7 @@ The step runs in the `digest` command after the emails and the other steps, in e
 3. For each center it lists the forecasts of the last 7 days. It keeps the newest issue for each zone and valid day, for today and yesterday.
 4. For each forecast with a record missing, it reads the avalanche problems once, then stores a record for every zone the forecast lists.
 5. It stores the day's zone map once: the outline of every zone, from the map layer it already has and one more call to Avalanche Canada.
+6. It runs Canada's [backfill](canadian-avalanche-backfill.md) for up to 10 past days.
 
 A record is never changed. A later issue for the same zone and day is stored beside it, so the last one for a day is the one with the latest `issuedAt`.
 
@@ -50,9 +51,9 @@ A step of the `digest` command, not a new component. `internal/avalanchehistory`
 
 ## Limits and failures
 
-- At most 150 calls a run for both sources, 0.3 seconds apart, and 3 minutes.
+- At most 150 calls a run for both sources, 0.3 seconds apart, and 3 minutes. The backfill has its own 10 calls, inside the 3 minutes.
 - A center or forecast that can't be read is logged and skipped. The next run, 15 minutes later, tries again.
-- A zone map that can't be read or stored is logged and tried again by the next run. A day left without one shows no avalanche forecast in `GET /history`, although its records are stored.
+- A zone map that can't be read or stored is logged and tried again by the next run. A day left without one shows no avalanche forecast in `GET /history`, although its records are stored. That includes the past days the backfill fills in.
 - A 403 or 429 stops the calls to that source for the run; the other source is still stored.
 - Nothing here changes the emails, the digest's report or its exit code.
 

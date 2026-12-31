@@ -200,8 +200,9 @@
   }
 }
 
-/* Overview is held to 1,600 px at 1280 px wide: the storm's parts and the days sit closer, a link's
-   own height is the space above it, and today's sun times are at the far end of the heading's line. */
+/* Overview is held to 1,600 px at 1280 px wide: the storm's parts and the days sit closer, its
+   link's own height is the space above it, and today's sun times are at the far end of the heading's
+   line. */
 @media (min-width: 1001px) {
   .area-view:has(.readings) > .forecast-top > .next-storm {
     gap: var(--space-2);
@@ -209,10 +210,6 @@
 
   .forecast .next-storm > .link-line {
     margin-top: calc(-1 * var(--space-2));
-  }
-
-  .forecast-days:has(.day-strip) {
-    padding-bottom: 0;
   }
 
   .forecast .day-strip {

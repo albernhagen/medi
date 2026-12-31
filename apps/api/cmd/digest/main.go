@@ -34,8 +34,9 @@
 // and never change the exit code. Then it saves the snow water of the last days at every Alberta station, for
 // the season chart, in one call a station and 30 seconds at most (MEDI-496, ADR-0204), on the same terms.
 // Last it saves every zone's avalanche forecast as issued, in at most 150 calls and 3 minutes (MEDI-674,
-// ADR-0246), also on the same terms. With -avalanche-samples, demo- projects only, that step reads recorded
-// answers and calls neither avalanche.org nor Avalanche Canada.
+// ADR-0246), also on the same terms, and fills in up to 10 of the season's earlier Canadian days, one call
+// each, until none is left (MEDI-680, ADR-0286). With -avalanche-samples, demo- projects only, that step
+// reads recorded answers and calls neither avalanche.org nor Avalanche Canada.
 //
 // It prints how many emails it sent. A failure for one person is logged and the rest still get
 // theirs; the exit code is 1 when any failed or the run stopped early. A bad setting sends nothing,
@@ -451,11 +452,12 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		USAlerts:     usAlertSvc,
 		Observations: avalanche.NewReportsService(s.logger, cfg.App.UserAgent, tzSvc),
 	}, time.Now)
+	atHeights := heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}
 	return &forecasts{
 		locate:    location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
 		build:     builder.Build,
-		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
-		heights:   heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}.hold,
+		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return atHeights.glance(p, todaySvc) },
+		heights:   atHeights.hold,
 		avalanche: avalancheSvc.GetForecast,
 		video:     videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
 		store:     store,

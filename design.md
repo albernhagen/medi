@@ -18,26 +18,68 @@ The author of this file did not open Apple Weather, NOHRSC or the Dribbble shots
 
 ## Layout
 
-Sources: Overmorrow for the flat sections; SpotWX for stacking charts on one time axis.
+Sources: Overmorrow for the flat sections; SpotWX for stacking charts on one time axis; Andy's request of 2026-12-30 for the area page's sub nav and views.
 
 - Sections sit on the ground colour, separated by a 1 px rule. No cards, shadows or gradients.
 - Spacing is on a 4 px grid by default. The measured widths and heights in this file are the exceptions and are used as written.
 - Works from a 360 px phone screen up, with no horizontal scrolling.
 - Content is at most 1240 px wide, including 32 px side padding (16 px on phones), and is centred above that.
 
-**Order, on every width**
+**The area page's five views (MEDI-706, MEDI-707)**
 
-Andy approved a new order on 2026-12-29. `docs/product/redesign.md` has each part in full. Until a redesign ticket rebuilds a part, that part keeps its old place.
+Andy asked on 2026-12-30 for a sub nav and a less overwhelming area page, and said to build it without a review. The view names and what Overview holds are Medi's choice. The page is a header, a sub nav and one view at a time. `docs/features/area-views.md` has how it works. Where a later section of this file places something differently (such as the "On this page" row of jumps), this part wins.
 
-1. Area name, one quiet line of facts, and the "right now" line.
-2. Avalanche danger with its problems, beside the next storm headline and the AI summary.
-3. 14 days, day by day.
-4. What the avalanche center says and what the weather office says, each opening in full in place, then for a saved area what Chris Tomer says.
-5. The snow field, hour by hour (see [The snow field](#the-snow-field)).
-6. Snow by model table, then nearby stations and places with measured snow depth, then this season's snowpack.
-7. Footer: sources, the Light and Dark switch (signed-in readers only), and the Open-Meteo credit.
+**Header**
 
-Built today (MEDI-290, MEDI-298): the header, then weather warnings when there are any, then parts 2 to 7. The "right now" line is built too, with the season's percent of normal on a line of its own under it (MEDI-476). The nearby stations and places are built (MEDI-306).
+- The area name, once. Beside it, a saved area has one Manage button, which opens Refresh, Edit elevations, Rename, Delete and the full address in place. A place that isn't saved has "Save this area" and Refresh there instead (on a phone, Save is in the Save bar, under Components).
+- One quiet line: the elevation, the county and state or province, and when the data was loaded: "11,018 ft · Ouray County, Colorado · Updated 6:55 AM".
+- Under it, only when they apply: the elevation switch and a note about old data.
+
+**Sub nav**
+
+- One row of links under the header, in this order: Overview, Weather, Avalanche, Snowpack, History. Overview opens first. A view with nothing for the point has no link.
+- Each link is 48 px tall and at least 44 px wide, weight 600, in quiet text. The current one is in ink with a 3 px ink bar under it. A 1 px rule runs under the row.
+- **Danger chip:** beside "Avalanche", today's highest danger as its number on its colour, then its word. Nothing without a current rating for today.
+- **Phones:** one row that scrolls sideways inside itself, with a 32 px fade at a cut-off edge and the current link brought into view.
+- **Pinned:** the sub nav sticks to the top of the screen. Above 1000 px the area name joins it. Only one bar is pinned at a time: the hourly charts' stake row pushes the sub nav out as it arrives, and the sub nav returns above and below the charts. A view chosen from the pinned bar opens at its top, still pinned.
+- The links work without JavaScript. The stake row then doesn't stick.
+
+**Views**
+
+Each view's sections, in this order on every width:
+
+| View      | Sections                                                                                                                                                               |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview  | Warning lines, "right now" readings, "Avalanche danger" (short) and "Next storm", "14 days, day by day", the percent-of-normal line                                    |
+| Weather   | "Hour by hour" (the snow field, full width), "Snow by model", "What the weather office says" (for a Canadian point, the town forecast), "What Chris Tomer says"        |
+| Avalanche | Weather warnings in full, "Avalanche danger" (avalanche warnings first, problems last), the AI summary's suggestions, "What the avalanche center says", public reports |
+| Snowpack  | "Snowpack this season", then "Nearby stations and places": the station table, the map, the places                                                                      |
+| History   | "Forecast accuracy"                                                                                                                                                    |
+
+- **What the avalanche center says:** the bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes and CAIC's Regional Discussion.
+- **What the weather office says:** the key messages show, or its first section when it has none, and "Read the full discussion" opens the rest in place. Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line.
+- **What Chris Tomer says (MEDI-408):** a quiet line with the video's date and link, then the takeaway at 18 px and weight 600, then a label with its text for each thing he talks about, in this order: Storms, How much, How sure he is, What changed, Wind and temperature (MEDI-667). A label sits in the 216 px column with its text beside it, and above its text on a phone. A line with nothing to say is left out. It shows only for a saved area with a summary.
+- **Footer, under every view:** Sources, closed, listing what that view used; the Open-Meteo credit, always shown; and the Light and Dark switch.
+
+**Overview**
+
+The day's answer in about three phone screens. A part with no data is left out, with no dash and no empty heading.
+
+1. **Warning lines:** a line for each warning in effect, in ink: its name in bold and how long it runs. One "Read the warning" link opens the full text in Avalanche.
+2. **Right now:** up to four readings: temperature, wind, sky and snow on the ground. Four across, two by two at 700 px and narrower.
+3. **Avalanche danger and Next storm:** two equal columns with a 64 px gap above 1000 px; at 1000 px and narrower, danger then storm. With no avalanche section, "Next storm" takes the whole row.
+   - Danger: one quiet line with the center, zone, expiry time and a link to the original. Today and tomorrow side by side, each band a numbered chip in its danger colour, the word and the band. Then a line per problem: name, likelihood, size and slopes. No drawings. A link opens Avalanche.
+   - Next storm: the headline at the summary sentence size, the snow type word, the detail sentence, a quiet line about other snow, then a saved area's AI summary as one paragraph. A link opens Weather's hourly charts.
+4. **14 days, day by day:** pressing a day opens Weather with the snow stake on it. At 700 px and narrower each day is a row, not a card, without the snow type word, gust or model count (MEDI-707). That replaces what the part below says for those widths.
+5. **Percent of normal:** the season's snowpack in one line that opens Snowpack.
+
+**Length:** at most 3,000 px tall at 390 px wide, and 1,600 px tall at 1280 px wide. There is almost no room left, so a part added to Overview has to win its height back.
+
+**Adding to a view**
+
+- A new section declares its view in `apps/web/app/forecast/page-sections.ts`.
+- A view never holds more than four readings or links in one group. Tables, the charts' per-model readings and lists of stations, places or reports are data and aren't counted (Medi's choice).
+- What explains a section goes in one closed "How to read this" disclosure per section, at its top. What names a colour, a line or a number stays in view.
 
 **14 days, day by day (MEDI-298)**
 
@@ -45,19 +87,6 @@ Built today (MEDI-290, MEDI-298): the header, then weather warnings when there a
 - Each day has the shared button outline (1 px rule border, 6 px radius, at least 44 px tall), not a raised card: no fill and no shadow. Pressing anywhere on it moves the stake, except on the snow type word, which is a button of its own. The stake's day has a 2 px border in the link colour and `aria-pressed`.
 - 7 across above 1000 px, 5 to 1000 px, 3 to 700 px, 2 at 480 px and narrower.
 - In order: weekday and date, the snow range at the day range size, a 4 px bar of the range in the link colour on a rule-coloured track from 0 to 10″, the snow type word, the sky word, the light ("Flat light, 80% cloud", the word in ink and the rest in quiet text, MEDI-661), high and low, peak gust, and "N of M models" in quiet text.
-
-**Above 1000 px**
-
-- The header runs the full width: area name, the quiet line of facts, Save.
-- Then two equal columns with a 64 px gap: "Avalanche danger" on the left, with its two days of danger and its problem rows; "Next storm" on the right, with the storm headline at the summary sentence size, its detail sentence, a quiet line about other snow, and then the AI summary. With no avalanche section, "Next storm" takes the whole row.
-- "What the avalanche center says", then "What the weather office says", each full width above a 1 px rule. The center's bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes, CAIC's Regional Discussion and public reports. The weather office's key messages show, or its first section when it has none, and "Read the full discussion" opens the rest in place. Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line. For a Canadian point the town forecast takes the weather office's place. "What Chris Tomer says" (MEDI-408) comes third, above its own 1 px rule: a quiet line with the video's date and link, then the takeaway at 18 px and weight 600, then a label with its text for each thing he talks about, in this order: Storms, How much, How sure he is, What changed, Wind and temperature (MEDI-667). A label sits in the 216 px column with its text beside it, and above its text on a phone. A line with nothing to say is left out. It shows only for a saved area with a summary.
-- The snow field runs the full width.
-- Below the field, each full width: the snow by model table, then, each above a 1 px rule, nearby stations and places, this season's snowpack and forecast accuracy.
-- Sources and the Open-Meteo credit, then the Light and Dark switch, in the footer.
-
-**1000 px and narrower**
-
-- One column, in the order above. Side-by-side parts stack, each under a 1 px rule.
 
 **Snow field rows**
 

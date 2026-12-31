@@ -1,5 +1,6 @@
 // Package avalanchehistory keeps every zone's avalanche forecast as it was issued (MEDI-674, ADR-0246),
-// because the centers' feeds, and so Medi, hold only the newest ones.
+// because Medi's pages hold only the newest ones. Backfill adds the season's days from before the first
+// nightly run (MEDI-680, ADR-0286).
 //
 // A run asks Avalanche Canada once for every Canadian forecast, then avalanche.org for each US center's
 // latest forecasts and each new forecast's avalanche problems. It creates records and never changes one: a
@@ -182,6 +183,9 @@ type Report struct {
 	CapReached bool
 	// Blocked counts the sources that answered 403 or 429.
 	Blocked int
+	// CanadaFailed is true when Canada's forecasts could not be read, or when Avalanche Canada refused a call
+	// (ErrBlocked), the one for its zone map included. The backfill then makes no call in this run.
+	CanadaFailed bool
 }
 
 // Options changes a Service's limits. A zero field means the default.
@@ -266,6 +270,7 @@ func (r *run) saveCanada(ctx context.Context) {
 	records, err := r.canada.Forecasts(ctx)
 	if err != nil {
 		r.report.SourcesFailed++
+		r.report.CanadaFailed = true
 		r.logger.Error("avalanche history: could not read Canada's forecasts", "error", err)
 		r.stops(ctx, "Avalanche Canada", err)
 		return
@@ -279,6 +284,7 @@ func (r *run) saveCanada(ctx context.Context) {
 		r.report.MapsFailed++
 		r.logger.Error("avalanche history: could not read Canada's zone map", "error", err)
 		r.stops(ctx, "Avalanche Canada", err)
+		r.report.CanadaFailed = errors.Is(err, ErrBlocked)
 		return
 	}
 	// A zone without a forecast is left out: Avalanche Canada answers for a point only where it has one.
@@ -418,11 +424,9 @@ func newestPerDay(records []Record) []Record {
 	return out
 }
 
-// missing returns the records that are not stored yet, and counts the others. When the store can't say,
-// none is returned.
-func (r *run) missing(ctx context.Context, records []Record) []Record {
-	usable := make([]Record, 0, len(records))
-	ids := make([]string, 0, len(records))
+// usable returns the records whose ID can be made, and counts the others as not stored.
+func (r *run) usable(records []Record) []Record {
+	out := make([]Record, 0, len(records))
 	for _, record := range records {
 		if !record.usable() {
 			r.report.NotStored++
@@ -430,7 +434,17 @@ func (r *run) missing(ctx context.Context, records []Record) []Record {
 				"center", record.CenterID, "zone", record.ZoneID, "product", record.ProductID)
 			continue
 		}
-		usable = append(usable, record)
+		out = append(out, record)
+	}
+	return out
+}
+
+// missing returns the records that are not stored yet, and counts the others. When the store can't say,
+// none is returned.
+func (r *run) missing(ctx context.Context, records []Record) []Record {
+	usable := r.usable(records)
+	ids := make([]string, 0, len(usable))
+	for _, record := range usable {
 		ids = append(ids, record.ID())
 	}
 	if len(ids) == 0 {

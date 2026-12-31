@@ -11,7 +11,7 @@ No user-visible change. Once a day Medi writes down what each weather model fore
 `apps/api/cmd/forecastcheck -project <id>` runs once a day, at 07:50 Denver time, after the digest has saved the morning's forecasts:
 
 1. It reads the point of every user's saved areas and rounds each to 0.01 degrees, as the forecast cache does. Areas that round to the same point, whoever saved them, share one record.
-2. For each point it takes the newest forecast saved in `openMeteoAnswers` in the last 24 hours. It never calls Open-Meteo. A point with none is logged and skipped.
+2. For each point it takes the newest forecast saved in `openMeteoAnswers` in the last 24 hours. It never calls Open-Meteo. A point with none is logged and skipped. It also takes the wind and temperature aloft saved beside that forecast ([ADR-0278](../architecture/adr/0278-fitted-fallback-snow-ratio.md)); with none, snow is worked out from the temperature alone, as on the page. If reading either fails, the point counts as failed.
 3. It adds up each model's hours by local date: water, and the snow depth the forecast page shows. Day 0 is the local date, in the area's time zone, on which Medi fetched the forecast.
 4. For day 0 only, it works out each model's wind, low and high temperature, rain and freezing level.
 5. It stores one document per point and issue date in `forecastRecords`. Running again the same day replaces it. A forecast fetched on an earlier date, such as by someone who opened the page the evening before, is stored only if that date has no record yet, so the morning's record stays.

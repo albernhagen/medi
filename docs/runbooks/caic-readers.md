@@ -8,3 +8,5 @@ At most 3 accounts see the full text, on the page and in the daily email ([ADR-0
 4. If the deploy fails at the API step, check the value: it can't have more than 3 emails or an entry that isn't one address. Fix it straight away with another new version, because the live API also refuses to start with a bad value.
 
 The account must also be on the [invite list](../features/invites.md).
+
+Taking an account off the list doesn't delete the copies of the text Medi has saved. To turn the text off for everyone and delete them, follow [Delete the saved copies](delete-caic-discussions.md).

@@ -14,6 +14,10 @@ The plan every redesign ticket builds from. Andy reviewed the mock and said to b
 | Forecast length                | 14 days, as a day-by-day strip and as hourly charts showing 3, 7 or 14 days                                                          |
 | Snow stations                  | Nearby SNOTEL stations (the US government's automated mountain snow sensors) with depth, new snow, water content and air temperature |
 
+## Five views of the area page (2026-12-30)
+
+Andy asked for a sub nav and a less overwhelming area page. It is now five views: Overview, Weather, Avalanche, Snowpack and History (MEDI-706, MEDI-707). This replaces the "Forecast page order" row above and the order under [Forecast page](#forecast-page). The header, the sub nav and each view's order are in the Layout section of [design.md](../../design.md#layout).
+
 ## Rules for every screen
 
 - A place is found by name or on the map. No screen asks for a latitude and longitude. A pasted pair still works in the search box.

@@ -58,6 +58,8 @@ type fakes struct {
 	listErr    error
 	answers    map[openmeteo.RoundedPoint]*openmeteo.StoredAnswer
 	answerErr  map[openmeteo.RoundedPoint]error
+	byKey      map[string]*openmeteo.StoredAnswer
+	byKeyErr   error
 	putErr     map[openmeteo.RoundedPoint]error
 	since      time.Time
 	records    []Record
@@ -70,6 +72,10 @@ func (f *fakes) ListPoints(context.Context, int) ([]areas.Point, int, error) {
 func (f *fakes) LatestForecast(_ context.Context, p openmeteo.RoundedPoint, since time.Time) (*openmeteo.StoredAnswer, error) {
 	f.since = since
 	return f.answers[p], f.answerErr[p]
+}
+
+func (f *fakes) Get(_ context.Context, key string) (*openmeteo.StoredAnswer, error) {
+	return f.byKey[key], f.byKeyErr
 }
 
 func (f *fakes) Put(_ context.Context, r Record) error {
@@ -247,6 +253,55 @@ func TestRunWritesOneRecordPerRoundedPoint(t *testing.T) {
 	}
 	if want := now.Add(-24 * time.Hour); !f.since.Equal(want) {
 		t.Errorf("asked for answers since %v, want %v", f.since, want)
+	}
+}
+
+// The record's snow is the depth the forecast page showed, which counts the air aloft.
+func TestRunWorksSnowOutWithTheUpperAirSavedBesideTheForecast(t *testing.T) {
+	p := openmeteo.RoundPoint(37.9, -107.7)
+	saved := answer(t, "America/Denver", "2026-12-30", 14, 0, now)
+	forecast, err := openmeteo.DecodeForecast(*saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 40 mph of 60°F wind over 20°F takes the most, 6, off the ratio of 15.
+	upperAir := map[string]any{"time": forecast.Hourly.Time}
+	for _, name := range []string{"temperature_650hPa", "wind_speed_650hPa"} {
+		column := make([]float64, len(forecast.Hourly.Time))
+		for i := range column {
+			column[i] = map[string]float64{"temperature_650hPa": 60, "wind_speed_650hPa": 40}[name]
+		}
+		upperAir[name] = column
+	}
+	body, err := json.Marshal(map[string]any{"hourly": upperAir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		saved *openmeteo.StoredAnswer
+		ratio float64
+	}{
+		"saved":              {&openmeteo.StoredAnswer{Body: body, FetchedAt: now}, 9},
+		"none":               {nil, 15},
+		"over a day too old": {&openmeteo.StoredAnswer{Body: body, FetchedAt: now.Add(-25 * time.Hour)}, 15},
+	} {
+		f := &fakes{
+			points:  []areas.Point{{Latitude: 37.9, Longitude: -107.7}},
+			answers: map[openmeteo.RoundedPoint]*openmeteo.StoredAnswer{p: saved},
+			byKey:   map[string]*openmeteo.StoredAnswer{p.UpperAirKey(forecast): tc.saved},
+		}
+		if report, _, err := runWith(t, f); err != nil || report.Written != 1 {
+			t.Fatalf("%s: report = %+v, err = %v", name, report, err)
+		}
+		// 0.01 in an hour of Open-Meteo's 7:1 snow.
+		if got, want := f.records[0].Models[gfs].Snow[0], 0.24/7*tc.ratio; math.Abs(got-want) > 1e-9 {
+			t.Errorf("%s: day 0 snow = %v, want %v", name, got, want)
+		}
+	}
+	f := &fakes{points: []areas.Point{{Latitude: 37.9, Longitude: -107.7}},
+		answers: map[openmeteo.RoundedPoint]*openmeteo.StoredAnswer{p: saved}, byKeyErr: errors.New("read failed")}
+	if report, _, err := runWith(t, f); err != nil || report.Failed != 1 || len(f.records) != 0 {
+		t.Errorf("read failed: report = %+v, err = %v, want no record", report, err)
 	}
 }
 

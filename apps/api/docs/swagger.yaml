@@ -3259,8 +3259,8 @@ definitions:
       snowRatioSource:
         description: |-
           SnowRatioSource says where each hour's snowRatio came from, one per time: "nbm" (NBM's own ratio for a
-          cold, wet 6-hour block), "temperature" (from the models' median temperature) or "default" (12, with
-          no temperature).
+          cold, wet 6-hour block), "temperature" (from the models' median temperature, up to 6 lower when warm
+          wind blows about 400 m above the point) or "default" (12, with no temperature).
         example:
         - nbm
         items:

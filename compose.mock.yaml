@@ -1,0 +1,96 @@
+# The local stack with made-up data for every outside service (MEDI-669, ADR-0285, docs/features/mock-data.md):
+#
+#   docker compose -f compose.yaml -f compose.mock.yaml up --build
+#
+# It adds two test tools beside compose.yaml's services: mockproviders, an HTTPS proxy that answers for the
+# outside services, and mockseed, which fills the emulators with test accounts. The API and the digest run
+# their normal images; only their environment changes. No key here is real.
+
+# What sends a service's outside calls to the stand-ins, and trusts the certificates they answer with.
+x-behind-the-proxy: &behind-the-proxy
+  HTTPS_PROXY: http://mockproviders:8899
+  NO_PROXY: firebase-emulators,mailpit,localhost,127.0.0.1
+  # The only certificate authority the service trusts, so a call that missed the proxy fails. Without the
+  # folder setting Go would trust the image's own list too.
+  SSL_CERT_FILE: /ca/ca.pem
+  SSL_CERT_DIR: /ca
+  # Made-up values: they turn on the parts that need a key.
+  MEDI_ANTHROPIC_APIKEY: made-up
+  MEDI_GEMINI_APIKEY: made-up
+  MEDI_YOUTUBE_APIKEY: made-up
+
+services:
+  mockproviders:
+    build:
+      context: apps/api
+      dockerfile: cmd/mockproviders/Dockerfile
+    command: ["-in-compose", "-listen", ":8899", "-ca", "/ca/ca.pem", "-fixtures", "/app/internal"]
+    ports:
+      - "127.0.0.1:8899:8899"
+    volumes:
+      # The CA certificate, for the services below. Its key stays in mockproviders' memory.
+      - mock-ca:/ca
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Runs once at each start and exits. It refuses any project but a demo- one.
+  mockseed:
+    build:
+      context: apps/api
+      dockerfile: cmd/mockproviders/Dockerfile
+    entrypoint: ["/app/mockseed"]
+    command: ["-project", "demo-medi"]
+    environment:
+      FIRESTORE_EMULATOR_HOST: firebase-emulators:8081
+      FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
+    depends_on:
+      firebase-emulators:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  api:
+    environment:
+      <<: *behind-the-proxy
+      # One test opens many pages as one person.
+      MEDI_RATELIMIT_PERMINUTE: "6000"
+      MEDI_CAIC_OWNEREMAIL: ${MEDI_CAIC_OWNEREMAIL:-owner@example.com}
+    volumes:
+      - mock-ca:/ca:ro
+    depends_on:
+      mockproviders:
+        condition: service_healthy
+
+  digest-cron:
+    environment:
+      <<: *behind-the-proxy
+    volumes:
+      - mock-ca:/ca:ro
+    depends_on:
+      mockproviders:
+        condition: service_healthy
+      mockseed:
+        condition: service_completed_successfully
+
+  web:
+    depends_on:
+      mockseed:
+        condition: service_completed_successfully
+
+  # Without the emulator UI, which a new container downloads: this stack starts with no internet.
+  firebase-emulators:
+    volumes:
+      - ./apps/api/cmd/mockproviders/firebase.json:/srv/firebase/firebase.json:ro
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4400/emulators').then((r) => r.json()).then((e) => process.exit(e.auth && e.firestore ? 0 : 1), () => process.exit(1))"
+
+volumes:
+  mock-ca:

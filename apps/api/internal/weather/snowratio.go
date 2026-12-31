@@ -1,12 +1,17 @@
 package weather
 
-import "medi/internal/providers/openmeteo"
+import (
+	"math"
+
+	"medi/internal/providers/openmeteo"
+	"medi/internal/types"
+)
 
 // Snow depth from snow water (ADR-0109, MEDI-273). Open-Meteo's snowfall for every model but NBM, and for
 // every ensemble, is the model's snow water times a fixed 7. Medi divides by 7 to get that water back, then
 // multiplies by a ratio worked out for each hour: NBM's own ratio in a cold, wet 6-hour block, else one from
-// the models' median temperature. NBM and RRFS send their own snowfall, with their own ratios, and are never
-// changed (MEDI-275).
+// the models' median temperature and the wind and temperature aloft (ADR-0278). NBM and RRFS send their own
+// snowfall, with their own ratios, and are never changed (MEDI-275).
 const (
 	// OpenMeteoSnowRatio is the fixed inches of snow per inch of water in Open-Meteo's snowfall.
 	OpenMeteoSnowRatio = 7.0
@@ -21,7 +26,21 @@ const (
 	nbmMaxBlockMeanF = 28.0
 	minSnowRatio     = 5.0
 	maxSnowRatio     = 25.0
+
+	// aloftMeters is how far above the point the air aloft is read: Veals et al. (2025) found temperature and
+	// wind about 400 m up predict the ratio better than anything at the surface.
+	aloftMeters = 400.0
+	// warmWindRatioLoss is how much the ratio drops for each mph of wind aloft and each °F that air is warmer
+	// than the surface temperature carried up at the standard lapse rate. It is fitted to NBM's ratio at eight
+	// mountain points (ADR-0278); snowratio_fit_test.go fits it again from the same data.
+	warmWindRatioLoss = 0.0103
+	// maxWarmWindRatioLoss is the most the ratio drops for warm wind, just over the most any block of the fit
+	// did (5.9). It keeps a deep cold pool under warm air, which the fit has none of, from taking the ratio to its floor.
+	maxWarmWindRatioLoss = 6.0
 )
+
+// levelMeters is each pressure level's height in the standard atmosphere.
+var levelMeters = map[int]float64{850: 1457, 800: 1949, 750: 2466, 700: 3012, 650: 3591}
 
 // temperatureRatioPoints are NBM's median ratios by temperature over 70 days at six mountain sites. Between
 // two points the ratio follows a straight line; outside them it stays at the end point.
@@ -47,21 +66,77 @@ func temperatureSnowRatio(fahrenheit float64) float64 {
 	return last.ratio
 }
 
+// airAloft is one model's temperature (°F) and wind (mph) at the pressure level nearest aloftMeters above the
+// point, one per hour of the forecast. The zero value has no values.
+type airAloft struct {
+	temperature, wind []*float64
+	// lapseF is the temperature change in °F going up from the point to the level at the standard lapse rate:
+	// below 0, unless the point is above every level asked for.
+	lapseF float64
+}
+
+// newAirAloft reads the answer's upper air, matched to its hours by time. Without upper air, or for an hour
+// it lacks, there are no values.
+func newAirAloft(r *openmeteo.ForecastAPIResponse) airAloft {
+	if r.UpperAir == nil {
+		return airAloft{}
+	}
+	level := openmeteo.UpperAirLevels[0]
+	for _, l := range openmeteo.UpperAirLevels {
+		if math.Abs(levelMeters[l]-r.Elevation-aloftMeters) < math.Abs(levelMeters[level]-r.Elevation-aloftMeters) {
+			level = l
+		}
+	}
+	hours := make(map[string]int, len(r.UpperAir.Hourly.Time))
+	for i, t := range r.UpperAir.Hourly.Time {
+		hours[t] = i
+	}
+	temperature, wind := r.UpperAir.Level(level)
+	a := airAloft{lapseF: TemperatureShiftF(r.Elevation/types.FeetToMeters, levelMeters[level]/types.FeetToMeters),
+		temperature: make([]*float64, len(r.Hourly.Time)), wind: make([]*float64, len(r.Hourly.Time))}
+	for i, t := range r.Hourly.Time {
+		if j, ok := hours[t]; ok && j < len(temperature) && j < len(wind) {
+			a.temperature[i], a.wind[i] = temperature[j], wind[j]
+		}
+	}
+	return a
+}
+
+// warmWind is hour i's wind aloft in mph times how many °F that air is warmer than the surface temperature
+// carried up at the standard lapse rate. It is 0 when the air is no warmer than that, or its temperature or
+// wind is missing.
+func (a airAloft) warmWind(i int, surfaceF float64) float64 {
+	temperature, tOK := valueAt(a.temperature, i)
+	wind, wOK := valueAt(a.wind, i)
+	if !tOK || !wOK {
+		return 0
+	}
+	return wind * max(0, temperature-(surfaceF+a.lapseF))
+}
+
+// fallbackSnowRatio is hour i's snow ratio with no usable NBM ratio: the surface temperature's, less the loss
+// for warm wind aloft, limited to 5 to 25.
+func fallbackSnowRatio(surfaceF float64, aloft airAloft, i int) float64 {
+	loss := min(maxWarmWindRatioLoss, warmWindRatioLoss*aloft.warmWind(i, surfaceF))
+	return max(minSnowRatio, min(maxSnowRatio, temperatureSnowRatio(surfaceF)-loss))
+}
+
 // SnowRatioSource says where an hour's snow ratio came from.
 type SnowRatioSource string
 
 const (
 	// SnowRatioFromNbm is NBM's own ratio for a cold, wet 6-hour block.
 	SnowRatioFromNbm SnowRatioSource = "nbm"
-	// SnowRatioFromTemperature is the ratio from the models' median temperature for the hour.
+	// SnowRatioFromTemperature is the ratio from the models' median temperature for the hour, lowered for warm
+	// wind aloft when the upper air has the hour.
 	SnowRatioFromTemperature SnowRatioSource = "temperature"
 	// SnowRatioDefault is DefaultSnowRatio, for an hour with no temperature and no usable NBM ratio.
 	SnowRatioDefault SnowRatioSource = "default"
 )
 
-// snowRatios returns one ratio per hour for the answer's n hours, from its models' columns, and where
-// each came from.
-func snowRatios(columns []modelColumns, n int) ([]float64, []SnowRatioSource) {
+// snowRatios returns one ratio per hour for the answer's n hours, from its models' columns and the air
+// aloft, and where each came from.
+func snowRatios(columns []modelColumns, aloft airAloft, n int) ([]float64, []SnowRatioSource) {
 	ratios := make([]float64, n)
 	sources := make([]SnowRatioSource, n)
 	var nbm *hourlyColumns
@@ -79,7 +154,7 @@ func snowRatios(columns []modelColumns, n int) ([]float64, []SnowRatioSource) {
 			continue
 		}
 		for i := start; i < end; i++ {
-			ratios[i], sources[i] = hourTemperatureRatio(columns, i)
+			ratios[i], sources[i] = hourFallbackRatio(columns, aloft, i)
 		}
 	}
 	return ratios, sources
@@ -108,9 +183,9 @@ func nbmBlockRatio(nbm *hourlyColumns, start, end int) (float64, bool) {
 	return max(minSnowRatio, min(maxSnowRatio, snow/water)), true
 }
 
-// hourTemperatureRatio is the ratio from hour i's median temperature across the models in consensus that
-// have one, or DefaultSnowRatio when none has, with the ratio's source.
-func hourTemperatureRatio(columns []modelColumns, i int) (float64, SnowRatioSource) {
+// hourFallbackRatio is the ratio from hour i's median temperature across the models in consensus that have
+// one and the air aloft, or DefaultSnowRatio when no model has a temperature, with the ratio's source.
+func hourFallbackRatio(columns []modelColumns, aloft airAloft, i int) (float64, SnowRatioSource) {
 	var temperatures []float64
 	for _, c := range columns {
 		if !modelInfo(c.model).InConsensus {
@@ -123,7 +198,7 @@ func hourTemperatureRatio(columns []modelColumns, i int) (float64, SnowRatioSour
 	if len(temperatures) == 0 {
 		return DefaultSnowRatio, SnowRatioDefault
 	}
-	return temperatureSnowRatio(median(temperatures)), SnowRatioFromTemperature
+	return fallbackSnowRatio(median(temperatures), aloft, i), SnowRatioFromTemperature
 }
 
 // withSnowRatios returns the columns with every model's snowfall but NBM's and RRFS's turned into snow at the
@@ -165,6 +240,6 @@ func convertSnowfall(column []*float64, ratios []float64) []*float64 {
 // where each ratio came from. It reads only the answer already fetched.
 func snowColumns(r *openmeteo.ForecastAPIResponse) ([]modelColumns, []float64, []SnowRatioSource) {
 	columns := columnsByModel(r)
-	ratios, sources := snowRatios(columns, len(r.Hourly.Time))
+	ratios, sources := snowRatios(columns, newAirAloft(r), len(r.Hourly.Time))
 	return withSnowRatios(columns, ratios), ratios, sources
 }

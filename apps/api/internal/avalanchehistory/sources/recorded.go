@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"time"
 
 	"medi/internal/providers/avcan"
@@ -57,6 +58,14 @@ func (Recorded) GetForecastProducts() ([]avcan.PointForecastResponse, error) {
 // GetForecastAreas returns the recorded outlines of those forecasts' zones.
 func (Recorded) GetForecastAreas() (*avcan.AreasResponse, error) {
 	return sample[*avcan.AreasResponse]("avcan_areas.json")
+}
+
+// GetForecastProductsAt returns the recorded Canadian forecasts that were valid at a time.
+func (r Recorded) GetForecastProductsAt(_ context.Context, at time.Time) ([]avcan.PointForecastResponse, error) {
+	products, err := r.GetForecastProducts()
+	return slices.DeleteFunc(products, func(p avcan.PointForecastResponse) bool {
+		return p.Report.DateIssued.After(at) || !p.Report.ValidUntil.After(at)
+	}), err
 }
 
 func sample[T any](file string) (T, error) {

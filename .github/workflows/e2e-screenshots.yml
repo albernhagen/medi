@@ -33,7 +33,7 @@ jobs:
       pull-requests: write # the comment
       actions: read # the E2E run's artifact
     steps:
-      - uses: albernhagen/andy-intelligence/platform/actions/e2e-screenshots-comment@e4440c8d74f2303520679b886ee5e43b6fcf1297 # main
+      - uses: albernhagen/andy-intelligence/platform/actions/e2e-screenshots-comment@e5d69c52fef620e84a103cfb9abc9f9e7ed2346a # main
         with:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}

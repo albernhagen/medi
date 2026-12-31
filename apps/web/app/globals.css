@@ -3775,7 +3775,7 @@ main.areas {
 }
 
 /* The higher of today's and tomorrow's danger down the row's leading edge. */
-.danger-band {
+.row-danger-band {
   position: absolute;
   top: 2px;
   bottom: 2px;

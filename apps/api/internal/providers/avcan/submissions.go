@@ -1,6 +1,7 @@
 package avcan
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -87,7 +88,7 @@ func (c *Client) GetSubmissions(fromDate string) ([]Submission, error) {
 	q.Set("fromdate", fromDate)
 	u.RawQuery = q.Encode()
 
-	body, err := c.get(u.String(), maxSubmissionsBytes, "public reports")
+	body, err := c.get(context.Background(), u.String(), maxSubmissionsBytes, "public reports")
 	if err != nil {
 		return nil, err
 	}

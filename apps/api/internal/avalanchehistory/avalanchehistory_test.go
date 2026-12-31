@@ -204,7 +204,7 @@ func TestRun_GivenFailures_ThenTheRestIsStoredAndCounted(t *testing.T) {
 		}}
 	store := newMemory()
 	store.putErr = map[string]error{"12": errors.New("firestore answered 503")}
-	want := avalanchehistory.Report{Stored: 1, NotStored: 3, CentersFailed: 1, ProductsFailed: 1, SourcesFailed: 1, Calls: 7}
+	want := avalanchehistory.Report{Stored: 1, NotStored: 3, CentersFailed: 1, ProductsFailed: 1, SourcesFailed: 1, CanadaFailed: true, Calls: 7}
 	if got := run(t, &fakeCanada{err: broken}, us, store); got != want {
 		t.Errorf("report = %+v, want %+v", got, want)
 	}
@@ -239,7 +239,7 @@ func TestRun_GivenABlock_ThenNoMoreCallsToThatSourceAndTheOtherIsStored(t *testi
 		}
 	}
 	us := &fakeUS{centers: []string{"A", "B"}, records: two}
-	if got, want := run(t, &fakeCanada{err: block}, us, newMemory()), (avalanchehistory.Report{Stored: 3, SourcesFailed: 1, Blocked: 1, Calls: 7}); got != want {
+	if got, want := run(t, &fakeCanada{err: block}, us, newMemory()), (avalanchehistory.Report{Stored: 3, SourcesFailed: 1, Blocked: 1, CanadaFailed: true, Calls: 7}); got != want {
 		t.Errorf("Canada blocked: report = %+v, want %+v", got, want)
 	}
 }
@@ -314,7 +314,7 @@ func TestRun_GivenAZoneMapFails_ThenTheForecastsAreStillStored(t *testing.T) {
 	records := map[string][]avalanchehistory.Record{"A": {record("A", "1", "10", "2026-12-07", at(7, 1))}}
 	canada, store := canadian(), newMemory()
 	canada.mapErr, store.tileErr = fmt.Errorf("%w: status 403", avalanchehistory.ErrBlocked), errors.New("firestore answered 503")
-	want := avalanchehistory.Report{Stored: 2, MapsFailed: 2, Blocked: 1, Calls: 5}
+	want := avalanchehistory.Report{Stored: 2, MapsFailed: 2, Blocked: 1, CanadaFailed: true, Calls: 5}
 	if got := run(t, canada, &fakeUS{centers: []string{"A"}, zones: zones, records: records}, store); got != want {
 		t.Errorf("report = %+v, want %+v", got, want)
 	}

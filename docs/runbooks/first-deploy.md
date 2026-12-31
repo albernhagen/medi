@@ -183,7 +183,7 @@ Each value goes from your clipboard straight into Secret Manager. It never touch
 
 3. Clear the clipboard: `pbcopy </dev/null`.
 
-The Google client secret comes in step 10 and the Resend key in step 12.
+The Google client secret comes in step 10 and the Resend key in step 12. The first deploy makes the phone notification key itself.
 
 Check that each has one enabled version. This doesn't show the values:
 
