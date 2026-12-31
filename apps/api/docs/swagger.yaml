@@ -66,6 +66,10 @@ definitions:
       id:
         example: 0d6f1c2e-1111-4a5b-9c1d-000000000001
         type: string
+      incident:
+        description: Incident is true when the source marked the report as an accident
+          or a close call. Only CAIC does.
+        type: boolean
       killed:
         type: integer
         x-nullable: true
@@ -2417,6 +2421,75 @@ definitions:
           $ref: '#/definitions/main.NearbyPlace'
         type: array
     type: object
+  main.OAuthApprovalResponse:
+    properties:
+      redirectTo:
+        description: |-
+          RedirectTo is where to send the person's browser. It holds a code that works once, for 60 seconds: never
+          log it.
+        example: https://claude.ai/api/mcp/auth_callback?code=...&iss=https%3A%2F%2Fmedi.example.com&state=af0ifjsldkj
+        type: string
+    type: object
+  main.OAuthConsentResponse:
+    properties:
+      clientName:
+        description: 'ClientName is the name in the client''s document: text from
+          outside Medi, to show as text only.'
+        example: Claude
+        type: string
+      redirectHost:
+        description: RedirectHost is the host the answer goes to.
+        example: claude.ai
+        type: string
+    type: object
+  main.OAuthErrorResponse:
+    properties:
+      error:
+        example: invalid_grant
+        type: string
+      error_description:
+        example: the refresh token has expired or doesn't match this client
+        type: string
+    type: object
+  main.OAuthRequestBody:
+    properties:
+      client_id:
+        example: https://claude.ai/oauth/mcp-oauth-client-metadata
+        type: string
+      code_challenge:
+        example: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        type: string
+      code_challenge_method:
+        example: S256
+        type: string
+      redirect_uri:
+        example: https://claude.ai/api/mcp/auth_callback
+        type: string
+      resource:
+        example: https://medi.example.com/mcp
+        type: string
+      response_type:
+        example: code
+        type: string
+      state:
+        example: af0ifjsldkj
+        type: string
+    type: object
+  main.OAuthTokenResponse:
+    properties:
+      access_token:
+        example: '...'
+        type: string
+      expires_in:
+        example: 3600
+        type: integer
+      refresh_token:
+        example: '...'
+        type: string
+      token_type:
+        example: Bearer
+        type: string
+    type: object
   main.PingResponse:
     properties:
       message:
@@ -2519,8 +2592,8 @@ definitions:
     properties:
       adjustedSnow:
         description: |-
-          AdjustedSnow is snow with each member's water multiplied by its parent model's station fit factor
-          before the snow is worked out; equal to snow where there is no factor.
+          AdjustedSnow is snow with each member's anchored water multiplied by its parent model's station fit factor
+          too; equal to snow where there is no factor.
         items:
           $ref: '#/definitions/main.ProbabilityChance'
         type: array
@@ -2528,6 +2601,14 @@ definitions:
         allOf:
         - $ref: '#/definitions/main.ProbabilityDayRange'
         description: AdjustedSnowfall is snowfall with the same adjustment.
+      anchorFactor:
+        description: |-
+          AnchorFactor is what every member's water was multiplied by this day, in the hours its parent single model
+          has water values for, so that the ensemble's mean water there matches the parent's: from 0.5 to 2.5, and 1 when
+          either had under 0.05 in. Left out when the parent has no water for the day, so its members are the raw
+          ones, and on combined, which mixes them.
+        example: 1.47
+        type: number
       date:
         example: "2026-12-25"
         type: string
@@ -2537,9 +2618,18 @@ definitions:
         items:
           $ref: '#/definitions/main.ProbabilityChance'
         type: array
+      rawSnow:
+        description: RawSnow is snow from the raw members, before the anchor.
+        items:
+          $ref: '#/definitions/main.ProbabilityChance'
+        type: array
+      rawSnowfall:
+        allOf:
+        - $ref: '#/definitions/main.ProbabilityDayRange'
+        description: RawSnowfall is snowfall from the raw members.
       snow:
         description: Snow is the chance the day's snowfall is at least 1, 6 and 12
-          inches.
+          inches, from the anchored members.
         items:
           $ref: '#/definitions/main.ProbabilityChance'
         type: array
@@ -2574,8 +2664,8 @@ definitions:
         type: array
       adjustedSnowTotal:
         description: |-
-          AdjustedSnowTotal is snowTotal with each member's water multiplied by its parent model's station fit
-          factor before the snow is worked out, as the days' adjusted chances are. Left out when no ensemble behind
+          AdjustedSnowTotal is snowTotal with each member's anchored water multiplied by its parent model's station
+          fit factor too, as the days' adjusted chances are. Left out when no ensemble behind
           it has a factor.
         items:
           $ref: '#/definitions/main.ProbabilitySpread'
@@ -2587,14 +2677,34 @@ definitions:
           $ref: '#/definitions/main.ProbabilitySpread'
         type: array
       precipitationTotal:
-        description: PrecipitationTotal is the precipitation, as water, from the first
-          hour to the end of this one.
+        description: |-
+          PrecipitationTotal is the precipitation, as water, from the first hour to the end of this one, from the
+          same anchored members.
+        items:
+          $ref: '#/definitions/main.ProbabilitySpread'
+        type: array
+      rawPrecipitationTotal:
+        description: RawPrecipitationTotal is precipitationTotal from the raw members,
+          before the anchor.
+        items:
+          $ref: '#/definitions/main.ProbabilitySpread'
+        type: array
+      rawSnowTotal:
+        description: RawSnowTotal is snowTotal from the raw members, before the anchor.
         items:
           $ref: '#/definitions/main.ProbabilitySpread'
         type: array
       snowTotal:
-        description: SnowTotal is the snowfall from the first hour to the end of this
-          one.
+        description: |-
+          SnowTotal is the snowfall from the first hour to the end of this one, from members anchored to their parent
+          model: every member's water is multiplied by the day's anchorFactor, in the hours the parent has values for.
+        items:
+          $ref: '#/definitions/main.ProbabilitySpread'
+        type: array
+      temperature:
+        description: |-
+          Temperature is the hour's temperature at the answer's elevation, from the ensembles that send it only. The
+          anchor and the station fit don't change it.
         items:
           $ref: '#/definitions/main.ProbabilitySpread'
         type: array
@@ -2603,8 +2713,8 @@ definitions:
     properties:
       adjustmentFactor:
         description: |-
-          AdjustmentFactor is what this ensemble's members' water is multiplied by for the adjusted numbers: its
-          parent model's factor from the station fit. Left out when it has none, and on combined.
+          AdjustmentFactor is what this ensemble's anchored members' water is multiplied by for the adjusted numbers:
+          its parent model's factor from the station fit. Left out when it has none, and on combined.
         example: 1.22
         type: number
       daily:
@@ -2675,6 +2785,9 @@ definitions:
         type: string
       snowfall:
         example: in
+        type: string
+      temperature:
+        example: °F
         type: string
       windSpeed:
         description: WindSpeed is the unit of the gusts.
@@ -3339,7 +3452,7 @@ definitions:
           Status is adjusted when at least one model has a factor; no_fit when no station fit is stored for the
           point; no_factor when the fit has no usable factor for any model; unavailable when the stored fit could
           not be read. With any status but adjusted, the forecast has no adjusted values and the probabilities'
-          adjusted numbers equal the raw ones.
+          adjusted numbers equal the unadjusted ones (snow, not rawSnow, which is before the anchor).
         enum:
         - adjusted
         - no_fit
@@ -3717,7 +3830,8 @@ definitions:
       snowWater:
         description: |-
           SnowWater and RainWater split precipitation into the water that fell as snow and as rain. For NBM and
-          RRFS rain water is the model's rain; for the others snow water is Open-Meteo's snowfall over 7.
+          RRFS rain water is the model's rain; the others' water is all snow when the models' median temperature
+          is 32°F or colder, all rain at 38°F or warmer, and in between a share of each.
         items:
           type: number
         type: array
@@ -3775,9 +3889,9 @@ definitions:
         allOf:
         - $ref: '#/definitions/main.WeatherAdjustment'
         description: |-
-          Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station
+          Adjustment says whether the days' adjusted snow chances differ from the unadjusted ones, and with which station
           fit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the days'
-          adjusted numbers equal the raw ones and the hours have no adjusted totals.
+          adjusted numbers equal the unadjusted ones and the hours have no adjusted totals.
       combined:
         allOf:
         - $ref: '#/definitions/main.ProbabilityModel'
@@ -3899,6 +4013,75 @@ definitions:
         example: mph
         type: string
     type: object
+  mcpauth.ResourceMetadata:
+    properties:
+      authorization_servers:
+        example:
+        - https://medi.example.com
+        items:
+          type: string
+        type: array
+      bearer_methods_supported:
+        example:
+        - header
+        items:
+          type: string
+        type: array
+      resource:
+        example: https://medi.example.com/mcp
+        type: string
+      resource_name:
+        example: Medi
+        type: string
+    type: object
+  mcpauth.ServerMetadata:
+    properties:
+      authorization_endpoint:
+        example: https://medi.example.com/connect
+        type: string
+      authorization_response_iss_parameter_supported:
+        description: IssParameterSupported says the redirect names the issuer (RFC
+          9207).
+        example: true
+        type: boolean
+      client_id_metadata_document_supported:
+        description: |-
+          ClientIDMetadataDocumentSupported is what makes Claude send its document's address as its client ID,
+          together with the auth method "none". Without both it asks for dynamic registration, which Medi hasn't.
+        example: true
+        type: boolean
+      code_challenge_methods_supported:
+        example:
+        - S256
+        items:
+          type: string
+        type: array
+      grant_types_supported:
+        example:
+        - authorization_code
+        - refresh_token
+        items:
+          type: string
+        type: array
+      issuer:
+        example: https://medi.example.com
+        type: string
+      response_types_supported:
+        example:
+        - code
+        items:
+          type: string
+        type: array
+      token_endpoint:
+        example: https://medi.example.com/oauth/token
+        type: string
+      token_endpoint_auth_methods_supported:
+        example:
+        - none
+        items:
+          type: string
+        type: array
+    type: object
   types.Coords:
     properties:
       latitude:
@@ -3968,6 +4151,38 @@ info:
   title: Medi API
   version: 1.0.0
 paths:
+  /.well-known/oauth-authorization-server:
+    get:
+      description: 'OAuth 2 authorization server metadata (RFC 8414). A client sends
+        its metadata document''s address as its client ID; there is no registration.
+        Open: it holds none of Medi''s data. The route exists only when MEDI_PUBLIC_URL
+        is set.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/mcpauth.ServerMetadata'
+      summary: Describe the sign-in for Claude's connectors
+      tags:
+      - mcp
+  /.well-known/oauth-protected-resource:
+    get:
+      description: 'OAuth 2 protected resource metadata (RFC 9728) for POST /mcp:
+        its address and who gives out its tokens. Open: it holds none of Medi''s data.
+        The same answer is at this path with /mcp after it. The route exists only
+        when MEDI_PUBLIC_URL is set.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/mcpauth.ResourceMetadata'
+      summary: Describe what an MCP token opens
+      tags:
+      - mcp
   /admin/status:
     get:
       description: 'When the morning email, the forecast check and the Chris Tomer
@@ -4619,14 +4834,16 @@ paths:
       - areas
   /avalanche/activity:
     get:
-      description: Returns the avalanches and field reports within 50 km of a point
+      description: 'Returns the avalanches and field reports within 50 km of a point
         over the last 7 or 30 days, newest first, at most 200, with counts over all
-        of them and each source's credit and status. It is served from Medi's own
+        of them and each source''s credit and status. It is served from Medi''s own
         store, which is collected again when it is more than 30 minutes old; when
         that fails the stored reports come back with the source marked stale. The
-        only source today is Avalanche Canada's public reports, so a point far from
-        Canada has none. 503 with code store_unavailable means the store can't be
-        read.
+        sources are Avalanche Canada''s public reports and, in and near Colorado,
+        the avalanches reported to CAIC. Only the accounts that may read CAIC''s Regional
+        Discussion get CAIC''s: for any other account they are not in the reports,
+        the counts or the sources. 503 with code store_unavailable means the store
+        can''t be read.'
       parameters:
       - description: Latitude in decimal degrees
         example: 51.3014
@@ -5250,8 +5467,8 @@ paths:
     get:
       description: 'Returns the caller the sign-in check found: a Firebase ID token
         (signature, issuer, audience, expiry and a verified email) for an email on
-        the invite list. Every route but /health and /ping makes the same check and
-        gives the same 401, 403 and 503 answers.'
+        the invite list. Every route but /health, /ping, /mcp and the open OAuth ones
+        makes the same check and gives the same 401, 403 and 503 answers.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -5281,6 +5498,175 @@ paths:
       summary: Who is signed in
       tags:
       - auth
+  /oauth/approve:
+    post:
+      consumes:
+      - application/json
+      description: Checks the request again, as GET /oauth/request does, and makes
+        a code for the signed-in user. Returns the address to send their browser to.
+        The code works once, within 60 seconds.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: The authorization request's parameters
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/main.OAuthRequestBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.OAuthApprovalResponse'
+        "400":
+          description: invalid_request, invalid_client, invalid_target or unsupported_response_type;
+            no code made
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: 'temporarily_unavailable: the client''s document can''t be
+            read, or the code can''t be stored'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Approve a client's request to connect
+      tags:
+      - mcp
+  /oauth/request:
+    get:
+      description: Checks an OAuth 2 authorization request and returns what to tell
+        the person before they approve it. The client must be a metadata document
+        on claude.ai or claude.com that lists the redirect URI. Show a refusal on
+        the page; never redirect with it.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: code
+        in: query
+        name: response_type
+        required: true
+        type: string
+      - description: The address of the client's metadata document
+        in: query
+        name: client_id
+        required: true
+        type: string
+      - description: Where the client wants the code
+        in: query
+        name: redirect_uri
+        required: true
+        type: string
+      - description: The PKCE challenge
+        in: query
+        name: code_challenge
+        required: true
+        type: string
+      - description: S256
+        in: query
+        name: code_challenge_method
+        required: true
+        type: string
+      - description: The address of Medi's /mcp
+        in: query
+        name: resource
+        required: true
+        type: string
+      - description: The client's own text, returned with the code
+        in: query
+        name: state
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.OAuthConsentResponse'
+        "400":
+          description: invalid_request, invalid_client, invalid_target or unsupported_response_type
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: 'temporarily_unavailable: the client''s document can''t be
+            read right now'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Check a client's request to connect
+      tags:
+      - mcp
+  /oauth/token:
+    post:
+      consumes:
+      - application/x-www-form-urlencoded
+      description: 'The OAuth 2 token endpoint: trades a code with its PKCE verifier,
+        or a refresh token, for an access token that works on /mcp only, for an hour.
+        A refresh returns the same refresh token until it has less than 7 of its 30
+        days left, then a new one. Open: the code or refresh token is the proof.'
+      parameters:
+      - description: authorization_code or refresh_token
+        in: formData
+        name: grant_type
+        required: true
+        type: string
+      - description: The client the code or refresh token was made for
+        in: formData
+        name: client_id
+        required: true
+        type: string
+      - description: For authorization_code
+        in: formData
+        name: code
+        type: string
+      - description: For authorization_code
+        in: formData
+        name: code_verifier
+        type: string
+      - description: 'For authorization_code: the same as in the request'
+        in: formData
+        name: redirect_uri
+        type: string
+      - description: For refresh_token
+        in: formData
+        name: refresh_token
+        type: string
+      - description: The address of Medi's /mcp
+        in: formData
+        name: resource
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.OAuthTokenResponse'
+        "400":
+          description: invalid_request, invalid_grant, invalid_target or unsupported_grant_type
+          schema:
+            $ref: '#/definitions/main.OAuthErrorResponse'
+        "503":
+          description: temporarily_unavailable
+          schema:
+            $ref: '#/definitions/main.OAuthErrorResponse'
+      summary: Get tokens for /mcp
+      tags:
+      - mcp
   /ping:
     get:
       description: Check if the API is running
@@ -6053,23 +6439,30 @@ paths:
       description: 'Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS
         AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all
         models together (each model weighted equally): the 10th, 25th, 50th, 75th
-        and 90th percentiles per hour of the running snow and precipitation totals
-        and of gusts, and per local day the 10th, 50th and 90th percentiles of the
-        day''s snowfall and the chance of at least 1, 6 and 12 inches of snow and
-        of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number
-        carries the member count behind it. When one request fails, the other''s models
-        still answer. Each call can spend Open-Meteo calls, up to the shared daily
-        cap. With elevationFeet, the chances are worked out at that elevation from
-        the same ensembles at the point''s own (derived true): each hour''s rain or
-        snow split and snow ratio follow the forecast worked out there; water and
-        gusts do not change. No Open-Meteo call is made for the other elevation. Each
-        day also has adjustedSnow and adjustedSnowfall: the same, with each member''s
-        water multiplied by its parent model''s factor from the point''s stored station
-        fit; they equal the raw ones when there is no factor, and adjustment says
-        why. Where a factor applies, each hour also has the percentiles of the adjusted
-        running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are
-        left out where none does. Gusts are not adjusted. The fit is read from storage:
-        it costs no Open-Meteo call.'
+        and 90th percentiles per hour of the running snow and precipitation totals,
+        of gusts and of temperature, and per local day the 10th, 50th and 90th percentiles
+        of the day''s snowfall and the chance of at least 1, 6 and 12 inches of snow
+        and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. An
+        ensemble that sends no gusts or no temperature has null there and is left
+        out of the combined ones. Every number carries the member count behind it.
+        Members are anchored to their parent single model: each day, every member''s
+        water is multiplied by one factor (daily anchorFactor, 0.5 to 2.5) that brings
+        the ensemble''s mean water to the parent''s; it is 1 when either has under
+        0.05 in, and hours past the end of the parent''s run are not multiplied. rawSnowTotal,
+        rawPrecipitationTotal, rawSnow and rawSnowfall are the same numbers from the
+        members before that. When one request fails, the other''s models still answer.
+        Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet,
+        the chances are worked out at that elevation from the same ensembles at the
+        point''s own (derived true): each hour''s rain or snow split and snow ratio
+        come from the forecast worked out there; temperature moves by 0.65°C per 100
+        m, as in the forecast; water and gusts do not change. No Open-Meteo call is
+        made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall:
+        the same, with each member''s anchored water multiplied by its parent model''s
+        factor from the point''s stored station fit; they equal the unadjusted ones
+        when there is no factor, and adjustment says why. Where a factor applies,
+        each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal
+        and adjustedPrecipitationTotal; they are left out where none does. Gusts are
+        not adjusted. The fit is read from storage: it costs no Open-Meteo call.'
       parameters:
       - description: Latitude in decimal degrees
         example: 39.11539
@@ -6118,8 +6511,8 @@ paths:
             daily_limit); Retry-After says when calls start again
           schema:
             $ref: '#/definitions/main.ErrorResponse'
-      summary: Get ensemble percentiles and chances of snow, precipitation and gusts
-        for a point
+      summary: Get ensemble percentiles of snow, precipitation, gusts and temperature
+        and chances of snow and gusts for a point
       tags:
       - weather
   /weather/town-forecast:

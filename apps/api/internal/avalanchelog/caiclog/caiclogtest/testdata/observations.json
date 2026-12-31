@@ -1,0 +1,114 @@
+[
+  {
+    "id": "invented-ahead",
+    "observed_at": "2028-11-27T19:00:00Z",
+    "water_year": 2029,
+    "latitude": 39.8,
+    "longitude": -105.78,
+    "destructive_size": "D4",
+    "relative_size": "R4",
+    "primary_trigger": "N",
+    "type_code": "HS",
+    "problem_type": "persistent",
+    "aspect": "E",
+    "elevation": "TL",
+    "area": "Invented Basin",
+    "comments": "Made up: a record dated almost two years ahead.",
+    "is_incident": false,
+    "observation_report": {
+      "id": "invented-report-ahead",
+      "external_canonical_report": "https://avalanche.state.co.us/invented/ahead",
+      "status": "approved"
+    }
+  },
+  {
+    "id": "invented-skier",
+    "observed_at": "2026-12-26T02:30:00Z",
+    "water_year": 2027,
+    "latitude": 39.8,
+    "longitude": -105.78,
+    "destructive_size": "D2",
+    "relative_size": "R3",
+    "primary_trigger": "AS",
+    "type_code": "SS",
+    "problem_type": "storm",
+    "aspect": "N",
+    "elevation": "&#62;TL",
+    "area": "Invented Basin",
+    "comments": "Made up: &#60;b&#62;12 inches&#60;/b&#62; deep &amp; 40 feet wide.\r\nNobody was hurt.",
+    "is_incident": true,
+    "observer_name": "Invented Observer",
+    "observation_report": {
+      "id": "invented-report-skier",
+      "external_canonical_report": "https://avalanche.state.co.us/invented/skier",
+      "status": "approved",
+      "full_name": "Invented Observer"
+    }
+  },
+  {
+    "id": "invented-unapproved",
+    "observed_at": "2026-12-25T18:00:00Z",
+    "water_year": 2027,
+    "latitude": 39.8,
+    "longitude": -105.78,
+    "destructive_size": "D3",
+    "relative_size": "R3",
+    "primary_trigger": "AR",
+    "type_code": "HS",
+    "problem_type": "wind",
+    "aspect": "NE",
+    "elevation": "TL",
+    "area": "Invented Basin",
+    "comments": "Made up: CAIC has not checked this one.",
+    "is_incident": false,
+    "observation_report": {
+      "id": "invented-report-unapproved",
+      "external_canonical_report": "https://avalanche.state.co.us/invented/unapproved",
+      "status": "pending"
+    }
+  },
+  {
+    "id": "invented-nowhere",
+    "observed_at": "2026-12-25T17:00:00Z",
+    "water_year": 2027,
+    "latitude": null,
+    "longitude": null,
+    "destructive_size": "D3",
+    "relative_size": "R3",
+    "primary_trigger": "N",
+    "type_code": "HS",
+    "problem_type": "wind",
+    "aspect": "NE",
+    "elevation": "TL",
+    "area": "Invented Basin",
+    "comments": "Made up: nobody said where.",
+    "is_incident": false,
+    "observation_report": {
+      "id": "invented-report-nowhere",
+      "external_canonical_report": "https://avalanche.state.co.us/invented/nowhere",
+      "status": "approved"
+    }
+  },
+  {
+    "id": 9000001,
+    "observed_at": "2026-12-23T19:00:00Z",
+    "water_year": 2027,
+    "latitude": "39.79",
+    "longitude": "-105.79",
+    "destructive_size": "D1.5",
+    "relative_size": null,
+    "primary_trigger": "N",
+    "type_code": "WL",
+    "problem_type": "moon_slab",
+    "aspect": "All",
+    "elevation": "&#60;TL",
+    "area": "Invented Basin",
+    "comments": null,
+    "is_incident": false,
+    "observation_report": {
+      "id": "invented-report-natural",
+      "external_canonical_report": null,
+      "status": "approved"
+    }
+  }
+]

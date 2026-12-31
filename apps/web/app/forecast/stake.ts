@@ -361,6 +361,8 @@ export const LONGEST = {
   freezingSpan: "18,800–28,800",
   wind: "188",
   gustSpan: "188 to 288",
+  /** The likely temperatures (MEDI-854). */
+  temperatureBand: "-88 to -88",
   gusts: ["gusts 188–288", "gusts not given"],
   directions: [compassWord(225), compassWord(315)],
   sky: "Mostly cloudy",

@@ -1,6 +1,6 @@
 # Signed-in API and forecast page
 
-Every API route but `GET /health` and `GET /ping` needs a valid sign-in, and the forecast page asks a signed-out visitor to sign in first (MEDI-95, [ADR-0062](../architecture/adr/0062-every-api-route-needs-sign-in.md)). Sign-in itself is in [sign-in.md](sign-in.md).
+Every API route but `GET /health`, `GET /ping` and the open half of [Claude's sign-in](mcp-connection.md) needs a valid sign-in, and the forecast page asks a signed-out visitor to sign in first (MEDI-95, [ADR-0062](../architecture/adr/0062-every-api-route-needs-sign-in.md)). Sign-in itself is in [sign-in.md](sign-in.md).
 
 ## Product
 
@@ -17,7 +17,7 @@ To check it: `docker compose up --build`, open http://localhost:3000/forecast?la
 ## Architecture
 
 - **API middleware** (`apps/api/cmd/api/middleware.go`, `requireSignIn`): reads `Authorization: Bearer <token>`, calls `auth.Service.Me`, and answers 401 `unauthenticated`, 403 `not_invited`, 503 `keys_unavailable` or 503 `invites_unavailable` (the invite list can't be read, [invites.md](invites.md)) with `Cache-Control: no-store`. On success it puts the user in the request context: `auth.UserFrom(c.Request.Context())` returns the ID and email.
-- **Routes** (`apps/api/cmd/api/routes.go`): every route goes on the `signedIn` group. Open: `GET /ping`, `GET /health`, and `/swagger/*` only when `cfg.IsLocal()`. `GET /me` reads the user from the context.
+- **Routes** (`apps/api/cmd/api/routes.go`): every route goes on the `signedIn` group. Open: `GET /ping`, `GET /health`, `/swagger/*` only when `cfg.IsLocal()`, and four routes Claude signs in through ([mcp-connection.md](mcp-connection.md)), which also has `/mcp` with its own tokens. `GET /me` reads the user from the context.
 - **Web check** (`apps/web/proxy.ts`): runs before every route and renews a session that has ended or is about to ([ADR-0223](../architecture/adr/0223-session-renewal-with-a-refresh-cookie.md)), then redirects a request still without the `medi_session` cookie to `/sign-in` (from `/`, to `/welcome`). The open list is `OPEN_PATHS` in `apps/web/app/sign-in/session.ts`. It only looks for the cookie; the API checks the token.
 - **Web loader** (`apps/web/app/forecast/load.ts`): reads the `medi_session` cookie once per request and passes the token to `createMediApiClient` (`apps/web/lib/medi-api-client.ts`), which sends it on every call and throws `SignedOutError` on 401. The loader turns a missing cookie or that error into a redirect to `/sign-in?next=…`.
 - **Return path** (`apps/web/app/sign-in/session.ts`, `returnPath`): kept only when it starts with `/forecast?`, or is `/areas` or starts with `/areas?` (ADR-0070), is at most 512 characters, and has no backslash, space or control character. The sign-in form carries it as a hidden `next` field; a failed try keeps it. In the browser, `withSection` adds `#avalanche` or `#discussion` from the sign-in page's address to a forecast path, unless that would pass 512 characters (MEDI-547).

@@ -10,6 +10,8 @@ import {
   lookUpProbabilities,
   probabilityFailureText,
   snowWords,
+  temperatureNote,
+  temperatureWords,
   toProbabilityView,
   gustWords,
   type ApiProbabilities,
@@ -90,6 +92,36 @@ describe("toProbabilityView", () => {
     expect(gustNote(view, pickEnsemble(view, "GfsEnsemble"))).toBe("");
   });
 
+  it("GivenAnEnsembleWithNoTemperature_WhenItsRowIsWritten_ThenSaysItHasNoBandsAndAllNamesTheOthers", () => {
+    const api = structuredClone(sampleProbabilities(forecast));
+    api.models[1]!.hourly.temperature = api.models[1]!.hourly.temperature!.map(() => null);
+    const view = toProbabilityView(api, times)!;
+    const ecmwf = pickEnsemble(view, "EcmwfEnsemble");
+    expect(ecmwf.hasTemperature).toBe(false);
+    expect(temperatureNote(view, ecmwf)).toBe(
+      "The ECMWF ensemble sends no temperature, so this row has no bands.",
+    );
+    expect(temperatureNote(view, view.ensembles[0]!)).toBe(
+      "Temperature bands come from the GFS ensemble only.",
+    );
+    const gfs = pickEnsemble(view, "GfsEnsemble");
+    expect(temperatureNote(view, gfs)).toBe("");
+    expect(gfs.temperature[40]).toMatchObject({
+      outerLow: api.models[0]!.hourly.temperature![40]!.p10,
+      innerHigh: api.models[0]!.hourly.temperature![40]!.p75,
+    });
+  });
+
+  it("GivenAnAnswerWithNoTemperatureAtAll_WhenLinedUp_ThenTheOtherBandsStayAndTheRowSaysNoEnsembleSendsIt", () => {
+    const api = structuredClone(sampleProbabilities(forecast));
+    for (const m of [...api.models, api.combined]) delete m.hourly.temperature;
+    const view = toProbabilityView(api, times)!;
+    expect(view.ensembles[0]!.snowTotal[40]).not.toBeNull();
+    expect(temperatureNote(view, view.ensembles[0]!)).toBe(
+      "No ensemble sends temperature here, so this row has no bands.",
+    );
+  });
+
   it("GivenTimesWrittenWithoutSeconds_WhenLinedUp_ThenTheyStillMatch", () => {
     const api = sampleProbabilities(forecast);
     const short = { ...api, times: api.times.map((t) => t.replace(":00-07:00", "-07:00")) };
@@ -165,6 +197,7 @@ describe("band words", () => {
       members: 82,
     });
     expect(gustWords(band)?.likely).toBe("3 to 7");
+    expect(temperatureWords({ ...band, innerLow: -4.6, innerHigh: -0.3 })?.likely).toBe("-5 to 0");
   });
 
   it("GivenABandThatRoundsToOneValue_WhenRead_ThenSaysItOnce", () => {

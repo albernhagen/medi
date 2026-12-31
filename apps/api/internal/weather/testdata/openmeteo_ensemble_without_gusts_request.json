@@ -5,15 +5,16 @@
     "latitude": "39.120000",
     "longitude": "-107.660000",
     "elevation": "3145.000000",
-    "hourly": "snowfall,precipitation",
+    "hourly": "snowfall,precipitation,temperature_2m",
     "models": "gem_global,ecmwf_aifs025,ncep_aigefs025",
     "timezone": "America/Denver",
     "forecast_days": "14",
     "timeformat": "iso8601",
     "wind_speed_unit": "mph",
-    "precipitation_unit": "inch"
+    "precipitation_unit": "inch",
+    "temperature_unit": "fahrenheit"
   },
   "headers": {},
   "body": null,
-  "notes": "The second of the two Open-Meteo ensemble requests (ADR-0130): GEM, the ECMWF AI ensemble and the GFS AI ensemble, none of which send gusts. The GEM columns (21 with the control) are the real answer of 2026-12-25 near Mesa Lakes, CO, cut to 51 hours like openmeteo_ensemble_request.json. The AI columns are made up by hand, since the build sandbox can't reach the ensemble host: the control run and 2 members each, scaled from real ECMWF members (x1.1) and GFS members (x0.9). TestCaptureSnapshots/openmeteo_ensemble refreshes the file with a real answer."
+  "notes": "The second of the two Open-Meteo ensemble requests (ADR-0130): GEM, the ECMWF AI ensemble and the GFS AI ensemble, none of which send gusts. The GEM columns (21 with the control) are the real answer of 2026-12-25 near Mesa Lakes, CO, cut to 51 hours like openmeteo_ensemble_request.json. The AI columns are made up by hand, since the build sandbox can't reach the ensemble host: the control run and 2 members each, scaled from real ECMWF members (x1.1) and GFS members (x0.9). Medi has asked for temperature_2m since MEDI-854 (ADR-0341); the saved answer is from before and has no temperature columns. TestCaptureSnapshots/openmeteo_ensemble refreshes the file with a real answer."
 }

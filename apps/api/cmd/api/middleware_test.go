@@ -20,6 +20,12 @@ var openRoutes = map[string]bool{
 	"GET /ping":         true,
 	"GET /health":       true,
 	"GET /swagger/*any": true, // registered only when cfg.IsLocal()
+	// Claude has no token until it has read these and sent a code to the last one. They hold none of Medi's
+	// data (ADR-0333).
+	"GET /.well-known/oauth-protected-resource":     true,
+	"GET /.well-known/oauth-protected-resource/mcp": true,
+	"GET /.well-known/oauth-authorization-server":   true,
+	"POST /oauth/token":                             true,
 }
 
 // concretePath fills a route's :param and *wildcard parts so the request matches it.
@@ -37,11 +43,21 @@ func TestRoutes_GivenNoToken_ThenEveryRouteButTheOpenOnesAnswers401(t *testing.T
 	app := newMeTestApp(t, authtest.Keys{})
 	app.router = gin.New()
 	app.cfg = &config.Config{App: config.AppConfig{Environment: "local"}}
+	app.mcp = newMCPFixture(t, mcpTestIssuer).app.mcp
 	app.registerRoutes()
 
 	routes := app.router.Routes()
 	if len(routes) < 8 {
 		t.Fatalf("only %d routes registered", len(routes))
+	}
+	registered := map[string]bool{}
+	for _, route := range routes {
+		registered[route.Method+" "+route.Path] = true
+	}
+	for key := range openRoutes {
+		if !registered[key] {
+			t.Errorf("open route %s is not registered: take it off the list", key)
+		}
 	}
 	for _, route := range routes {
 		key := route.Method + " " + route.Path

@@ -84,8 +84,8 @@ func TestGetEnsemble_WhenCalled_ThenEachRequestAsksForItsOwnVariablesAndModelsFo
 		request        EnsembleRequest
 		hourly, models string
 	}{
-		{EnsembleWithGusts, "snowfall,precipitation,wind_gusts_10m", "gfs_seamless,ecmwf_ifs025"},
-		{EnsembleWithoutGusts, "snowfall,precipitation", "gem_global,ecmwf_aifs025,ncep_aigefs025"},
+		{EnsembleWithGusts, "snowfall,precipitation,temperature_2m,wind_gusts_10m", "gfs_seamless,ecmwf_ifs025"},
+		{EnsembleWithoutGusts, "snowfall,precipitation,temperature_2m", "gem_global,ecmwf_aifs025,ncep_aigefs025"},
 	}
 	for _, tc := range cases {
 		var got url.Values
@@ -107,6 +107,7 @@ func TestGetEnsemble_WhenCalled_ThenEachRequestAsksForItsOwnVariablesAndModelsFo
 			"timezone":           "America/Denver",
 			"wind_speed_unit":    "mph",
 			"precipitation_unit": "inch",
+			"temperature_unit":   "fahrenheit",
 		}
 		for k, v := range want {
 			if got.Get(k) != v {
@@ -132,12 +133,12 @@ func TestGetEnsemble_GivenDailyLimit429_WhenCalled_ThenReturnsUpstreamDailyLimit
 }
 
 func TestEnsembleRequestCost_CountsEveryMemberColumnAnd14DaysAsOne(t *testing.T) {
-	// 3 variables × 82 member columns / 10 = 24.6, and 2 × 103 / 10 = 20.6. 14 days count as 1.
-	if got := EnsembleWithGusts.Cost(14); math.Abs(got-24.6) > 1e-9 {
-		t.Errorf("with gusts cost = %v, want 24.6", got)
+	// 4 variables × 82 member columns / 10 = 32.8, and 3 × 103 / 10 = 30.9. 14 days count as 1.
+	if got := EnsembleWithGusts.Cost(14); math.Abs(got-32.8) > 1e-9 {
+		t.Errorf("with gusts cost = %v, want 32.8", got)
 	}
-	if got := EnsembleWithoutGusts.Cost(14); math.Abs(got-20.6) > 1e-9 {
-		t.Errorf("without gusts cost = %v, want 20.6", got)
+	if got := EnsembleWithoutGusts.Cost(14); math.Abs(got-30.9) > 1e-9 {
+		t.Errorf("without gusts cost = %v, want 30.9", got)
 	}
 }
 
@@ -210,7 +211,7 @@ func TestEnsembleCache_GivenBothRequests_ThenEachHasItsOwnEntryAndCountsItsOwnCo
 	if fmt.Sprint(ensembleHost.requests) != "[with-gusts without-gusts]" {
 		t.Errorf("requests = %v, want each once", ensembleHost.requests)
 	}
-	if got := budget.Used(); math.Abs(got-45.2) > 1e-9 {
-		t.Errorf("weighted calls = %v, want 24.6 + 20.6 = 45.2", got)
+	if got := budget.Used(); math.Abs(got-63.7) > 1e-9 {
+		t.Errorf("weighted calls = %v, want 32.8 + 30.9 = 63.7", got)
 	}
 }

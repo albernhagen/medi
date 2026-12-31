@@ -23,9 +23,9 @@ func bearerToken(header string) (string, bool) {
 	return token, token != ""
 }
 
-// requireSignIn is the API's one sign-in check (ADR-0062). It sits in front of every route but
-// GET /health, GET /ping and, on a developer machine, /swagger. It lets a request through only
-// with a valid Firebase ID token for an invited email, and puts that user in the request context
+// requireSignIn is the API's one Firebase sign-in check (ADR-0062). It sits in front of every route but
+// GET /health, GET /ping, the ones registerMCPRoutes leaves off the group and, on a developer machine,
+// /swagger. It lets a request through only with a valid Firebase ID token for an invited email, and puts that user in the request context
 // (auth.UserFrom). Otherwise it answers 401 unauthenticated, 403 not_invited, 503
 // keys_unavailable or 503 invites_unavailable, and the handler never runs.
 func (app *App) requireSignIn(c *gin.Context) {

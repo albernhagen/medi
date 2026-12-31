@@ -97,7 +97,7 @@ func snowShare(fahrenheit float64) float64 {
 	return (allRainF - fahrenheit) / (allRainF - allSnowF)
 }
 
-// snowShareChange is what changes in a model's own rain or snow split between the elevation where the
+// snowShareChange is what changes in NBM's or RRFS's own rain or snow split between the elevation where the
 // temperature is from and the one where it is to: gained is the share of its rain that turns to snow, and kept
 // the share of its snow that stays snow. Going colder only adds snow and going warmer only takes it away, in
 // step with snowShare, so at the same temperature the model's own split is kept: a model that says rain at 25°F
@@ -112,14 +112,6 @@ func snowShareChange(from, to float64) (gained, kept float64) {
 		return 0, f1 / f0
 	}
 	return 0, 1
-}
-
-// movedOpenMeteoSnowfall is one hour's Open-Meteo 7:1 snowfall after a snowShareChange, for the hour's water.
-// Its rain is the water its snow water (snowfall over 7) leaves. Snow water over the water is kept: Open-Meteo
-// rounds the two apart.
-func movedOpenMeteoSnowfall(snowfall, water, gained, kept float64) float64 {
-	rain := max(0, water-snowfall/OpenMeteoSnowRatio)
-	return (snowfall + gained*rain*OpenMeteoSnowRatio) * kept
 }
 
 // GetForecastAtElevation returns the forecast for the point at elevationFeet. It reads the forecast at the
@@ -174,12 +166,13 @@ func mapDerivedForecast(point types.ForecastPoint, primaryModel string, apiRespo
 //     are the answer's.
 //   - Each hour's snow ratio is the one at the place's own elevation, NBM's where it was used, changed by
 //     movedSnowRatio. Its source says where it started.
-//   - A model's rain and snow turn into each other by snowShareChange at the model's own temperature; without
-//     one its split stays.
-//   - NBM's and RRFS's snowfall is their own, moved by movedOwnSnowfall. Every other model's is its moved snow
-//     water times the hour's ratio.
+//   - NBM's and RRFS's snowfall is their own, moved by movedOwnSnowfall: their rain and snow turn into each other
+//     by snowShareChange at the model's own temperature; without one their split stays.
+//   - Every other model's snowfall is its water split at the moved median temperature (columnsSplitAt) times the
+//     hour's ratio.
 func derivedSnowColumns(r *openmeteo.ForecastAPIResponse, shift float64) ([]modelColumns, []float64, []SnowRatioSource) {
 	base := columnsByModel(r)
+	split := columnsSplitAt(r, shift)
 	aloft := newAirAloft(r)
 	ownRatios, sources := snowRatios(base, aloft, len(r.Hourly.Time))
 	ratios := make([]float64, len(ownRatios))
@@ -195,17 +188,8 @@ func derivedSnowColumns(r *openmeteo.ForecastAPIResponse, shift float64) ([]mode
 			d.rain, d.snowfall = movedOwnSnowfall(h, ownRatios, ratios, shift)
 		} else {
 			// The rain column stays the answer's: splitWater reads it for NBM and RRFS only.
-			d.openMeteoSnowfall = make([]*float64, len(h.openMeteoSnowfall))
-			for j, v := range h.openMeteoSnowfall {
-				if v == nil {
-					continue
-				}
-				water, _ := valueAt(h.precipitation, j)
-				gained, kept := hourShareChange(h, j, shift)
-				moved := movedOpenMeteoSnowfall(*v, water, gained, kept)
-				d.openMeteoSnowfall[j] = &moved
-			}
-			d.snowfall = convertSnowfall(d.openMeteoSnowfall, ratios)
+			d.sevenToOneSnowfall = split[m].hourly.sevenToOneSnowfall
+			d.snowfall = convertSnowfall(d.sevenToOneSnowfall, ratios)
 		}
 		out[m] = modelColumns{model: c.model, hourly: d}
 	}
