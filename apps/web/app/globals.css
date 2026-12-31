@@ -311,16 +311,15 @@ button:disabled {
 }
 
 /* A grid, so each part keeps its place at every width (MEDI-310): Medi, the search box, "Use my
-   location" and the navigation on the first line; a refused location's sentence, then the area
-   header, each on a line of their own under it. A line with nothing in it takes no room. */
+   location" and the navigation on the first line; a refused location's sentence on a line of its own
+   under it, which takes no room when empty. */
 .shell-bar-inner {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-rows: minmax(64px, auto);
   grid-template-areas:
     "brand search locate nav"
-    "note note note note"
-    "area area area area";
+    "note note note note";
   align-items: center;
   column-gap: var(--space-6);
   max-width: 1240px;
@@ -354,15 +353,6 @@ button:disabled {
 
 .logo-tile {
   fill: var(--plate);
-}
-
-.shell-area {
-  grid-area: area;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding-bottom: var(--space-3);
-  line-height: 1.25;
 }
 
 /* --- Header search box (MEDI-310): a combobox with its list of places under it, drawn flat
@@ -494,18 +484,6 @@ button:disabled {
   padding: var(--space-6) 0 0;
 }
 
-/* "Forecast as of Wed, Sep 30, 12:00 PM AKDT" is about 280 px at 14 px, so it fits one line at
-   360 px; on a narrower screen the end (the time zone) is cut with an ellipsis rather than wrapping
-   (MEDI-423). */
-.shell-area-time {
-  overflow: hidden;
-  color: var(--quiet);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .shell-nav {
   grid-area: nav;
   align-self: stretch;
@@ -614,8 +592,7 @@ button:disabled {
     grid-template-areas:
       "brand . locate nav"
       "search search search search"
-      "note note note note"
-      "area area area area";
+      "note note note note";
     column-gap: var(--space-4);
   }
 
@@ -642,8 +619,7 @@ button:disabled {
     grid-template-areas:
       "brand . locate"
       "search search search"
-      "note note note"
-      "area area area";
+      "note note note";
     column-gap: var(--space-3);
     padding: 0 var(--space-4);
   }
@@ -651,10 +627,6 @@ button:disabled {
   .shell-foot-inner {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
-  }
-
-  .shell-area {
-    flex: 1 1 auto;
   }
 
   .shell-nav {

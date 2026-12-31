@@ -12,13 +12,15 @@ import {
   type DiscussionSection,
   type ForecastState,
 } from "./forecast";
+import type { Dated } from "./freshness";
+import { FreshnessLine } from "./freshness-line";
 import { buildDiscussionView } from "./view";
 
 export interface DiscussionView {
   /** "GJT". */
   office: string;
-  /** "Thu, Feb 19, 1:25 PM MST", in the point's zone. */
-  issued: string;
+  /** When the office issued it, in the point's zone. */
+  issued: Dated;
   url: string;
   sections: DiscussionSection[];
 }
@@ -83,8 +85,8 @@ export function DiscussionText({ discussion }: { discussion: DiscussionView }) {
   return (
     <>
       <p className="note quiet">
-        The full text, word for word, from National Weather Service {discussion.office}. Issued{" "}
-        {discussion.issued}.{" "}
+        The full text, word for word, from National Weather Service {discussion.office}.{" "}
+        <FreshnessLine what="Issued" at={discussion.issued} />.{" "}
         <a href={discussion.url} rel="noreferrer">
           Original discussion
         </a>

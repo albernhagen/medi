@@ -82,6 +82,8 @@ export interface ApiProbabilities {
   combined: ApiProbabilityModel;
   /** The snow station behind the ensembles' factors (MEDI-339); left out when none is adjusted. */
   adjustment?: { stationName: string };
+  /** When the data came from Open-Meteo, ISO 8601; left out when the API didn't say. */
+  fetchedAt?: string;
 }
 
 export type ProbabilityResult =

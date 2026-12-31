@@ -15,6 +15,7 @@ import {
   type SummaryShown,
 } from "./ai-summary-view";
 import type { AvalancheResult } from "./avalanche-forecast";
+import { FreshnessLine } from "./freshness-line";
 
 function Frame({ children }: { children: ReactNode }) {
   return (
@@ -52,8 +53,17 @@ function Suggestions({ heading, lines }: { heading: string; lines: SuggestionLin
 
 /** When it was made, and why it is an older one. */
 function MadeAt({ shown }: { shown: Extract<SummaryShown, { kind: "summary" }> }) {
-  const parts = [shown.lastNote, shown.madeAt && `Made ${shown.madeAt}.`].filter(Boolean);
-  return parts.length ? <>{parts.join(" ")}</> : null;
+  return (
+    <>
+      {shown.lastNote}
+      {shown.madeAt ? (
+        <>
+          {" "}
+          <FreshnessLine what="Made" at={shown.madeAt} />.
+        </>
+      ) : null}
+    </>
+  );
 }
 
 /** The fixed label with the center's forecast, then when the summary was made: in both views. */
@@ -70,7 +80,8 @@ function Label({ shown }: { shown: Extract<SummaryShown, { kind: "summary" }> })
       ) : (
         text
       )}
-      . <MadeAt shown={shown} />
+      .{shown.lastNote ? " " : null}
+      <MadeAt shown={shown} />
     </>
   );
 }

@@ -2268,6 +2268,8 @@ export function toApiProbabilities(body: unknown): ApiProbabilities | undefined 
   const all = probabilityModel(combined, times.length, dates);
   if (!all) return undefined;
   const out: ApiProbabilities = { times, dates, models: parsedModels, combined: all };
+  const fetchedAt = instantOrNull(body.fetchedAt);
+  if (fetchedAt !== null) out.fetchedAt = fetchedAt;
   // Only an adjusted answer that names its station is labelled and explained on the page.
   const { adjustment } = body;
   if (isRecord(adjustment) && adjustment.status === "adjusted") {
@@ -2545,6 +2547,11 @@ function snowOrNull(value: unknown): Value | undefined {
   return n !== undefined && n <= SNOW_DEPTH_MAX_INCHES ? n : undefined;
 }
 
+/** An ISO 8601 time, or null for anything else. */
+function instantOrNull(value: unknown): string | null {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null;
+}
+
 /** A real calendar day, "2026-12-28". */
 function isDay(date: string): boolean {
   return daysBetween(date, date) === 0;
@@ -2567,6 +2574,8 @@ function nearbyStationOf(value: unknown): NearbyStation | undefined {
     return undefined;
   }
   if (elevationFeet === undefined || distanceMiles === undefined) return undefined;
+  // An API from before MEDI-756 sends no time: the page then shows the day alone.
+  const readingAt = instantOrNull(value.readingAt);
   const depthInches = snowOrNull(value.depthInches);
   const newSnow24hInches = snowOrNull(value.newSnow24hInches);
   const newSnow3dInches = snowOrNull(value.newSnow3dInches);
@@ -2586,6 +2595,7 @@ function nearbyStationOf(value: unknown): NearbyStation | undefined {
     ...point,
     url,
     date,
+    readingAt,
     depthInches,
     newSnow24hInches,
     newSnow3dInches,
@@ -3122,7 +3132,6 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
   const sourceUrl = httpsUrl(source.url);
   const licenceUrl = httpsUrl(source.licenceUrl);
   if (!sourceUrl || !licenceUrl) return undefined;
-  const fetched = typeof fetchedAt === "string" && Number.isFinite(Date.parse(fetchedAt));
   const derived = readDerived(body);
 
   return {
@@ -3154,7 +3163,7 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
     ...(read.conditions ? { conditions: read.conditions } : {}),
     ...(adjustment ? { adjustment } : {}),
     ...(derived ? { derived } : {}),
-    fetchedAt: fetched ? fetchedAt : null,
+    fetchedAt: instantOrNull(fetchedAt),
     source: {
       name: text(source.name) || "Open-Meteo",
       url: sourceUrl,

@@ -38,7 +38,7 @@ Counted by `apps/web/app/areas/request-count.test.tsx` against a fake API. Chang
 
 Every signed-in page loaded in full makes one `GET /me` for the owner's Admin item (MEDI-639), and `/admin` shares that answer with its own check. Switching views with a forecast page's sub nav doesn't load the page in full, so it makes one request fewer than the view's row.
 
-A Canadian point has the town forecast in place of the NWS discussion, public reports in place of CAIC's discussion, on Overview the town forecast (for its warnings) in place of the stations, and in the Avalanche view the town forecast too. Accuracy covers British Columbia only. The page title, the area header and the page share one answer per call within a request.
+A Canadian point has the town forecast in place of the NWS discussion, public reports in place of CAIC's discussion, on Overview the town forecast (for its warnings) in place of the stations, and in the Avalanche view the town forecast too. Accuracy covers British Columbia only. The page title and the page share one answer per call within a request.
 
 ## Settings
 

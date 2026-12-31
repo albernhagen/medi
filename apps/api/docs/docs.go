@@ -5391,6 +5391,11 @@ const docTemplate = `{
                     "type": "number",
                     "example": 5
                 },
+                "readingAt": {
+                    "description": "ReadingAt is when the readings were taken, in UTC: for SNOTEL the midnight that ends Date at the\nstation, for a British Columbia station the hour of its newest depth (or else newest reading). Null\nwhen it is not known.",
+                    "type": "string",
+                    "example": "2026-12-27T08:00:00Z"
+                },
                 "url": {
                     "type": "string",
                     "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"

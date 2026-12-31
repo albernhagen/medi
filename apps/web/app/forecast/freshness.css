@@ -1,0 +1,30 @@
+/* The freshness line (MEDI-756, docs/features/forecast-freshness.md): quiet while fresh, in ink and
+   starting with "Old:" past its limit, so colour is never the only cue. Its size is that of the note
+   it sits in, 14 px, or of the header's quiet line. Tokens only. */
+
+.forecast .freshness {
+  color: var(--quiet);
+}
+
+.forecast .freshness.old {
+  color: var(--ink);
+}
+
+/* On the snow field, which is dark in both themes. */
+.forecast .snow-field .freshness {
+  color: var(--on-field-quiet);
+}
+
+.forecast .snow-field .freshness.old {
+  color: var(--on-field);
+}
+
+/* Under Overview's "Right now" readings, as close as their own notes: Overview's height is capped. */
+.readings:has(~ .readings-time) {
+  padding-bottom: var(--space-1);
+}
+
+.forecast .readings-time {
+  margin: 0;
+  padding-bottom: var(--space-2);
+}

@@ -37,6 +37,10 @@ type StationReadings struct {
 	// Date is the day, on the station's calendar, the values are from: the newest with a depth, or else the
 	// newest with any value.
 	Date string
+	// ReadingAt is when the values on Date were read: for SNOTEL the midnight that ends Date at the station,
+	// because AWDB dates a daily value by the day it closes (its periodRef defaults to END); for a British
+	// Columbia station the hour of the reading Date comes from. Zero when that is not known.
+	ReadingAt time.Time
 	// DepthIn is the snow depth in inches (element SNWD).
 	DepthIn *float64
 	// NewSnow24hIn, NewSnow3dIn and NewSnow7dIn are the rise in depth from 1, 3 and 7 days before Date, in
@@ -292,8 +296,14 @@ func mapReadings(triplet string, data []snotel.StationData, end time.Time) (Stat
 		r := math.Round(math.Max(0, *depth-*before)*10) / 10
 		return &r
 	}
+	// A value dated today can't be the day's closing one yet, so its time is not known.
+	readingAt := time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, end.Location())
+	if readingAt.After(end) {
+		readingAt = time.Time{}
+	}
 	return StationReadings{
 		Date:         latest,
+		ReadingAt:    readingAt,
 		DepthIn:      depth,
 		NewSnow24hIn: rise(1),
 		NewSnow3dIn:  rise(3),

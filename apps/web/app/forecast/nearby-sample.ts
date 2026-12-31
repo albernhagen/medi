@@ -12,6 +12,7 @@ const stationBody = (id: string, name: string, miles: number, change: object = {
   longitude: -107.6584,
   url: `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${id}`,
   date: "2026-12-29",
+  readingAt: "2026-12-30T08:00:00Z",
   depthInches: 44,
   newSnow24hInches: 3,
   newSnow3dInches: 5,
@@ -27,6 +28,7 @@ export const stationsBody = () => ({
     stationBody("1234", "Invented Mesa", 2.4),
     stationBody("5678", "Made Up Creek", 6, {
       date: "2026-12-27",
+      readingAt: null,
       depthInches: 30,
       newSnow24hInches: null,
       airTempF: -4,

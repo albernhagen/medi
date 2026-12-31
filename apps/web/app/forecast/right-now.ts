@@ -10,7 +10,10 @@ import type { NearbyStation, NearbyStationsResult } from "./nearby";
 // --- The nearest station's latest reading, from the page's one GET /snow/stations answer ---
 
 /** The nearest station and its newest day's readings; a value the station didn't send is null. */
-export type ApiStationReading = Pick<NearbyStation, "date" | "depthInches" | "newSnow24hInches">;
+export type ApiStationReading = Pick<
+  NearbyStation,
+  "date" | "readingAt" | "depthInches" | "newSnow24hInches"
+>;
 
 /** `station` is null when none is in range; not `ok` when the stations didn't load. */
 export type StationReadingResult = { ok: true; station: ApiStationReading | null } | { ok: false };

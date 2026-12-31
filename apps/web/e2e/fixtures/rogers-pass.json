@@ -610,6 +610,7 @@
           "longitude": -118.1522,
           "url": "https://open.canada.ca/data/en/dataset/3a34bdd1-61b2-4687-8b55-c5db5e13ff50",
           "date": "2026-12-28",
+          "readingAt": "2026-12-28T17:00:00Z",
           "depthInches": 71,
           "newSnow24hInches": 2,
           "newSnow3dInches": 5,
