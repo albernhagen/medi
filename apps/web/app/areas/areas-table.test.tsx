@@ -336,10 +336,9 @@ describe("SavedAreas with the table", () => {
     expect(plain(html)).not.toMatch(/Rename or delete/);
   });
 
-  it("GivenNoAreas_WhenRendered_ThenNoTableAndTheEmptyState", () => {
+  it("GivenNoAreas_WhenRendered_ThenNoTable", () => {
     const html = renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [] }} />);
     expect(html).not.toContain("<table");
-    expect(plain(html)).toContain("No areas yet");
   });
 });
 
@@ -397,7 +396,7 @@ describe("the table and the map's pins (MEDI-322)", () => {
     expect(wide).toMatch(
       /\.areas-columns \{\s*display: grid;\s*grid-template-columns: 420px minmax\(0, 1fr\);/,
     );
-    expect(wide).toMatch(/\.areas-map-column \{\s*position: sticky;/);
+    expect(wide).toMatch(/\.areas-columns > \.areas-map-column \{\s*position: sticky;/);
     expect(css).toMatch(/\n\.map-frame,\n\.map-frame-loading \{[^}]*height: 320px;/);
   });
 });

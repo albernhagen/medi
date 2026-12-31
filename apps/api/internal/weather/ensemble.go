@@ -152,6 +152,9 @@ type Spread struct {
 
 // DayChances gives the chance of each threshold on one local day, and the range of the day's snowfall.
 type DayChances struct {
+	// Water is the Percentiles of the members' day water totals, in inches, with no station fit applied. The
+	// forecast records keep it (MEDI-367); no page shows it. Members is 0 when no member fully covers the day.
+	Water Spread
 	// Snowfall is the Percentiles of the members' day snow totals, in inches. Members is 0, and Values nil,
 	// when no member fully covers the day.
 	Snowfall    Spread
@@ -454,10 +457,28 @@ func forecastSnowRatios(forecast *Forecast) map[int64]float64 {
 	return ratios
 }
 
+// DailyEnsembles works out every ensemble's daily percentiles and chances from answers the caller already
+// has, with no provider call and no station fit. Snow uses the forecast answer's hourly snow ratios, as the
+// forecast page's chances do (ADR-0109).
+func DailyEnsembles(ensemble *openmeteo.EnsembleAPIResponse, forecast *openmeteo.ForecastAPIResponse) (*Probabilities, error) {
+	zone, err := time.LoadLocation(forecast.Timezone)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load timezone location %s: %w", forecast.Timezone, err)
+	}
+	_, hourly, _ := snowColumns(forecast)
+	ratios := make(map[int64]float64, len(hourly))
+	for i, t := range forecast.Hourly.Time {
+		if hour, err := time.ParseInLocation("2006-01-02T15:04", t, zone); err == nil {
+			ratios[hour.Unix()] = hourly[i]
+		}
+	}
+	return computeProbabilities(types.ForecastPoint{}, ensemble, ratios, nil)
+}
+
 // memberSeries is one member's values worked out before any percentile is taken. A nil element is no value.
 type memberSeries struct {
 	snowTotal, precipTotal, gust []*float64
-	daySnow, dayGust             []*float64
+	dayPrecip, daySnow, dayGust  []*float64
 }
 
 // computeProbabilities works out each member's running totals, day totals and day highest gusts, then
@@ -614,14 +635,18 @@ func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHou
 		if !anyValue(s.snowTotal) && !anyValue(s.precipTotal) && !anyValue(s.gust) {
 			continue
 		}
+		precipHourly := padded(precip[k], n)
 		snowHourly := padded(snow[k], n)
+		s.dayPrecip = make([]*float64, len(dayHours))
 		s.daySnow = make([]*float64, len(dayHours))
 		s.dayGust = make([]*float64, len(dayHours))
 		for d, idx := range dayHours {
 			if !covered[d] {
 				continue
 			}
-			s.daySnow[d] = aggregateDay(snowHourly, idx, func(a, b float64) float64 { return a + b })
+			add := func(a, b float64) float64 { return a + b }
+			s.dayPrecip[d] = aggregateDay(precipHourly, idx, add)
+			s.daySnow[d] = aggregateDay(snowHourly, idx, add)
 			s.dayGust[d] = aggregateDay(s.gust, idx, math.Max)
 		}
 		members = append(members, s)
@@ -704,7 +729,8 @@ func summarize(model string, groups, adjusted [][]memberSeries, n, days int) Mod
 		snow := pick(d, daySnow)
 		adjustedSnow := pickFrom(adjusted, d, daySnow)
 		gust := pick(d, func(m memberSeries) []*float64 { return m.dayGust })
-		dc := DayChances{Snowfall: spread(snow), AdjustedSnowfall: spread(adjustedSnow)}
+		water := pick(d, func(m memberSeries) []*float64 { return m.dayPrecip })
+		dc := DayChances{Water: spread(water), Snowfall: spread(snow), AdjustedSnowfall: spread(adjustedSnow)}
 		for _, th := range SnowThresholdsInches {
 			dc.SnowAtLeast = append(dc.SnowAtLeast, chance(snow, th))
 			dc.AdjustedSnowAtLeast = append(dc.AdjustedSnowAtLeast, chance(adjustedSnow, th))

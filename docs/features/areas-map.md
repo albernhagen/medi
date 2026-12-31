@@ -31,7 +31,7 @@ The Areas page has a map beside its comparison table (MEDI-323, MEDI-322). Each 
   - The map asks the two tile hosts only for tiles, the style, sprites and fonts. Area names, snow ranges and coordinates are drawn in the browser and never sent; panning and zooming still never ask Medi's API for anything.
 - **Without JavaScript (MEDI-322):** the browser goes on to `/areas-table`, the same page rendered whole on the server: "The map needs JavaScript." in the map's place, then the table with every column. It opens once every area's numbers are in, so it is slower than `/areas`. Sorting needs JavaScript.
 
-To check it: `docker compose up --build`, sign in, open Areas: press a pin and its row is marked; press a row and the map centres on its pin; the zones are shaded and the key is under the map. Click inside a zone away from a pin: the card shows the place, zone and danger; press Save, go through the sheet, and the new area's forecast opens; go back to Areas and it is in the table.
+To check it: `docker compose up --build`, sign in, open Areas: press a pin and its row is marked; press a row and the map centres on its pin; the zones are shaded and the key is under the map. Click inside a zone away from a pin: the card shows the place, zone and danger; press Save, then Save area, and the new area's forecast opens; go back to Areas and it is in the table.
 
 ## Architecture
 

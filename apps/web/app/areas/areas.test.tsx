@@ -206,20 +206,11 @@ describe("SavedAreas", () => {
     expect(html).toContain(
       '<a class="area-name" href="/forecast?latitude=39.05&amp;longitude=-107.6584&amp;area=a2">Skyway</a>',
     );
-    expect(html).not.toContain("No areas yet");
-  });
-
-  it("GivenNoAreas_WhenRendered_ThenTheEmptyStateSaysToSearchForAPlace", () => {
-    const text = plain(renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [] }} />));
-    expect(text).toContain("No areas yet");
-    expect(text).toContain(
-      "Search for a place at the top of the page, then press Save this area on its forecast.",
-    );
-    expect(text).not.toMatch(/latitude|longitude/i);
+    expect(html).not.toContain("Where do you ride?");
   });
 
   it("GivenAnyResult_WhenRendered_ThenTheStatusLineIsThereToAnnounceADelete", () => {
-    // Deleting the last area swaps the list for the empty state; its status line must survive.
+    // Deleting the last area leaves the first-area screen (MEDI-666); its status line must survive.
     for (const result of [{ ok: true, areas: [mesa] }, { ok: true, areas: [] }, { ok: false }]) {
       const html = renderToStaticMarkup(<SavedAreas result={result as AreasResult} />);
       expect(html).toContain('<p class="area-notice" role="status">');
@@ -230,7 +221,7 @@ describe("SavedAreas", () => {
     const html = renderToStaticMarkup(<SavedAreas result={{ ok: false }} />);
     expect(plain(html)).toContain("Your areas didn&#x27;t load");
     expect(html).toContain('role="alert"');
-    expect(html).not.toContain("No areas yet");
+    expect(html).not.toContain("Where do you ride?");
   });
 
   it("GivenTheDashboard_WhenRendered_ThenHasItsHeadingAndNoAddForm", () => {
@@ -326,7 +317,7 @@ describe("SaveAreaFormView", () => {
   it("GivenAPointThatIsntSaved_WhenRendered_ThenOneButtonPostsThePlaceNameAndPoint", () => {
     const html = view();
     expect(html).toBe(
-      '<form class="save-area" action="/x"><input type="hidden" name="name" value="Grand Mesa"/><input type="hidden" name="latitude" value="39.2"/><input type="hidden" name="longitude" value="-107.6"/><button type="submit">Save this area</button><p class="quiet" role="status"></p></form>',
+      '<form class="save-area" action="/x"><input type="hidden" name="name" value="Grand Mesa"/><input type="hidden" name="latitude" value="39.2"/><input type="hidden" name="longitude" value="-107.6"/><button type="submit">Save this area</button><div class="save-bar"><button type="submit">Save this area</button><p>Saved areas are on your Areas page and in the morning email.</p></div><p class="quiet" role="status"></p></form>',
     );
   });
 

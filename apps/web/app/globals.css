@@ -430,8 +430,17 @@ button:disabled {
   font-size: var(--text-sm);
 }
 
-.place-search-popup .state-message {
+.place-search .place-search-popup .state-message {
   padding: var(--space-3);
+}
+
+/* The same box in the body of an Areas page with no areas (MEDI-666), under its label. It leaves
+   the bar's named place, which would add a column to the grid it sits in. */
+.place-search-body {
+  grid-area: auto;
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
 }
 
 /* The button and its sentence each take their own place in the bar's grid. */
@@ -602,7 +611,7 @@ button:disabled {
     column-gap: var(--space-4);
   }
 
-  .place-search {
+  .shell-bar .place-search {
     max-width: none;
     padding-bottom: var(--space-3);
   }
@@ -1351,7 +1360,7 @@ button:disabled {
   display: none;
 }
 
-.field-row + .field-row:not(.row-slider, .row-day-names) {
+.field-row + .field-row:not(.row-slider) {
   border-top: 1px solid var(--field-grid);
   padding-top: var(--space-4);
 }
@@ -1560,12 +1569,6 @@ button:disabled {
 .day-card-gust,
 .day-card-models {
   font-size: var(--text-sm);
-}
-
-/* Days 8 to 14 (MEDI-342): the ensembles' chance of 1″ or more, under their range. */
-.day-card-chance {
-  font-size: var(--text-sm);
-  font-weight: 700;
 }
 
 .day-card-models {
@@ -3057,10 +3060,6 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .row-day-names .reading {
-    display: none;
-  }
-
   .model-readings {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--space-1);
@@ -3383,6 +3382,13 @@ body:has(.sign-in-door) {
   padding: var(--space-6) 0 0;
 }
 
+/* With no areas yet, the search for the first one, above the map (MEDI-666). */
+.first-area {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-6);
+}
+
 /* Rename and Delete sit beside the row's link, never inside it. They wrap, so a 360 px screen
    never scrolls sideways. */
 .area-actions {
@@ -3563,7 +3569,7 @@ main.areas {
     align-items: start;
   }
 
-  .areas-map-column {
+  .areas-columns > .areas-map-column {
     position: sticky;
     top: env(safe-area-inset-top);
     max-height: calc(100vh - env(safe-area-inset-top));
@@ -3967,9 +3973,52 @@ main.areas {
   overflow-wrap: anywhere;
 }
 
+/* On a phone, Save stays in view in a bar over the page's foot (MEDI-666), just above the navigation
+   bar (65 px and the safe area), on its colour. It stands in for the button under the heading, which
+   a wider screen and a browser without JavaScript keep. */
+.save-bar {
+  display: none;
+}
+
+@media (max-width: 700px) and (scripting: enabled) {
+  .save-area:has(.save-bar) > button {
+    display: none;
+  }
+
+  .save-bar {
+    position: fixed;
+    right: 0;
+    bottom: calc(65px + env(safe-area-inset-bottom));
+    left: 0;
+    z-index: 9;
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-2) calc(var(--space-4) + env(safe-area-inset-right)) var(--space-2)
+      calc(var(--space-4) + env(safe-area-inset-left));
+    border-top: 1px solid var(--rule);
+    background: var(--raised);
+  }
+
+  .save-bar p {
+    color: var(--quiet);
+    font-size: var(--text-sm);
+    line-height: 1.25;
+  }
+
+  /* Room for the bar as well as the navigation, so neither covers the page's end or a control that
+     takes focus. */
+  body:has(.save-bar) {
+    padding-bottom: calc(65px + 7rem + env(safe-area-inset-bottom));
+  }
+
+  html:has(.save-bar) {
+    scroll-padding-bottom: calc(65px + 7rem + env(safe-area-inset-bottom));
+  }
+}
+
 /* The add-place sheet (MEDI-349): on the raised colour with a 1 px rule and no shadow, like the
-   search list. At the foot of a phone's screen, in the middle of a wider one. The steps scroll above the
-   buttons, which stay in view and wrap, so a 360 px screen never scrolls sideways. */
+   search list. At the foot of a phone's screen, in the middle of a wider one. Its fields scroll above
+   the two buttons, which stay in view and wrap, so a 360 px screen never scrolls sideways. */
 .place-sheet {
   width: 100%;
   max-width: 100%;
@@ -4009,11 +4058,7 @@ main.areas {
   min-width: 0;
 }
 
-.place-sheet-body > button {
-  justify-self: start;
-}
-
-/* The heading takes focus at each step, so a screen reader reads it; it is not a control. */
+/* The heading takes focus when the sheet opens, so a screen reader reads it; it is not a control. */
 .place-sheet h2:focus-visible {
   outline: none;
 }
@@ -4063,6 +4108,10 @@ main.areas {
   font-weight: 400;
 }
 
+.place-sheet-own {
+  margin: 0;
+}
+
 .place-sheet-actions {
   display: flex;
   flex-wrap: wrap;
@@ -4070,6 +4119,13 @@ main.areas {
   padding: var(--space-4);
   padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
   border-top: 1px solid var(--rule);
+}
+
+/* A refused save says why above the buttons, where it is in view however far the fields scroll. */
+.place-sheet-actions .error {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: 0;
 }
 
 .place-sheet-actions button {

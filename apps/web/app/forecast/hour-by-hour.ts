@@ -218,8 +218,6 @@ const PAST_FREEZING = "Past these models' range";
 const RAIN_NOTE = "Above the dashed line, rain can reach this point";
 const MODEL_RANGE = "Lowest to highest model";
 const NO_DIRECTION = "Direction not given";
-/** The snow total's note past day 7, where only the ensembles read (MEDI-342). */
-export const LATE_SNOW_NOTE = "Likely range, ensembles";
 
 /**
  * The longest reading and note each header can show as the stake moves, so it keeps one height
@@ -229,7 +227,7 @@ export const LONGEST_HEADERS: Record<
   ChartId,
   { reading: readonly string[]; note: readonly string[] }
 > = {
-  snow: { reading: [LONGEST.snowSpan], note: [MODEL_RANGE, LATE_SNOW_NOTE] },
+  snow: { reading: [LONGEST.snowSpan], note: [] },
   snowfall: { reading: [LONGEST.blockSpan], note: [] },
   temperature: { reading: [`${LONGEST.temperatureSpan}°F`], note: [] },
   freezing: { reading: [`${LONGEST.freezingSpan} ft`], note: [RAIN_NOTE, PAST_FREEZING] },

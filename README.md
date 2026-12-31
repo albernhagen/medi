@@ -97,6 +97,8 @@ Store a transcript of Chris Tomer's newest forecast video in the Firestore emula
 
 Record what each weather model forecast today for every saved area, from the forecasts already saved in the Firestore emulator: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/forecastcheck -project demo-medi` from `apps/api`. See [docs/features/forecast-records.md](docs/features/forecast-records.md).
 
+Record what every model and ensemble forecast today for the benchmark sites in `apps/api/config.yaml`, in the Firestore emulator (calls the real Open-Meteo, at most twice a site): `MEDI_APP_ENVIRONMENT=local FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/benchmark -project demo-medi` from `apps/api`, with `MEDI_APP_USERAGENT` set. See [docs/features/benchmark-sites.md](docs/features/benchmark-sites.md).
+
 Compare raw and adjusted forecast water with measured water, from what is stored in the Firestore emulator: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/waterreport -project demo-medi` from `apps/api`. It only reads. See [docs/runbooks/water-factor-report.md](docs/runbooks/water-factor-report.md).
 
 ## Run the tests and checks

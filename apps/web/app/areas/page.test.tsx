@@ -105,11 +105,10 @@ const form = (fields: Record<string, string>) => {
 };
 
 describe("AreasPage", () => {
-  it("GivenNoAreas_WhenOpened_ThenTheEmptyStateSaysToSearchForAPlaceWithNoCoordinateFields", async () => {
+  it("GivenNoAreas_WhenOpened_ThenAsksForTheFirstOneWithASearchAndNoCoordinateFields", async () => {
     const html = await open();
-    expect(plain(html)).toContain("No areas yet");
-    expect(plain(html)).toContain("Search for a place at the top of the page");
-    expect(html).not.toContain("<input");
+    expect(plain(html)).toContain("Where do you ride?");
+    expect(html.match(/<input /g)).toHaveLength(1);
     expect(html).not.toMatch(/latitude|longitude/i);
   });
 
@@ -125,7 +124,7 @@ describe("AreasPage", () => {
       'href="/forecast?latitude=39.11539&amp;longitude=-107.6584&amp;area=a1"',
     );
     expect(plain(html)).toContain("Mesa Lakes");
-    expect(plain(html)).not.toContain("No areas yet");
+    expect(plain(html)).not.toContain("Where do you ride?");
   });
 
   it("GivenTheApiRefusesTheArea_WhenSaved_ThenSaysWhyAndRefreshesNothing", async () => {
@@ -157,7 +156,7 @@ describe("AreasPage", () => {
     vi.stubGlobal("fetch", fakeApi({ list: () => reply({ code: "areas_unavailable" }, 503) }));
     const text = plain(await open());
     expect(text).toContain("Your areas didn&#x27;t load");
-    expect(text).not.toContain("No areas yet");
+    expect(text).not.toContain("Where do you ride?");
   });
 
   it("GivenASignedOutVisitor_WhenOpened_ThenGoesToSignInAndBackAndCallsNoApi", async () => {
@@ -351,7 +350,7 @@ describe("renaming and deleting areas", () => {
     await add("Mesa Lakes");
     expect(await deleteAreaAction("a1")).toBe("done");
     expect(revalidated.at(-1)).toBe("/areas");
-    expect(plain(await open())).toContain("No areas yet");
+    expect(plain(await open())).toContain("Where do you ride?");
   });
 
   it("GivenTheAreaIsAlreadyGone_WhenRenamedOrDeleted_ThenRefreshesTheListAndSaysGone", async () => {

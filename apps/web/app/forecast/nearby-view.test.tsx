@@ -39,8 +39,7 @@ vi.mock("../areas/base-map", () => ({
 const shared = vi.hoisted(() => vi.fn(async () => ({ ok: true, places: [] })));
 vi.mock("../areas/actions", () => ({
   sharedPlacesAction: shared,
-  placesAroundAction: vi.fn(),
-  lookupPlaceAction: vi.fn(),
+  lookupPlaceAction: async () => ({ ok: false, failure: "unavailable" }),
   addPlaceAction: vi.fn(),
 }));
 
@@ -194,7 +193,7 @@ describe("the place list's Save", () => {
     expect(shared).toHaveBeenCalledExactlyOnceWith(39.13, -107.64);
     const [sheet] = all((n) => n.nodeName === "dialog");
     expect(sheet!.open).toBe(true);
-    expect(sheet!.textContent).toContain("step 1 of 3");
+    expect(sheet!.textContent).toContain("Save this area");
   });
 });
 

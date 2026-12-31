@@ -3,8 +3,11 @@ import type { NearbyPlace } from "../forecast/nearby";
 import {
   addPlace,
   firstElevations,
+  forecastForChoices,
+  NAME_NOT_SAVED,
   nearbyChoices,
   placeLine,
+  placeToSave,
   readAddPlace,
   type AddPlaceInput,
   type SharedPlace,
@@ -52,19 +55,27 @@ const area = (id: string, input: NewAreaInput): ApiArea => ({
   createdAt: "2026-12-26T09:00:00Z",
 });
 
-/** A fake API: shared places by the latitude asked about, and an answer per name when it refuses. */
+/**
+ * A fake API: shared places by the latitude asked about, and an answer per name when it refuses. As
+ * in the real one, an area saved with a `placeId` takes that place's name, from `named`.
+ */
 function api({
   saved = [],
   shared = {},
   refuse = {},
   list,
+  named = {},
+  renames = true,
 }: {
   saved?: ApiArea[];
   shared?: Record<number, SharedPlacesResult>;
   refuse?: Record<string, CreateAreaResult>;
   list?: AreasResult;
+  named?: Record<string, string>;
+  renames?: boolean;
 } = {}) {
   const created: NewAreaInput[] = [];
+  const renamed: [string, string][] = [];
   const source = {
     listAreas: async () => list ?? { ok: true, areas: saved },
     getSharedPlaces: async (at) => shared[at.latitude] ?? { ok: true, places: [] },
@@ -73,13 +84,22 @@ function api({
       return (
         refuse[input.name] ?? {
           ok: true,
-          area: area(`a${created.length}`, input),
+          area: area(`a${created.length}`, {
+            ...input,
+            name: named[input.placeId ?? ""] ?? input.name,
+          }),
         }
       );
     },
+    renameArea: async (id, name) => {
+      renamed.push([id, name]);
+      return renames
+        ? { ok: true, area: area(id, { ...pass, name }) }
+        : { ok: false, failure: "unavailable" };
+    },
   } satisfies Partial<AreasSource & SharedPlacesSource> as unknown as AreasSource &
     SharedPlacesSource;
-  return { created, source };
+  return { created, renamed, source };
 }
 
 const input = (change: Partial<AddPlaceInput> = {}): AddPlaceInput => ({
@@ -109,6 +129,46 @@ describe("nearbyChoices", () => {
     const choices = nearbyChoices([near({ kind: "ski area", distanceMiles: 10.4 }), ...many]);
     expect(choices).toHaveLength(8);
     expect(choices.every((p) => p.kind === "peak")).toBe(true);
+  });
+});
+
+describe("placeToSave", () => {
+  const at = (distanceMiles: number, name = pass.name, id = `${name} ${distanceMiles}`) => ({
+    ...pass,
+    id,
+    name,
+    distanceMiles,
+  });
+  it.each([
+    ["a map press, nothing near", [], null, null, false],
+    ["a map press, a place 0.09 mile away", [at(0.09)], null, 0.09, false],
+    ["a map press, a place 0.1 mile away", [at(0.1)], null, 0.1, true],
+    ["a map press, places 0.3 and 0.9 mile away", [at(0.3), at(0.9)], null, 0.3, true],
+    ["a picked name, another name 0.09 mile away", [at(0.09)], "Wolf Creek", 0.09, false],
+    ["a picked name, another name 0.3 mile away", [at(0.3)], "Wolf Creek", null, false],
+    [
+      "a picked name, its own farther than another's",
+      [at(0.05), at(0.9, "Wolf Creek")],
+      " wolf creek ",
+      0.9,
+      false,
+    ],
+  ])("Given %s_ThenPicksItAndAsksOnlyWhenItMatters", (_name, places, picked, miles, ask) => {
+    const chosen = placeToSave(places, picked);
+    expect(chosen.place?.distanceMiles ?? null).toBe(miles);
+    expect(chosen.ask).toBe(ask);
+  });
+});
+
+describe("forecastForChoices", () => {
+  it("GivenAPlaceOfNoKnownKindAndNoPinElevation_ThenLeavesThemOut", () => {
+    expect(forecastForChoices({ ...pass, kind: "other" }, null)).toEqual({
+      place: {
+        title: "Red Mountain Pass, 11,018 ft",
+        note: "0.3 mi from your pin. Best when you mean the place itself.",
+      },
+      pin: { title: "Your pin", note: "Best when the spot sits higher or lower than the place." },
+    });
   });
 });
 
@@ -187,6 +247,34 @@ describe("addPlace", () => {
     expect(outcome).toEqual({
       status: "saved",
       href: "/forecast?latitude=37.8986&longitude=-107.7123&area=a1",
+    });
+  });
+
+  it("GivenASharedPlaceUnderAnotherName_ThenTheAreaIsRenamedToTheUsersOwn (MEDI-664)", async () => {
+    const { created, renamed, source } = api({ named: { p1: "US 160" } });
+    const outcome = await addPlace(
+      input({ ...pass, name: " Wolf Creek Pass ", placeId: "p1" }),
+      source,
+    );
+    expect(created).toHaveLength(1);
+    expect(renamed).toEqual([["a1", "Wolf Creek Pass"]]);
+    expect(outcome.status).toBe("saved");
+  });
+
+  it("GivenThePlacesOwnNameOrANewPlace_ThenNothingIsRenamed", async () => {
+    const { renamed, source } = api({ named: { p1: pass.name } });
+    await addPlace(input({ ...pass, placeId: "p1" }), source);
+    await addPlace(input(), source);
+    expect(renamed).toEqual([]);
+  });
+
+  it("GivenTheRenameIsntConfirmed_ThenTheAreaIsSavedAndTheAnswerSaysTheNameIsnt", async () => {
+    const { source } = api({ named: { p1: "US 160" }, renames: false });
+    expect(await addPlace(input({ ...pass, name: "Wolf Creek", placeId: "p1" }), source)).toEqual({
+      status: "partly",
+      name: "US 160",
+      href: "/forecast?latitude=37.8986&longitude=-107.7123&area=a1",
+      unsaved: [{ name: "Wolf Creek", message: NAME_NOT_SAVED }],
     });
   });
 
@@ -275,9 +363,7 @@ describe("addPlace", () => {
     const { created, source } = api({ saved: [{ ...area("mine", pass), name: "Our pass" }] });
     const outcome = await addPlace(input({ ...pass, placeId: "p1", nearby: [] }), source);
     expect(outcome).toMatchObject({ status: "failed" });
-    expect(outcome.status === "failed" && outcome.message).toContain(
-      "saved this place as Our pass",
-    );
+    expect(outcome.status === "failed" && outcome.message).toContain("saved this area as Our pass");
     expect(created).toEqual([]);
   });
 

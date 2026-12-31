@@ -2,9 +2,11 @@
 // cookies and the API so it renders in unit tests. It uses the shared state messages, form fields
 // and list rules (design.md, Components and States).
 import type { ReactNode } from "react";
-import { EmptyState, TooManyRequestsState } from "../../components/states";
+import { TooManyRequestsState } from "../../components/states";
 import { ADMIN_PATH } from "../admin/admin";
 import { DataAge } from "../reload/data-age";
+import { InstallNote } from "../shell/install-note";
+import { PlaceSearch } from "../shell/place-search";
 import { AreaChoiceProvider } from "./area-choice";
 import { AreaNotice, HEADING_ID } from "./area-rows";
 import { AREA_LIMIT, type AreasResult } from "./areas";
@@ -12,26 +14,37 @@ import { AreasTable } from "./areas-table";
 import type { Glances } from "./loaded-glances";
 
 /**
- * What shows in place of the table: that the API's per-minute limit held the list back and when
- * to try again (MEDI-487), why it didn't load, or that it is empty.
+ * What shows in place of the table when the list isn't here: that the API's per-minute limit held
+ * it back and when to try again (MEDI-487), or that it didn't load.
  */
-function NoRows({ result }: { result: AreasResult }) {
+function NoList({ result }: { result: Exclude<AreasResult, { ok: true }> }) {
   if ("failure" in result && result.failure === "rate_limited") {
     return <TooManyRequestsState retryAfterSeconds={result.retryAfterSeconds} />;
   }
-  if (!result.ok) {
-    return (
-      <section className="state-message" role="alert">
-        <h2>Your areas didn&apos;t load</h2>
-        <p>Medi couldn&apos;t reach your saved areas. Reload the page in a few minutes.</p>
-      </section>
-    );
-  }
   return (
-    <EmptyState heading="No areas yet">
-      An area is a place you want a forecast for. Search for a place at the top of the page, then
-      press Save this area on its forecast.
-    </EmptyState>
+    <section className="state-message" role="alert">
+      <h2>Your areas didn&apos;t load</h2>
+      <p>Medi couldn&apos;t reach your saved areas. Reload the page in a few minutes.</p>
+    </section>
+  );
+}
+
+/**
+ * What a user with no saved areas gets above the map (MEDI-666): the header's place search in the
+ * page's body, whose results open their forecast. `hasMap` is false on /areas-table, which has no
+ * map to press.
+ */
+function FirstArea({ hasMap }: { hasMap: boolean }) {
+  return (
+    <section className="first-area" aria-labelledby="first-area-heading">
+      <h2 id="first-area-heading">Where do you ride?</h2>
+      <p>
+        Search for a pass, peak, ski area or town. Medi saves it and sends its forecast each
+        morning.
+      </p>
+      <PlaceSearch label="Find a place" />
+      {hasMap ? <p>Or press any spot on the map below to save it.</p> : null}
+    </section>
   );
 }
 
@@ -44,19 +57,18 @@ export interface SavedAreasProps {
 }
 
 /**
- * The comparison table, the empty state, or why the list didn't load (never the empty state
- * then), and the status line that announces a delete made on a forecast page. Rename and Delete
- * are on each area's forecast page (MEDI-317).
+ * The comparison table or why the list didn't load, and the status line that announces a delete
+ * made on a forecast page. With no areas only the status line: the page asks for the first one
+ * above the map (FirstArea). Rename and Delete are on each area's forecast page (MEDI-317).
  */
 export function SavedAreas({ result, glances, notice }: SavedAreasProps) {
-  const areas = result.ok ? result.areas : [];
   return (
     <>
-      {areas.length > 0 ? (
-        <AreasTable areas={areas} glances={glances ?? {}} notice={notice} />
-      ) : (
-        <NoRows result={result} />
-      )}
+      {!result.ok ? (
+        <NoList result={result} />
+      ) : result.areas.length > 0 ? (
+        <AreasTable areas={result.areas} glances={glances ?? {}} notice={notice} />
+      ) : null}
       <AreaNotice />
     </>
   );
@@ -73,23 +85,28 @@ export function AdminLink() {
 
 /**
  * The dashboard page: when its data was loaded with the Refresh button and the count of areas, the
- * map, then the saved areas; the last two side by side above 1000 px.
+ * map, then the saved areas; the last two side by side above 1000 px. With no areas saved, the
+ * search for the first one, then the map across the page's width.
  */
 export function AreasView({
   fetchedAt,
   footer,
   map,
+  hasMap = true,
   ...props
 }: SavedAreasProps & {
   /** When the server asked for the glances, ISO 8601. */
   fetchedAt: string;
   /** The avalanche zone map with the areas as pins (MEDI-323), rendered on the server. */
   map?: ReactNode;
+  /** False when `map` is only a note that there is none. */
+  hasMap?: boolean;
   /** Shown under the table, such as the owner's link to the Admin page. */
   footer?: ReactNode;
 }) {
   const { result } = props;
   const count = result.ok ? result.areas.length : 0;
+  const first = result.ok && count === 0;
   return (
     <main className="areas">
       <h1 id={HEADING_ID} tabIndex={-1}>
@@ -100,8 +117,12 @@ export function AreasView({
         failed={!result.ok}
         more={count > 0 ? `${count} of ${AREA_LIMIT} areas.` : undefined}
       />
+      <InstallNote focusId={HEADING_ID} />
       <AreaChoiceProvider>
-        <div className="areas-columns">
+        {first ? <FirstArea hasMap={hasMap} /> : null}
+        {/* The map keeps its place in the tree when the first area arrives, so a save sheet open
+            on it stays open. */}
+        <div className={first ? undefined : "areas-columns"}>
           <div className="areas-map-column">{map}</div>
           <div className="areas-list">
             <SavedAreas {...props} />

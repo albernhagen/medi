@@ -10,7 +10,7 @@ Where no SNOTEL station is in range of a point near British Columbia, they use t
 
 `GET /forecast-scores/benchmark` scores the fixed benchmark sites (`forecastscore.BenchmarkSites`, the same points as the nightly job's) through a second `forecastscore.Service` on the same station finder and Previous Runs share, whose `sources.GainsWater` adapter applies the nightly job's larger-of-two gauge and pillow rule to SNOTEL's `WTEQ` and `PREC` as well as to British Columbia's stations; the web app's `/benchmark` page lists every site by model and days ahead ([ADR-0186](../adr/0186-benchmark-site-scores.md), [feature](../../features/benchmark-scores.md)).
 
-For later benchmark scoring over past seasons, the `internal/benchmark` domain package owns the `StationWater` port, daily snow water and gauge readings for one station over a date range; the `bcsnow` client implements it from the province's season and archive files, for station 2A34P at Rogers Pass, and nothing calls it yet ([ADR-0215](../adr/0215-bc-automated-snow-weather-stations.md)).
+For later benchmark scoring over past seasons, the `internal/benchmark` domain package also owns the `StationWater` port, daily snow water and gauge readings for one station over a date range; the `bcsnow` client implements it from the province's season and archive files, for station 2A34P at Rogers Pass, and nothing calls it yet ([ADR-0215](../adr/0215-bc-automated-snow-weather-stations.md)).
 
 ## Measured water and past forecasts
 
@@ -21,6 +21,10 @@ After that, the `internal/digest/backfill` domain package fetches each saved poi
 ## Daily forecast records
 
 `apps/api/cmd/forecastcheck` keeps a daily record of what each weather model forecast, for scoring forecasts later; nobody sees it yet. The `internal/forecastcheck` domain package reads every user's saved points (`internal/areas/firestoreareas`), rounds them as the forecast cache does, takes the newest saved Open-Meteo answer for each (`internal/providers/openmeteo/firestoreanswers`), and stores each model's daily water and snow by days ahead in `forecastRecords` through `internal/forecastcheck/firestorerecords`. It never calls Open-Meteo. In prod it is the Cloud Run job `medi-forecast-check`, started at 07:50 Denver time, after the digest's last run ([ADR-0167](../adr/0167-daily-forecast-records.md), [feature](../../features/forecast-records.md)).
+
+## Benchmark site forecasts
+
+`apps/api/cmd/benchmark` keeps what every model and ensemble forecast for the places listed in `config.yaml`, 0 to 14 days ahead, once a day and for good. The `internal/benchmark` domain package decides which sites still need today's record; its adapters fetch from Open-Meteo through the shared saved answers (`sources`) and store in `forecastRecords` (`firestorebenchmark`). Its calls count in `benchmarkOpenMeteoCalls`, at most 450 weighted calls a UTC day. No prod job runs it yet ([ADR-0237](../adr/0237-benchmark-site-forecasts.md), [feature](../../features/benchmark-sites.md)).
 
 ## Water factor
 
