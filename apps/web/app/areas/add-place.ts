@@ -271,7 +271,7 @@ export async function addPlace(
 }
 
 function alreadySavedText(name: string): string {
-  return `You already saved this place as ${name}. Open it from your Areas page.`;
+  return `You already saved this area as ${name}. Open it from your Areas page.`;
 }
 
 /** The area is saved, but the rename after it got no clear yes. */

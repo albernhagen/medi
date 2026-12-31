@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"medi/internal/auth"
+	"medi/internal/benchmark"
 
 	"github.com/spf13/viper"
 )
@@ -29,6 +30,13 @@ type Config struct {
 	YouTube   YouTubeConfig
 	RateLimit RateLimitConfig
 	Invites   InvitesConfig
+	Benchmark BenchmarkConfig
+}
+
+// BenchmarkConfig lists the fixed places whose forecasts cmd/benchmark keeps for good (MEDI-367). Only
+// config.yaml sets it. The command checks it with benchmark.CheckSites; the API does not read it.
+type BenchmarkConfig struct {
+	Sites []benchmark.Site
 }
 
 // InvitesConfig sets who manages the invite list on the site and how the welcome email is sent

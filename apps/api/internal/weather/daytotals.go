@@ -14,6 +14,8 @@ type DayTotals struct {
 	// Water and Snow are keyed by model. Snow is the depth the forecast page shows (ADR-0109).
 	Water map[string]float64
 	Snow  map[string]float64
+	// SnowWater is the part of Water that falls as snow (splitWater); Snow over it is the day's snow ratio.
+	SnowWater map[string]float64
 }
 
 // DailyWaterAndSnow adds up each model's hours by local date, in date order, with the snow ratios the
@@ -37,7 +39,7 @@ func DailyWaterAndSnow(resp *openmeteo.ForecastAPIResponse) []DayTotals {
 	columns, _, _ := snowColumns(resp)
 	days := make([]DayTotals, 0, len(dates))
 	for _, date := range dates {
-		day := DayTotals{Date: date, Water: map[string]float64{}, Snow: map[string]float64{}}
+		day := DayTotals{Date: date, Water: map[string]float64{}, Snow: map[string]float64{}, SnowWater: map[string]float64{}}
 		for _, c := range columns {
 			if values, ok := covered(c.hourly.precipitation, hours[date]); ok {
 				day.Water[c.model] = sum(values)
@@ -45,8 +47,24 @@ func DailyWaterAndSnow(resp *openmeteo.ForecastAPIResponse) []DayTotals {
 			if values, ok := covered(c.hourly.snowfall, hours[date]); ok {
 				day.Snow[c.model] = sum(values)
 			}
+			if inches, ok := daySnowWater(c, hours[date]); ok {
+				day.SnowWater[c.model] = inches
+			}
 		}
 		days = append(days, day)
 	}
 	return days
+}
+
+// daySnowWater is the model's snow water over the hours, and false when any hour lacks a value it needs.
+func daySnowWater(c modelColumns, hours []int) (float64, bool) {
+	total := 0.0
+	for _, i := range hours {
+		snow, _, ok := splitWater(modelInfo(c.model).OwnSnowfall, c.hourly, i)
+		if !ok {
+			return 0, false
+		}
+		total += snow
+	}
+	return total, true
 }

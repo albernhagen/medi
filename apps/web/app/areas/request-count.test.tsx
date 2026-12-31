@@ -289,7 +289,7 @@ describe("when the API answers 429 rate_limited (MEDI-487)", () => {
     expect(text).toContain("Try again in 40 seconds");
     expect(text).toMatch(/Tried [\d:]+ [AP]M UTCRefresh/);
     expect(text).not.toContain("didn't load");
-    expect(text).not.toContain("No areas yet");
+    expect(text).not.toContain("Where do you ride?");
   });
 
   it("GivenTheLimitIsReached_WhenAForecastOpens_ThenTheWeatherAndAvalancheSaySoAndWhenToTryAgain", async () => {

@@ -958,3 +958,25 @@ func TestComputeProbabilities_GivenMembersWithSmallNegativeSnowfall_ThenItCounts
 		t.Errorf("the answer's snowfall changed to %v", got)
 	}
 }
+
+func TestDailyEnsembles_UsesTheForecastsSnowRatiosAndGivesTheDaysWater(t *testing.T) {
+	ensemble := ensembleResponse(30, map[string][]*float64{
+		memberKey(openmeteo.EnsemblePrecipitation, 0, openmeteo.EnsembleKeyGFS): constant(30, 0.1),
+		memberKey(openmeteo.EnsembleSnowfall, 0, openmeteo.EnsembleKeyGFS):      constant(30, 0.7),
+	})
+	forecast := &openmeteo.ForecastAPIResponse{Timezone: ensemble.Timezone}
+	forecast.Hourly.Time = ensemble.Hourly.Time
+	forecast.Hourly.Temperature2MGfsSeamless = constant(30, 20) // 15 to 1
+	p, err := DailyEnsembles(ensemble, forecast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := modelByID(t, p, EnsembleGFS).Days[0]
+	if day.Water.Members != 1 || !near(day.Water.Values[2], 2.4) || !near(day.Snowfall.Values[2], 36) {
+		t.Errorf("day 0 = %+v, want 2.4 inches of water and 36 of snow", day)
+	}
+	// The second day has 6 of its hours.
+	if partial := modelByID(t, p, EnsembleGFS).Days[1]; partial.Water.Members != 0 {
+		t.Errorf("day 1 water = %+v, want none", partial.Water)
+	}
+}

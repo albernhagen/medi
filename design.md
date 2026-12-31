@@ -44,7 +44,7 @@ Built today (MEDI-290, MEDI-298): the header, then weather warnings when there a
 - On the ground, above a 1 px rule. A quiet note under the heading says why later ranges narrow, with today's sunrise and sunset.
 - Each day has the shared button outline (1 px rule border, 6 px radius, at least 44 px tall), not a raised card: no fill and no shadow. Pressing anywhere on it moves the stake, except on the snow type word, which is a button of its own. The stake's day has a 2 px border in the link colour and `aria-pressed`.
 - 7 across above 1000 px, 5 to 1000 px, 3 to 700 px, 2 at 480 px and narrower.
-- In order: weekday and date, the snow range at the day range size, a 4 px bar of the range in the link colour on a rule-coloured track from 0 to 10″, the snow type word on days 1 to 7, the sky word, high and low, peak gust, and "N of M models" in quiet text.
+- In order: weekday and date, the snow range at the day range size, a 4 px bar of the range in the link colour on a rule-coloured track from 0 to 10″, the snow type word, the sky word, high and low, peak gust, and "N of M models" in quiet text.
 
 **Above 1000 px**
 
@@ -222,7 +222,7 @@ The same in both themes, on the field.
 ### Rows
 
 - The section heading is "Hour by hour" (MEDI-301). Beside it, a three-way choice: 3 days, 7 days, 14 days. Each option is at least 44 px tall, 14 px bold, with a 1 px outline in field quiet text; the chosen one is white with field-colour text. The group has the 6 px radius at its ends and wraps under the heading at 360 px. With no saved choice it is 7 days above 700 px and 3 days at 700 px and narrower; the choice is kept on the device (localStorage). A range longer than the data shows every day there is.
-- Rows share one time axis, midnight to midnight over the chosen days, with a line at each midnight. Top to bottom: the stake slider with the model key under it (they stick together), the weather row (MEDI-427), the chance of snow by day (once the chances load), snow total, snowfall per 6 hours, temperature, freezing level, wind gusts, sky, snow depth (when a model has it). MEDI-303 set this order, from `docs/product/redesign.md`. Day names sit under the last row. The time scale, the day band, the slider and every chart follow the range. A stake past the end of a newly chosen range moves to its last hour.
+- Rows share one time axis, midnight to midnight over the chosen days, with a line at each midnight. Top to bottom: the stake slider with the model key under it (they stick together), the weather row (MEDI-427), the chance of snow by day (once the chances load), snow total, snowfall per 6 hours, temperature, freezing level, wind gusts, sky, snow depth (when a model has it). MEDI-303 set this order, from `docs/product/redesign.md`. The day band under the slider shows the days; no row under the last chart repeats them. The time scale, the day band, the slider and every chart follow the range. A stake past the end of a newly chosen range moves to its last hour.
 - At 14 days the day band writes two letters and the date, "Tu 29", with 1 px padding, so each cell fits about 23 px at 360 px at the usual 14 px size. Cells never scroll sideways: each keeps its share of the width and clips.
 - **Night:** every chart has a column in `--field-night` from each sunset to the next sunrise, and before the first sunrise, drawn first so the gridlines and data sit over it. A date with no sunrise or sunset has no column rather than a guessed one.
 - Above the hourly charts, one quiet sentence: "Past about day 5 the models step every 3 to 6 hours, so later days read as blocks, not exact hours."
@@ -351,6 +351,12 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - No places, a failed search and the rate limit each show one plain sentence in the list's place, using the shared state message.
 - "Use my location" is a control drawn like the theme switch's buttons: ground colour, 1 px rule border, ink text.
 
+- **First area (MEDI-666):** while a user has no saved areas, the same box sits in the Areas page's body above the map, with a visible label over it and its list under it.
+
+**Save bar (MEDI-666)**
+
+- On a phone, the forecast of a place that isn't saved has a bar fixed just above the bottom navigation: one full-width "Save this area" button with one quiet line under it. The raised colour with a 1 px rule on top, no shadow. It replaces the button under the heading at that width and goes once the area is saved.
+
 **Controls**
 
 - "Read the full forecast", "Read the full discussion" and "Show all reports" are native disclosures (`<details>`), drawn as controls, so they open without JavaScript.
@@ -398,6 +404,13 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Data age and Refresh (MEDI-647)**
 
 - One line under the page's heading on Areas and the forecast: "Updated 6:55 AM" in quiet text, in the viewer's time zone, with a quiet button, Refresh, at least 44 px tall, beside it. It wraps at 360 px. While the data loads the button reads "Refreshing…" and is dimmed; the page behind it stays. A reason not to refresh is one sentence under the line.
+
+**Install note (MEDI-648)**
+
+- For a signed-in person on a phone browser (a touch screen 700 px wide or narrower) who isn't in the installed app. No modal, banner over content or pop-up.
+- On Areas only, below the header: under the page's heading and "Updated" line, in the page flow above a 1 px rule: the heading "Put Medi on your home screen" at row heading size, one quiet line, the steps for the phone, and a quiet Dismiss button at least 44 px tall. Once dismissed it never returns by itself.
+- The steps are one sentence, with the iPhone's Share icon drawn inline after the word "Share". Where Android Chrome offers its own prompt, an "Install Medi" button replaces the sentence.
+- The permanent way back is "Install Medi on this phone" in the footer by the theme switch, on phones only: a native disclosure, at least 44 px tall, that takes a line of its own when open. It moves to the Notifications page when there is one.
 
 **Sources**
 

@@ -1,7 +1,8 @@
 "use client";
 
 // The header search box (MEDI-310): a GET form to /search, so it works without JavaScript, that
-// becomes a combobox with a list of places as the user types (the WAI-ARIA combobox pattern).
+// becomes a combobox with a list of places as the user types (the WAI-ARIA combobox pattern). The
+// Areas page shows the same box in its body, under a label, while a user has no areas (MEDI-666).
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { MessageState } from "../../components/states";
@@ -35,6 +36,8 @@ export interface PlaceSearchViewProps {
   answer: BoxAnswer | null;
   open: boolean;
   active: number;
+  /** Shown above the box, and names it apart from the header's; the header's own label is hidden. */
+  label?: string | undefined;
   onChange?: (value: string) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
   onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
@@ -50,6 +53,7 @@ export function PlaceSearchView({
   answer,
   open,
   active,
+  label,
   onChange,
   onKeyDown,
   onSubmit,
@@ -69,14 +73,15 @@ export function PlaceSearchView({
       role="search"
       action="/search"
       method="get"
-      className="place-search"
+      className={label ? "place-search place-search-body" : "place-search"}
+      aria-label={label}
       onSubmit={onSubmit}
       onBlur={(event) =>
         onBlur?.(!event.currentTarget.contains(event.relatedTarget as Node | null))
       }
     >
-      <label htmlFor={inputId} className="visually-hidden">
-        Search places
+      <label htmlFor={inputId} className={label ? undefined : "visually-hidden"}>
+        {label ?? "Search places"}
       </label>
       <input
         id={inputId}
@@ -131,7 +136,7 @@ export function PlaceSearchView({
   );
 }
 
-export function PlaceSearch() {
+export function PlaceSearch({ label }: { label?: string }) {
   const id = useId().replace(/:/g, "");
   const router = useRouter();
   const [value, setValue] = useState("");
@@ -188,6 +193,7 @@ export function PlaceSearch() {
       answer={current}
       open={list.open}
       active={active}
+      label={label}
       onChange={(next) => {
         setValue(next);
         setActive(-1);

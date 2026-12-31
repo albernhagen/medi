@@ -1,0 +1,53 @@
+/* Installing Medi on a phone (MEDI-648, design.md: Install note): the note on Areas, flat on the
+   ground above a 1 px rule, and the footer's entry by the theme switch. */
+.install-note {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-block: var(--space-4) var(--space-6);
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--rule);
+}
+
+.install-note h2 {
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+.install-share {
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: text-bottom;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.shell-foot-inner {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.install-entry summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--on-footer-quiet);
+  border-radius: var(--radius);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Opened, it takes a line of its own under the switch, so the steps have the full width. */
+.install-entry[open] {
+  flex-basis: 100%;
+}
+
+.install-entry[open] summary {
+  display: inline-flex;
+  margin-bottom: var(--space-3);
+}

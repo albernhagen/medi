@@ -318,7 +318,7 @@ export function AddPlaceSheet({
             </>
           )}
           <p className="visually-hidden" role="status">
-            {saving ? "Saving. A new place can take a few seconds." : null}
+            {saving ? "Saving. A new area can take a few seconds." : null}
           </p>
         </div>
       </form>

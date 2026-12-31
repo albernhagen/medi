@@ -25,7 +25,7 @@ To check it: open a forecast, move the stake, scroll down, and set the computer'
 - **Before a refresh** it asks for `/icon.svg` (a `HEAD` request, no API call), because Next.js answers a refresh that can't be sent, or that gets a server error, by leaving for an error page. Any answer but a success counts as not reached. `retryAfterMs` in `reload.ts` holds the waits between checks; there are at most five after a press or a return, and only the check is repeated, never a reload.
 - **Open forms** (`app/reload/open-forms.ts`): each form that holds typing calls `useOpenForm`. A new form of that kind must too.
 - **The stake** (`app/forecast/charts.tsx`, `hourAfterReload` in `stake.ts`): the charts count hours from the first one, which moves to another day overnight, so the stake is moved to the same date and hour.
-- **The chance bands** (`app/forecast/streamed-panel.ts`) can arrive after the new hours. While the hours differ from the ones the bands on the page were made for, the charts and the 14-day strip show them as loading.
+- **The chance bands** (`app/forecast/streamed-panel.ts`) can arrive after the new hours. While the hours differ from the ones the bands on the page were made for, the charts show them as loading.
 - **State taken from the data** doesn't follow a reload by itself. The station table (`nearby-view.tsx`) drops its kept depths when its rows change, and the season chart keeps only a picked date.
 - The server renders the time in UTC and says so, since it doesn't know the viewer's zone; the browser replaces it. Without JavaScript the button is hidden.
 - A reload makes the same API requests as opening the page ([rate-limit.md](rate-limit.md)).
