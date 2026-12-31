@@ -15,7 +15,7 @@ Area history (epic MEDI-673) will let a person open a past day. Medi keeps the d
 ## Decision
 
 - **A new collection, `regionalDiscussions/{regionId}_{YYYY-MM-DD}`.** The date is the day CAIC issued the discussion, in America/Denver. A copy holds the region id, date, title, issue time, expiry time, sanitised text and when Medi saved it. It never expires.
-- **Saved only when the text is fetched anyway.** The request that gets a fresh answer from CAIC saves every region in it. An answer from memory saves nothing. There is no schedule and no extra request to CAIC, so a day on which no named account opens a Colorado point has no copy.
+- **Saved only when the text is fetched anyway.** The request that gets a fresh answer from CAIC saves every region in it. An answer from memory saves nothing. There is no schedule and no extra request to CAIC, so a day on which no named account opens a Colorado point's Avalanche view has no copy. The page's other views never ask for the text ([ADR-0262](0262-area-page-as-five-views-of-one-address.md)).
 - **The one issued last wins.** The save is one Firestore transaction. It reads when the stored copies were issued and leaves a newer one in place, also when two API instances overlap during a deploy. The same issue time replaces the copy, so a correction by CAIC is kept.
 - **The save can't break the live answer.** It has 5 seconds in total, however many Firestore calls it makes. After that, or on an error, the API logs it without the text and answers as before.
 - **The request waits for the save.** Cloud Run gives the API no CPU once a request is answered, so work left for later might not finish. Only the request that asked CAIC waits.

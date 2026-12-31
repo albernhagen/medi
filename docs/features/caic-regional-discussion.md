@@ -11,7 +11,7 @@ On a forecast page whose avalanche forecast comes from the Colorado Avalanche In
 - When CAIC has asked not to be read (robots.txt, or a 401, 403 or 429), the section says Medi stopped reading CAIC's site for a day, and shows the link.
 - When the discussion fails to load, only this section says so, with the link; the rest of the avalanche forecast still shows.
 - The daily digest email no longer quotes the discussion, for anyone (MEDI-472, [ADR-0191](../architecture/adr/0191-digest-links-to-medi-for-full-text.md)). Each CAIC area's block links to CAIC's page and to the area's page in Medi, where the named accounts read the full text. From MEDI-177 until then, the named accounts' emails quoted it ([ADR-0102](../architecture/adr/0102-caic-discussion-in-the-owners-daily-digest.md)). The digest job no longer reads it at all.
-- Medi keeps a copy of each region's discussion for each day CAIC issued one, for the future History view (MEDI-677, [ADR-0257](../architecture/adr/0257-keep-caic-regional-discussions.md)). No page shows it yet. A copy is saved only when a named account's visit makes Medi fetch the text, so a day without such a visit may have none.
+- Medi keeps a copy of each region's discussion for each day CAIC issued one, for the future History view (MEDI-677, [ADR-0257](../architecture/adr/0257-keep-caic-regional-discussions.md)). No page shows it yet. A copy is saved only when a named account opens a Colorado point's Avalanche view and Medi has to fetch the text, so a day without such a visit may have none. The page's [other views](area-views.md) never ask for it.
 
 ## Setup
 
