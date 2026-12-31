@@ -7,6 +7,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `users/{uid}/areas/{areaId}`: a user's saved areas (name and point), at most 25, checked in a transaction. Written by the API (ADR-0067).
 - `places/{placeId}`: one named point that saved areas point at, shared by all users. Written by the API, the only reader too (ADR-0135).
 - `summaries/{shareKey}`: one AI summary per forecast point, time zone and avalanche zone, with a hash of its inputs. It is replaced when the inputs change and it is at least 6 hours old, or sooner when a new day starts or its avalanche forecast expires or is replaced. It holds no avoid list: that is built from the center's forecast when served. Written by the API (ADR-0084).
+- `summaryDays/{shareKey}_{YYYY-MM-DD}`: a copy of the last AI summary made for one share key on one date in the area's time zone, with its ride and avoid suggestions as shown then, the hash of its inputs and when it was made. Never expires, and no page reads it yet. Written by the API (ADR-0254).
 - `claudeCalls/{YYYY-MM-DD}`: the day's Claude requests, so the daily cap holds across restarts and instances. Written by the API and the video job (ADR-0079).
 - `openMeteoAnswers/{sha256}`: saved Open-Meteo forecast answers. Written by the API, the digest job and the `benchmark` command (ADR-0115).
 - `apiOpenMeteoCalls/{YYYY-MM-DD}`: the API's Open-Meteo calls for the day. Written by the API (ADR-0115).

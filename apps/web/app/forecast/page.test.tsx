@@ -975,7 +975,11 @@ describe("snow field", () => {
     const models = readingsAt(view.hourly, 47).temperature.models;
     const draw = (hour: number) =>
       renderToStaticMarkup(
-        <StakeCard frame={{ width: 1000, x: (h) => h * 10, hour }} label="Friday 11 PM">
+        <StakeCard
+          frame={{ width: 1000, x: (h) => h * 10, hour }}
+          room={{ left: 0, right: 62 }}
+          label="Friday 11 PM"
+        >
           <ModelCard models={models} unit="°F" />
         </StakeCard>,
       );
@@ -989,7 +993,7 @@ describe("snow field", () => {
   });
 
   it("GivenEachWidth_WhenDrawn_ThenEveryChartHasOneCardAndPhonesHaveNone", () => {
-    const cards = (hour: number, startAsPhone: boolean) =>
+    const cards = (hour: number, startAsPhone: boolean, width = 936) =>
       renderToStaticMarkup(
         <SnowField
           startClosed={[]}
@@ -997,6 +1001,7 @@ describe("snow field", () => {
           days={view.fieldDays}
           start={hour}
           startAsPhone={startAsPhone}
+          startWidth={width}
           elevation={view.elevation}
         />,
       )
@@ -1009,6 +1014,8 @@ describe("snow field", () => {
             .filter(Boolean),
         );
     expect(cards(35, true)).toEqual([]);
+    // Just above phone width, a chart has no room for the card beside its labels (MEDI-622).
+    expect(cards(35, false, 437)).toEqual([]);
     const [snow, snowfall, temperature, freezing, wind, sky, depth, ...rest] = cards(35, false);
     expect(rest).toEqual([]);
     expect(snowfall![1]).toMatch(/^\d+\.\d(–\d+\.\d)?″$/);

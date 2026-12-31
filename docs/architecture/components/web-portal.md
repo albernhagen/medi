@@ -28,4 +28,4 @@ Once the forecast is in, it also calls `GET /weather/probabilities` and streams 
 
 A link from search also carries the place's `name`, which heads the page and names a new area unless the point is already saved ([feature](../../features/link-place-name.md)).
 
-The live forecast page draws every model's snow, temperature, water and wind in plain SVG, with a snow stake that reads each model at a chosen hour ([ADR-0041](../adr/0041-forecast-charts-in-plain-svg-with-a-snow-stake.md)).
+The live forecast page draws every model's snow, temperature, water and wind in plain SVG, with a snow stake that reads each model at a chosen hour, which the reader can [pin](../../features/pin-chart-time.md) ([ADR-0041](../adr/0041-forecast-charts-in-plain-svg-with-a-snow-stake.md)).

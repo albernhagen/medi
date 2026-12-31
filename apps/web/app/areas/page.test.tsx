@@ -418,7 +418,7 @@ describe("the comparison table (MEDI-318)", () => {
       })),
     });
 
-  it("GivenAnArea_WhenOpened_ThenItsRowShowsSnowFreezingLevelAndDangerFromTheGlance", async () => {
+  it("GivenAnArea_WhenOpened_ThenItsRowShowsSnowAndDangerFromTheGlance", async () => {
     vi.stubGlobal(
       "fetch",
       fakeApi({
@@ -427,8 +427,7 @@ describe("the comparison table (MEDI-318)", () => {
           glance(
             {
               status: "ok",
-              next7d: { low: 6, high: 14, models: 5 },
-              freezingToday: { lowFt: 8200, highFt: 10400, models: 6 },
+              next7d: { average: 9.8, likelyLow: 8, likelyHigh: 11.5, modelsSplit: true },
             },
             { status: "rated", level: 3, today: { above: 3, near: 3, below: 2 } },
           ),
@@ -436,8 +435,9 @@ describe("the comparison table (MEDI-318)", () => {
     );
     const html = await streamed();
     const text = plain(html);
-    expect(text).toContain("6.0–14.0″");
-    expect(text).toContain("Today 8,200–10,400 ft");
+    expect(text).toContain("10″");
+    expect(text).toContain("likely 8–12″");
+    expect(text).toContain("Models split");
     expect(text).toContain("Today 3 Considerable");
     expect(html).toContain("danger-swatch-3");
     expect(text).toContain("1 of 25 areas.");
@@ -470,7 +470,8 @@ describe("the comparison table (MEDI-318)", () => {
     );
     const text = plain(await streamed());
     expect(text.split("used its weather data for the day").length - 1).toBe(1);
-    expect(text.split("Today 2 Moderate").length - 1).toBe(3);
+    // Once in the danger column and once under the name, of which a table shows one.
+    expect(text.split("Today 2 Moderate").length - 1).toBe(6);
   });
 
   it("GivenOneAreaFailsAndAnotherIsExpired_WhenOpened_ThenEachSaysWhichWithNoDangerColour", async () => {
@@ -485,9 +486,9 @@ describe("the comparison table (MEDI-318)", () => {
       }),
     );
     const html = await streamed();
-    const failed = /<tr class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
+    const failed = /<tr role="row" class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
     expect(plain(failed)).toContain("Area 1");
-    expect(failed.split("Didn&#x27;t load").length - 1).toBe(7);
+    expect(failed.split("Didn&#x27;t load").length - 1).toBe(6);
     expect(plain(html)).toContain("No new avalanche forecast yet.");
     expect(html).not.toContain("danger-swatch-");
   });
@@ -495,7 +496,7 @@ describe("the comparison table (MEDI-318)", () => {
   it("GivenAreas_WhenOpenedWithoutStreaming_ThenEachRowIsAPlaceholder", async () => {
     vi.stubGlobal("fetch", fakeApi({ list: () => listed(2), glance: () => new Promise(() => {}) }));
     const html = await open();
-    expect(html.split('<tr class="area-loading">').length - 1).toBe(2);
+    expect(html.split('<tr role="row" class="area-loading">').length - 1).toBe(2);
   });
 });
 

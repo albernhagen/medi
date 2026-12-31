@@ -345,7 +345,7 @@ func TestGetAreaGlance_GivenAnAreaWithTwoElevations_ThenEachElevationsSnowFromOn
 	today.AtElevations = []weather.ElevationSnow{{
 		Feet:    11800,
 		Next24h: &weather.SnowRange{Low: 2, High: 4, Models: 7}, Next3d: &weather.SnowRange{Low: 5, High: 11, Models: 7},
-		Next7d: &weather.SnowRange{Low: 8, High: 17, Models: 5},
+		Next7d: &weather.SnowRange{Low: 8, High: 17, Average: 12.4, LikelyLow: 10, LikelyHigh: 14.5, Split: true, Models: 5},
 	}}
 	stub := &stubTodayService{today: today}
 	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, stub, &stubAvalancheService{forecast: sampleAvalanche()})
@@ -369,6 +369,10 @@ func TestGetAreaGlance_GivenAnAreaWithTwoElevations_ThenEachElevationsSnowFromOn
 	}
 	if ridge.Label != "Ridge" || ridge.Feet != 11800 || ridge.Next24h.Low != 2 || ridge.Next7d.High != 17 {
 		t.Errorf("ridge = %+v", ridge)
+	}
+	// The Areas table's sub-rows show these (MEDI-637).
+	if want := (AreaGlanceLikelySnow{Average: 12.4, LikelyLow: 10, LikelyHigh: 14.5, ModelsSplit: true}); ridge.Next7d.AreaGlanceLikelySnow != want {
+		t.Errorf("ridge 7 days = %+v, want %+v", ridge.Next7d.AreaGlanceLikelySnow, want)
 	}
 }
 

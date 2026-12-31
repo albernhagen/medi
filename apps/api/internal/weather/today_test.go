@@ -384,6 +384,8 @@ func TestGetToday_GivenOtherElevations_ThenTheirSnowIsWorkedOutFromTheSameForeca
 	up := today.AtElevations[0]
 	if up.Next24h == nil || up.Next24h.Low <= 0 || up.Next7d == nil || up.Next7d.High <= up.Next24h.High {
 		t.Errorf("12,000 ft = 24 h %+v, 7 days %+v: want the rain to fall as snow 2,000 ft up", up.Next24h, up.Next7d)
+	} else if r := up.Next7d; r.Average < r.Low || r.Average > r.High || r.LikelyLow < r.Low || r.LikelyHigh > r.High || r.LikelyHigh <= 0 {
+		t.Errorf("12,000 ft 7 days = %+v, want its own average and likely range", r)
 	}
 	if *fetcher.resp.Hourly.Temperature2MGemSeamless[0] != 35 {
 		t.Error("the stored answer was changed")

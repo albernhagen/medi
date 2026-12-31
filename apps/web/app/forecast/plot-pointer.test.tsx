@@ -3,22 +3,30 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { usePlotPointer } from "./plot-pointer";
 
-/** The hook's handlers, and every x they moved the marker to. */
-function handlers() {
+/**
+ * The hook's handlers, every x they moved the marker to, and with `clicks` every x they sent on as
+ * a click.
+ */
+function handlers(clicks = false) {
   const moved: number[] = [];
+  const clicked: number[] = [];
   let found: ReturnType<typeof usePlotPointer> | undefined;
   function Probe() {
-    found = usePlotPointer((e) => moved.push(e.clientX));
+    found = usePlotPointer(
+      (e) => moved.push(e.clientX),
+      clicks ? (e) => clicked.push(e.clientX) : undefined,
+    );
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  return { on: found!, moved };
+  return { on: found!, moved, clicked };
 }
-const at = (clientX: number, clientY = 0, pointerType = "touch") =>
+const at = (clientX: number, clientY = 0, pointerType = "touch", button = 0) =>
   ({
     clientX,
     clientY,
     pointerType,
+    button,
     pointerId: 1,
     currentTarget: {},
   }) as PointerEvent<HTMLDivElement>;
@@ -53,5 +61,69 @@ describe("usePlotPointer", () => {
     on.onPointerMove(at(42, 30));
     on.onPointerCancel();
     expect(moved).toEqual([]);
+  });
+
+  it("GivenAMouse_WhenItPressesAndDrags_ThenTheMarkerFollowsFromThePress", () => {
+    const { on, moved } = handlers();
+    on.onPointerDown(at(30, 0, "mouse"));
+    on.onPointerMove(at(50, 0, "mouse"));
+    on.onPointerUp(at(50, 0, "mouse"));
+    expect(moved).toEqual([30, 50]);
+  });
+});
+
+describe("usePlotPointer with a click handler (MEDI-622)", () => {
+  it("GivenAMouse_WhenItClicks_ThenThePressMovesAndTheEndClicks", () => {
+    const { on, moved, clicked } = handlers(true);
+    on.onPointerDown(at(30, 0, "mouse"));
+    on.onPointerMove(at(32, 1, "mouse"));
+    expect(clicked).toEqual([]);
+    on.onPointerUp(at(32, 1, "mouse"));
+    expect(moved).toEqual([30, 32]);
+    expect(clicked).toEqual([32]);
+  });
+
+  it("GivenAnotherButton_WhenItClicks_ThenThereIsNoClick", () => {
+    for (const button of [1, 2]) {
+      const { on, clicked } = handlers(true);
+      on.onPointerDown(at(30, 0, "mouse", button));
+      on.onPointerUp(at(30, 0, "mouse", button));
+      expect(clicked).toEqual([]);
+    }
+  });
+
+  it("GivenADrag_WhenItEndsAwayOrBackWhereItBegan_ThenThereIsNoClick", () => {
+    for (const type of ["mouse", "touch"]) {
+      for (const end of [80, 30]) {
+        const { on, moved, clicked } = handlers(true);
+        on.onPointerDown(at(30, 0, type));
+        on.onPointerMove(at(80, 0, type));
+        on.onPointerMove(at(end, 0, type));
+        on.onPointerUp(at(end, 0, type));
+        expect(clicked).toEqual([]);
+        expect(moved.at(-1)).toBe(end);
+      }
+    }
+  });
+
+  it("GivenAFinger_WhenItTaps_ThenItOnlyClicks", () => {
+    const { on, moved, clicked } = handlers(true);
+    on.onPointerDown(at(40));
+    on.onPointerUp(at(42));
+    expect(moved).toEqual([]);
+    expect(clicked).toEqual([42]);
+  });
+
+  it("GivenAFinger_WhenItScrollsThePage_ThenNothingMovesOrClicks", () => {
+    const { on, moved, clicked } = handlers(true);
+    on.onPointerDown(at(40));
+    on.onPointerMove(at(42, 30));
+    on.onPointerCancel();
+    on.onPointerDown(at(40));
+    on.onPointerMove(at(42, 30));
+    on.onPointerMove(at(41, 2));
+    on.onPointerUp(at(41, 2));
+    expect(moved).toEqual([]);
+    expect(clicked).toEqual([]);
   });
 });

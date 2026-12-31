@@ -524,9 +524,17 @@ export function ZoneMap({
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       pick(unproject(view));
-    } else if (event.key === "Escape") {
-      close();
     }
+  }
+
+  /** Escape closes the card from anywhere in the section: either map, the zoom buttons, the card. */
+  function onEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !picked) return;
+    // The card's Save sheet closes with the key itself, and the card stays.
+    if ((event.target as Element).closest("dialog")) return;
+    // The key is used, so it doesn't also release the forecast charts' pinned time.
+    event.preventDefault();
+    close();
   }
 
   const scale = unitsPerPixel(view, frame);
@@ -545,7 +553,7 @@ export function ZoneMap({
     }),
   );
   return (
-    <section id={id} className="areas-map" aria-labelledby={`${id}-heading`}>
+    <section id={id} className="areas-map" aria-labelledby={`${id}-heading`} onKeyDown={onEscape}>
       {heading}
       <div ref={frameBox} className="map-frame" data-base={base}>
         <div
