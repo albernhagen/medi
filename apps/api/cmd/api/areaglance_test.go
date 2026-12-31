@@ -704,3 +704,54 @@ func TestGetAreaGlance_GivenAnAreaNotLinkedToItsPlace_ThenThePointsOwnElevationI
 		t.Errorf("elevations = %+v, want the point's own as the default", body.Elevations)
 	}
 }
+
+func TestGetAreaGlance_GivenTheNextDays_ThenEachDaysRangesAtTheDefaultElevation(t *testing.T) {
+	from := 270
+	stub := &stubTodayService{today: twoElevationToday()}
+	stub.today.Days = []weather.GlanceDay{{Date: "2026-12-26", HighF: &weather.LikelyRange{Average: 31, LikelyLow: 30, LikelyHigh: 32}}}
+	stub.today.AtElevations[0].Days = []weather.GlanceDay{
+		{
+			Date: "2026-12-26", HighF: &weather.LikelyRange{Average: 24.5, LikelyLow: 22, LikelyHigh: 27.5},
+			LowF: &weather.LikelyRange{Average: 0, LikelyLow: -3, LikelyHigh: 2},
+			Sky:  &weather.DaySky{Word: weather.SkyPartlyCloudy, Agree: 5, Models: 7},
+			Gust: &weather.DayGust{
+				LikelyRange: weather.LikelyRange{Average: 34, LikelyLow: 28, LikelyHigh: 41},
+				PeaksAt:     time.Date(2026, 12, 26, 14, 0, 0, 0, time.FixedZone("", -7*3600)), WindFromDeg: &from,
+			},
+			WindMph:    &weather.LikelyRange{Average: 12, LikelyLow: 9, LikelyHigh: 15},
+			FreezingFt: &weather.LikelyRange{Average: 7400, LikelyLow: 6800, LikelyHigh: 8000},
+		},
+		{Date: "2026-12-27", Gust: &weather.DayGust{PeaksAt: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)}},
+		{Date: "2026-12-28"},
+	}
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, stub, &stubAvalancheService{forecast: sampleAvalanche()})
+	for _, request := range []struct{ method, path, body string }{
+		{http.MethodPut, "/elevations", `{"elevations":[{"label":"Lake"},{"label":"Ridge","feet":11800}]}`},
+		{http.MethodPatch, "", `{"defaultElevationFeet":11800}`},
+	} {
+		if w := areasRequest(app, request.method, "/areas/"+id+request.path, tokenFor("uid-1"), request.body); w.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", request.method, request.path, w.Code, w.Body)
+		}
+	}
+	raw := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
+	want := `"days":[{"date":"2026-12-26",` +
+		`"high":{"average":24.5,"likelyLow":22,"likelyHigh":27.5},"low":{"average":0,"likelyLow":-3,"likelyHigh":2},` +
+		`"sky":{"word":"Partly cloudy","agree":5,"models":7},` +
+		`"gust":{"average":34,"likelyLow":28,"likelyHigh":41,"peaksAt":"2026-12-26T14:00:00-07:00","windFromDeg":270},` +
+		`"wind":{"average":12,"likelyLow":9,"likelyHigh":15},"freezing":{"average":7400,"likelyLow":6800,"likelyHigh":8000}},` +
+		// A calm gust from a model is 0; a value no model has is left out.
+		`{"date":"2026-12-27","gust":{"average":0,"likelyLow":0,"likelyHigh":0,"peaksAt":"2026-12-27T00:00:00Z"}},` +
+		`{"date":"2026-12-28"}]`
+	if !strings.Contains(raw, want) {
+		t.Errorf("body lacks %s:\n%s", want, raw)
+	}
+	if stub.calls != 1 {
+		t.Errorf("today service calls = %d, want 1", stub.calls)
+	}
+
+	stub.err = errors.New("open-meteo down")
+	raw = areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
+	if strings.Contains(raw, `"days"`) {
+		t.Errorf("body = %s, want no days when the weather failed", raw)
+	}
+}

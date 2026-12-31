@@ -3,10 +3,10 @@ import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import { InvitesView } from "../invites/invites-view";
-import InvitesPage from "../invites/page";
+import InvitesPage, { generateMetadata as invitesMetadata } from "../invites/page";
 import { signInRedirect } from "../sign-in/session";
 import { isOwner } from "./load";
-import AdminPage from "./page";
+import AdminPage, { generateMetadata as adminMetadata } from "./page";
 
 const session = vi.hoisted(() => ({ token: "token-1" as string | null }));
 vi.mock("next/headers", () => ({
@@ -175,7 +175,22 @@ describe("/invites and a signed-out visitor", () => {
   });
 });
 
-describe("isOwner, which shows the link on the Areas page", () => {
+describe.each([
+  ["/admin", adminMetadata],
+  ["/invites", invitesMetadata],
+])("the title of %s", (_path, metadata) => {
+  it("GivenTheOwner_WhenOpened_ThenItIsAdmin", async () => {
+    stubApi(owner);
+    expect(await metadata()).toEqual({ title: "Admin | Medi" });
+  });
+
+  it("GivenAnotherAccount_WhenOpened_ThenThePageIsNotNamed", async () => {
+    stubApi(other);
+    expect(await metadata()).toEqual({});
+  });
+});
+
+describe("isOwner, which shows Admin in the navigation", () => {
   it.each([
     ["the owner", owner, true],
     ["someone else", () => reply({ uid: "u", email: "f@example.com", owner: false }), false],

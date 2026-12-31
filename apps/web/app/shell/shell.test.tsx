@@ -173,6 +173,8 @@ describe("AppShell", () => {
     expect(css).toMatch(/\.shell-nav \{[^}]*justify-self: end;/);
     expect(phone).toMatch(/\.shell-nav \{[^}]*justify-self: stretch;[^}]*position: fixed;/);
     expect(phone).toMatch(/\.shell-nav li \{[^}]*flex: 1 1 0;[^}]*min-width: 0;/);
+    // Three items share 360 px in equal parts (MEDI-639), each well over 44 px high.
+    expect(phone).toMatch(/\.shell-nav a \{[^}]*min-height: 64px;/);
     expect(phone).toMatch(/body \{[^}]*padding-bottom:/);
     expect(phone).toMatch(/\.nav-icon \{\s*display: block;/);
   });
