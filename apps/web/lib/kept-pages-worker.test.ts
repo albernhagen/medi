@@ -135,7 +135,8 @@ function browser() {
     opening: (path: string) => send("fetch", navigation(path)).response!,
     refresh: async (path: string) =>
       send("fetch", { request: new Request(`${SITE}${path}`, { headers: { rsc: "1" } }) }).response,
-    message: (data: object, ports: object[] = []) => send("message", { data, ports }).done(),
+    message: (data: object, ports: object[] = [], origin = SITE) =>
+      send("message", { data, ports, origin }).done(),
     /** The kept pages' keys, without the app's files. */
     kept: () =>
       [...(stores.get("medi-kept-1")?.entries.keys() ?? [])]
@@ -480,8 +481,33 @@ describe("what stays in the store", () => {
 
   it("GivenStylesThatDontLoad_ThenTheEarlierCopyStays", async () => {
     await keep(areasPage("first"));
-    await keep({ ...areasPage("second"), styles: ["/missing.css"] });
+    await keep({ ...areasPage("second"), styles: ["/_next/static/missing.css"] });
+    expect(app.asked).toContain("/_next/static/missing.css");
     expect(await (await app.open("/areas")).text()).toContain("first");
+  });
+
+  it.each([
+    "/areas",
+    "/areas?a=/_next/static/a.css",
+    "/_next/static/../../sign-out.css",
+    "/_next/static/chunks/a.js",
+    "//evil.example/_next/static/a.css",
+    "https://evil.example/_next/static/a.css",
+  ])("GivenAStyleThatIsNotABuiltFile (%s)_ThenItIsNotAskedFor_AndNothingIsKept", async (path) => {
+    app.setNetwork(() => new Response("answer"));
+    await keep({ ...areasPage(), styles: [path] });
+    expect(app.asked).toEqual([]);
+    expect(app.kept()).toEqual([]);
+  });
+
+  it("GivenAMessageFromAnotherSite_ThenItIsLeftAlone", async () => {
+    const other = "https://evil.example";
+    const message = { type: "loaded", account: "ann", page: areasPage(), areas: null };
+    await app.message(message, [], other);
+    expect(app.stores.size).toBe(0);
+    await keep(areasPage());
+    await app.message({ type: "forget" }, [], other);
+    expect(app.kept()).toEqual(["/kept/areas"]);
   });
 
   it("GivenFilesNoPageNeedsAnyMore_ThenTheyGo", async () => {

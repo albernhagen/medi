@@ -150,6 +150,10 @@ async function keptPages() {
 async function getFiles(styles) {
   const files = new Map();
   const get = async (path) => {
+    // The address comes from a message, so it may only be a style or font of Medi's own build.
+    if (!/^\/_next\/static\/(?:[\w-]+\/)*[\w.~%-]+\.(?:css|woff2)$/.test(path)) {
+      throw new Error("Not one of Medi's built styles or fonts");
+    }
     const kept = await caches.match(path, { cacheName: STORE });
     // Their names change with their content, so the browser's own copy will do.
     const response =
@@ -200,6 +204,7 @@ async function loaded({ account, page, areas }) {
 }
 
 self.addEventListener("message", (event) => {
+  if (event.origin !== self.location.origin) return;
   const { type, ...message } = event.data ?? {};
   if (type === "loaded") event.waitUntil(loaded(message).catch(() => {}));
   if (type === "forget") {

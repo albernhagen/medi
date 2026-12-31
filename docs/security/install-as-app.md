@@ -8,7 +8,7 @@ Covers the web app manifest and the app icons (MEDI-580, [ADR-0212](../architect
 | -------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------- | ---------------------------------------------- |
 | `GET /manifest.webmanifest`                                                      | Anyone                           | None                                                        | Medi's name, start page, two colours and icons |
 | `GET /apple-icon`, `/app-icons/icon-192.png`, `icon-512.png`, `maskable-512.png` | Anyone                           | None                                                        | The logo as a PNG                              |
-| Messages to the service worker: keep this page, delete every page                | Medi's own pages in that browser | The page is kept only for the account the last answer named | No other site can send one                     |
+| Messages to the service worker: keep this page, delete every page                | Medi's own pages in that browser | The page is kept only for the account the last answer named | The worker ignores one from any other origin   |
 
 ## What is kept on the device
 
@@ -29,7 +29,7 @@ Never kept: the session or refresh token (HttpOnly cookies that no script can re
 - **A kept page can't act.** It has none of Medi's scripts and no way to send a form. Its own policy allows one script with a fresh nonce, Medi's styles, and requests to Medi only. So markup that got into a page can't run from the copy either.
 - **No old danger rating.** When the avalanche forecast's valid time passes, the worker leaves out its ratings, colours, text and the AI summary before the page shows, and the page's script removes them if it was already open. A part whose valid time is unknown is never shown.
 - **Capped.** At most 25 areas, one Areas page, and 8 million characters a page. A deleted area's copies go when Areas next loads.
-- **No extra requests.** The copy is made from the page on screen. Keeping one asks only for Medi's own styles and fonts, which need no session. Following a late redirect is one request, made only to check the session.
+- **No extra requests.** The copy is made from the page on screen. Keeping one asks only for Medi's own styles and fonts, which need no session; the worker refuses any other address a message names. Following a late redirect is one request, made only to check the session.
 - **Nothing private in the open files.** The manifest and icons are the same for everyone and hold only what the public sign-in page shows. They take no input: no query, cookie or header changes them.
 - **Exact addresses.** `OPEN_PATHS` names each one, with no prefix. `apps/web/proxy.test.ts` walks `app/`, special files included, and fails when any other address answers without a session.
 - **No work per request.** The PNGs are drawn when the image is built, so asking for them in a loop costs what any static file does.
