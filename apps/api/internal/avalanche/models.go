@@ -44,7 +44,8 @@ type AvalancheForecast struct {
 	TravelAdvice []string
 	// Summaries are the center's other texts (avalanche, snowpack and weather summaries), HTML.
 	Summaries []TextSection
-	// Notices are the warnings and notes the center attached, HTML.
+	// Notices are the center's warnings, watches, bulletins and notes. Each one here is in effect, even
+	// when the forecast has expired: each source's mapping leaves out one that isn't.
 	Notices []Notice
 	// Message is the center's message for a forecast that runs for a long time, HTML.
 	Message string
@@ -81,16 +82,23 @@ type TextSection struct {
 type NoticeKind string
 
 const (
-	// NoticeWarning is a special public avalanche warning.
+	// NoticeWarning is an avalanche warning: Avalanche Canada's special public avalanche warning, or a
+	// US center's avalanche warning.
 	NoticeWarning NoticeKind = "warning"
+	// NoticeWatch is a US center's avalanche watch: a warning may follow.
+	NoticeWatch NoticeKind = "watch"
+	// NoticeSpecial is a US center's special avalanche bulletin.
+	NoticeSpecial NoticeKind = "special"
 	// NoticeInfo is any other note.
 	NoticeInfo NoticeKind = "info"
 )
 
-// Notice is a warning or note the center attached to its forecast.
+// Notice is a center's warning, watch, bulletin or note for the zone.
 type Notice struct {
-	Kind    NoticeKind
-	Content string // HTML
+	Kind NoticeKind
+	// Content is the center's text, HTML. Empty when the source says the notice is in effect but its
+	// text could not be read: say so, never drop the notice.
+	Content string
 }
 
 // RatingState says what a band's rating is. Only StateRated has a danger level.

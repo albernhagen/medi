@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -197,6 +198,7 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		Zone:     av.Zone,
 		URL:      av.URL,
 		TimeZone: b.TimeZone,
+		Notices:  noticesInEffect(av),
 	}
 	if out.Center == "" {
 		out.Center = av.CenterID
@@ -236,7 +238,7 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		}
 		out.Full = fullForecast(av, b.TimeZone)
 	}
-	fc := digest.Forecast{Avalanche: out, Warning: out.Full != nil && hasWarning(av)}
+	fc := digest.Forecast{Avalanche: out, Warning: hasWarning(av)}
 	fc.WeatherSource, fc.WeatherURL = weatherSource(b)
 	addForecastText(&fc, b)
 	if b.Weather.Missing != "" {
@@ -256,7 +258,7 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 	return fc
 }
 
-// hasWarning is true when the center attached a warning to its forecast.
+// hasWarning is true when the center has an avalanche warning in effect. A watch or a bulletin isn't one.
 func hasWarning(av summary.AvalancheSection) bool {
 	for _, n := range av.Notices {
 		if n.Kind == "warning" {
@@ -264,6 +266,20 @@ func hasWarning(av summary.AvalancheSection) bool {
 		}
 	}
 	return false
+}
+
+// noticesInEffect names each kind of avalanche warning, watch and special bulletin in effect once, a
+// warning first. It doesn't need the notice's text, which Medi can't always read.
+func noticesInEffect(av summary.AvalancheSection) []string {
+	var names []string
+	for _, k := range []struct{ kind, name string }{
+		{"warning", "Avalanche warning"}, {"watch", "Avalanche watch"}, {"special", "Special avalanche bulletin"},
+	} {
+		if slices.ContainsFunc(av.Notices, func(n summary.NoticeText) bool { return n.Kind == k.kind }) {
+			names = append(names, k.name)
+		}
+	}
+	return names
 }
 
 // outlookFrom is the glance's snow ranges and peak gust for the overview table; nil for no glance.
@@ -354,8 +370,13 @@ func fullForecast(av summary.AvalancheSection, zone string) *digest.FullForecast
 	}
 	for _, n := range av.Notices {
 		heading := "Note"
-		if n.Kind == "warning" {
+		switch n.Kind {
+		case "warning":
 			heading = "Warning"
+		case "watch":
+			heading = "Avalanche watch"
+		case "special":
+			heading = "Special avalanche bulletin"
 		}
 		add(heading, n.Text)
 	}

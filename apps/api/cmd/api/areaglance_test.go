@@ -200,6 +200,8 @@ func TestGetAreaGlance_GivenAWarningNotice_ThenTheJSONSaysSo(t *testing.T) {
 	for kind, want := range map[avalanche.NoticeKind]string{
 		avalanche.NoticeWarning: `"warning":true`,
 		avalanche.NoticeInfo:    `"warning":false`,
+		avalanche.NoticeWatch:   `"bulletin":"watch"`,
+		avalanche.NoticeSpecial: `"bulletin":"special"`,
 	} {
 		f := sampleAvalanche()
 		f.Notices = []avalanche.Notice{{Kind: kind, Content: "text"}}
@@ -208,6 +210,16 @@ func TestGetAreaGlance_GivenAWarningNotice_ThenTheJSONSaysSo(t *testing.T) {
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
 			t.Errorf("notice %q: %d %s, want %s", kind, w.Code, w.Body, want)
 		}
+	}
+}
+
+func TestGetAreaGlance_GivenAWarningThatOutlastsItsForecast_ThenExpiredWithTheWarning(t *testing.T) {
+	f := sampleAvalanche()
+	f.Expired = true
+	f.Notices = []avalanche.Notice{{Kind: avalanche.NoticeWarning}}
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()}, &stubAvalancheService{forecast: f})
+	if _, body := getGlance(t, app, id, "uid-1"); body.Avalanche.Status != "expired" || !body.Avalanche.Warning || body.Avalanche.Level != nil {
+		t.Errorf("avalanche = %+v, want expired with a warning and no level", body.Avalanche)
 	}
 }
 

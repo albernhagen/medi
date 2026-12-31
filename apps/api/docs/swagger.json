@@ -1979,6 +1979,11 @@
         "main.AreaGlanceAvalanche": {
             "type": "object",
             "properties": {
+                "bulletin": {
+                    "description": "Bulletin is \"watch\" for an avalanche watch or \"special\" for a special avalanche bulletin in effect; left out when there is none, or when warning is true.",
+                    "type": "string",
+                    "example": "watch"
+                },
                 "center": {
                     "description": "Center is the avalanche center's name, when a forecast came back.",
                     "type": "string",
@@ -2064,7 +2069,7 @@
                     "$ref": "#/definitions/main.AreaGlanceBands"
                 },
                 "warning": {
-                    "description": "Warning is true when the center has a special public avalanche warning in effect for the zone.",
+                    "description": "Warning is true when the center has an avalanche warning in effect for the zone.",
                     "type": "boolean",
                     "example": false
                 }
@@ -2808,7 +2813,7 @@
                     "type": "string"
                 },
                 "notices": {
-                    "description": "Notices are the center's warnings and notes. Kind \"warning\" is a special public avalanche warning.",
+                    "description": "Notices are the center's warnings, watches, bulletins and notes in effect.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.AvalancheNoticeResponse"
@@ -2893,11 +2898,11 @@
             "type": "object",
             "properties": {
                 "content": {
-                    "description": "Content is HTML with only basic formatting tags and http(s) links.",
+                    "description": "Content is HTML with only basic formatting tags and http(s) links. Empty when the notice is in effect but its text could not be read: send people to forecastUrl.",
                     "type": "string"
                 },
                 "kind": {
-                    "description": "Kind is \"warning\" for a special public avalanche warning, else \"info\".",
+                    "description": "Kind is \"warning\" for an avalanche warning, \"watch\" for an avalanche watch, \"special\" for a special avalanche bulletin, else \"info\".",
                     "type": "string",
                     "example": "warning"
                 }

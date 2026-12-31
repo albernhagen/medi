@@ -32,7 +32,7 @@ import {
   snowpackCell,
   snowpackSources,
   sortRows,
-  WARNING_MESSAGE,
+  warningWords,
   windowOf,
   writeSort,
   type AreaSort,
@@ -259,6 +259,7 @@ function ShowOnMap({ area }: { area: ApiArea }) {
 
 function AreaCell({ area, glance }: { area: ApiArea; glance: ApiGlance | null }) {
   const facts = glance ? areaFacts(glance) : "";
+  const warning = glance ? warningWords(glance.avalanche) : null;
   // An area that follows more than one elevation lists each one's snow (MEDI-350); the snow
   // columns show the range across them.
   const elevations = glance ? elevationLines(glance) : [];
@@ -269,9 +270,7 @@ function AreaCell({ area, glance }: { area: ApiArea; glance: ApiGlance | null })
           {area.name}
         </a>
         {facts ? <Quiet>{facts}</Quiet> : null}
-        {glance?.avalanche.warning ? (
-          <strong className="glance-warning">{WARNING_MESSAGE}</strong>
-        ) : null}
+        {warning ? <strong className="glance-warning">{warning}</strong> : null}
       </Lines>
       {elevations.length > 0 ? (
         <details className="area-elevations">

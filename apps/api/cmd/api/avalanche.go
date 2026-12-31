@@ -54,7 +54,7 @@ type AvalancheForecastResponse struct {
 	TravelAdvice []string `json:"travelAdvice"`
 	// Summaries are the center's other texts, such as the avalanche, snowpack and weather summaries, each as HTML like bottomLine.
 	Summaries []AvalancheTextResponse `json:"summaries"`
-	// Notices are the center's warnings and notes. Kind "warning" is a special public avalanche warning.
+	// Notices are the center's warnings, watches, bulletins and notes in effect.
 	Notices []AvalancheNoticeResponse `json:"notices"`
 	// Message is the center's message for a forecast that lasts a long time, as HTML. Empty when none.
 	Message string `json:"message"`
@@ -82,11 +82,11 @@ type AvalancheTextResponse struct {
 	Content string `json:"content"`
 }
 
-// AvalancheNoticeResponse is a warning or note from the center.
+// AvalancheNoticeResponse is a warning, watch, bulletin or note from the center.
 type AvalancheNoticeResponse struct {
-	// Kind is "warning" for a special public avalanche warning, else "info".
+	// Kind is "warning" for an avalanche warning, "watch" for an avalanche watch, "special" for a special avalanche bulletin, else "info".
 	Kind string `json:"kind" example:"warning"`
-	// Content is HTML with only basic formatting tags and http(s) links.
+	// Content is HTML with only basic formatting tags and http(s) links. Empty when the notice is in effect but its text could not be read: send people to forecastUrl.
 	Content string `json:"content"`
 }
 

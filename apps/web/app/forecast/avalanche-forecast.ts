@@ -74,6 +74,10 @@ export interface ApiAvalancheProblem {
   discussion: string;
 }
 
+/** "special" is a US center's special avalanche bulletin; "info" is any other note. */
+export const NOTICE_KINDS = ["warning", "watch", "special", "info"] as const;
+export type NoticeKind = (typeof NOTICE_KINDS)[number];
+
 export interface ApiAvalancheForecast {
   zone: { name: string; url: string | null };
   center: { id: string; name: string; url: string | null };
@@ -102,8 +106,8 @@ export interface ApiAvalancheForecast {
   travelAdvice: string[];
   /** The center's other texts, HTML. */
   summaries: { title: string; content: string }[];
-  /** "warning" is a special public avalanche warning. HTML. */
-  notices: { kind: "warning" | "info"; content: string }[];
+  /** The center's notices in effect, HTML. An empty content means its text could not be read. */
+  notices: { kind: NoticeKind; content: string }[];
   /** The center's message for a forecast that lasts a long time, HTML, or empty. */
   message: string;
   /** The other source's forecast, when both cover the point. */
@@ -469,6 +473,32 @@ export function dayHeading(date: string | null, fallback: string, today: string 
   return words;
 }
 
+/** What a warning, watch or bulletin is called. They mean different things, so each has its own words. */
+const NOTICE_TITLES: Record<Exclude<NoticeKind, "info">, string> = {
+  warning: "Avalanche warning",
+  watch: "Avalanche watch",
+  special: "Special avalanche bulletin",
+};
+
+/** A warning, watch or bulletin in effect, for above the ratings. */
+export interface WarningShown {
+  title: string;
+  /** The center's text, HTML; it has no words when Medi couldn't read them. */
+  content: string;
+}
+
+/** The warnings, watches and bulletins in effect, each under its own name. Notes are left out. */
+export function warningsShown(forecast: ApiAvalancheForecast): WarningShown[] {
+  const canadian = forecast.source.name === "Avalanche Canada";
+  return forecast.notices.flatMap(({ kind, content }) => {
+    if (kind === "info") return [];
+    // Avalanche Canada's own name for its warning.
+    const title =
+      kind === "warning" && canadian ? "Special public avalanche warning" : NOTICE_TITLES[kind];
+    return [{ title, content }];
+  });
+}
+
 export type AvalancheShown =
   | {
       kind: "forecast";
@@ -480,8 +510,6 @@ export type AvalancheShown =
       days: DangerDayShown[];
       /** Any days after those two, one line each. */
       later: DangerDayShown[];
-      /** The special public avalanche warnings, shown above the ratings. HTML. */
-      warnings: string[];
     }
   | { kind: "link_only"; forecast: ApiAvalancheForecast; overall: DangerRow }
   | { kind: "summary"; forecast: ApiAvalancheForecast }
@@ -549,12 +577,10 @@ export function avalancheShown(
         rows: dangerRows(d, forecast.bandNames),
       };
     });
-  const warnings = forecast.notices.filter((n) => n.kind === "warning").map((n) => n.content);
   return {
     kind: "forecast",
     forecast,
     days: days.slice(0, 2),
     later: days.slice(2),
-    warnings,
   };
 }

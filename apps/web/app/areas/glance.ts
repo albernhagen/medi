@@ -79,8 +79,10 @@ export interface ApiGlanceAvalanche {
   dayName: string;
   /** The avalanche center's name; "" when no forecast came back. */
   center: string;
-  /** Whether a special public avalanche warning is in effect; the forecast page has its text. */
+  /** Whether an avalanche warning is in effect; the forecast page has its text. */
   warning: boolean;
+  /** An avalanche watch or special bulletin in effect, when no warning is; else null or missing. */
+  bulletin?: "watch" | "special" | null;
   /** The center's short name, such as "CAIC"; "" when no forecast came back. */
   centerShortName: string;
   /** Each day's danger by band; null when the forecast has no such day or no ratings. */

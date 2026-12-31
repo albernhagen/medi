@@ -83,32 +83,44 @@ func (c *Client) GetMapLayer() (*MapLayerResponse, error) {
 
 // GetForecast fetches an avalanche forecast for a specific center and zone.
 func (c *Client) GetForecast(centerId string, zoneId int) (*ForecastResponse, error) {
+	var resp ForecastResponse
+	if err := c.getProduct("forecast", centerId, zoneId, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// GetWarning fetches the text of a zone's avalanche warning, watch or special bulletin. product is the
+// map layer's own word for it, such as "warning".
+func (c *Client) GetWarning(centerId string, zoneId int, product string) (*WarningResponse, error) {
+	var resp WarningResponse
+	if err := c.getProduct(product, centerId, zoneId, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// getProduct fetches a zone's product of one type and decodes it into out.
+func (c *Client) getProduct(productType, centerId string, zoneId int, out any) error {
 	u, err := url.Parse(c.baseURL)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse base URL: %w", err)
+		return fmt.Errorf("failed to parse base URL: %w", err)
 	}
 
 	u.Path = "/v2/public/product"
 	q := u.Query()
-	q.Set("type", "forecast")
+	q.Set("type", productType)
 	q.Set("center_id", centerId)
 	q.Set("zone_id", fmt.Sprintf("%d", zoneId))
 	u.RawQuery = q.Encode()
 
-	c.logger.Debug("fetching NAC forecast",
-		"center_id", centerId,
-		"zone_id", zoneId,
-		"url", u.String(),
-	)
+	logger := c.logger.With("product_type", productType, "center_id", centerId, "zone_id", zoneId)
+	logger.Debug("fetching NAC product", "url", u.String())
 
 	resp, err := c.httpClient.Get(u.String())
 	if err != nil {
-		c.logger.Error("failed to fetch NAC forecast",
-			"center_id", centerId,
-			"zone_id", zoneId,
-			"error", err,
-		)
-		return nil, fmt.Errorf("failed to fetch: %w", err)
+		logger.Error("failed to fetch NAC product", "error", err)
+		return fmt.Errorf("failed to fetch: %w", err)
 	}
 	defer func(Body io.ReadCloser) {
 		_ = Body.Close()
@@ -116,31 +128,21 @@ func (c *Client) GetForecast(centerId string, zoneId int) (*ForecastResponse, er
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
-		c.logger.Error("NAC forecast API returned error",
+		logger.Error("NAC product API returned error",
 			"status_code", resp.StatusCode,
-			"center_id", centerId,
-			"zone_id", zoneId,
 			"response_body", string(body),
 		)
-		return nil, fmt.Errorf("fetch returned status %d: %s", resp.StatusCode, string(body))
+		return fmt.Errorf("fetch returned status %d: %s", resp.StatusCode, string(body))
 	}
 
-	var apiResp ForecastResponse
-	if err := decodeLimited(resp.Body, maxForecastBytes, &apiResp); err != nil {
-		c.logger.Error("failed to decode NAC forecast response",
-			"center_id", centerId,
-			"zone_id", zoneId,
-			"error", err,
-		)
-		return nil, fmt.Errorf("failed to decode response: %w", err)
+	if err := decodeLimited(resp.Body, maxForecastBytes, out); err != nil {
+		logger.Error("failed to decode NAC product response", "error", err)
+		return fmt.Errorf("failed to decode response: %w", err)
 	}
 
-	c.logger.Debug("successfully fetched NAC forecast",
-		"center_id", centerId,
-		"zone_id", zoneId,
-	)
+	logger.Debug("successfully fetched NAC product")
 
-	return &apiResp, nil
+	return nil
 }
 
 // decodeLimited decodes JSON from r, failing if the body is larger than limit bytes.

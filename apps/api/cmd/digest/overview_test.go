@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"medi/internal/summary"
@@ -81,10 +82,37 @@ func TestForecastFromGivesTheProblemsAndAWarning(t *testing.T) {
 	if forecastFrom(b, summarytest.ContractNow).Warning {
 		t.Fatal("a note shows as a warning")
 	}
-	// An expired forecast shows neither: its problems and warnings are no longer the center's word.
+	b.Avalanche.Notices = []summary.NoticeText{{Kind: "watch"}}
+	if forecastFrom(b, summarytest.ContractNow).Warning {
+		t.Fatal("a watch shows as a warning")
+	}
+	// An expired forecast's problems are no longer the center's word. A warning in the bundle is still in
+	// effect: the avalanche service leaves out one that isn't.
 	b.Avalanche.Notices = []summary.NoticeText{{Kind: "warning", Text: &summary.Text{Text: "Avalanche warning in effect."}}}
 	b.Avalanche.Expired = true
-	if fc := forecastFrom(b, summarytest.ContractNow); fc.Warning || len(fc.Avalanche.Problems) != 0 {
+	if fc := forecastFrom(b, summarytest.ContractNow); !fc.Warning || len(fc.Avalanche.Problems) != 0 {
 		t.Fatalf("expired forecast: %+v", fc)
+	}
+}
+
+// A US notice can come with no text (the request for it failed), and with a forecast that has no Full
+// section. The email still says it is in effect (MEDI-165).
+func TestForecastFromGivenANoticeWithNoTextThenTheEmailStillNamesIt(t *testing.T) {
+	for state, change := range map[string]func(*summary.AvalancheSection){
+		"current":   func(*summary.AvalancheSection) {},
+		"link-only": func(av *summary.AvalancheSection) { av.LinkOnly, av.DangerRatings = true, nil },
+		"expired":   func(av *summary.AvalancheSection) { av.Expired = true },
+	} {
+		for kind, want := range map[string][]string{
+			"warning": {"Avalanche warning"}, "watch": {"Avalanche watch"}, "special": {"Special avalanche bulletin"}, "info": nil,
+		} {
+			b := redMountainBundle()
+			change(&b.Avalanche)
+			b.Avalanche.Notices = []summary.NoticeText{{Kind: kind}, {Kind: kind}}
+			fc := forecastFrom(b, summarytest.ContractNow)
+			if !slices.Equal(fc.Avalanche.Notices, want) || fc.Warning != (kind == "warning") || fc.Avalanche.URL == "" {
+				t.Errorf("%s forecast, %s: notices %q, warning %v, url %q, want %q", state, kind, fc.Avalanche.Notices, fc.Warning, fc.Avalanche.URL, want)
+			}
+		}
 	}
 }

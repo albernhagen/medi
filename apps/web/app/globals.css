@@ -3218,7 +3218,7 @@ body:has(.sign-in-door) {
 }
 
 /* Avalanche Canada (MEDI-76). A zone name can be 100+ characters joined by hyphens: it wraps
-   anywhere, so the page never scrolls sideways at 360 px. A special public avalanche warning sits
+   anywhere, so the page never scrolls sideways at 360 px. An avalanche warning, watch or bulletin sits
    above the ratings in ink between rules, like the weather alerts: never a danger colour
    (design.md, Colour). */
 .zone-name {

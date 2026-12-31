@@ -33,7 +33,10 @@ type MapLayerProperties struct {
 	StartDate    string `json:"start_date"`
 	EndDate      string `json:"end_date"`
 	OffSeason    bool   `json:"off_season"`
-	Warning      struct {
+	// Warning says which avalanche warning product is in effect for the zone. It has no text or times.
+	Warning struct {
+		// Product is "warning" for an avalanche warning (13 zones on 2026-02-20, in the recorded map
+		// layer) and null for none. A watch or special bulletin has not been recorded.
 		Product string `json:"product"`
 	} `json:"warning"`
 }
@@ -94,6 +97,17 @@ func (g *MapLayerGeometry) Coordinates() [][][2]float64 {
 // entry. In each polygon the first ring is the outline and any others are holes.
 func (g *MapLayerGeometry) Polygons() [][][][2]float64 {
 	return g.polygons
+}
+
+// WarningResponse is the NAC product endpoint's answer for an avalanche warning, watch or special
+// bulletin. It holds only the fields a forecast from the same endpoint has too: a live warning's answer
+// has not been recorded (MEDI-165), so the domain checks Id and ProductType before it uses the text.
+type WarningResponse struct {
+	Id               int       `json:"id"`
+	ProductType      string    `json:"product_type"`
+	ExpiresTime      time.Time `json:"expires_time"`
+	BottomLine       string    `json:"bottom_line"`
+	HazardDiscussion string    `json:"hazard_discussion"`
 }
 
 // ForecastResponse is the response from the NAC forecast endpoint.

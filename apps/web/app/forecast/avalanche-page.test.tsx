@@ -287,6 +287,56 @@ describe("ForecastPage with the avalanche forecast", () => {
     expect(new Set(messages.slice(0, 3)).size).toBe(3);
   });
 
+  it.each([
+    ["warning", "Avalanche warning"],
+    ["watch", "Avalanche watch"],
+    ["special", "Special avalanche bulletin"],
+  ])(
+    "GivenAUsZoneUnderA_%s_WhenThePageOpens_ThenItsOwnNameAndTextShowAboveTheRatings",
+    async (kind, title) => {
+      const notices = [{ kind, content: "<p>Avoid avalanche terrain.</p>" }];
+      const { page } = await render(avalanche((b) => ({ ...b, notices })));
+      const top = dangerSection(page);
+      const words = plain(top);
+      expect(words).toContain(`${title}Avoid avalanche terrain.`);
+      expect(words.indexOf(title)).toBeLessThan(words.indexOf("4 High, Above treeline"));
+      expect(top).toContain(`role="note" aria-label="${title}"`);
+      expect(words).not.toContain("Special public avalanche warning");
+    },
+  );
+
+  it.each([
+    ["link-only", { linkOnly: true, danger: [], problems: [] }, "single rating"],
+    ["summary", { kind: "summary", danger: [] }, "gave no danger ratings"],
+    ["expired", { expired: true, danger: [] }, "No new avalanche forecast since"],
+  ])(
+    "GivenAWarningWithA_%s_Forecast_WhenThePageOpens_ThenTheWarningShowsFirst",
+    async (_name, change, after) => {
+      const notices = [{ kind: "warning", content: "<p>Avoid avalanche terrain.</p>" }];
+      const { page } = await render(avalanche((b) => ({ ...b, ...change, notices })));
+      const words = plain(dangerSection(page));
+      expect(words).toContain("Avalanche warningAvoid avalanche terrain.");
+      expect(words.indexOf("Avalanche warning")).toBeLessThan(words.indexOf(after));
+    },
+  );
+
+  it("GivenAWarningWhoseTextDidntLoad_WhenThePageOpens_ThenItSaysSoAndLinksTheCenter", async () => {
+    const notices = [{ kind: "warning", content: "" }];
+    const { page } = await render(avalanche((b) => ({ ...b, notices })));
+    const top = dangerSection(page);
+    expect(plain(top)).toContain(
+      "Avalanche warningIn effect for this zone, but Medi couldn&#x27;t load its text. Read it on the center&#x27;s site.",
+    );
+    expect(top).toContain(
+      `<a href="${sampleAvalancheBody().forecastUrl.replaceAll("&", "&amp;")}"`,
+    );
+  });
+
+  it("GivenNoNotice_WhenThePageOpens_ThenNoWarningShows", async () => {
+    const { page } = await render(avalanche((b) => ({ ...b, notices: [] })));
+    expect(dangerSection(page)).not.toContain("avalanche-warning");
+  });
+
   it("GivenASlowAvalancheForecast_WhenThePageFirstRenders_ThenTheWeatherShowsWithALoadingLine", async () => {
     const { page } = await render(() => new Promise<Response>(() => {}), {
       finish: renderToStaticMarkup,

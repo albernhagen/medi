@@ -41,6 +41,29 @@ func TestClientRejectsOversizedForecast(t *testing.T) {
 	}
 }
 
+func TestClientAsksForTheWarningTheMapNames(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.String()
+		// Made up: nulls must decode as "none", so a missing expiry or text doesn't fail the answer.
+		_, _ = w.Write([]byte(`{"id":7,"product_type":"warning","expires_time":null,"bottom_line":"<p>Stay out.</p>","hazard_discussion":null}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(slog.New(slog.NewTextHandler(io.Discard, nil)), "medi-test")
+	c.baseURL = srv.URL
+	resp, err := c.GetWarning("CAIC", 2690, "warning&x=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "/v2/public/product?center_id=CAIC&type=warning%26x%3D1&zone_id=2690"; got != want {
+		t.Errorf("asked %q, want %q", got, want)
+	}
+	if resp.Id != 7 || resp.ProductType != "warning" || !resp.ExpiresTime.IsZero() || resp.BottomLine != "<p>Stay out.</p>" || resp.HazardDiscussion != "" {
+		t.Errorf("answer = %+v", resp)
+	}
+}
+
 func TestClientHasTimeout(t *testing.T) {
 	c := NewClient(slog.New(slog.NewTextHandler(io.Discard, nil)), "medi-test")
 	if c.httpClient.Timeout != requestTimeout {

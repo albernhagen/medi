@@ -105,6 +105,8 @@ func (f nacFixture) GetForecast(_ string, _ int) (*nac.ForecastResponse, error) 
 	return f.forecast, nil
 }
 
+func (f nacFixture) GetWarning(string, int, string) (*nac.WarningResponse, error) { return nil, nil }
+
 type avcanFixture struct{ resp *avcan.PointForecastResponse }
 
 func (f avcanFixture) GetPointForecast(_, _ float64) (*avcan.PointForecastResponse, error) {

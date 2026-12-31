@@ -34,6 +34,10 @@ func (c *countingForecastProvider) GetForecast(centerId string, zoneId int) (*na
 	return nil, c.err
 }
 
+func (c *countingForecastProvider) GetWarning(string, int, string) (*nac.WarningResponse, error) {
+	return nil, c.err
+}
+
 func TestAvalancheService_GetForecast_MapLayerError(t *testing.T) {
 	layerErr := errors.New("map layer down")
 	fp := &countingForecastProvider{}

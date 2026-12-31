@@ -33,6 +33,7 @@ func TestIsQuietFollowsTheRule(t *testing.T) {
 		"no bands":                   {func(f *Forecast) { f.Avalanche.Bands = nil }, true},
 		"no current rating":          {func(f *Forecast) { f.Avalanche.Note = "Off-season."; f.Avalanche.Bands[0].Level = 4 }, true},
 		"a warning":                  {func(f *Forecast) { f.Warning = true }, false},
+		"an avalanche watch":         {func(f *Forecast) { f.Avalanche.Notices = []string{"Avalanche watch"} }, false},
 		"an alert":                   {func(f *Forecast) { f.Alerts = []Alert{{Type: "statement", Name: "special weather statement"}} }, false},
 		"alerts could not be read":   {func(f *Forecast) { f.AlertsNote = "Medi could not read the alerts." }, false},
 		"1 inch in 3 days":           {func(f *Forecast) { f.Outlook.Snow3d.HighIn = 1 }, false},

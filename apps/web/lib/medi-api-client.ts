@@ -38,6 +38,7 @@ import type {
 } from "../app/forecast/town-forecast";
 import {
   AVALANCHE_ORG_URL,
+  NOTICE_KINDS,
   RATINGS,
   type ApiAvalancheForecast,
   type ApiAvalancheProblem,
@@ -1298,6 +1299,7 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
     dayName: shortText(value.dayName ?? "", 40) || shortText(value.date ?? "", 20) || "",
     center: shortText(value.center ?? "", AREA_TEXT_MAX_CHARS) ?? "",
     warning: value.warning === true,
+    bulletin: value.bulletin === "watch" || value.bulletin === "special" ? value.bulletin : null,
     centerShortName: shortText(value.centerShortName ?? "", 40) ?? "",
     today,
     tomorrow,
@@ -1960,9 +1962,10 @@ export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | un
     return title !== undefined && content !== undefined ? { title, content } : undefined;
   });
   const notices = listOf(body.notices, (n): ApiAvalancheForecast["notices"][number] | undefined => {
-    if (!isRecord(n) || (n.kind !== "warning" && n.kind !== "info")) return undefined;
+    if (!isRecord(n)) return undefined;
+    const kind = NOTICE_KINDS.find((k) => k === n.kind);
     const content = avalancheText(n.content);
-    return content === undefined ? undefined : { kind: n.kind, content };
+    return kind === undefined || content === undefined ? undefined : { kind, content };
   });
   const message = avalancheText(body.message ?? "");
   if (!travelAdvice || !summaries || !notices || message === undefined) return undefined;
