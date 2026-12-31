@@ -72,7 +72,7 @@ export function isCanadian(state: ForecastState): boolean {
 }
 
 /** Whether the point may be Canadian: the forecast failed, or came back without a country. */
-function countryUnknown(state: ForecastState): boolean {
+export function countryUnknown(state: ForecastState): boolean {
   if (state.status === "failed") return state.failure !== "not_covered";
   return state.status === "ready" && state.forecast.point.countryCode === "";
 }

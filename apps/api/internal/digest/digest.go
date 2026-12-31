@@ -77,6 +77,9 @@ type Area struct {
 	PlaceName string
 	Latitude  float64
 	Longitude float64
+	// DefaultElevationFeet is the elevation the user picked for the area's weather (MEDI-652); nil means the
+	// point's own.
+	DefaultElevationFeet *float64
 	// PortalURL is the area's page in the Medi portal. Empty leaves the link out.
 	PortalURL string
 }
@@ -108,7 +111,7 @@ type Areas interface {
 }
 
 // Conditions gives what the digest shows for one area: avalanche danger, key messages, the stored
-// summary and key weather. An error leaves the area in the email with a sentence saying its
+// summary and key weather, the weather at the area's default elevation. An error leaves the area in the email with a sentence saying its
 // forecast could not be read.
 type Conditions interface {
 	For(ctx context.Context, area Area) (Forecast, error)

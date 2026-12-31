@@ -15,6 +15,10 @@ One in, one out: adds no screen, setting, store or endpoint. It replaces opening
 
 Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`): 12 screenshots a run, named `<screen>-<size>.png`.
 
+On the phone, Areas shows its list or its map ([List and Map switch](areas-dashboard.md)). The test presses Map, checks that the map loads, then goes back to List for the screenshot.
+
+The two forecast screens open the area page's first view, Overview, which has no map. Its [other views](area-views.md), with the hourly charts and the nearby map, aren't opened.
+
 The check fails when a screen:
 
 - lacks its `h1`, or never finishes loading a part of the page;

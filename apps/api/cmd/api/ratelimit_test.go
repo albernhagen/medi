@@ -61,12 +61,15 @@ func TestRateLimit_GivenOverTheLimit_Then429WithRetryAfterAndOthersServed(t *tes
 // The API requests the web app makes for each step (MEDI-487), counted by
 // apps/web/app/areas/request-count.test.tsx and listed in docs/features/rate-limit.md. A save
 // is counted with five nearby places added after it (MEDI-665), 20 requests: 5 for the save and the
-// list of places, then 3 for each Add. A rename is one. Each brings one more forecast page: a
-// save's Done opens it, and Next.js renders it in the rename's answer.
+// list of places, then 3 for each Add. A rename is one. A save's Done then opens a forecast page,
+// counted as two of its views (MEDI-706), each loaded in full: Overview, 7 requests, then Snowpack,
+// the busiest, 8. A view loaded in full includes the owner check (MEDI-639). Next.js renders one
+// view in the rename's answer (ADR-0263).
 const (
-	forecastPageRequests = 13
+	busiestViewRequests  = 8
+	forecastPageRequests = 7 + busiestViewRequests
 	saveRequests         = 20 + forecastPageRequests
-	renameRequests       = 1 + forecastPageRequests
+	renameRequests       = 1 + busiestViewRequests
 )
 
 // areasPageRequests is the list, one glance per area, the owner check and the map's avalanche zones.

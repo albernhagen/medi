@@ -145,7 +145,11 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var fields map[string]json.RawMessage
 		_ = json.Unmarshal(existing, &fields)
 		for _, field := range mask {
-			fields[field] = body.Fields[field]
+			if set, ok := body.Fields[field]; ok {
+				fields[field] = set
+			} else {
+				delete(fields, field)
+			}
 		}
 		raw, _ := json.Marshal(fields)
 		f.docs[root+name] = raw
@@ -508,7 +512,7 @@ func TestSetElevations_GivenAnArea_ThenOnlyTheElevationsChange(t *testing.T) {
 	a.PlaceID, a.ElevationFeet = "P0000000000000000001", 11018
 	created, _ := store.Create(ctx, "uid-1", a, areas.MaxAreas)
 	list := []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Top", Feet: 12518}, {Label: "Trailhead", Feet: 9800}}
-	got, err := store.SetElevations(ctx, "uid-1", created.ID, list)
+	got, err := store.SetElevations(ctx, "uid-1", created.ID, list, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,8 +525,74 @@ func TestSetElevations_GivenAnArea_ThenOnlyTheElevationsChange(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(read, want) {
 		t.Errorf("read back %+v, %v; want %+v", read, err, want)
 	}
-	if _, err := store.SetElevations(ctx, "uid-2", created.ID, list); !errors.Is(err, areas.ErrNotFound) {
+	if _, err := store.SetElevations(ctx, "uid-2", created.ID, list, false); !errors.Is(err, areas.ErrNotFound) {
 		t.Errorf("another user's set: %v", err)
+	}
+}
+
+func TestSetDefaultElevation_GivenAnArea_ThenOnlyTheDefaultChangesUntilItIsCleared(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	a := newArea("Red Mountain Pass", 0)
+	a.PlaceID, a.ElevationFeet = "P0000000000000000001", 11018
+	a.Elevations = []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Top", Feet: 12518}}
+	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(step string, got areas.Area, err error, want areas.Area) {
+		t.Helper()
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: got %+v, %v; want %+v", step, got, err, want)
+		}
+		read, err := store.Get(ctx, "uid-1", created.ID)
+		if err != nil || !reflect.DeepEqual(read, want) {
+			t.Fatalf("%s: read back %+v, %v; want %+v", step, read, err, want)
+		}
+	}
+	top := 12518.0
+	withDefault := created
+	withDefault.DefaultElevationFeet = &top
+	got, err := store.SetDefaultElevation(ctx, "uid-1", created.ID, &top)
+	check("set", got, err, withDefault)
+	got, err = store.SetElevations(ctx, "uid-1", created.ID, created.Elevations, false)
+	check("new elevations that keep it", got, err, withDefault)
+	got, err = store.SetDefaultElevation(ctx, "uid-1", created.ID, nil)
+	check("clear", got, err, created)
+
+	if _, err := store.SetDefaultElevation(ctx, "uid-1", created.ID, &top); err != nil {
+		t.Fatal(err)
+	}
+	onlyOwn := created
+	onlyOwn.Elevations = created.Elevations[:1]
+	got, err = store.SetElevations(ctx, "uid-1", created.ID, onlyOwn.Elevations, true)
+	check("new elevations that clear it", got, err, onlyOwn)
+	for name, fields := range f.docs {
+		if strings.Contains(string(fields), "defaultElevationFeet") {
+			t.Errorf("%s still holds the field: %s", name, fields)
+		}
+	}
+
+	if _, err := store.SetDefaultElevation(ctx, "uid-2", created.ID, &top); !errors.Is(err, areas.ErrNotFound) {
+		t.Errorf("another user's set: %v", err)
+	}
+	if _, err := store.SetDefaultElevation(ctx, "a/b", created.ID, &top); !errors.Is(err, areas.ErrInvalidUser) {
+		t.Errorf("bad user: %v", err)
+	}
+}
+
+func TestCreate_GivenADefaultElevation_ThenItIsReadBack(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	top := 12518.0
+	a := newArea("Red Mountain Pass", 0)
+	a.DefaultElevationFeet = &top
+	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Get(ctx, "uid-1", created.ID); err != nil || got.DefaultElevationFeet == nil || *got.DefaultElevationFeet != top {
+		t.Errorf("got %+v, %v; want the default %v", got, err, top)
 	}
 }
 

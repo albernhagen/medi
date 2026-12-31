@@ -42,7 +42,7 @@ Top to bottom:
 
 1. Heading, the fetch time and the count of areas.
 2. One sentence naming where the most snow falls this week and any avalanche warning.
-3. The map and the comparison table, side by side above 1000 px, map first below that.
+3. The map and the comparison table, side by side above 1000 px, map first from 701 to 1000 px. On a phone, one at a time behind a List and Map switch, List first (MEDI-649).
 
 **Map.** Avalanche zones shaded by today's highest danger, with the five-level key under it. A pin for each saved area, labelled with its name and 7-day snow. Choosing a pin marks its row, and choosing a row marks its pin. A click elsewhere drops a pin that shows the name, elevation and zone, with Open and Save (see [Adding a place](#adding-a-place)).
 
@@ -118,8 +118,8 @@ Andy, 2026-12-29: "i'm curious at the pass but i'm also curious 1500ft up to whe
 - **Forecast header.** Under the area name, one segment per elevation, label over feet ("Pass" over "11,018 ft"). The place's own is first and shown by default. The choice is in the address (`&elevation=12500`). An area with one elevation shows no switch. "Edit elevations" sits beside it: up to three rows of a label and feet, the first fixed at the place's own feet.
 - **What moves.** Right now, the storm headline, the 14 days, hour by hour with its chances, and the snow by model table are worked out at the chosen elevation from the place's own forecast, with no Open-Meteo call. The avalanche danger, the forecasters' words and the stations stay the place's. The danger drawing marks the chosen elevation's band only when the center gives band elevations; none does yet, so it marks nothing.
 - **The note.** While another elevation is shown, a quiet line under the switch says it was worked out from the forecast at the place's own elevation, that temperature and the rain or snow line follow the height, and that water and wind are the same at every elevation.
-- **Areas table.** For an area with more than one elevation, the row shows its own elevation, and "N more elevations" under the name opens a table row for each other one (MEDI-637). The glance works them out from the stored forecast: no Open-Meteo call.
-- **Daily email.** Unchanged: the place's own elevation only.
+- **Areas table.** For an area with more than one elevation, the row shows its default elevation (its own until the user picks another, MEDI-652), and "N more elevations" under the name opens a table row for each other one (MEDI-637). The glance works them out from the stored forecast: no Open-Meteo call.
+- **Daily email.** Each area's default elevation (MEDI-652).
 
 ## Adding a place
 

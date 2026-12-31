@@ -4,7 +4,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 
 - `invites`: the emails allowed to sign in. Written by the API for the owner and by the `invite` command; read by the API on signed-in requests (a yes is remembered 60 seconds, a no 5 seconds) (ADR-0066, ADR-0149). `lastUsedOn` is the UTC day the person last used Medi, kept so the owner can see whether an invite worked and who no longer uses it. It holds one day, with no time, page, place or history. The API writes it at most about once a day per person; empty means not used yet, and a missing field means no record. Removing the person deletes it with the rest of their entry (ADR-0229).
 - `users/{uid}`: one document per user with saved areas; `areasChangedAt` makes two saves at once conflict. Written by the API (ADR-0067).
-- `users/{uid}/areas/{areaId}`: a user's saved areas (name and point), at most 25, checked in a transaction. Written by the API (ADR-0067).
+- `users/{uid}/areas/{areaId}`: a user's saved areas (name, point, the elevations followed and, when it isn't the place's own, the default one), at most 25, checked in a transaction. Written by the API (ADR-0067, ADR-0264).
 - `places/{placeId}`: one named point that saved areas point at, shared by all users. Written by the API, the only reader too (ADR-0135).
 - `summaries/{shareKey}`: one AI summary per forecast point, time zone and avalanche zone, with a hash of its inputs. It is replaced when the inputs change and it is at least 6 hours old, or sooner when a new day starts or its avalanche forecast expires or is replaced. It holds no avoid list: that is built from the center's forecast when served. Written by the API (ADR-0084).
 - `summaryDays/{shareKey}_{YYYY-MM-DD}`: a copy of the last AI summary made for one share key on one date in the area's time zone, with its ride and avoid suggestions as shown then, the hash of its inputs and when it was made. Never expires, and no page reads it yet. Written by the API (ADR-0254).
@@ -18,8 +18,8 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `welcomeSends/{YYYY-MM-DD}`: the day's welcome emails, at most 20. Written by the API (ADR-0149).
 - `videoTranscripts/{videoId}`: a transcript of each Chris Tomer video. Written by the video job (ADR-0146).
 - `geminiCalls/{YYYY-MM-DD}`: the day's Gemini requests. Written by the video job (ADR-0146).
-- `videoSummaries/{videoId}-{place hash}`: what one video says for one county, written once; empty text means it says nothing, or two answers could not be used. Written by the video job (ADR-0189).
-- `videoSummaryRuns/{videoId}`: a hash of the saved points the video was written for, so later runs look up no places. Written by the video job (ADR-0189).
+- `videoSummaries/{videoId}-{place hash}`: what one video says for one county: a takeaway (`text`), up to 4 storms and four short lines, with a `format` number. Written once; one with another `format`, or none, is written again. Empty text means it says nothing, or an answer could not be used. Written by the video job, and by the API when an area is opened (ADR-0189, ADR-0273).
+- `videoSummaryRuns/{videoId}`: the format number and a hash of the saved points the video was written for, so later runs look up no places. Written by the video job (ADR-0189).
 - `videoSummaryCalls/{YYYY-MM-DD}`: the day's Claude requests for video summaries, at most 15, which `claudeCalls` counts too. Written by the video job (ADR-0189).
 - `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days, and wind, temperature, rain and freezing level for that date. Never expires. Written by the `forecastcheck` job from saved forecasts (ADR-0167, ADR-0247).
 - `forecastRecords/benchmark_{site}_{date}`: what each model and ensemble forecast for one benchmark site on one date, for 0 to 14 days ahead. Never expires. Written by the `benchmark` command (ADR-0237).
@@ -38,9 +38,10 @@ Every collection is listed here, one line each. A new collection gets its line h
 - Open-Meteo forecast and ensemble answers, kept an hour, with stale answers served up to 6 hours. The daily Open-Meteo call count is also kept in memory.
 - Avalanche forecasts, NWS discussions, Environment Canada forecasts, Avalanche Canada public reports (refreshed at most every 30 minutes) and CAIC's Regional Discussion.
 - SNOTEL: the station list for 24 hours, one station's depth for an hour.
+- Station history by day: each station's measured days for 30 days, and today's for 3 hours, at most 100 stations of 800 days ([ADR-0272](adr/0272-station-history-by-day.md)). No route uses it yet.
 - Per-user request counts for the rate limit. They are correct only with one API instance (ADR-0093).
 
-**Browser:** the light/dark choice is kept in localStorage.
+**Browser:** the light/dark choice is kept in localStorage, and so is the last forecast opened (`medi.lastForecast`: latitude, longitude, saved area id and elevation), which `/forecast` with no point opens again.
 
 **Terraform state** will live in the Cloud Storage bucket `<project-id>-tfstate` (ADR-0082).
 

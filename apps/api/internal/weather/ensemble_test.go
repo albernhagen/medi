@@ -817,7 +817,12 @@ func TestProbabilityService_GivenAStationFit_ThenEachEnsemblesWaterIsScaledByIts
 		if m.Factor != factor || !near(day.AdjustedSnowfall.Values[2], 2.4*factor) || !near(day.Snowfall.Values[2], 2.4) {
 			t.Errorf("%s factor %v, snowfall raw %v adjusted %v; want %v, 2.4 and %v", id, m.Factor, day.Snowfall.Values, day.AdjustedSnowfall.Values, factor, 2.4*factor)
 		}
-		// The hourly totals stay raw.
+		// The adjusted running totals come from the same scaled members, so at the end of the day they agree
+		// with the day's adjusted snowfall.
+		if !near(m.AdjustedSnowTotal[23].Values[2], 2.4*factor) || !near(m.AdjustedPrecipitationTotal[23].Values[2], 2.4/OpenMeteoSnowRatio*factor) || m.AdjustedSnowTotal[23].Members != 1 {
+			t.Errorf("%s adjusted hourly totals = %+v and %+v, want the raw ones times %v", id, m.AdjustedSnowTotal[23], m.AdjustedPrecipitationTotal[23], factor)
+		}
+		// The raw hourly totals stay beside them.
 		if !near(m.SnowTotal[23].Values[2], 2.4) || !near(m.PrecipitationTotal[23].Values[2], 2.4/OpenMeteoSnowRatio) {
 			t.Errorf("%s hourly totals = %v and %v, want the raw ones", id, m.SnowTotal[23].Values, m.PrecipitationTotal[23].Values)
 		}
@@ -838,6 +843,10 @@ func TestProbabilityService_GivenAStationFit_ThenEachEnsemblesWaterIsScaledByIts
 	combined := p.Combined.Days[0]
 	if !near(combined.SnowAtLeast[1].Probability, 0) || !near(combined.AdjustedSnowAtLeast[1].Probability, 0.6) || !near(combined.AdjustedSnowAtLeast[2].Probability, 0.2) {
 		t.Errorf("combined chances: raw %+v, adjusted %+v; want 0, then 0.6 of 6 in and 0.2 of 12 in", combined.SnowAtLeast, combined.AdjustedSnowAtLeast)
+	}
+	// Five members of equal weight at 2.4 in times 1.5, 2, 2.6, 3 and 5.2: the middle one is 2.6's.
+	if got := p.Combined.AdjustedSnowTotal[23]; got.Members != 5 || !near(got.Values[0], 2.4*1.5) || !near(got.Values[2], 2.4*2.6) || !near(got.Values[4], 2.4*5.2) {
+		t.Errorf("combined adjusted snow total = %+v, want 3.6, a median of 6.24 and 12.48 from 5 members", got)
 	}
 	a := p.Adjustment
 	if a.Status != AdjustmentApplied || a.Reason != "" || a.StationName != "Red Mountain Pass" || a.From != "2026-10-31" || a.To != "2026-12-29" || len(a.ModelsWithoutFactor) != 0 {
@@ -874,6 +883,9 @@ func TestProbabilityService_GivenNoUsableFactor_ThenTheAdjustedNumbersEqualTheRa
 				if m.Factor != 0 || !reflect.DeepEqual(day.AdjustedSnowfall, day.Snowfall) || !reflect.DeepEqual(day.AdjustedSnowAtLeast, day.SnowAtLeast) {
 					t.Errorf("%s adjusted = %+v %+v, want the raw %+v %+v", m.Model, day.AdjustedSnowfall, day.AdjustedSnowAtLeast, day.Snowfall, day.SnowAtLeast)
 				}
+				if m.AdjustedSnowTotal != nil || m.AdjustedPrecipitationTotal != nil {
+					t.Errorf("%s has adjusted running totals, want none without a factor", m.Model)
+				}
 			}
 		})
 	}
@@ -887,6 +899,13 @@ func TestProbabilityService_GivenAFitForSomeModels_ThenTheOtherEnsemblesCountAsT
 	}
 	if got := p.Combined.Days[0].AdjustedSnowAtLeast[1]; !near(got.Probability, 0.2) {
 		t.Errorf("combined adjusted chance of 6 in = %+v, want 0.2: only GFS reaches it", got)
+	}
+	if m := modelByID(t, p, EnsembleGEM); m.AdjustedSnowTotal != nil || m.AdjustedPrecipitationTotal != nil {
+		t.Errorf("GEM has adjusted running totals, want none: it has no factor")
+	}
+	// Four members stay at 2.4 in and only GFS's is 7.2.
+	if got := p.Combined.AdjustedSnowTotal[23]; got.Members != 5 || !near(got.Values[2], 2.4) || !near(got.Values[4], 7.2) {
+		t.Errorf("combined adjusted snow total = %+v, want a median of 2.4 and a highest of 7.2", got)
 	}
 	want := []string{EnsembleECMWFAI, EnsembleECMWF, EnsembleGEM, EnsembleGFSAI}
 	if a := p.Adjustment; a.Status != AdjustmentApplied || a.Reason != ReasonEnsembleWithNoFactor || !reflect.DeepEqual(a.ModelsWithoutFactor, want) {
@@ -913,12 +932,36 @@ func TestProbabilityService_GivenAStationFit_WhenAtAnotherElevation_ThenTheMoved
 	if err != nil {
 		t.Fatal(err)
 	}
-	day := modelByID(t, p, EnsembleGFS).Days[0]
+	m := modelByID(t, p, EnsembleGFS)
+	day := m.Days[0]
 	if raw, adjusted := day.Snowfall.Values[2], day.AdjustedSnowfall.Values[2]; raw <= 0 || !near(adjusted, 2*raw) {
 		t.Errorf("day snowfall raw %v, adjusted %v; want twice the raw", raw, adjusted)
 	}
+	if raw, adjusted := m.SnowTotal[23].Values[2], m.AdjustedSnowTotal[23].Values[2]; raw <= 0 || !near(adjusted, 2*raw) {
+		t.Errorf("snow total raw %v, adjusted %v; want twice the raw", raw, adjusted)
+	}
 	if len(provider.requests) != 2 || forecasts.calls != 1 {
 		t.Errorf("ensemble requests = %v, forecast calls = %d; want two and one", provider.requests, forecasts.calls)
+	}
+}
+
+func TestProbabilityService_GivenAStationFit_ThenGustsAndTheRawBandsAreWhatTheyAreWithoutOne(t *testing.T) {
+	resp := adjustedEnsembles()
+	resp.Hourly.Columns[memberKey("wind_gusts_10m", 0, openmeteo.EnsembleKeyGFS)] = constant(24, 40)
+	raw := adjustedProbabilities(t, resp, nil)
+	fit := adjustedProbabilities(t, resp, &fakeStationFits{found: true, fit: goodFit(map[string]float64{ModelGfsSeamless: 3})})
+
+	for _, id := range []string{EnsembleGFS, EnsembleAll} {
+		before, after := raw.Combined, fit.Combined
+		if id != EnsembleAll {
+			before, after = modelByID(t, raw, id), modelByID(t, fit, id)
+		}
+		if after.Gust[0].Members != 1 || !near(after.Gust[0].Values[2], 40) || !reflect.DeepEqual(after.Gust, before.Gust) || !reflect.DeepEqual(after.Days[0].GustAtLeast, before.Days[0].GustAtLeast) {
+			t.Errorf("%s gusts with a fit = %+v, without %+v; want the same 40 mph", id, after.Gust[0], before.Gust[0])
+		}
+		if !reflect.DeepEqual(after.SnowTotal, before.SnowTotal) || !reflect.DeepEqual(after.PrecipitationTotal, before.PrecipitationTotal) {
+			t.Errorf("%s raw bands changed with a fit", id)
+		}
 	}
 }
 

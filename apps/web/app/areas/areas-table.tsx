@@ -4,10 +4,13 @@
 // is kept on the device. Each row's glance is a promise from the Next.js server (the browser never
 // calls the API, ADR-0032): a row streams in on its own behind a placeholder of its own height, and
 // the table re-sorts as rows arrive. Where the seven columns don't fit, Snow and Snowpack buttons
-// choose which column group shows beside the Area column, which then holds the danger. An area's
-// other elevations are rows of their own under it, opened from its button (MEDI-637). Choosing a row
-// marks its pin on the map, and a chosen pin marks its row (MEDI-322, area-choice.tsx).
+// choose which column group shows beside the Area column, which then holds the danger. An area's row
+// shows its default elevation (MEDI-652); its other elevations are rows of their own under it, opened
+// from its button (MEDI-637). Choosing a row
+// marks its pin on the map, and a chosen pin marks its row (MEDI-322, area-choice.tsx). A phone shows
+// the table or the map, so "Show on map" switches to the map (MEDI-649).
 import { Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { useAreaChoice } from "./area-choice";
@@ -60,11 +63,12 @@ import {
   type GlanceResult,
 } from "./glance";
 import { isPending, useLoadedGlances, type Glances } from "./loaded-glances";
+import { deviceStore, MAP_TAB_ID, onPhone } from "./phone-view";
 
-/** The browser's storage for the device or this tab; null on the server or when reading it throws. */
-function storage(kind: "localStorage" | "sessionStorage"): Storage | null {
+/** The browser's storage for this tab; null on the server or when reading it throws. */
+function tabStore(): Storage | null {
   try {
-    return typeof window === "undefined" ? null : window[kind];
+    return typeof window === "undefined" ? null : window.sessionStorage;
   } catch {
     return null;
   }
@@ -202,6 +206,9 @@ function AreaRow({
     if (choice?.id !== area.id || choice.by !== "map") return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     row.current?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+    if (choice.focus) {
+      row.current?.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
+    }
   }, [choice, area.id]);
   return (
     <tr
@@ -219,16 +226,28 @@ function AreaRow({
   );
 }
 
-/** The keyboard's and screen reader's way to choose a row: out of sight until it has focus. */
+/**
+ * The keyboard's and screen reader's way to choose a row, out of sight until it has focus. A phone
+ * shows it on every row: it is the way from a row to its pin.
+ */
 function ShowOnMap({ area }: { area: ApiArea }) {
-  const { choose } = useAreaChoice();
+  const { choose, show } = useAreaChoice();
   return (
     <button
       type="button"
       className="show-on-map"
       onClick={() => {
-        choose({ id: area.id, by: "table" });
+        // The map is on the page before it is scrolled to.
+        flushSync(() => {
+          show("map");
+          choose({ id: area.id, by: "table" });
+        });
         document.getElementById(MAP_ID)?.scrollIntoView({ block: "nearest" });
+        if (!onPhone()) return;
+        // This button left the page with the list: go to the switch, with the map under it.
+        const tab = document.getElementById(MAP_TAB_ID);
+        tab?.focus({ preventScroll: true });
+        tab?.scrollIntoView({ block: "start" });
       }}
     >
       Show <span className="visually-hidden">{area.name}</span> on map
@@ -487,9 +506,9 @@ export function AreasTable({
   // The saved sort and the open areas are read after the first paint, so the server's markup and
   // the browser's agree.
   useEffect(() => {
-    const saved = readSort(storage("localStorage"));
+    const saved = readSort(deviceStore());
     if (saved) setSort(saved);
-    setOpenAreas(readOpenAreas(storage("sessionStorage")));
+    setOpenAreas(readOpenAreas(tabStore()));
   }, []);
 
   // An area with no promise has nothing coming: it counts as not loaded, not as loading.
@@ -505,12 +524,12 @@ export function AreasTable({
   const choose = (key: SortKey) => {
     const next = nextSort(sort, key);
     setSort(next);
-    writeSort(storage("localStorage"), next);
+    writeSort(deviceStore(), next);
   };
   const toggleArea = (id: string) => {
     const next = toggleOpen(openAreas, id);
     setOpenAreas(next);
-    writeOpenAreas(storage("sessionStorage"), next);
+    writeOpenAreas(tabStore(), next);
   };
   const sortedBy = column(sort.key);
 

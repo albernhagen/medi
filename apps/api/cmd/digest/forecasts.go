@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -34,10 +35,16 @@ const digestOpenMeteoCap = 1500
 
 var errTooManyPoints = fmt.Errorf("more than %d distinct points in one run", maxPoints)
 
-// read is what one point gave: a forecast, or the error that stopped it.
+// read is what one point gave: a forecast at the point's own elevation, or the error that stopped it. The
+// rest is what atElevation needs to work the weather out for an area with another default elevation.
 type read struct {
 	forecast digest.Forecast
 	err      error
+	// atHeight is nil when the point has no weather or heights are off.
+	atHeight atHeight
+	bundle   *summary.Bundle
+	danger   avalanche.DangerGlance
+	now      time.Time
 }
 
 // forecasts adapts the summary bundle builder (the weather and avalanche services) and the stored
@@ -51,6 +58,9 @@ type forecasts struct {
 	// forecast build just fetched, from the same cache, so it costs no call; nil leaves the table's
 	// snow as dashes.
 	glance func(types.ForecastPoint) (*weather.Today, error)
+	// heights takes the forecast build just fetched for a point and gives its weather at other elevations,
+	// with no Open-Meteo call (MEDI-652); nil leaves every area at its point's own elevation.
+	heights func(types.ForecastPoint) atHeight
 	// avalanche is the point's avalanche forecast, for the overview table's danger (MEDI-638); nil leaves
 	// it as dashes.
 	avalanche func(lat, lon float64) (*avalanche.AvalancheForecast, error)
@@ -109,32 +119,64 @@ func (f *forecasts) point(ctx context.Context, a digest.Area) (*types.ForecastPo
 	return l.point, l.err
 }
 
+// For is the area's forecast, with its weather at the area's default elevation. Areas at one point share
+// one read, whatever their defaults.
 func (f *forecasts) For(ctx context.Context, a digest.Area) (digest.Forecast, error) {
+	r, err := f.pointRead(ctx, a)
+	if err != nil || a.DefaultElevationFeet == nil {
+		return r.forecast, err
+	}
+	return f.atElevation(r, *a.DefaultElevationFeet), nil
+}
+
+// atElevation is the point's forecast with the table's snow and notes and the day lines worked out at feet.
+// Everything else, such as danger and the stored summary, is the point's. When the weather can't be worked
+// out at feet, all of it stays at the point's own elevation.
+func (f *forecasts) atElevation(r read, feet float64) digest.Forecast {
+	out := r.forecast
+	if r.atHeight == nil {
+		return out
+	}
+	forecast, today, err := r.atHeight(feet)
+	if err != nil {
+		if !errors.Is(err, weather.ErrElevationOutOfRange) {
+			f.logger.Warn("digest: could not work the weather out at an area's default elevation; using the point's own", "error", err)
+		}
+		return out
+	}
+	out.Outlook = outlookFrom(today, r.danger)
+	out.Weather = weatherDays(summary.MapWeather(forecast, r.bundle.Days).Days, r.now, r.bundle.TimeZone)
+	return out
+}
+
+// pointRead reads the area's point once a run, also when it failed.
+func (f *forecasts) pointRead(ctx context.Context, a digest.Area) (read, error) {
 	key := [2]float64{a.Latitude, a.Longitude}
 	f.mu.Lock()
 	r, ok := f.memo[key]
 	f.mu.Unlock()
 	switch {
 	case ok:
-		return r.forecast, r.err
+		return r, r.err
 	case ctx.Err() != nil:
-		return digest.Forecast{}, ctx.Err()
+		return read{}, ctx.Err()
 	}
-	r.forecast, r.err = f.read(ctx, a)
+	r, err := f.read(ctx, a)
+	r.err = err
 	f.mu.Lock()
 	if f.memo == nil {
 		f.memo = map[[2]float64]read{}
 	}
 	f.memo[key] = r
 	f.mu.Unlock()
-	return r.forecast, r.err
+	return r, r.err
 }
 
 // read asks the sources for one point and adds the stored summary.
-func (f *forecasts) read(ctx context.Context, a digest.Area) (digest.Forecast, error) {
+func (f *forecasts) read(ctx context.Context, a digest.Area) (read, error) {
 	point, err := f.point(ctx, a)
 	if err != nil {
-		return digest.Forecast{}, err
+		return read{}, err
 	}
 	// Asked right before build, whose own first question is the same one: the service answers one of the two
 	// from its cache, also when the source failed, so this adds no call.
@@ -145,9 +187,16 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (digest.Forecast, e
 	}
 	bundle, err := f.build(*point)
 	if err != nil {
-		return digest.Forecast{}, fmt.Errorf("gather the sources: %w", err)
+		return read{}, fmt.Errorf("gather the sources: %w", err)
 	}
-	now := f.now()
+	out := read{bundle: bundle, now: f.now()}
+	if f.heights != nil && bundle.Weather.Missing == "" {
+		// The builder reads the forecast at its rounded point, so that is where the saved one is.
+		rounded := *point
+		rounded.Coordinates = types.Coords{Latitude: bundle.Point.Latitude, Longitude: bundle.Point.Longitude}
+		out.atHeight = f.heights(rounded)
+	}
+	now := out.now
 	fc := forecastFrom(bundle, now)
 	danger := avalanche.Glance(av.OnDay(now, bundle.TimeZone), avErr)
 	fc.DangerToday, fc.DangerTomorrow = int(danger.Today.Highest()), int(danger.Tomorrow.Highest())
@@ -171,7 +220,8 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (digest.Forecast, e
 		}
 	}
 	fc.Video = f.videoFor(ctx, point, bundle.TimeZone)
-	return fc, nil
+	out.forecast, out.danger = fc, danger
+	return out, nil
 }
 
 // videoFor is the stored video summary for the point's county, or nil. The section is optional: a
@@ -189,7 +239,15 @@ func (f *forecasts) videoFor(ctx context.Context, point *types.ForecastPoint, zo
 	if shown == nil {
 		return nil
 	}
-	return &digest.Video{Text: shown.Text, URL: videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt, TimeZone: zone}
+	out := &digest.Video{
+		Takeaway: shown.Takeaway, Amounts: shown.Amounts, DependsOn: shown.DependsOn, Changed: shown.Changed,
+		WindAndTemperature: shown.WindAndTemperature,
+		URL:                videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt, TimeZone: zone,
+	}
+	for _, s := range shown.Storms {
+		out.Storms = append(out.Storms, digest.VideoStorm{When: s.When, What: s.What})
+	}
+	return out
 }
 
 // avalancheNotes are the sentences shown instead of a danger rating, by the bundle's missing reason.
@@ -258,17 +316,24 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		fc.WeatherNote = "Medi could not read the weather forecast this morning."
 		return fc
 	}
-	// A day with no data stays and shows as such; a day before today at the area is left out.
-	today := localDate(now, b.TimeZone)
-	for _, d := range b.Weather.Days {
+	fc.Weather = weatherDays(b.Weather.Days, now, b.TimeZone)
+	return fc
+}
+
+// weatherDays are the email's day lines. A day with no data stays and shows as such; a day before today at
+// the area is left out.
+func weatherDays(days []summary.WeatherDay, now time.Time, zone string) []digest.WeatherDay {
+	var out []digest.WeatherDay
+	today := localDate(now, zone)
+	for _, d := range days {
 		if d.Date < today {
 			continue
 		}
 		day := weatherDay(d)
 		day.Today = d.Date == today
-		fc.Weather = append(fc.Weather, day)
+		out = append(out, day)
 	}
-	return fc
+	return out
 }
 
 // ratingsOnDay is the bundle with its undated danger ratings named for the day it is at now, as the

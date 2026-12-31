@@ -2,7 +2,11 @@ package videosummary
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -16,7 +20,8 @@ import (
 
 // Every transcript here is invented.
 const invented = "00:00 Invented talk. The San Juans could see 8 to 14 inches Friday if the low forms, and I doubt it. " +
-	"Front Range gets 2 inches tomorrow. Winds near 10,000 feet. A foot in the Tetons."
+	"Front Range gets 2 inches tomorrow. Winds near 10,000 feet. A foot in the Tetons.\n" +
+	"03:17 Don't bank on it, folks: it's a coin flip. Slower than yesterday's video."
 
 var (
 	published = time.Date(2026, 12, 30, 16, 30, 0, 0, time.UTC)
@@ -103,19 +108,32 @@ func (c *claude) Summarize(_ context.Context, r summary.Request) (summary.Result
 	return summary.Result{Text: c.text}, c.err
 }
 
-const good = `{"covered": true, "summary": "The San Juans could get 8 to 14 inches on Jan 1, but only if a low forms, which he doubts."}`
+const good = `{"covered": true, "takeaway": "The San Juans could get snow on Jan 1, and he doubts it.",
+	"storms": [{"when": "Jan 1 to 2", "what": "The one to watch."}], "amounts": "San Juans: 8 to 14 inches on Jan 1.",
+	"dependsOn": "A low has to form: \"it's a coin flip\".", "changed": "Slower than the day before.",
+	"windAndTemperature": "Windy near 10,000 feet."}`
+
+// wanted is good as it is stored.
+func wanted() Content {
+	return Content{Takeaway: "The San Juans could get snow on Jan 1, and he doubts it.",
+		Storms: []Storm{{"Jan 1 to 2", "The one to watch."}}, Amounts: "San Juans: 8 to 14 inches on Jan 1.",
+		DependsOn: `A low has to form: "it's a coin flip".`, Changed: "Slower than the day before.",
+		WindAndTemperature: "Windy near 10,000 feet."}
+}
+
+func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func setup(answer string) (*Service, *claude, *memory, *fakeTranscripts, *time.Time) {
 	now := published.Add(time.Hour)
 	c, m, tr := &claude{text: answer}, &memory{m: map[string]Summary{}}, &fakeTranscripts{t: transcript(), found: true}
-	return NewService(tr, m, NewWriter(c), func() time.Time { return now }), c, m, tr, &now
+	return NewService(tr, m, NewWriter(c, quiet()), func() time.Time { return now }), c, m, tr, &now
 }
 
 func TestGet_WritesOnceThenReusesForTheSameVideoAndCounty(t *testing.T) {
 	svc, c, _, tr, _ := setup(good)
 	for range 2 {
 		got, err := svc.Get(context.Background(), sanJuan)
-		if err != nil || got == nil || !strings.HasPrefix(got.Text, "The San Juans") || got.Video.ID != "aaaaaaaaaa1" {
+		if err != nil || got == nil || !reflect.DeepEqual(got.Content, wanted()) || got.Video.ID != "aaaaaaaaaa1" {
 			t.Fatalf("Get = %+v, %v", got, err)
 		}
 	}
@@ -146,7 +164,7 @@ func TestGet_TwoAreasOfACountyAtOnceMakeOneCall(t *testing.T) {
 
 func TestGet_NothingToShow(t *testing.T) {
 	t.Run("the video says nothing for the place, and is not asked again", func(t *testing.T) {
-		svc, c, _, _, _ := setup(`{"covered": false, "summary": ""}`)
+		svc, c, _, _, _ := setup(`{"covered": false, "takeaway": ""}`)
 		for range 2 {
 			if got, err := svc.Get(context.Background(), sanJuan); got != nil || err != nil {
 				t.Fatalf("Get = %+v, %v; want nothing", got, err)
@@ -255,7 +273,7 @@ func TestCover(t *testing.T) {
 		svc, c, _, tr, now := setup("")
 		c.answer = func(r summary.Request) string {
 			if strings.Contains(r.Prompt, "San Juan County") {
-				return `{"covered": true, "summary": "Expect 99 inches."}`
+				return `{"covered": true, "takeaway": "Expect 99 inches."}`
 			}
 			return good
 		}
@@ -280,9 +298,9 @@ func TestCover(t *testing.T) {
 
 func TestReader_ReadsTheTranscriptOnceAndNeverWrites(t *testing.T) {
 	_, _, m, tr, now := setup("")
-	_ = m.Put(context.Background(), Summary{VideoID: "aaaaaaaaaa1", Place: sanJuan, Text: "Stored."})
+	_ = m.Put(context.Background(), Summary{VideoID: "aaaaaaaaaa1", Place: sanJuan, Content: Content{Takeaway: "Stored."}, Format: CurrentFormat})
 	r := NewReader(tr, m, func() time.Time { return *now })
-	if got, err := r.Get(context.Background(), sanJuan); err != nil || got == nil || got.Text != "Stored." {
+	if got, err := r.Get(context.Background(), sanJuan); err != nil || got == nil || got.Takeaway != "Stored." {
 		t.Fatalf("Get = %+v, %v", got, err)
 	}
 	if got, err := r.Get(context.Background(), summit); err != nil || got != nil {
@@ -291,6 +309,59 @@ func TestReader_ReadsTheTranscriptOnceAndNeverWrites(t *testing.T) {
 	if tr.calls != 1 {
 		t.Errorf("transcript reads = %d, want 1", tr.calls)
 	}
+	_ = m.Put(context.Background(), Summary{VideoID: "aaaaaaaaaa1", Place: summit, Content: Content{Takeaway: "Old."}})
+	if got, err := r.Get(context.Background(), summit); err != nil || got != nil {
+		t.Errorf("a summary in the old format = %+v, %v; want nothing", got, err)
+	}
+}
+
+// A summary from before CurrentFormat, also one that was empty or given up on, is written again once. The
+// mark that the video was covered then must not hide it.
+func TestOldFormatIsWrittenAgainOnce(t *testing.T) {
+	ctx := context.Background()
+	old := map[string]Summary{
+		"a paragraph":  {Content: Content{Takeaway: "One old paragraph."}},
+		"nothing said": {},
+		"given up on":  {Failures: maxFailures},
+	}
+	for name, o := range old {
+		o.VideoID, o.Place = "aaaaaaaaaa1", sanJuan
+		t.Run("Cover, "+name, func(t *testing.T) {
+			svc, c, m, _, _ := setup(good)
+			_ = m.Put(ctx, o)
+			m.runs = map[string]string{"aaaaaaaaaa1": "a"}
+			saved := &savedAreas{print: "a", places: []Place{sanJuan}}
+			if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Written: 1}) {
+				t.Errorf("first = %+v, %v", r, err)
+			}
+			if r, err := svc.Cover(ctx, saved); err != nil || !r.Unchanged || c.calls != 1 {
+				t.Errorf("second = %+v, %v, %d calls", r, err, c.calls)
+			}
+			if got := m.m[Key("aaaaaaaaaa1", sanJuan)]; got.Format != CurrentFormat || got.Failures != 0 || !reflect.DeepEqual(got.Content, wanted()) {
+				t.Errorf("stored = %+v", got)
+			}
+		})
+		t.Run("Get, "+name, func(t *testing.T) {
+			svc, c, m, _, _ := setup(good)
+			_ = m.Put(ctx, o)
+			for range 2 {
+				if got, err := svc.Get(ctx, sanJuan); err != nil || got == nil || !reflect.DeepEqual(got.Content, wanted()) {
+					t.Errorf("Get = %+v, %v", got, err)
+				}
+			}
+			if c.calls != 1 {
+				t.Errorf("calls = %d, want 1", c.calls)
+			}
+		})
+	}
+	t.Run("nothing shows while the day's limit is reached", func(t *testing.T) {
+		svc, c, m, _, _ := setup("")
+		_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: sanJuan, Content: Content{Takeaway: "Old."}})
+		c.err = summary.ErrLimitReached
+		if got, err := svc.Get(ctx, sanJuan); got != nil || !errors.Is(err, summary.ErrLimitReached) {
+			t.Errorf("Get = %+v, %v", got, err)
+		}
+	})
 }
 
 func TestPlaceAndKey(t *testing.T) {
@@ -325,50 +396,280 @@ func TestNewRequest_KeepsTheTranscriptInsideTheFence(t *testing.T) {
 	}
 }
 
-func TestParse(t *testing.T) {
-	long := strings.TrimSpace(strings.Repeat("Snow falls on the San Juans near Mt. Sneffels today. ", 20))
+// takeawayOnly is an answer with nothing but a takeaway.
+func takeawayOnly(text string) string {
+	raw, _ := json.Marshal(map[string]any{"covered": true, "takeaway": text})
+	return string(raw)
+}
+
+func TestParse_TheTakeaway(t *testing.T) {
+	long := strings.TrimSpace(strings.Repeat("Snow falls near Mt. Sneffels today. ", 9))
 	for name, tc := range map[string]struct {
 		answer, want string
 		bad          bool
 	}{
-		"plain":                     {answer: good, want: "The San Juans could get 8 to 14 inches on Jan 1, but only if a low forms, which he doubts."},
-		"in a code fence":           {answer: "```json\n" + good + "\n```", want: "The San Juans could get 8 to 14 inches on Jan 1, but only if a low forms, which he doubts."},
-		"not covered":               {answer: `{"covered": false, "summary": "Nothing."}`, want: ""},
-		"a worked-out date":         {answer: `{"covered": true, "summary": "Snow Dec 31 to Jan 1, and on January 3rd."}`, want: "Snow Dec 31 to Jan 1, and on January 3rd."},
-		"thousands":                 {answer: `{"covered": true, "summary": "Winds near 10,000 feet."}`, want: "Winds near 10,000 feet."},
-		"an amount he never gave":   {answer: `{"covered": true, "summary": "Expect 18 inches."}`, bad: true},
-		"an amount after a month":   {answer: `{"covered": true, "summary": "On Jan 2, 18 inches."}`, bad: true},
-		"covered with no words":     {answer: `{"covered": true, "summary": " "}`, bad: true},
-		"a link":                    {answer: `{"covered": true, "summary": "See https://example.org now."}`, bad: true},
-		"markup":                    {answer: `{"covered": true, "summary": "<b>Snow</b>"}`, bad: true},
+		"plain":                     {answer: good, want: wanted().Takeaway},
+		"in a code fence":           {answer: "```json\n" + good + "\n```", want: wanted().Takeaway},
+		"not covered":               {answer: `{"covered": false, "takeaway": "Nothing.", "amounts": "8 inches."}`, want: ""},
+		"not covered, no takeaway":  {answer: `{"covered": false}`, want: ""},
+		"a worked-out date":         {answer: takeawayOnly("Snow Dec 31 to Jan 1, and on January 3rd."), want: "Snow Dec 31 to Jan 1, and on January 3rd."},
+		"thousands":                 {answer: takeawayOnly("Winds near 10,000 feet."), want: "Winds near 10,000 feet."},
+		"an amount after a month":   {answer: takeawayOnly("On Jan 2, 18 inches."), bad: true},
+		"a timestamp's number":      {answer: takeawayOnly("Expect 17 inches."), bad: true},
+		"covered with no words":     {answer: takeawayOnly(" "), bad: true},
+		"covered with no takeaway":  {answer: `{"covered": true, "amounts": "8 inches."}`, bad: true},
+		"the old format":            {answer: `{"covered": true, "summary": "Snow."}`, bad: true},
 		"prose":                     {answer: `Here is the summary.`, bad: true},
-		"no covered":                {answer: `{"summary": "Snow."}`, bad: true},
-		"too long, cut by sentence": {answer: `{"covered": true, "summary": "` + long + `"}`, want: strings.TrimSpace(strings.Repeat("Snow falls on the San Juans near Mt. Sneffels today. ", 12))},
-		"one endless sentence":      {answer: `{"covered": true, "summary": "` + strings.Repeat("snow ", 130) + `"}`, bad: true},
+		"no covered":                {answer: `{"takeaway": "Snow."}`, bad: true},
+		"too long, cut by sentence": {answer: takeawayOnly(long), want: strings.TrimSpace(strings.Repeat("Snow falls near Mt. Sneffels today. ", 5))},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := parse(tc.answer, invented)
-			if tc.bad != errors.Is(err, ErrBadAnswer) || (!tc.bad && err != nil) || got != tc.want {
-				t.Errorf("parse = %q, %v; want %q, bad %v", got, err, tc.want, tc.bad)
+			got, _, err := parse(tc.answer, invented)
+			if tc.bad != errors.Is(err, ErrBadAnswer) || (!tc.bad && err != nil) || got.Takeaway != tc.want {
+				t.Errorf("parse = %+v, %v; want %q, bad %v", got, err, tc.want, tc.bad)
 			}
-			if n := len(strings.Fields(got)); n > MaxWords {
-				t.Errorf("%d words", n)
+			if !tc.bad && tc.want == "" && !reflect.DeepEqual(got, Content{}) {
+				t.Errorf("not covered = %+v, want nothing", got)
 			}
 		})
 	}
 }
 
+// Every field goes through every check. A bad optional field is dropped alone; a bad takeaway fails the
+// answer.
+func TestParse_ChecksEveryField(t *testing.T) {
+	bad := map[string]string{
+		"an amount he never gave": "Expect 18 inches.",
+		"an amount in words":      "Expect ten to eighteen inches.",
+		"a vague amount":          "Double digits are likely.",
+		"a word before the unit":  "Eighteen more fresh inches.",
+		"several of a unit":       "Several feet.",
+		"a made-up quote":         `He calls it "a sure thing".`,
+		"a curly made-up quote":   "He calls it “a sure thing”.",
+		"a single-quoted one":     "He calls it 'a sure thing'.",
+		"an open quote":           `He calls it "a coin flip.`,
+		"markup":                  "<b>Snow</b>",
+		"a link":                  "See https://example.org now.",
+		"one endless sentence":    strings.TrimSpace(strings.Repeat("snow ", 40)),
+	}
+	fields := map[string]struct {
+		set   func(answer map[string]any, text string)
+		clear func(*Content)
+	}{
+		"takeaway":           {set: func(a map[string]any, s string) { a["takeaway"] = s }},
+		"storms: when":       {func(a map[string]any, s string) { a["storms"] = []Storm{{"Jan 1", "Snow."}, {s, "Snow."}} }, func(c *Content) { c.Storms = nil }},
+		"storms: what":       {func(a map[string]any, s string) { a["storms"] = []Storm{{"Jan 1", "Snow."}, {"Jan 3", s}} }, func(c *Content) { c.Storms = nil }},
+		"amounts":            {func(a map[string]any, s string) { a["amounts"] = s }, func(c *Content) { c.Amounts = "" }},
+		"dependsOn":          {func(a map[string]any, s string) { a["dependsOn"] = s }, func(c *Content) { c.DependsOn = "" }},
+		"changed":            {func(a map[string]any, s string) { a["changed"] = s }, func(c *Content) { c.Changed = "" }},
+		"windAndTemperature": {func(a map[string]any, s string) { a["windAndTemperature"] = s }, func(c *Content) { c.WindAndTemperature = "" }},
+	}
+	for field, f := range fields {
+		for name, text := range bad {
+			t.Run(field+", "+name, func(t *testing.T) {
+				var answer map[string]any
+				if err := json.Unmarshal([]byte(good), &answer); err != nil {
+					t.Fatal(err)
+				}
+				f.set(answer, text)
+				raw, _ := json.Marshal(answer)
+				got, dropped, err := parse(string(raw), invented)
+				if f.clear == nil {
+					if !errors.Is(err, ErrBadAnswer) || !reflect.DeepEqual(got, Content{}) {
+						t.Errorf("parse = %+v, %v; want a refused answer", got, err)
+					}
+					return
+				}
+				want := wanted()
+				f.clear(&want)
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Errorf("parse = %+v, %v; want %+v", got, err, want)
+				}
+				if len(dropped) != 1 || dropped[0].field != strings.Split(field, ":")[0] {
+					t.Errorf("dropped = %v", dropped)
+				}
+			})
+		}
+	}
+}
+
+func TestParse_OptionalFields(t *testing.T) {
+	const start = `{"covered": true, "takeaway": "Snow.", `
+	for name, tc := range map[string]struct {
+		answer  string
+		want    Content
+		dropped int
+	}{
+		"empty ones are not failures": {answer: start + `"storms": [], "amounts": "", "dependsOn": null}`, want: Content{Takeaway: "Snow."}},
+		"a wrong type drops its field": {answer: start + `"storms": "Jan 1", "amounts": 8, "changed": "Slower."}`,
+			want: Content{Takeaway: "Snow.", Changed: "Slower."}, dropped: 2},
+		"a storm with no date drops the list": {answer: start + `"storms": [{"when": "", "what": "Snow."}]}`,
+			want: Content{Takeaway: "Snow."}, dropped: 1},
+		"past four storms, the first four": {answer: start + `"storms": [` + strings.Repeat(`{"when": "Jan 1", "what": "Snow."},`, 5) + `{"when": "Jan 1", "what": "Snow."}]}`,
+			want: Content{Takeaway: "Snow.", Storms: []Storm{{"Jan 1", "Snow."}, {"Jan 1", "Snow."}, {"Jan 1", "Snow."}, {"Jan 1", "Snow."}}}},
+		"a long field loses its last sentences": {answer: start + `"changed": "` + strings.Repeat("It is slower than the day before. ", 6) + `"}`,
+			want: Content{Takeaway: "Snow.", Changed: strings.TrimSpace(strings.Repeat("It is slower than the day before. ", 3))}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, dropped, err := parse(tc.answer, invented)
+			if err != nil || !reflect.DeepEqual(got, tc.want) || len(dropped) != tc.dropped {
+				t.Errorf("parse = %+v, %v, %v; want %+v, %d dropped", got, dropped, err, tc.want, tc.dropped)
+			}
+		})
+	}
+}
+
+func TestWrite_LogsADroppedFieldWithoutTheTranscript(t *testing.T) {
+	var log strings.Builder
+	c := &claude{text: `{"covered": true, "takeaway": "Snow.", "amounts": "He says \"it's a coin toss\" for Friday."}`}
+	got, err := NewWriter(c, slog.New(slog.NewTextHandler(&log, nil))).Write(context.Background(), transcript(), sanJuan)
+	if err != nil || got.Amounts != "" || got.Takeaway != "Snow." {
+		t.Fatalf("Write = %+v, %v", got, err)
+	}
+	if out := log.String(); !strings.Contains(out, "field=amounts") || !strings.Contains(out, "a quoted phrase that is not in the transcript") ||
+		strings.Contains(out, "coin") {
+		t.Errorf("log = %s", out)
+	}
+}
+
+func TestShorten_CutsAfterAQuotationNeverInsideOne(t *testing.T) {
+	for text, want := range map[string]string{
+		`He doubts it: "A coin flip." Then more words follow here.`:     `He doubts it: "A coin flip."`,
+		`He doubts it. "Don't bank on it. It is a coin flip, folks."`:   `He doubts it.`,
+		"He doubts it: “A coin flip.” “Then” more words follow here.":   "He doubts it: “A coin flip.”",
+		"Near Mt. Sneffels it snows on Jan. 2 and then it stops again.": "",
+	} {
+		if got := shorten(text, 7); got != want {
+			t.Errorf("shorten(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestMisquoted_IgnoresCaseAndPunctuation(t *testing.T) {
+	for text, want := range map[string]bool{
+		"No quotes, and the skiers' day isn't 'til Friday.": false,
+		`"Don't bank on it folks"`:                          false,
+		"He says “it’s a coin flip.”":                       false,
+		"He says 'It's a COIN flip'.":                       false,
+		`"A foot in the Tetons. Don't bank on it"`:          false,
+		`"bank" and "coin flip"`:                            false,
+		`"bank" and "coin toss"`:                            true,
+		`"a coin"-flip and "oin flip"`:                      true,
+		`"a coin ... folks"`:                                true,
+	} {
+		if got := misquoted(text, timestamp.ReplaceAllString(invented, " ")); got != want {
+			t.Errorf("misquoted(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// The example in the prompt must be one that Medi would show whole, or it teaches the model a bad answer.
+func TestSystemPrompt_HoldsAnExampleThatPassesTheChecks(t *testing.T) {
+	if !strings.Contains(SystemPrompt, exampleTranscript) || !strings.Contains(SystemPrompt, exampleAnswer) {
+		t.Fatal("the prompt lacks its example")
+	}
+	got, dropped, err := parse(exampleAnswer, exampleTranscript)
+	if err != nil || len(dropped) != 0 || len(got.Storms) == 0 || got.Amounts == "" || got.DependsOn == "" || got.Changed == "" || got.WindAndTemperature == "" {
+		t.Errorf("parse = %+v, %v, %v", got, dropped, err)
+	}
+}
+
 func TestUnspoken_MatchesWholeNumberWordsOnly(t *testing.T) {
 	const said = "someone often weighs nineteen skis; ones and twos in Montana, twenty-four hours, forty eight hours, " +
-		"two hundred inches, a hundred at 11,500 feet, 5 to 11 inches"
+		"two hundred inches, a hundred at 11,500 feet, 5 to 11 inches, half a foot, double-digit totals"
 	for text, want := range map[string]string{
 		"Up to 10 inches.": "10", "Near 8 inches.": "8", "About 9 inches.": "9",
 		"Up to 4 inches.": "4", "Up to 20 inches.": "20", "Up to 40 inches.": "40", "At 500 feet.": "500",
 		"48 hours, 200 inches, 100 more, 19 skis at 11,500 feet.": "",
 		"1 to 2 inches in 24 hours.":                              "", "5 to 11 inches.": "",
+		// Amounts with no digit. "Eight chances" is not one.
+		"Up to eighteen inches.": "18", "A ten-inch day.": "10", "Five to eleven inches, and eight chances.": "",
+		"Half a foot, a half foot, double digits.": "", "About a foot.": "a foot", "An inch.": "an inch", "Triple digits.": "triple digit",
 	} {
 		if got := unspoken(text, said); got != want {
 			t.Errorf("unspoken(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestUnspoken_AmountsInWords(t *testing.T) {
+	for _, tt := range []struct{ said, text, want string }{
+		// A part of a unit, or more than one, never vouches for the whole one, nor the whole one for them.
+		{"maybe half a foot at Wolf Creek", "Wolf Creek could get a foot.", "a foot"},
+		{"maybe half a foot at Wolf Creek", "Wolf Creek could get one foot.", "one foot"},
+		{"maybe half a foot at Wolf Creek", "Wolf Creek could get a half foot.", ""},
+		{"half an inch", "An inch.", "an inch"},
+		{"a quarter of an inch", "An inch.", "an inch"},
+		{"a foot", "Half a foot.", "a foot"},
+		{"a foot and a half", "A foot.", "a foot"},
+		{"a foot", "A foot and a half.", "a foot"},
+		{"a foot and a half", "One and a half feet.", ""},
+		{"one and a half feet", "Three and a half feet.", "half feet"},
+		{"half a foot to a foot", "Half a foot to a foot.", ""},
+		{"one foot", "Another solid foot.", ""},
+		{"six inches to 1 foot", "Six inches to a foot.", ""},
+		{"point 0.1 inch", "An inch.", "an inch"},
+		// The same with "of" and what falls after it. A part with its own unit is another amount.
+		{"Wolf Creek gets a foot and a half of snow", "Wolf Creek could get a foot.", "a foot"},
+		{"Wolf Creek gets a foot and a half of snow", "Wolf Creek could get a foot and a half.", ""},
+		{"Wolf Creek gets a foot and a half", "A foot and a half of fresh snow.", ""},
+		{"a foot of snow", "A foot and a half of snow.", "a foot"},
+		{"an inch and three quarters of rain", "An inch.", "an inch"},
+		{"an inch and three quarters of rain", "One and three quarters inches.", ""},
+		{"a foot and a quarter of an inch", "A foot, and a quarter of an inch.", ""},
+		{"a foot, and half of that on Friday", "A foot.", ""},
+		{"a foot, and half a dozen storms", "A foot.", ""},
+		{"a foot, and a third storm follows", "A foot.", ""},
+		// Fractions in digits.
+		{"3/4 of an inch", "An inch.", "an inch"},
+		{"3/4 of an inch", "4 inches.", "4"},
+		{"3/4 of an inch", "Three quarters of an inch.", ""},
+		{"three quarters of an inch", "3/4 inch.", ""},
+		{"half an inch", "1/2 an inch, or ½ inch.", ""},
+		{"an inch", "½ inch.", "half inch"},
+		{"1 1/2 feet", "A foot.", "a foot"},
+		{"1 1/2 feet", "A foot and a half.", ""},
+		{"a foot and a half", "1½ feet.", ""},
+		{"an eighth of an inch", "An inch.", "an inch"},
+		{"a few hundredths of an inch", "An inch.", "an inch"},
+		// Words between the number and the unit.
+		{"some snow", "Another eighteen more inches by Friday.", "18"},
+		{"some snow", "Eighteen fresh inches.", "18"},
+		{"some snow", "Five more, very fresh inches.", "5"},
+		{"some snow", "Two to three more feet.", "2"},
+		{"eighteen inches", "Eighteen more inches.", ""},
+		{"two storms, six inches", "Two storms bring six inches.", ""},
+		// Other units, ten and up with no unit, and amounts with no number.
+		{"some snow", "Thirty centimeters.", "30"},
+		{"some snow", "Five millimetres.", "5"},
+		{"some snow", "Eighteen at Wolf Creek.", "18"},
+		{"some snow", "Highs in the twenties.", "20"},
+		{"in the 20s", "Highs in the twenties.", ""},
+		{"some snow", "Highs in the teens.", "teens"},
+		{"some snow", "Several feet.", "several feet"},
+		{"a few inches", "A few feet.", "few feet"},
+		{"a few inches", "A few more inches.", ""},
+		{"a couple inches", "A couple of inches.", ""},
+		{"some snow", "A couple of degrees colder.", "couple degrees"},
+		{"half a dozen inches", "A dozen inches.", "dozen inches"},
+		{"two dozen inches", "A dozen inches.", "dozen inches"},
+		{"two tenths of an inch", "Three tenths of an inch.", "an inch"},
+		{"two tenths of an inch", "Two tenths inch.", ""},
+		{"8,000 feet", "Snow above eight thousand feet.", ""},
+		{"eight thousand feet", "8 inches above 8,000 feet.", "8"},
+		// Not amounts.
+		{"some snow", "One storm. Feet of snow are not likely, and a storm at the foot of the pass is weak.", ""},
+		{"some snow", "Two storms, and a few more chances.", ""},
+		{"some snow", "He has a high degree of confidence.", ""},
+		{"some snow", "Snow Friday, with a fair degree of confidence.", ""},
+		{"a high degree of confidence", "A degree colder.", "a degree"},
+		{"some snow", "A degree of warming.", "a degree"},
+		{"some snow", "A degree of extra warming.", "a degree"},
+		{"some snow", "The third storm brings inches, and the second half brings feet.", ""},
+		{"some snow", "Half the storms bring feet.", ""},
+	} {
+		if got := unspoken(tt.text, tt.said); got != tt.want {
+			t.Errorf("he says %q: unspoken(%q) = %q, want %q", tt.said, tt.text, got, tt.want)
 		}
 	}
 }

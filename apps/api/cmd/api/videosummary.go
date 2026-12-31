@@ -24,8 +24,25 @@ type AreaVideoSummaryResponse struct {
 	AreaID string `json:"areaId" example:"q3Xk9TzP2mLwR8sVb1Yc"`
 	// Video is the video the summary comes from; null when there is nothing to show.
 	Video *AreaVideo `json:"video" extensions:"x-nullable"`
-	// Summary is plain text of at most 120 words; left out when there is nothing to show.
-	Summary string `json:"summary,omitempty" example:"Light snow is likely in the San Juans on Jan 2 to Jan 4, if the low forms."`
+	// Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is
+	// nothing to show. The fields below are the lines after it, each left out when the video says nothing
+	// for it.
+	Summary string `json:"summary,omitempty" example:"The next storm is Jan 9 to 10, and he doubts the forecast for it."`
+	// Storms are at most 4, in date order.
+	Storms []AreaVideoStorm `json:"storms,omitempty"`
+	// Amounts are the ones he says, each with its place and period.
+	Amounts string `json:"amounts,omitempty" example:"No amount for the Elk Mountains. The Front Range could see 5 to 9 inches by Jan 10."`
+	// DependsOn is how sure he is and what has to happen first.
+	DependsOn string `json:"dependsOn,omitempty" example:"Not sure. The snow only comes if the storm tracks south."`
+	// Changed is what he says moved since his last video.
+	Changed            string `json:"changed,omitempty" example:"The Jan 9 storm is slower than the day before."`
+	WindAndTemperature string `json:"windAndTemperature,omitempty" example:"Colder behind the storm on Jan 11."`
+}
+
+// AreaVideoStorm is one storm the video names.
+type AreaVideoStorm struct {
+	When string `json:"when" example:"Jan 9 to 10"`
+	What string `json:"what" example:"The storm he is watching for Colorado."`
 }
 
 // AreaVideo is one Chris Tomer video.
@@ -37,7 +54,7 @@ type AreaVideo struct {
 
 // handleGetAreaVideoSummary godoc
 // @Summary      What Chris Tomer's newest video says for a saved area
-// @Description  For one of the signed-in user's areas: a short AI summary of what the newest "Mountain Weather Update" video says for the area's part of its state, its state and the storms that reach it, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.
+// @Description  For one of the signed-in user's areas: an AI summary of what the newest "Mountain Weather Update" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, and wind and temperature, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -83,7 +100,11 @@ func (app *App) handleGetAreaVideoSummary(c *gin.Context) {
 	case err != nil:
 		app.logger.Error("no video summary could be made", "error", err)
 	case shown != nil:
-		resp.Summary = shown.Text
+		resp.Summary, resp.Amounts, resp.DependsOn = shown.Takeaway, shown.Amounts, shown.DependsOn
+		resp.Changed, resp.WindAndTemperature = shown.Changed, shown.WindAndTemperature
+		for _, s := range shown.Storms {
+			resp.Storms = append(resp.Storms, AreaVideoStorm(s))
+		}
 		resp.Video = &AreaVideo{Title: shown.Video.Title, URL: videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt.UTC()}
 	}
 	c.JSON(http.StatusOK, resp)

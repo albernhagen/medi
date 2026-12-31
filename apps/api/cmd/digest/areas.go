@@ -28,8 +28,12 @@ func (s savedAreas) List(ctx context.Context, userID string) ([]digest.Area, err
 	}
 	out := make([]digest.Area, len(list))
 	for i, a := range list {
+		a = areas.WithOwnElevation(a)
 		out[i] = digest.Area{Name: a.Name, PlaceName: a.PlaceName, Latitude: a.Latitude, Longitude: a.Longitude,
 			PortalURL: portalURL(s.portal, a.Latitude, a.Longitude)}
+		if chosen := a.DefaultElevation(); chosen > 0 {
+			out[i].DefaultElevationFeet = &a.Elevations[chosen].Feet
+		}
 	}
 	return out, nil
 }

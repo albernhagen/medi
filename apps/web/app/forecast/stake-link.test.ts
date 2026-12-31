@@ -13,10 +13,15 @@ describe("the link between the 14-day strip and the stake", () => {
     expect(move).toHaveBeenCalledExactlyOnceWith("2026-02-23");
   });
 
-  it("does nothing when no field has registered", () => {
-    const store = createStakeLinkStore(null);
+  it("takes the pressed day itself in a view without the field (MEDI-706)", () => {
+    const store = createStakeLinkStore("2026-02-20");
+    const listener = vi.fn();
+    store.subscribe(listener);
 
-    expect(() => store.moveTo("2026-02-23")).not.toThrow();
+    store.moveTo("2026-02-23");
+
+    expect(store.getDate()).toBe("2026-02-23");
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it("stops moving a field once it has unregistered", () => {

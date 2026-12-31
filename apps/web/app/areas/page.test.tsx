@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ForecastArea from "../@area/forecast/page";
 import ForecastPage, { generateMetadata } from "../forecast/page";
 import { sampleForecast } from "../forecast/sample";
 import { placeHref } from "../search/places";
@@ -555,7 +554,7 @@ describe("ForecastPage and Save this area", () => {
     const html = await forecastPage();
     expect(html).not.toContain("Save this area");
     expect(plain(html)).not.toMatch(/Rename|Delete/);
-    expect(html).toContain("Hour by hour");
+    expect(html).toContain("Next storm");
   });
 });
 
@@ -602,12 +601,10 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     const searchParams = Promise.resolve(params);
     const { prelude } = await prerender(await ForecastPage({ searchParams }));
     const html = await new Response(prelude).text();
-    const area = await ForecastArea({ searchParams });
     const meta = await generateMetadata({ searchParams });
     return {
       html,
       heading: /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1],
-      header: area?.props.area.name as string | undefined,
       title: meta.title,
     };
   };
@@ -617,9 +614,8 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     await save("Red Mountain Pass");
     const shown = await opened({ ...point, area: "a1" });
     expect(shown.heading).toBe("Red Mountain Pass");
-    expect(shown.header).toBe("Red Mountain Pass");
     expect(shown.title).toBe("Red Mountain Pass | Medi");
-    // The place stays, once, in the quiet line under the heading.
+    // The place stays, once, inside Manage.
     expect(
       plain(shown.html).split("Grand Mesa, Mesa County, Colorado, United States"),
     ).toHaveLength(2);
@@ -639,7 +635,6 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     await save("Red Mountain Pass");
     const shown = await opened({ ...point, area });
     expect(shown.heading).toBe("Red Mountain Pass");
-    expect(shown.header).toBe("Red Mountain Pass");
     expect(shown.title).toBe("Red Mountain Pass | Medi");
     expect(shown.html).not.toContain("Save this area");
   });
@@ -648,14 +643,13 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     await save("Red Mountain Pass");
     const shown = await opened({ latitude: "39.3", longitude: "-107.6", area: "a1" });
     expect(shown.heading).toBe("Grand Mesa");
-    expect(shown.header).toBe("Grand Mesa");
     expect(shown.title).toBe("Grand Mesa | Medi");
     // The heading and its line carry no error. (The fake API fails the AI summary, which has its
     // own message further down.)
     const head = shown.html.slice(0, shown.html.indexOf("</p>", shown.html.indexOf("head-facts")));
     expect(head).toContain("<h1>Grand Mesa</h1>");
     expect(head).not.toMatch(/role="alert"|didn|couldn/);
-    expect(shown.html).toContain("Hour by hour");
+    expect(shown.html).toContain("Next storm");
   });
 });
 
@@ -675,12 +669,10 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
     const searchParams = Promise.resolve(params);
     const { prelude } = await prerender(await ForecastPage({ searchParams }));
     const html = await new Response(prelude).text();
-    const area = await ForecastArea({ searchParams });
     const { title } = await generateMetadata({ searchParams });
     return {
       html,
       heading: /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1],
-      header: area?.props.area.name as string | undefined,
       title,
       posted: Object.fromEntries(
         [...html.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)"\/>/g)].map((m) => [
@@ -691,12 +683,11 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
     };
   };
 
-  it("GivenAPickedPass_WhenTheForecastOpens_ThenItsNameIsTheHeadingTitleAndTopBar", async () => {
+  it("GivenAPickedPass_WhenTheForecastOpens_ThenItsNameIsTheHeadingAndTitle", async () => {
     const shown = await opened(picked);
     expect(shown.heading).toBe("Wolf Creek Pass");
     expect(shown.title).toBe("Wolf Creek Pass | Medi");
-    expect(shown.header).toBe("Wolf Creek Pass");
-    // The lookup's address stays, once, in the quiet line.
+    // The lookup's address stays, once, in the footer.
     expect(
       plain(shown.html).split("Grand Mesa, Mesa County, Colorado, United States"),
     ).toHaveLength(2);
@@ -715,7 +706,7 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
   it("GivenALink_WhenTheForecastOpens_ThenTheSaveSheetIsToldWhetherItsNameWasPicked", async () => {
     const pickedFor = async (params: Record<string, string>) => {
       const page = await ForecastPage({ searchParams: Promise.resolve(params) });
-      return page.props.saveArea.props.children.props.picked as boolean;
+      return page.props.saveArea.props.picked as boolean;
     };
     expect(await pickedFor(picked)).toBe(true);
     expect(await pickedFor(point)).toBe(false);
@@ -725,11 +716,7 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
   it("GivenThePointIsASavedArea_WhenTheLinkHasAnotherName_ThenTheSavedNameWins", async () => {
     await saveAreaAction(SAVE_IDLE, form({ name: "Our pass", ...point }));
     const shown = await opened(picked);
-    expect([shown.heading, shown.title, shown.header]).toEqual([
-      "Our pass",
-      "Our pass | Medi",
-      "Our pass",
-    ]);
+    expect([shown.heading, shown.title]).toEqual(["Our pass", "Our pass | Medi"]);
   });
 
   it.each([
@@ -742,7 +729,6 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
     const shown = await opened(name === undefined ? point : { ...point, name });
     expect(shown.heading).toBe("Grand Mesa");
     expect(shown.title).toBe("Grand Mesa | Medi");
-    expect(shown.header).toBe("Grand Mesa");
     expect(shown.posted.name).toBe("Grand Mesa");
   });
 
@@ -755,25 +741,20 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
   });
 });
 
-describe("the owner's Admin link (MEDI-606)", () => {
-  const pageFor = async (me: Record<string, unknown>) => {
+describe("the Areas page and the owner (MEDI-639)", () => {
+  it("GivenTheOwner_WhenAreasOpens_ThenThePageHasNoAdminLinkAndAsksNothingAboutThem", async () => {
     const api = fakeApi({});
-    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
-      new URL(url).pathname === "/me" ? reply(me) : api(url, init),
-    );
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      asked.push(new URL(url).pathname);
+      return new URL(url).pathname === "/me"
+        ? reply({ uid: "u", email: "owner@example.com", owner: true })
+        : api(url, init);
+    });
     const { prelude } = await prerender(await AreasPage());
-    return new Response(prelude).text();
-  };
-
-  it("GivenTheOwner_WhenAreasOpens_ThenThePageEndsWithAdmin", async () => {
-    const html = await pageFor({ uid: "u", email: "owner@example.com", owner: true });
-    expect(html).toContain('<p class="admin-link"><a href="/admin">Admin</a></p>');
-    expect(html).not.toContain("Invite people");
-    expect(html).not.toContain('href="/invites"');
-  });
-
-  it("GivenAnyoneElse_WhenAreasOpens_ThenThereIsNoAdminLink", async () => {
-    const html = await pageFor({ uid: "u", email: "friend@example.com" });
+    const html = await new Response(prelude).text();
     expect(html).not.toContain('href="/admin"');
+    // The navigation asks who the owner is, from the root layout.
+    expect(asked).not.toContain("/me");
   });
 });

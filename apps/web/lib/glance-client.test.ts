@@ -337,6 +337,16 @@ describe("the glance's elevations (MEDI-350)", () => {
     expect(toApiGlance({ ...answer, elevations: [pass, odd] })?.elevations).toEqual([read, read]);
   });
 
+  it("GivenADefault_WhenRead_ThenOnlyAPlainTrueMarksIt", () => {
+    const elevations = [
+      { ...pass, default: false },
+      { ...pass, default: true },
+      { ...pass, default: "yes" },
+    ];
+    const read = toApiGlance({ ...answer, elevations })?.elevations;
+    expect(read?.map((e) => e.default === true)).toEqual([false, true, false]);
+  });
+
   it("GivenAnOlderApi_WhenRead_ThenNoElevations", () => {
     expect("elevations" in answer).toBe(false);
     expect(toApiGlance(answer)?.elevations).toEqual([]);

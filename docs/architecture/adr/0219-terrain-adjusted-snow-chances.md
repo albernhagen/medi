@@ -1,6 +1,6 @@
 ---
 title: Adjust each ensemble member's water by its parent model's station factor, and return adjusted day chances beside the raw ones
-status: proposed
+status: proposed; its raw hourly snow and water bands superseded by ADR-0266
 date: 2026-12-31
 ---
 

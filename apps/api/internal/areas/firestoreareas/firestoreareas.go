@@ -1,7 +1,8 @@
 // Package firestoreareas is the adapter for areas.Store (MEDI-96, ADR-0067, ADR-0069): each area is the
 // Firestore document users/{uid}/areas/{areaId}, holding name, latitude, longitude, placeName,
 // createdAt and, from MEDI-347, placeId (the shared place, ADR-0135) and elevationFeet, and from MEDI-348
-// elevations (an array of maps with label and feet). It calls Firestore's REST API through
+// elevations (an array of maps with label and feet), and from MEDI-652 defaultElevationFeet when the user
+// chose a default other than the place's own elevation. It calls Firestore's REST API through
 // internal/firestorerest.
 //
 // Create counts the user's areas and writes the new one in one transaction. The transaction also
@@ -151,6 +152,9 @@ func fields(a areas.Area) map[string]value {
 	if len(a.Elevations) > 0 {
 		f["elevations"] = elevationsValue(a.Elevations)
 	}
+	if a.DefaultElevationFeet != nil {
+		f["defaultElevationFeet"] = doubleValue(*a.DefaultElevationFeet)
+	}
 	return f
 }
 
@@ -181,6 +185,9 @@ func toArea(d document) (areas.Area, error) {
 	}
 	// Areas saved before MEDI-348 have none; areas.Service fills in the place's own on read.
 	a.Elevations = d.Fields["elevations"].elevations()
+	if feet, ok := d.Fields["defaultElevationFeet"].number(); ok {
+		a.DefaultElevationFeet = &feet
+	}
 	return a, nil
 }
 
@@ -461,18 +468,39 @@ func (s *Store) LinkPlace(ctx context.Context, userID, areaID, placeID string, e
 	})
 }
 
-// SetElevations replaces the area's elevations. The area must exist, so a missing one is ErrNotFound.
-func (s *Store) SetElevations(ctx context.Context, userID, areaID string, elevations []areas.Elevation) (areas.Area, error) {
+// SetElevations replaces the area's elevations, and removes its default elevation in the same write when
+// clearDefault is true. The area must exist, so a missing one is ErrNotFound.
+func (s *Store) SetElevations(ctx context.Context, userID, areaID string, elevations []areas.Elevation, clearDefault bool) (areas.Area, error) {
 	if err := checkIDs(userID, areaID); err != nil {
 		return areas.Area{}, err
 	}
-	return s.patch(ctx, userID, areaID, map[string]value{"elevations": elevationsValue(elevations)})
+	var remove []string
+	if clearDefault {
+		remove = []string{"defaultElevationFeet"}
+	}
+	return s.patch(ctx, userID, areaID, map[string]value{"elevations": elevationsValue(elevations)}, remove...)
 }
 
-// patch sets only the fields given on an existing area and returns the whole area.
-func (s *Store) patch(ctx context.Context, userID, areaID string, set map[string]value) (areas.Area, error) {
+// SetDefaultElevation sets the area's defaultElevationFeet, or removes the field for nil. The area must
+// exist, so a missing one is ErrNotFound.
+func (s *Store) SetDefaultElevation(ctx context.Context, userID, areaID string, feet *float64) (areas.Area, error) {
+	if err := checkIDs(userID, areaID); err != nil {
+		return areas.Area{}, err
+	}
+	if feet == nil {
+		return s.patch(ctx, userID, areaID, map[string]value{}, "defaultElevationFeet")
+	}
+	return s.patch(ctx, userID, areaID, map[string]value{"defaultElevationFeet": doubleValue(*feet)})
+}
+
+// patch sets only the fields given on an existing area, removes the ones named in remove, and returns the
+// whole area. Firestore removes a field that is in the mask but not in the body.
+func (s *Store) patch(ctx context.Context, userID, areaID string, set map[string]value, remove ...string) (areas.Area, error) {
 	query := url.Values{"currentDocument.exists": {"true"}}
 	for field := range set {
+		query.Add("updateMask.fieldPaths", field)
+	}
+	for _, field := range remove {
 		query.Add("updateMask.fieldPaths", field)
 	}
 	status, body, err := s.client.Do(ctx, http.MethodPatch,

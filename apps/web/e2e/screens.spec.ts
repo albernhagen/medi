@@ -3,7 +3,7 @@
 // fails. How a screen looks is never compared with anything.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { SESSION_COOKIE } from "../app/sign-in/session";
 import { keepInside } from "./outside-hosts";
 import { scrollToMap } from "./scroll-to-map";
@@ -23,15 +23,16 @@ interface Screen {
 }
 
 const AREAS = { path: "/areas", heading: "Areas", maps: 1 };
+// These open the area page's first view, Overview. Its map is in the Snowpack view (MEDI-706).
 const US_FORECAST = {
   path: "/forecast?latitude=37.8989&longitude=-107.7128",
   heading: "Red Mountain Pass",
-  maps: 1,
+  maps: 0,
 };
 const CANADIAN_FORECAST = {
   path: "/forecast?latitude=51.3012&longitude=-117.5203",
   heading: "Rogers Pass",
-  maps: 1,
+  maps: 0,
 };
 
 const SCREENS: Screen[] = [
@@ -43,19 +44,36 @@ const SCREENS: Screen[] = [
   { name: "forecast-us-dark", ...US_FORECAST, dark: true },
 ];
 
+/** Presses a button of the phone's List and Map switch, again if the page wasn't listening yet. */
+async function showView(views: Locator, name: "List" | "Map") {
+  const button = views.getByRole("button", { name, exact: true });
+  await expect
+    .soft(async () => {
+      await button.click({ timeout: 1_000 });
+      await expect(button).toHaveAttribute("aria-pressed", "true", { timeout: 1_000 });
+    })
+    .toPass({ timeout: 10_000 });
+}
+
 /** Waits until every streamed part, map and font is in, then goes back to the top of the page. */
 async function settle(page: Page, maps: number) {
   // Each part that streams in holds its place with a line that starts with "Loading".
   await expect.soft(page.getByText(/^Loading\b/)).toHaveCount(0);
   const frames = page.locator(".map-frame");
   await expect.soft(frames).toHaveCount(maps);
+  // A phone shows the Areas page's list or its map (MEDI-649), and the map loads only once shown.
+  const views = page.getByRole("group", { name: "View" });
+  const switched = await views.isVisible();
+  if (switched) await showView(views, "Map");
   for (const frame of await frames.all()) {
-    // The forecast page's map starts only when it is near the screen.
+    // A map starts only when it is near the screen.
     const shown = await scrollToMap(frame);
     expect.soft(shown, "the map shows on the page").toBe(true);
     if (!shown) continue;
     await expect.soft(frame, "the map loads").toHaveAttribute("data-base", "ready");
   }
+  // The screenshot is of the view the page opens in.
+  if (switched) await showView(views, "List");
   await page.evaluate(async () => {
     await document.fonts.ready;
     window.scrollTo(0, 0);

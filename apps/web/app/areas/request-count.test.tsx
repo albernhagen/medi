@@ -2,8 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import AreasTablePage from "../areas-table/page";
 import ForecastPage from "../forecast/page";
 import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
+import RootLayout from "../layout";
 import {
   addNearbyAction,
   addPlaceAction,
@@ -27,11 +29,14 @@ vi.mock("next/headers", () => ({
     get: (name: string) =>
       name === "medi_session" && session.token ? { name, value: session.token } : undefined,
   }),
+  headers: async () => new Headers(),
 }));
+vi.mock("next/font/local", () => ({ default: () => ({ variable: "font" }) }));
 vi.mock("next/cache", () => ({ revalidatePath: (path: string) => revalidated.push(path) }));
 vi.mock("next/navigation", async (actual) => ({
   ...(await actual<typeof import("next/navigation")>()),
   useRouter: () => ({ push: () => {}, refresh: () => {} }),
+  usePathname: () => "/areas",
 }));
 
 const reply = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -111,17 +116,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** A page inside the root layout, as a full load renders it: the layout asks who the owner is. */
+const loaded = async (page: ReactNode) => streamed(await RootLayout({ children: page }));
+
 /** Opens the forecast page and waits for every part to stream in; returns the requests it made. */
 async function forecastLoad(params: Record<string, string> = point): Promise<string[]> {
   const before = api.calls.length;
-  await streamed(await ForecastPage({ searchParams: Promise.resolve(params) }));
+  await loaded(await ForecastPage({ searchParams: Promise.resolve(params) }));
   return api.calls.slice(before);
 }
 
 /** Opens Areas and waits for every row; returns the requests it made. */
 async function areasLoad(): Promise<string[]> {
   const before = api.calls.length;
-  await streamed(await AreasPage());
+  await loaded(await AreasPage());
   return api.calls.slice(before);
 }
 
@@ -150,29 +158,34 @@ function filesImportedBy(start: URL): URL[] {
 }
 
 /** The forecast page's own requests: a saved area also asks for its AI summary and Chris Tomer's video summary. */
-const FORECAST_PAGE_REQUESTS = 13;
+const FORECAST_PAGE_REQUESTS = 7;
 
 describe("API requests per page and action (MEDI-487)", () => {
-  it("GivenASavedUsCaicArea_WhenItsForecastOpens_ThenMakesThirteenRequestsEachOnce", async () => {
-    api.save("Mesa Lakes");
-    const calls = await forecastLoad({ ...point, area: "a1" });
-    expect(calls.sort()).toEqual([
-      "GET /areas",
-      "GET /areas/a1/summary",
-      "GET /areas/a1/video-summary",
-      "GET /avalanche/discussion",
-      "GET /avalanche/forecast",
-      "GET /avalanche/zones",
-      "GET /places/around",
-      "GET /snow/season",
-      "GET /snow/stations",
-      "GET /weather/accuracy",
-      "GET /weather/discussion",
-      "GET /weather/forecast",
-      "GET /weather/probabilities",
-    ]);
-    expect(calls).toHaveLength(FORECAST_PAGE_REQUESTS);
-  });
+  // Every view asks for the saved areas and the forecast, for the header, the avalanche forecast,
+  // for the danger beside the sub nav's Avalanche link (MEDI-706), and, loaded in full, who the
+  // owner is, for the navigation's Admin item (MEDI-639). The rest is what it shows.
+  const EVERY_VIEW = ["GET /areas", "GET /avalanche/forecast", "GET /me", "GET /weather/forecast"];
+  it.each([
+    ["overview", ["GET /areas/a1/summary", "GET /snow/season", "GET /snow/stations"]],
+    [
+      "weather",
+      ["GET /areas/a1/video-summary", "GET /weather/discussion", "GET /weather/probabilities"],
+    ],
+    ["avalanche", ["GET /avalanche/discussion"]],
+    [
+      "snowpack",
+      ["GET /avalanche/zones", "GET /places/around", "GET /snow/season", "GET /snow/stations"],
+    ],
+    ["history", ["GET /weather/accuracy"]],
+  ])(
+    "GivenASavedUsCaicArea_WhenIts_%s_ViewOpens_ThenAsksOnlyForWhatItShowsEachOnce",
+    async (view, own) => {
+      api.save("Mesa Lakes");
+      const calls = await forecastLoad({ ...point, area: "a1", view });
+      expect(calls.sort()).toEqual([...EVERY_VIEW, ...own].sort());
+      if (view === "overview") expect(calls).toHaveLength(FORECAST_PAGE_REQUESTS);
+    },
+  );
 
   it("GivenASave_WhenItAnswers_ThenOneRequestAndTheForecastPageLoadsOnceMore", async () => {
     const before = api.calls.length;
@@ -180,7 +193,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(state.status).toBe("saved");
     expect(api.calls.slice(before)).toEqual(["POST /areas"]);
     // Any revalidatePath in a server action makes Next.js render the current page again in the
-    // action's answer: one more forecast page load, so 1 + 13 = 14 requests.
+    // action's answer: one more forecast page load, so 1 + 7 = 8 requests.
     expect(revalidated).toHaveLength(1);
   });
 
@@ -240,7 +253,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(api.calls.slice(before)).toEqual(["PATCH /areas/a1"]);
     expect(revalidated).toHaveLength(1);
     // The action's answer already holds the page with the new name. A router refresh after it
-    // would load every forecast request a second time (27 in all instead of 14). This repo has no
+    // would load every forecast request a second time (15 in all instead of 8). This repo has no
     // browser renderer for tests, so the guard reads the source of the controls and of every local
     // file they import, for any use of "refresh": router.refresh(), router["refresh"](), or a
     // destructured refresh, here or in a helper.
@@ -262,6 +275,15 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(calls.filter((c) => c === "GET /me")).toHaveLength(1);
     expect(calls.filter((c) => c === "GET /avalanche/zones")).toHaveLength(1);
     expect(calls).toHaveLength(28);
+  });
+
+  it("GivenTwentyFiveAreas_WhenAreasOpensWithoutJavaScript_ThenTheTablePageAsksTwentySeven", async () => {
+    for (let i = 0; i < 25; i++) api.save(`Area ${i + 1}`);
+    const before = api.calls.length;
+    await loaded(await AreasTablePage());
+    // The list, one glance per area and the owner check; with /areas itself, 55.
+    expect(api.calls.slice(before)).toHaveLength(27);
+    expect(api.calls.slice(before).filter((c) => c === "GET /me")).toHaveLength(1);
   });
 
   it("GivenTheAreasMap_WhenTheUserClicksAPlace_ThenOneLocationLookup", async () => {
