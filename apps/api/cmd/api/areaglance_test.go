@@ -580,12 +580,16 @@ func TestGetAreaGlance_GivenAnUndatedForecastFromAnotherDay_ThenItsRatingsAreOnT
 			f := sampleAvalanche()
 			f.PublishedTime, f.ExpiresTime = tc.published, tc.expires
 			f.DangerRatings = []avalanche.DangerRating{{ValidDay: "current", Upper: 1, Middle: 1, Lower: 1}, {ValidDay: "tomorrow", Upper: 4, Middle: 4, Lower: 4}}
+			f.Problems = []avalanche.AvalancheProblem{{Name: "Wind Slab", Rank: 1}}
 			app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{err: errors.New("open-meteo down")}, &stubAvalancheService{forecast: f})
 			app.timezones, app.glanceNow = denverTimezone{}, func() time.Time { return tc.now }
 			_, body := getGlance(t, app, id, "uid-1")
 			a := body.Avalanche
 			if !reflect.DeepEqual(a.Today, tc.today) || !reflect.DeepEqual(a.Tomorrow, tc.tomorrow) || a.Day != tc.day || a.Level == nil || *a.Level != tc.level {
 				t.Errorf("avalanche = %+v (today %+v, tomorrow %+v), want level %d %s", a, a.Today, a.Tomorrow, tc.level, tc.day)
+			}
+			if !reflect.DeepEqual(a.Problems, []string{"Wind Slab"}) {
+				t.Errorf("problems = %v, want them on every day the forecast covers", a.Problems)
 			}
 		})
 	}

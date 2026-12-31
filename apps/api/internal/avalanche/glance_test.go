@@ -129,9 +129,16 @@ func TestGlance_GivenTodayAndTomorrow_ThenEachDaysBandsAndTodaysProblems(t *test
 }
 
 func TestGlance_GivenAnEveningForecastOrALinkOnlyOne_ThenNoBandsForMissingDays(t *testing.T) {
-	g := Glance(ratedForecast(DangerRating{ValidDay: "tomorrow", Upper: DangerHigh}), nil)
-	if g.Today != nil || g.Tomorrow == nil || len(g.Problems) != 0 {
+	evening := ratedForecast(DangerRating{ValidDay: "tomorrow", Upper: DangerHigh})
+	evening.Problems = []AvalancheProblem{{Name: "Wind Slab", Rank: 1}}
+	g := Glance(evening, nil)
+	if g.Today != nil || g.Tomorrow == nil || fmt.Sprint(g.Problems) != "[Wind Slab]" {
 		t.Errorf("today = %+v, tomorrow = %+v, problems = %v", g.Today, g.Tomorrow, g.Problems)
+	}
+	later := ratedForecast(DangerRating{ValidDay: "later", Upper: DangerHigh})
+	later.Problems = evening.Problems
+	if g = Glance(later, nil); len(g.Problems) != 0 {
+		t.Errorf("a forecast for neither day: problems = %v", g.Problems)
 	}
 	link := &AvalancheForecast{LinkOnly: true, OverallDanger: DangerModerate}
 	g = Glance(link, nil)

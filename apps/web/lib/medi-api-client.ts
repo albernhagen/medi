@@ -1246,7 +1246,7 @@ function bandDangersOf(value: unknown): ApiBandDangers | undefined {
   return { above, near, below };
 }
 
-/** Today's problem names: at most 10, each short text. Missing is an empty list. */
+/** The forecast's problem names: at most 10, each short text. Missing is an empty list. */
 function problemNamesOf(value: unknown): string[] | undefined {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.length > 10) return undefined;

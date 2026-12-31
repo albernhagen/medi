@@ -170,6 +170,22 @@ describe("sortRows", () => {
     ]);
   });
 
+  it("GivenAnEveningForecastWithNoRatingToday_WhenSortedByDanger_ThenTomorrowsRatingCounts", () => {
+    const danger = [
+      row("Unrated", glance({}, { status: "expired", today: null, tomorrow: null })),
+      row("ThreeToday", glance({}, { today: { above: 3, near: 2, below: 1 }, tomorrow: null })),
+      row(
+        "FourTomorrow",
+        glance({}, { day: "tomorrow", today: null, tomorrow: { above: 4, near: 3, below: null } }),
+      ),
+    ];
+    expect(names(sortRows(danger, { key: "danger", direction: "descending" }))).toEqual([
+      "FourTomorrow",
+      "ThreeToday",
+      "Unrated",
+    ]);
+  });
+
   it("GivenTheDailyLimit_WhenSortedBySnow_ThenThoseRowsHaveNoValue", () => {
     const limited = [
       row("Limited", glance({ status: "daily_limit", next7d: range(9, 20) })),

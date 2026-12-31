@@ -109,8 +109,8 @@ export function elevationLines(glance: ApiGlance): string[] {
 
 /**
  * What a row sorts by in a column, or null when it has no value there (loading, failed or no
- * data). Snow sorts by the highest model, then the lowest; danger by today, then tomorrow; freezing
- * level by today's highest.
+ * data). Snow sorts by the highest model, then the lowest; danger by today, then tomorrow,
+ * or by tomorrow alone when today has no rating (an evening forecast); freezing level by today's highest.
  */
 export function sortValue(row: CompareRow, key: SortKey): number | string | null {
   if (key === "area") return row.area.name.toLocaleLowerCase("en-US");
@@ -119,7 +119,9 @@ export function sortValue(row: CompareRow, key: SortKey): number | string | null
   switch (key) {
     case "danger": {
       const today = highestDanger(glance.avalanche.today);
-      return today === null ? null : today + (highestDanger(glance.avalanche.tomorrow) ?? 0) / 10;
+      const tomorrow = highestDanger(glance.avalanche.tomorrow);
+      const first = today ?? tomorrow;
+      return first === null ? null : first + (tomorrow ?? 0) / 10;
     }
     case "last24h":
       return glance.station?.newSnow24hInches ?? null;

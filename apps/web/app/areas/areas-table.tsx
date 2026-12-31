@@ -116,10 +116,13 @@ function DangerDay({ label, day }: { label: string; day: ApiBandDangers | null }
   );
 }
 
-/** Today's and tomorrow's danger with today's problems, or the center's answer in words. */
+/**
+ * Today's and tomorrow's danger with the problems when either day is rated (an evening forecast
+ * starts tomorrow), or the center's answer in words.
+ */
 function DangerCell({ glance }: { glance: ApiGlance }) {
   const { avalanche } = glance;
-  if (highestDanger(avalanche.today) !== null) {
+  if (highestDanger(avalanche.today) !== null || highestDanger(avalanche.tomorrow) !== null) {
     return (
       <Lines>
         <DangerDay label="Today" day={avalanche.today} />

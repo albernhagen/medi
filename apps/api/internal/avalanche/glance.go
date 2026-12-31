@@ -51,7 +51,8 @@ type DangerGlance struct {
 	// day or isn't a rated forecast (expired, link-only, a summary).
 	Today    *BandDangers
 	Tomorrow *BandDangers
-	// Problems are today's avalanche problem names, primary first. Empty when there is no rated forecast.
+	// Problems are the forecast's avalanche problem names, primary first. Empty when there is no rated forecast,
+	// or it covers neither today nor tomorrow. An evening forecast has them while its first day is tomorrow.
 	Problems []string
 }
 
@@ -212,7 +213,7 @@ func Glance(f *AvalancheForecast, err error) DangerGlance {
 	}
 
 	g.Today, g.Tomorrow = bandDangers(f.DangerRatings, "today"), bandDangers(f.DangerRatings, "tomorrow")
-	if g.Today != nil {
+	if g.Today != nil || g.Tomorrow != nil {
 		g.Problems = problemNames(f.Problems)
 	}
 
