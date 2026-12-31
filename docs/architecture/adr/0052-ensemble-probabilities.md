@@ -1,6 +1,6 @@
 ---
 title: Ensemble probabilities total each member first, weight each model equally and share the Open-Meteo daily cap
-status: proposed; its request, 7 days, three models, wind speed and cost superseded by ADR-0130, its 23 or 25 hours on a clock change by ADR-0249
+status: proposed; its request, 7 days, three models, wind speed and cost superseded by ADR-0130, its 23 or 25 hours on a clock change by ADR-0249; its members used as sent amended by ADR-0330 (anchored to their parent model, the raw ones beside them)
 date: 2026-12-25
 ---
 

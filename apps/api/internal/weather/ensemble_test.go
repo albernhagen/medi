@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -110,7 +111,7 @@ func computeAtSevenToOne(t *testing.T, resp *openmeteo.EnsembleAPIResponse) (*Pr
 		}
 		ratios[parsed.Unix()] = OpenMeteoSnowRatio
 	}
-	return computeProbabilities(types.ForecastPoint{}, resp, ratios, nil)
+	return computeProbabilities(types.ForecastPoint{}, resp, singleModels{snowRatios: ratios}, nil)
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
@@ -745,32 +746,6 @@ func TestProbabilityService_GivenARainMemberAtThePass_When1500FeetUp_ThenItsWate
 	}
 }
 
-func TestMovedMemberSnowfall_GivenOddWater_ThenHigherUpKeepsTheSnowAndLowerDownShrinksIt(t *testing.T) {
-	// One hour at 28°F or 35°F at the member's own elevation, in Open-Meteo's 7:1 snow.
-	for _, tc := range []struct {
-		name        string
-		snow, water *float64
-		from, to    float64
-		want        float64
-	}{
-		{"snow water a little over the water, colder", ptr(0.704), ptr(0.1), 28, 20, 0.704},
-		{"snow water a little over the water, half way to rain", ptr(0.704), ptr(0.1), 28, 35, 0.352},
-		{"snow with no water, colder", ptr(0.047), ptr(0), 28, 20, 0.047},
-		{"snow with no water, half way to rain", ptr(0.047), ptr(0), 28, 35, 0.0235},
-		{"snow with its water missing, half way to rain", ptr(0.047), nil, 28, 35, 0.0235},
-		{"half rain, colder", ptr(0.35), ptr(0.1), 35, 32, 0.7},
-		{"no temperature", ptr(0.35), ptr(0.1), 28, math.NaN(), 0.35},
-	} {
-		got := movedMemberSnowfall([]*float64{tc.snow}, []*float64{tc.water}, tc.to-tc.from, []float64{tc.to})
-		if !near(*got[0], tc.want) {
-			t.Errorf("%s: got %v, want %v", tc.name, *got[0], tc.want)
-		}
-	}
-	if got := movedMemberSnowfall([]*float64{nil}, filled(1, 0.1), -5, []float64{20}); got[0] != nil {
-		t.Errorf("missing snowfall became %v", *got[0])
-	}
-}
-
 func TestProbabilityService_GivenAnElevationOutOfRange_ThenErrElevationOutOfRangeAndNoCall(t *testing.T) {
 	provider := &stubEnsembleProvider{}
 	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, nil, slog.New(slog.DiscardHandler))
@@ -1047,5 +1022,106 @@ func TestDailyEnsembles_UsesTheForecastsSnowRatiosAndGivesTheDaysWater(t *testin
 	// The second day has 6 of its hours.
 	if partial := modelByID(t, p, EnsembleGFS).Days[1]; partial.Water.Members != 0 {
 		t.Errorf("day 1 water = %+v, want none", partial.Water)
+	}
+}
+
+// temperatureEnsembles is a day of snow from GFS (two members) and GEM (one), and of temperature from GFS and
+// ECMWF (one member, no snow or water): GEM sends none.
+func temperatureEnsembles() *openmeteo.EnsembleAPIResponse {
+	return ensembleResponse(24, map[string][]*float64{
+		memberKey(openmeteo.EnsembleSnowfall, 0, openmeteo.EnsembleKeyGFS):      constant(24, 0.1),
+		memberKey(openmeteo.EnsembleSnowfall, 1, openmeteo.EnsembleKeyGFS):      constant(24, 0.3),
+		memberKey(openmeteo.EnsembleSnowfall, 0, openmeteo.EnsembleKeyGEM):      constant(24, 0.2),
+		memberKey(openmeteo.EnsembleTemperature, 0, openmeteo.EnsembleKeyGFS):   constant(24, 10),
+		memberKey(openmeteo.EnsembleTemperature, 1, openmeteo.EnsembleKeyGFS):   constant(24, 20),
+		memberKey(openmeteo.EnsembleTemperature, 0, openmeteo.EnsembleKeyECMWF): constant(24, 40),
+	})
+}
+
+func TestComputeProbabilities_GivenMemberTemperatures_ThenEachModelAndAllHaveTheirPercentiles(t *testing.T) {
+	p, err := computeAtSevenToOne(t, temperatureEnsembles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gfs := modelByID(t, p, EnsembleGFS).Temperature
+	if len(gfs) != 24 || gfs[5].Members != 2 || !reflect.DeepEqual(gfs[5].Values, []float64{10, 10, 15, 20, 20}) {
+		t.Errorf("GFS temperature = %+v, want 10, 10, 15, 20, 20 from 2 members", gfs)
+	}
+	// ECMWF's one member weighs as much as GFS's two: positions 0.125, 0.375 and 0.75 for 10, 20 and 40.
+	want := []float64{10, 15, 20 + 20*(0.5-0.375)/0.375, 40, 40}
+	all := p.Combined.Temperature[5]
+	for i, v := range all.Values {
+		if !near(v, want[i]) {
+			t.Errorf("All temperature = %v, want %v", all.Values, want)
+			break
+		}
+	}
+	if all.Members != 3 {
+		t.Errorf("All members = %d, want 3: GEM sends no temperature", all.Members)
+	}
+	if gem := modelByID(t, p, EnsembleGEM).Temperature[5]; gem.Members != 0 || gem.Values != nil {
+		t.Errorf("GEM temperature = %+v, want no value, never 0", gem)
+	}
+}
+
+func TestComputeProbabilities_GivenMemberTemperatures_ThenTheSnowAndChancesAreWhatTheyAreWithoutThem(t *testing.T) {
+	with := temperatureEnsembles()
+	without := temperatureEnsembles()
+	for key := range without.Hourly.Columns {
+		if strings.HasPrefix(key, openmeteo.EnsembleTemperature) {
+			delete(without.Hourly.Columns, key)
+		}
+	}
+	a, err := computeAtSevenToOne(t, with)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := computeAtSevenToOne(t, without)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(a.Combined.SnowTotal, b.Combined.SnowTotal) || !reflect.DeepEqual(a.Combined.Days, b.Combined.Days) {
+		t.Errorf("snow totals or days changed: %+v, were %+v", a.Combined.Days, b.Combined.Days)
+	}
+}
+
+func TestProbabilityService_GivenMemberTemperatures_WhenAtAnotherElevation_ThenTheyMoveWithTheForecastsLapseAndNoNewCall(t *testing.T) {
+	resp := temperatureEnsembles()
+	provider := &stubEnsembleProvider{resp: resp}
+	forecast := sevenToOneForecast()
+	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{forecast: forecast, atElevation: forecast}, nil, slog.New(slog.DiscardHandler))
+	point := types.ForecastPoint{TimeZone: "America/Denver", Elevation: types.NewElevationFromFeet(11018)}
+	own, err := svc.GetProbabilities(point)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, err := svc.GetProbabilitiesAtElevation(point, 12518)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1,500 ft up at 0.65°C per 100 m.
+	const colder = -5.34924
+	for _, id := range []string{EnsembleGFS, EnsembleECMWF} {
+		for j, v := range modelByID(t, up, id).Temperature[7].Values {
+			if was := modelByID(t, own, id).Temperature[7].Values[j]; math.Abs(v-was-colder) > 1e-6 {
+				t.Errorf("%s %v°F moved to %v, want %v lower", id, was, v, -colder)
+			}
+		}
+	}
+	for j, v := range up.Combined.Temperature[7].Values {
+		if was := own.Combined.Temperature[7].Values[j]; math.Abs(v-was-colder) > 1e-6 {
+			t.Errorf("All: %v°F moved to %v, want %v lower", was, v, -colder)
+		}
+	}
+	if gem := modelByID(t, up, EnsembleGEM).Temperature[7]; gem.Members != 0 {
+		t.Errorf("GEM temperature = %+v, want none up high either", gem)
+	}
+	for _, e := range provider.elevations {
+		if e != point.Elevation.Meters {
+			t.Errorf("ensemble asked at %v m, want only the place's own %v m", e, point.Elevation.Meters)
+		}
+	}
+	if got := *resp.Hourly.Columns[memberKey(openmeteo.EnsembleTemperature, 0, openmeteo.EnsembleKeyGFS)][7]; got != 10 {
+		t.Errorf("the cached ensemble answer changed: %v", got)
 	}
 }

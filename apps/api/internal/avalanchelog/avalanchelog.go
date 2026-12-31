@@ -14,10 +14,23 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
-// AvalancheCanada is the source ID of Avalanche Canada's Mountain Information Network.
-const AvalancheCanada = "avcan"
+// Source IDs.
+const (
+	// AvalancheCanada is Avalanche Canada's Mountain Information Network.
+	AvalancheCanada = "avcan"
+	// CAIC is the Colorado Avalanche Information Center. Only a reader whose Access says so gets its reports.
+	CAIC = "caic"
+)
+
+// Access says which restricted sources a read may return. The zero value leaves CAIC out. Only the route
+// that checked the account sets it (MEDI-691, ADR-0327).
+type Access struct{ CAIC bool }
+
+// Allows reports whether a read may return a source's reports and credit.
+func (a Access) Allows(source string) bool { return source != CAIC || a.CAIC }
 
 // What set an avalanche off.
 const (
@@ -88,6 +101,9 @@ type Report struct {
 	Caught     *int
 	Killed     *int
 	Avalanches []Avalanche
+	// Incident is true when the source marked the report as an accident or a close call. False is left out of
+	// the hash, so reports stored before this field keep theirs.
+	Incident bool `json:",omitempty"`
 	// CollectedAt is when Medi last wrote it.
 	CollectedAt time.Time `json:"-"`
 	// RemovedAt is when Medi found the source no longer had it. Zero means it is shown.
@@ -128,6 +144,18 @@ func (r Report) Hash() string {
 	raw, _ := json.Marshal(r)
 	sum := sha256.Sum256(append([]byte(hashVersion), raw...))
 	return hex.EncodeToString(sum[:])
+}
+
+// CutText trims a stranger's text, gives it plain line breaks and cuts it to at most limit bytes.
+func CutText(s string, limit int) string {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
 }
 
 // Box is a range of latitudes and longitudes.

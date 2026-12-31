@@ -157,6 +157,21 @@ func TestLoad(t *testing.T) {
 			t.Errorf("OwnerEmail = %q", cfg.CAIC.OwnerEmail)
 		}
 	})
+	t.Run("collecting CAIC's avalanches is off unless MEDI_CAIC_COLLECT turns it on", func(t *testing.T) {
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		for value, want := range map[string]bool{"": false, "false": false, "true": true} {
+			viper.Reset()
+			t.Setenv("MEDI_CAIC_COLLECT", value)
+			if cfg, err := Load(); err != nil || cfg.CAIC.Collect != want {
+				t.Errorf("%q: %v, want Collect %v", value, err, want)
+			}
+		}
+		viper.Reset()
+		t.Setenv("MEDI_CAIC_COLLECT", "sometimes")
+		if _, err := Load(); err == nil {
+			t.Error("a value that is not yes or no was accepted")
+		}
+	})
 	t.Run("CAIC accounts are split on commas and normalised", func(t *testing.T) {
 		got := CAICConfig{OwnerEmail: " Owner@Example.com ,, friend@example.com, "}.Readers()
 		if !slices.Equal(got, []string{"owner@example.com", "friend@example.com"}) {

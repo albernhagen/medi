@@ -164,7 +164,8 @@ const hoursWord = (n: number) => `${n} ${n === 1 ? "hour" : "hours"}`;
 /**
  * The explanation's paragraphs for the hours shown: snow = water × ratio, why the water is the
  * smaller number, why colder snow has a higher ratio and warm wind a lower one, where the ratio came from in these hours and
- * its range, that NBM's and RRFS's snow is their own (when they came back), and that water includes rain.
+ * its range, that NBM's and RRFS's snow is their own (when they came back), and that water includes rain
+ * and how it is split.
  * models are the ones that came back. fromFeet is the place's own elevation when the forecast is for
  * another one, else null.
  */
@@ -200,6 +201,9 @@ export function snowMathParagraphs(
       ? `${whose} snow is ${own}: ${each} has its own ratio, and Medi doesn't change it.`
       : `${whose} snow starts from ${own} at ${feetText(fromFeet)}, and Medi changes it for the temperature at this elevation.`;
 
+  const ownSplit =
+    senders.length > 0 ? ` ${whose} split is ${senders.length === 1 ? "its" : "their"} own.` : "";
+
   return [
     "Snow is water times a snow ratio: the inches of snow one inch of water makes. Most models send only water, so Medi works out a ratio for each hour and multiplies.",
     `${WATER_NOTE} For example, ${lineSnow(11.2)} of snow at 14 to 1. Water in it: ${lineWater(0.8)}.`,
@@ -208,7 +212,7 @@ export function snowMathParagraphs(
     senders.length > 0
       ? `${ownSnow} Every other model's snow is the snow part of its water times the hour's ratio.`
       : "Each model's snow is the snow part of its water times the hour's ratio.",
-    "The water under each model's snow includes rain. In warm hours part of it falls as rain, which makes no snow, so water times the ratio can be more than the snow shown.",
+    `The water under each model's snow includes rain. Medi splits it by the models' middle temperature: all snow at 32°F or colder, all rain at 38°F or warmer, and a mix between.${ownSplit} Rain makes no snow, so water times the ratio can be more than the snow shown.`,
   ];
 }
 

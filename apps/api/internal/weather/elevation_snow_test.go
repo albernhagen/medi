@@ -218,7 +218,7 @@ func TestMapDerivedForecast_GivenTheRecordedPass_ThenJanuary2And3HaveNoLessSnowA
 		day      int
 		date     string
 		own, atU float64
-	}{{1, "2027-01-02", 9.26, 9.68}, {2, "2027-01-03", 3.87, 3.87}} {
+	}{{1, "2027-01-02", 9.29, 9.715}, {2, "2027-01-03", 3.87, 3.87}} {
 		ownDay, upDay := own.DailyForecasts[want.day], up.DailyForecasts[want.day]
 		if got := upDay.Timestamp.Format(time.DateOnly); got != want.date {
 			t.Fatalf("day %d = %s, want %s", want.day, got, want.date)
@@ -286,8 +286,8 @@ func TestDerivedSnowColumns_GivenAnHourAtNbmsOwnRatio_ThenItStartsFromThatRatio(
 			if got, want := *c.hourly.snowfall[i], 0.8*16.8/16; !nearly(got, want, 1e-9) {
 				t.Errorf("NBM snowfall = %v, want %v", got, want)
 			}
-		case ModelGemSeamless: // all its snow water, a little over its 0.05 in of water
-			if got, want := *c.hourly.snowfall[i], 0.352/7*16.8; !nearly(got, want, 1e-9) {
+		case ModelGemSeamless: // all its 0.05 in of water, not the 0.352 / 7 Open-Meteo rounded
+			if got, want := *c.hourly.snowfall[i], 0.05*16.8; !nearly(got, want, 1e-9) {
 				t.Errorf("GEM snowfall = %v, want %v", got, want)
 			}
 		}

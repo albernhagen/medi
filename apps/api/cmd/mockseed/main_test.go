@@ -140,7 +140,7 @@ func TestGivenAvalancheReportsAreAsked_ThenTheStoreServesThemWithoutTheSite(t *t
 		t.Helper()
 		now := func() time.Time { return time.Now().Add(after) }
 		found, err := avalanchelog.NewService(log, []avalanchelog.Source{avcanlog.New(site, now)},
-			avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler)}).Near(t.Context(), 51.3014, -117.52, days)
+			avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler)}).Near(t.Context(), 51.3014, -117.52, days, avalanchelog.Access{})
 		if err != nil {
 			t.Fatal(err)
 		}

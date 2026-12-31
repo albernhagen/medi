@@ -6,8 +6,9 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-// registerRoutes sets up all API endpoints. Only the health checks, and Swagger on a developer
-// machine, answer without a sign-in. Every other route goes on the `signedIn` group, behind the
+// registerRoutes sets up all API endpoints. Only the health checks, the open half of Claude's OAuth sign-in
+// and, on a developer machine, Swagger answer without a sign-in. /mcp has a check of its own
+// (registerMCPRoutes). Every other route goes on the `signedIn` group, behind the
 // one sign-in check (ADR-0062) and then the per-user rate limit (ADR-0093);
 // TestRoutes_GivenNoToken_ThenEveryRouteButTheOpenOnesAnswers401 fails if a route is added outside it.
 func (app *App) registerRoutes() {
@@ -116,4 +117,9 @@ func (app *App) registerRoutes() {
 	notifications.POST("/devices", app.handleAddDevice)
 	notifications.DELETE("/devices/:id", app.handleRemoveDevice)
 	notifications.POST("/devices/:id/test", app.limitPushTests, app.handleSendTestPush)
+
+	// Claude's connection: OAuth, and /mcp with its own tokens (MEDI-830, ADR-0333)
+	if app.mcp != nil {
+		app.registerMCPRoutes(signedIn)
+	}
 }

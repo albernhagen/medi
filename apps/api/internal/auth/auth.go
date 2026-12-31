@@ -301,14 +301,24 @@ func (s *Service) Me(ctx context.Context, token string) (User, error) {
 	if err != nil {
 		return User{}, err
 	}
-	ok, err := s.isInvited(ctx, user.Email)
-	if err != nil {
+	if err := s.CheckInvited(ctx, user.Email); err != nil {
 		return User{}, err
 	}
-	if !ok {
-		return User{}, ErrNotInvited
-	}
 	return user, nil
+}
+
+// CheckInvited returns nil when the email is on the invite list, ErrNotInvited when it is not, or
+// ErrInvitesUnavailable. It shares Me's remembered answers. The caller must have checked that the email is
+// the caller's own.
+func (s *Service) CheckInvited(ctx context.Context, email string) error {
+	ok, err := s.isInvited(ctx, email)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotInvited
+	}
+	return nil
 }
 
 // isInvited asks the invite list, unless it answered for this email less than InviteCacheTTL (a yes) or

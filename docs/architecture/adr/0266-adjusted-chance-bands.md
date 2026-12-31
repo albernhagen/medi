@@ -1,6 +1,6 @@
 ---
 title: Return adjusted snow and water bands beside the raw ones, and draw the adjusted snow bands in a row of their own
-status: proposed
+status: proposed; the bands it calls raw are the anchored ones since ADR-0330
 date: 2026-12-31
 ---
 

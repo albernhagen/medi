@@ -70,9 +70,10 @@ const SAMPLE_MODELS = [
 ] as const;
 
 /**
- * The API's split of the hour's water (ADR-0123): for NBM, rain water is its rain and snow water the
- * rest; for the others, snow water is Open-Meteo's snowfall over 7 and rain water the rest. Never
- * below 0; missing when a value it needs is missing.
+ * About the API's split of the hour's water: for NBM, rain water is its rain and snow water the rest,
+ * as in the API. For the others the API splits by temperature (ADR-0330); here snow water is the
+ * sample's own snowfall over 7, so it matches the snowfall shown, and rain water the rest. Never below
+ * 0; missing when a value it needs is missing.
  */
 function splitWater(
   ownSnow: boolean,
@@ -411,6 +412,9 @@ export function sampleProbabilities(forecast: ApiForecast = sampleForecast()): A
         s ? spreadOf(s.low / 10, s.middle / 10, s.high / 10, members) : null,
       ),
       gust: hourly.gust.map((g) => (g === null ? null : spreadOf(g * 0.6, g, g * 1.5, members))),
+      temperature: hourly.temperature.map((s) =>
+        s ? spreadOf(s.low - 4, s.middle, s.high + 4, members) : null,
+      ),
     },
     daily: forecast.daily.dates.map((date, d) => {
       const covered = d < forecast.daily.dates.length - 1;

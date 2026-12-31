@@ -6,7 +6,7 @@ Covers the Go API as a whole (`apps/api`) and what it calls. Each route has its 
 
 - **Entry point:** Go API (`apps/api`, ADR-0006)
 - **Who can reach it:** Private Cloud Run service, called only by the web service (ADR-0085); locally binds `:8080` on all interfaces
-- **Authn/authz:** Every route but `GET /health` and `GET /ping` needs a Firebase ID token for an invited email, checked by one middleware (ADR-0062, `signed-in-api.md`); `GET /swagger/*` only when local, without a token
+- **Authn/authz:** Every route but `GET /health`, `GET /ping` and the ones that connect Claude (ADR-0333, `mcp-sign-in.md`) needs a Firebase ID token for an invited email, checked by one middleware (ADR-0062, `signed-in-api.md`); `GET /swagger/*` only when local, without a token
 - **Notes:**
   - Per-user rate limit of 140 requests a minute after sign-in, in memory (R-MEDI-199 in `rate-limit.md`)
   - Unsigned requests are not limited (R-MEDI-199-3)
@@ -22,7 +22,7 @@ Covers the Go API as a whole (`apps/api`) and what it calls. Each route has its 
 ## Outbound calls
 
 - **Entry point:** API outbound calls (`apps/api`)
-- **Who can reach it:** The API process, to USGS, OpenStreetMap Nominatim, avalanche.org, Open-Meteo (forecast, ensemble and elevation), NWS, Environment Canada (`api.weather.gc.ca`) CAIC (`avalanche.state.co.us`, for at most 3 accounts) and Photon (`photon.komoot.io`, place search)
+- **Who can reach it:** The API process, to USGS, OpenStreetMap Nominatim, avalanche.org, Open-Meteo (forecast, ensemble and elevation), NWS, Environment Canada (`api.weather.gc.ca`) CAIC (`avalanche.state.co.us`, for at most 3 accounts, and `api.avalanche.state.co.us`, for the stored avalanches) and Photon (`photon.komoot.io`, place search)
 - **Authn/authz:** HTTPS, no credentials; User-Agent from `MEDI_APP_USERAGENT` (a contact URL)
 - **Notes:**
   - Responses untrusted
