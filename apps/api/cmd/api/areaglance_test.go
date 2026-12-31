@@ -496,12 +496,21 @@ func goodSnowToday() *weather.Today {
 }
 
 func TestGetAreaGlance_GivenGoodSnow_ThenTheReasonOnlyWhenTheDangerIsKnownAndBelowHigh(t *testing.T) {
+	const low = avalanche.DangerLow
+	// A US forecast published at 07:00 on the glance's day in Denver, with every band of both days rated.
 	forecast := func(today, tomorrow avalanche.DangerLevel, notices ...avalanche.Notice) *stubAvalancheService {
 		f := sampleAvalanche()
-		f.DangerRatings = []avalanche.DangerRating{{ValidDay: "current", Lower: today}, {ValidDay: "tomorrow", Upper: tomorrow}}
+		f.PublishedTime = time.Date(2026, 12, 26, 14, 0, 0, 0, time.UTC)
+		f.ExpiresTime = f.PublishedTime.Add(24 * time.Hour)
+		f.DangerRatings = []avalanche.DangerRating{{ValidDay: "current", Upper: low, Middle: low, Lower: today}, {ValidDay: "tomorrow", Upper: tomorrow, Middle: low, Lower: low}}
 		f.Notices = notices
 		return &stubAvalancheService{forecast: f}
 	}
+	publishedYesterday := forecast(low, low)
+	publishedYesterday.forecast.PublishedTime = publishedYesterday.forecast.PublishedTime.AddDate(0, 0, -1)
+	publishedYesterday.forecast.ExpiresTime = publishedYesterday.forecast.ExpiresTime.AddDate(0, 0, -1)
+	partlyRated := forecast(low, low)
+	partlyRated.forecast.DangerRatings = []avalanche.DangerRating{{ValidDay: "current", Lower: low}, {ValidDay: "tomorrow", Lower: low}}
 	const reason = `"goodSnow":{"reason":"9″ of dry snow by Friday, light wind"}`
 	for _, tc := range []struct {
 		name      string
@@ -514,6 +523,8 @@ func TestGetAreaGlance_GivenGoodSnow_ThenTheReasonOnlyWhenTheDangerIsKnownAndBel
 		{"High today", &stubTodayService{today: goodSnowToday()}, forecast(avalanche.DangerHigh, avalanche.DangerLow), false, `"rowDanger":4`},
 		{"Extreme tomorrow", &stubTodayService{today: goodSnowToday()}, forecast(avalanche.DangerLow, avalanche.DangerExtreme), false, `"rowDanger":5`},
 		{"a warning", &stubTodayService{today: goodSnowToday()}, forecast(avalanche.DangerLow, avalanche.DangerLow, avalanche.Notice{Kind: avalanche.NoticeWarning}), false, `"rowDanger":1`},
+		{"yesterday morning's forecast, not yet expired", &stubTodayService{today: goodSnowToday()}, publishedYesterday, false, `"rowDanger":1`},
+		{"only below treeline rated", &stubTodayService{today: goodSnowToday()}, partlyRated, false, `"rowDanger":1`},
 		{"no danger known", &stubTodayService{today: goodSnowToday()}, &stubAvalancheService{err: avalanche.ErrNoZone}, false, ""},
 		{"the weather doesn't meet it", &stubTodayService{today: sampleToday()}, forecast(avalanche.DangerLow, avalanche.DangerLow), false, `"rowDanger":1`},
 		{"no weather", &stubTodayService{err: errors.New("open-meteo down")}, forecast(avalanche.DangerLow, avalanche.DangerLow), false, `"rowDanger":1`},

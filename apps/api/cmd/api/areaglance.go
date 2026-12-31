@@ -512,7 +512,8 @@ func newAreaGlanceGoodSnow(t *weather.Today, g avalanche.DangerGlance) *AreaGlan
 	if t == nil {
 		return nil
 	}
-	reason := t.GoodSnowReason(weather.AvalancheDanger{Today: int(g.Today.Highest()), Tomorrow: int(g.Tomorrow.Highest()), Warning: g.Warning})
+	todayDanger, tomorrowDanger := g.KnownDanger(t.Date, t.TimeZone)
+	reason := t.GoodSnowReason(weather.AvalancheDanger{Today: int(todayDanger), Tomorrow: int(tomorrowDanger), Warning: g.Warning})
 	if reason == "" {
 		return nil
 	}

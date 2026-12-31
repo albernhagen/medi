@@ -196,3 +196,56 @@ func TestRowDanger_GivenTodayAndTomorrow_ThenTheHigherOfTheTwoOrNone(t *testing.
 		t.Errorf("no zone: %v", got)
 	}
 }
+
+func TestKnownDanger_GivenUndatedDays_ThenOnlyWhenTheyStillMeanTodayAndTomorrow(t *testing.T) {
+	denver, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Monday is December 28.
+	at := func(day, hour int) time.Time { return time.Date(2026, 12, day, hour, 0, 0, 0, denver) }
+	for _, tc := range []struct {
+		name               string
+		published, expires time.Time
+		date, zone         string
+		known              bool
+	}{
+		{"a morning forecast on its day", at(28, 7), at(29, 7), "2026-12-28", "America/Denver", true},
+		{"a morning forecast after midnight", at(28, 7), at(29, 7), "2026-12-29", "America/Denver", false},
+		{"an evening forecast on its evening", at(28, 17), at(29, 17), "2026-12-28", "America/Denver", true},
+		{"an evening forecast the next day", at(28, 17), at(29, 17), "2026-12-29", "America/Denver", true},
+		{"an evening forecast two days later", at(28, 17), at(30, 17), "2026-12-30", "America/Denver", false},
+		{"a morning forecast updated in the afternoon, after midnight", at(28, 16), at(29, 7), "2026-12-29", "America/Denver", false},
+		{"no publish time", time.Time{}, at(29, 7), "2026-12-28", "America/Denver", false},
+		{"no zone", at(28, 7), at(29, 7), "2026-12-28", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := ratedForecast(
+				DangerRating{ValidDay: "current", Upper: DangerModerate, Middle: DangerLow, Lower: DangerLow},
+				DangerRating{ValidDay: "tomorrow", Upper: DangerConsiderable, Middle: DangerLow, Lower: DangerLow},
+			)
+			f.PublishedTime, f.ExpiresTime = tc.published, tc.expires
+			wantToday, wantTomorrow := DangerNone, DangerNone
+			if tc.known {
+				wantToday, wantTomorrow = DangerModerate, DangerConsiderable
+			}
+			if today, tomorrow := Glance(f, nil).KnownDanger(tc.date, tc.zone); today != wantToday || tomorrow != wantTomorrow {
+				t.Errorf("known danger = %v, %v; want %v, %v", today, tomorrow, wantToday, wantTomorrow)
+			}
+		})
+	}
+}
+
+func TestKnownDanger_GivenDatedDays_ThenOnlyADayWithEveryBandRated(t *testing.T) {
+	// Avalanche Canada dates its days, so they need no publish time.
+	today, tomorrow := Glance(ratedForecast(
+		DangerRating{ValidDay: "current", Date: "2026-12-26", Upper: DangerModerate, Middle: DangerModerate, Lower: DangerLow},
+		DangerRating{ValidDay: "tomorrow", Date: "2026-12-27", Lower: DangerLow, UpperDetail: BandDetail{State: StateEarlySeason}},
+	), nil).KnownDanger("2026-12-26", "America/Vancouver")
+	if today != DangerModerate || tomorrow != DangerNone {
+		t.Errorf("known danger = %v, %v; want Moderate and none", today, tomorrow)
+	}
+	if today, tomorrow := Glance(nil, ErrNoZone).KnownDanger("2026-12-26", "America/Vancouver"); today != DangerNone || tomorrow != DangerNone {
+		t.Errorf("no zone: %v, %v", today, tomorrow)
+	}
+}

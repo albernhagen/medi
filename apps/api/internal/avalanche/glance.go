@@ -61,6 +61,8 @@ type BandDangers struct {
 	Upper  DangerLevel // above treeline
 	Middle DangerLevel // near treeline
 	Lower  DangerLevel // below treeline
+	// Date is the day, YYYY-MM-DD, when the source gives one; avalanche.org's days have none.
+	Date string
 }
 
 // Highest is the day's highest rated band, DangerNone when no band is rated or there is no such day.
@@ -75,6 +77,44 @@ func (b *BandDangers) Highest() DangerLevel {
 // link-only zone's single map rating names no day, so it doesn't count.
 func (g DangerGlance) RowDanger() DangerLevel {
 	return max(g.Today.Highest(), g.Tomorrow.Highest())
+}
+
+// eveningIssueHour is the local hour from which a US forecast's "current" day is the day after it was
+// published. Centers that publish the evening before do it from about 16:30; the others in the morning.
+const eveningIssueHour = 15
+
+// KnownDanger is the danger today and tomorrow for a rule that must not take an unknown rating as low
+// (MEDI-636): each day's highest band, or DangerNone when a band has no rating or the rating may be for
+// another day. date is the area's current day, YYYY-MM-DD, and zone its IANA time zone.
+func (g DangerGlance) KnownDanger(date, zone string) (today, tomorrow DangerLevel) {
+	undatedCurrent := g.undatedDaysAreCurrent(date, zone)
+	known := func(b *BandDangers) DangerLevel {
+		if b == nil || !b.Upper.Rated() || !b.Middle.Rated() || !b.Lower.Rated() || (b.Date == "" && !undatedCurrent) {
+			return DangerNone
+		}
+		return b.Highest()
+	}
+	return known(g.Today), known(g.Tomorrow)
+}
+
+// undatedDaysAreCurrent is whether days that say only "current" and "tomorrow" still mean date and the day
+// after. They do on the day the forecast was published. The day after, they do only for an evening forecast
+// that lasts into that afternoon: a morning one stays valid past midnight, but its days are then a day old.
+func (g DangerGlance) undatedDaysAreCurrent(date, zone string) bool {
+	published := PublishedDay(g.PublishedAt, zone)
+	if published == "" {
+		return false
+	}
+	if published == date {
+		return true
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return false
+	}
+	issued, expires := g.PublishedAt.In(loc), g.ExpiresAt.In(loc)
+	return issued.AddDate(0, 0, 1).Format(time.DateOnly) == date && issued.Hour() >= eveningIssueHour &&
+		(expires.Format(time.DateOnly) > date || expires.Hour() >= 12)
 }
 
 var dayOrder = map[string]int{"current": 0, "today": 0, "tomorrow": 1, "later": 2}
@@ -168,6 +208,7 @@ func bandDangers(ratings []DangerRating, day string) *BandDangers {
 				Upper:  rated(d.Upper, d.UpperDetail),
 				Middle: rated(d.Middle, d.MiddleDetail),
 				Lower:  rated(d.Lower, d.LowerDetail),
+				Date:   d.Date,
 			}
 		}
 	}
