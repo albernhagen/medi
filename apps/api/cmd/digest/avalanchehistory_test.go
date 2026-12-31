@@ -26,7 +26,7 @@ func (brokenAvalanche) Centers(context.Context) ([]avalanchehistory.Center, erro
 	return nil, errors.New("status 503")
 }
 
-type brokenCanada struct{}
+type brokenCanada struct{ avalanchehistory.Canada }
 
 func (brokenCanada) Forecasts(context.Context) ([]avalanchehistory.Record, error) {
 	return nil, errors.New("status 503")
@@ -82,7 +82,7 @@ func (o onlyHost) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestAvalancheHistory_GivenADemoProjectWithSamples_ThenItStoresRecordsAndCallsNoSource(t *testing.T) {
-	stored := map[string]int{}
+	stored, tiles := map[string]int{}, 0
 	var progress json.RawMessage
 	emulator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, ":batchGet") {
@@ -101,6 +101,24 @@ func TestAvalancheHistory_GivenADemoProjectWithSamples_ThenItStoresRecordsAndCal
 				}
 			}
 			_ = json.NewEncoder(w).Encode(answers)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, ":commit") {
+			var commit struct {
+				Writes []struct{ Update struct{ Name string } }
+			}
+			if err := json.NewDecoder(r.Body).Decode(&commit); err != nil {
+				t.Error(err)
+			}
+			for _, write := range commit.Writes {
+				id := write.Update.Name[strings.LastIndex(write.Update.Name, "/")+1:]
+				if !strings.Contains(write.Update.Name, "/avalancheZoneTiles/") || !strings.HasSuffix(id, "_2026-12-07") {
+					t.Errorf("committed %s", write.Update.Name)
+				}
+				stored[id]++
+				tiles++
+			}
+			_, _ = io.WriteString(w, "{}")
 			return
 		}
 		if r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/documents/avalancheBackfills/CA") {
@@ -138,8 +156,8 @@ func TestAvalancheHistory_GivenADemoProjectWithSamples_ThenItStoresRecordsAndCal
 	// The digest runs several times a morning; the second run stores nothing twice.
 	step.run(context.Background())
 	step.run(context.Background())
-	if len(stored) != 6 || stored["US_CAIC_2720_2026-12-07_20261206T233000Z"] != 1 {
-		t.Errorf("stored %v, want Colorado's forecast and 5 Canadian ones", stored)
+	if tiles == 0 || len(stored)-tiles != 6 || stored["US_CAIC_2720_2026-12-07_20261206T233000Z"] != 1 {
+		t.Errorf("stored %v, want Colorado's forecast, 5 Canadian ones and the zone map", stored)
 	}
 	for id, times := range stored {
 		if times != 1 {
@@ -157,13 +175,20 @@ type noCenters struct{ avalanchehistory.US }
 
 func (noCenters) Centers(context.Context) ([]avalanchehistory.Center, error) { return nil, nil }
 
-// oneCanada answers the nightly call with err and counts the backfill's calls.
+// oneCanada answers the nightly call for the forecasts with err and the one for the zone map with mapErr. It
+// counts the backfill's calls.
 type oneCanada struct {
-	err  error
-	past int
+	err, mapErr error
+	past        int
 }
 
-func (c *oneCanada) Forecasts(context.Context) ([]avalanchehistory.Record, error) { return nil, c.err }
+func (c *oneCanada) Forecasts(context.Context) ([]avalanchehistory.Record, error) {
+	// Without a zone the record is not stored, but the zone map is asked for.
+	return []avalanchehistory.Record{{}}, c.err
+}
+func (c *oneCanada) Outlines(context.Context) (map[string]avalanchehistory.Outline, error) {
+	return nil, c.mapErr
+}
 func (c *oneCanada) ForecastsOn(ctx context.Context, _ time.Time) ([]avalanchehistory.Record, error) {
 	if d, ok := ctx.Deadline(); !ok || time.Until(d) > avalancheBackfillTimeout {
 		return nil, errors.New("the backfill has no 1-minute limit")
@@ -184,14 +209,16 @@ func TestAvalancheHistory_RunsTheBackfillOnlyAfterCanadasForecastsWereRead(t *te
 	logger := slog.New(slog.DiscardHandler)
 	opts := avalanchehistory.Options{Pause: time.Nanosecond, Now: func() time.Time { return time.Date(2026, 12, 31, 12, 30, 0, 0, time.UTC) }}
 	for name, tc := range map[string]struct {
-		err  error
-		want int
+		err, mapErr error
+		want        int
 	}{
-		"the nightly call worked":      {nil, avalanchehistory.BackfillCalls},
-		"the nightly call failed":      {errors.New("status 503"), 0},
-		"the nightly call was refused": {fmt.Errorf("%w: status 429", avalanchehistory.ErrBlocked), 0},
+		"the nightly call worked":      {nil, nil, avalanchehistory.BackfillCalls},
+		"the nightly call failed":      {errors.New("status 503"), nil, 0},
+		"the nightly call was refused": {fmt.Errorf("%w: status 429", avalanchehistory.ErrBlocked), nil, 0},
+		"the zone map failed":          {nil, errors.New("status 503"), avalanchehistory.BackfillCalls},
+		"the zone map was refused":     {nil, fmt.Errorf("%w: status 429", avalanchehistory.ErrBlocked), 0},
 	} {
-		canada := &oneCanada{err: tc.err}
+		canada := &oneCanada{err: tc.err, mapErr: tc.mapErr}
 		avalancheHistoryStep{logger: logger, service: avalanchehistory.NewService(canada, noCenters{}, noProgress{}, logger, opts),
 			canadaBackfill: avalanchehistory.NewBackfill("CA", canada, noProgress{}, logger, opts)}.run(context.Background())
 		if canada.past != tc.want {

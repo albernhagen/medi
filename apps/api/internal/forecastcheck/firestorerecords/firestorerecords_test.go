@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"medi/internal/firestorerest"
+	"medi/internal/firestorerest/firestoretest"
 	"medi/internal/forecastcheck"
 	"medi/internal/forecastcheck/firestorerecords"
 	"medi/internal/providers/openmeteo"
@@ -256,5 +257,69 @@ func TestWaterAheadReadsAFullBatchOfFullRecords(t *testing.T) {
 		if len(got[d]) != len(weather.AllModels) || got[d][weather.ModelGfsSeamless] != long {
 			t.Errorf("%s = %v, want every model's water", d, got[d])
 		}
+	}
+}
+
+func TestDaysZeroReturnsOnlyTheIssueDatesOwnValues(t *testing.T) {
+	docs := map[string]json.RawMessage{}
+	largest := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			var doc struct{ Fields json.RawMessage }
+			if err := json.NewDecoder(r.Body).Decode(&doc); err != nil {
+				t.Error(err)
+			}
+			docs["forecastRecords/"+path.Base(r.URL.Path)] = doc.Fields
+			return
+		}
+		answer := httptest.NewRecorder()
+		firestoretest.AnswerRange(answer, r, docs)
+		largest = max(largest, answer.Body.Len())
+		w.WriteHeader(answer.Code)
+		_, _ = w.Write(answer.Body.Bytes())
+	}))
+	defer server.Close()
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, store := context.Background(), firestorerecords.New(client, time.Now)
+	put := func(r forecastcheck.Record) {
+		if err := store.Put(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(record())
+	elsewhere := record()
+	elsewhere.Point = openmeteo.RoundPoint(37.90, -107.72)
+	put(elsewhere)
+
+	got, err := store.DaysZero(ctx, 3790, -10771, "2026-12-29", "2026-12-31")
+	today := record().Models["GfsSeamless"].Today
+	want := map[string]map[string]forecastcheck.DayZero{"2026-12-30": {
+		"GfsSeamless":  {WaterIn: ptr(0.0), SnowIn: ptr(0.0), DayWeather: today},
+		"IconSeamless": {DayWeather: weather.DayWeather{LowF: ptr(5.0)}},
+	}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v\nwant %+v", got, err, want)
+	}
+
+	// The largest records the job can store: a page of them must stay under the client's cap.
+	const long = 1.0 / 30000
+	full := record()
+	for _, m := range weather.AllModels {
+		days := forecastcheck.ModelDays{Water: map[int]float64{}, Snow: map[int]float64{}, Today: today}
+		for day := range forecastcheck.MaxDaysAhead + 1 {
+			days.Water[day], days.Snow[day] = long, long
+		}
+		full.Models[m.ID] = days
+	}
+	for day := range 30 {
+		full.IssueDate = time.Date(2027, 1, 1+day, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+		put(full)
+	}
+	got, err = store.DaysZero(ctx, 3790, -10771, "2027-01-01", "2027-01-30")
+	if err != nil || len(got) != 30 || len(got["2027-01-30"]) != len(weather.AllModels) || largest > firestorerest.MaxBodyBytes/2 {
+		t.Errorf("%d days, %v, the largest answer %d bytes", len(got), err, largest)
 	}
 }

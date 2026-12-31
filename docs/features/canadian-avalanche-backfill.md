@@ -10,7 +10,7 @@ One in, one out: this adds one Firestore document, `avalancheBackfills/CA`, and 
 
 ## How it works
 
-The avalanche history step of the `digest` command runs it after saving the day's forecasts, on every run of the morning in which Avalanche Canada's forecasts could be read. Nobody starts it by hand.
+The avalanche history step of the `digest` command runs it after saving the day's forecasts, on every run of the morning in which Avalanche Canada's forecasts could be read and it refused no call. Nobody starts it by hand.
 
 1. It reads `avalancheBackfills/CA` for the next day to ask for. With no document it starts at 2026-10-01.
 2. It asks Avalanche Canada once for every forecast valid at 20:00 UTC on that day.

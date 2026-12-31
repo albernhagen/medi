@@ -68,7 +68,7 @@ func TestServiceGet_GivenTheStoreRefusesTheWrite_ThenTheNewSummaryWithErrNotStor
 // failingPutDated stores the latest summary but refuses every dated copy.
 type failingPutDated struct{ summarytest.Store }
 
-func (*failingPutDated) PutDated(context.Context, summary.DatedCopy) error {
+func (*failingPutDated) PutDated(context.Context, summary.Point, summary.DatedCopy) error {
 	return errors.New("firestore answered 503")
 }
 
