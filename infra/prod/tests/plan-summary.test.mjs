@@ -50,6 +50,7 @@ function run(plan, rc = 0, mode = "pr", env = {}, json = {}) {
     env: {
       PATH: `${dir}:${process.env.PATH}`,
       STUB: dir,
+      TMPDIR: dir,
       RC: `${rc}`,
       TFVARS: 'alert_email = "me@example.com"',
       STATE_BUCKET: "b",
