@@ -16,7 +16,7 @@ The digest's Open-Meteo budget is a daily total for all its runs, kept in `diges
 
 Before each send it claims a sent record through its `SentLog` port: `internal/digest/firestoresent` creates the Firestore document `digestSent/{date}_{email hash}`, dated in America/Denver, and Firestore refuses a second create. So overlapping runs send each person at most one digest a day. A failed send deletes the record so a later run retries, and a per-run send cap (default 25) stops the run and logs it ([ADR-0090](../adr/0090-digest-sent-record-claimed-in-firestore.md)).
 
-Before claiming, it asks its `AvalancheSource` port, adapted in `cmd/digest` to the same `internal/avalanche` service, whether each area's forecast for the day is out, and holds the person until it is or until the cutoff (07:30 Denver), when it sends with a note (MEDI-173).
+Before claiming, it asks its `AvalancheSource` port, adapted in `cmd/digest` to the same `internal/avalanche` service, whether each area's forecast for the day is out, and holds the person until it is or until the cutoff (07:30 Denver), when it sends with a note (MEDI-173). It does not wait for a center whose newest forecast is older than the day before, or that has none (MEDI-774).
 
 ## What the email says
 

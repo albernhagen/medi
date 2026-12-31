@@ -28,11 +28,13 @@ type NAC interface {
 // AvCan is what Canada needs from Avalanche Canada's client.
 type AvCan interface {
 	GetForecastProducts() ([]avcan.PointForecastResponse, error)
+	GetForecastProductsAt(ctx context.Context, at time.Time) ([]avcan.PointForecastResponse, error)
 }
 
 var (
 	_ avalanchehistory.US     = US{}
 	_ avalanchehistory.Canada = Canada{}
+	_ avalanchehistory.Past   = Canada{}
 	_ NAC                     = (*nac.Client)(nil)
 	_ AvCan                   = (*avcan.Client)(nil)
 )
@@ -186,13 +188,40 @@ func (c Canada) Forecasts(ctx context.Context) ([]avalanchehistory.Record, error
 	if err != nil {
 		return nil, blocked(err)
 	}
+	return canadaRecords(products), nil
+}
+
+// pastHour is the UTC hour a past day is asked for: from noon in British Columbia to 16:30 in
+// Newfoundland, when the day's own forecasts are in effect.
+const pastHour = 20
+
+// ForecastsOn returns a record for each forecast that was valid on a past day. A day with none, as early in
+// the season, gives no records. An answer with a forecast issued later is an error: the date option is
+// undocumented, and if it were dropped every day would answer with today's forecasts.
+func (c Canada) ForecastsOn(ctx context.Context, day time.Time) ([]avalanchehistory.Record, error) {
+	at := time.Date(day.Year(), day.Month(), day.Day(), pastHour, 0, 0, 0, time.UTC)
+	products, err := c.client.GetForecastProductsAt(ctx, at)
+	if err != nil {
+		return nil, blocked(err)
+	}
+	records := canadaRecords(products)
+	for _, r := range records {
+		if r.IssuedAt.After(at) {
+			return nil, fmt.Errorf("asked for the forecasts valid at %s, got one issued at %s",
+				at.Format(time.RFC3339), r.IssuedAt.UTC().Format(time.RFC3339))
+		}
+	}
+	return records, nil
+}
+
+func canadaRecords(products []avcan.PointForecastResponse) []avalanchehistory.Record {
 	out := make([]avalanchehistory.Record, 0, len(products))
 	for _, p := range products {
 		if strings.TrimSpace(p.ID) != "" {
 			out = append(out, canadaRecord(p))
 		}
 	}
-	return out, nil
+	return out
 }
 
 func canadaRecord(p avcan.PointForecastResponse) avalanchehistory.Record {

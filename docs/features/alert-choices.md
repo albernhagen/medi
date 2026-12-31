@@ -1,6 +1,6 @@
 # Alert choices
 
-Each person can choose, for each saved area, which alerts they want and whether by email, phone or both (MEDI-582, [ADR-0250](../architecture/adr/0250-alert-choices-on-the-area.md)). This is the stored data and its API only. No page shows the choices and nothing reads them yet: the daily email still goes out whatever `daily` says. Security notes: [alert-choices.md](../security/alert-choices.md).
+Each person can choose, for each saved area, which alerts they want and whether by email, phone or both (MEDI-582, [ADR-0250](../architecture/adr/0250-alert-choices-on-the-area.md)). This is the stored data and its API. People choose on the [Alerts page](notifications-page.md) (MEDI-585). Nothing sends by the choices yet: the daily email still goes out whatever `daily` says. Security notes: [alert-choices.md](../security/alert-choices.md).
 
 One in, one out: adds three routes and one field on the area document. Nothing goes, because Medi had no per-area alert settings.
 

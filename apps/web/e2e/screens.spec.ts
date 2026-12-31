@@ -20,6 +20,8 @@ interface Screen {
   maps: number;
   signedOut?: true;
   dark?: true;
+  /** Every control in the page's body and the navigation is at least 44 px tall. */
+  tallControls?: true;
 }
 
 const AREAS = { path: "/areas", heading: "Areas", maps: 1 };
@@ -34,13 +36,22 @@ const CANADIAN_FORECAST = {
   heading: "Rogers Pass",
   maps: 0,
 };
+// The Alerts page with one area open, so its checkboxes and choices show (MEDI-585).
+const ALERTS = {
+  path: "/notifications?area=red-mountain-pass",
+  heading: "Alerts",
+  maps: 0,
+  tallControls: true,
+} as const;
 
 const SCREENS: Screen[] = [
   { name: "sign-in", path: "/sign-in", heading: "Sign in", maps: 0, signedOut: true },
   { name: "areas", ...AREAS },
   { name: "forecast-us", ...US_FORECAST },
   { name: "forecast-canada", ...CANADIAN_FORECAST },
+  { name: "alerts", ...ALERTS },
   { name: "areas-dark", ...AREAS, dark: true },
+  { name: "alerts-dark", ...ALERTS, dark: true },
   { name: "forecast-us-dark", ...US_FORECAST, dark: true },
 ];
 
@@ -80,6 +91,20 @@ async function settle(page: Page, maps: number) {
   });
 }
 
+/** The controls that show and are under 44 px tall. A checkbox counts by its label, which is pressed. */
+function shortControls(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("main, .shell-nav")]
+      .flatMap((part) => [
+        ...part.querySelectorAll<HTMLElement>("a, button, select, label:has(input)"),
+      ])
+      .filter((control) => control.checkVisibility())
+      .map((control) => ({ text: control.innerText, height: control.offsetHeight }))
+      .filter(({ height }) => height < 44)
+      .map(({ text, height }) => `${text}: ${height} px`),
+  );
+}
+
 for (const screen of SCREENS) {
   test(`Given ${screen.name}_WhenOpened_ThenItLoadsFitsAndLogsNoError`, async ({
     page,
@@ -107,6 +132,9 @@ for (const screen of SCREENS) {
       window: window.innerWidth,
     }));
     expect.soft(width.content, "the page scrolls sideways").toBeLessThanOrEqual(width.window);
+    if (screen.tallControls) {
+      expect.soft(await shortControls(page), "controls under 44 px tall").toEqual([]);
+    }
 
     const file = `${screen.name}-${testInfo.project.name}.png`;
     const saved = testInfo.outputPath(file);
