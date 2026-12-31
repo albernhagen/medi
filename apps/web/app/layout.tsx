@@ -10,6 +10,7 @@ import { AppShell, ShellSearch } from "./shell/app-shell";
 import { installScript } from "./shell/install";
 import { InstallEntry } from "./shell/install-entry";
 import { Nav } from "./shell/nav";
+import { ownerNavItem } from "./shell/owner-nav";
 import { ThemeSwitch } from "./shell/theme-switch";
 
 // Sofia Sans and, for the day snow ranges only, Sofia Sans Semi Condensed (design.md, Type). Both
@@ -59,6 +60,8 @@ export default async function RootLayout({
   area,
 }: Readonly<{ children: ReactNode; area?: ReactNode }>) {
   const signedIn = await hasSession();
+  // The owner's Admin item streams in; nothing here waits to learn who the owner is (MEDI-639).
+  const lastNavItem = signedIn ? await ownerNavItem() : null;
   // proxy.ts sets this per request; the content security policy runs no inline script without it
   // (MEDI-321).
   const nonce = (await headers()).get(NONCE_HEADER) ?? undefined;
@@ -88,7 +91,7 @@ export default async function RootLayout({
         <AppShell
           areaHeader={area}
           search={signedIn ? <ShellSearch /> : null}
-          nav={signedIn ? <Nav /> : null}
+          nav={signedIn ? <Nav last={lastNavItem} /> : null}
           themeSwitch={signedIn ? <ThemeSwitch /> : null}
           installEntry={signedIn ? <InstallEntry /> : null}
         >

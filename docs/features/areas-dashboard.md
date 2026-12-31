@@ -53,8 +53,7 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
   - A refused name, or one with no clear answer, stays in the field with the reason.
   - After a delete the browser goes to the Areas page, whose status line says "Deleted Mesa Lakes."; an area that was already gone goes there too and says so.
   - With no clear answer to a delete the page stays, says Medi couldn't confirm it, and focus returns to Delete.
-- **Admin:** a link under the table, for the owner only. It opens `/admin`, where Invites is ([invites.md](invites.md)).
-- **Navigation:** the Areas item opens `/areas` and is marked there.
+- **Navigation:** the Areas item opens `/areas` and is marked there. The owner also has an Admin item after it ([app-shell.md](app-shell.md)); the page itself has no Admin link (MEDI-639).
 - **Save this area (MEDI-311):** a forecast page for a point that isn't saved shows a "Save this area" button beside its heading.
   - **On a phone** (700 px and narrower, MEDI-666) the button is in a bar fixed to the foot of the screen instead, full width, with "Saved areas are on your Areas page and in the morning email." under it, so it stays in view on a long page. It sits just above the bottom navigation, does the same as the button, and goes once the area is saved. Without JavaScript, or in a browser too old to tell the page whether scripts run, the button stays under the heading and there is no bar.
   - It opens the [add-place sheet](add-a-place.md) (MEDI-349). The rest of this item is what it does without JavaScript, where the button posts a form ([ADR-0139](../architecture/adr/0139-save-an-area-in-one-step-with-no-coordinate-forms.md)).
