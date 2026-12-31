@@ -358,6 +358,12 @@ html:has(.area-nav) {
     padding-block: var(--space-2) 0;
   }
 
+  /* The first alert's button starts right under this link, so the link's 44 px (globals.css) reach up
+     over the heading and leave the button all of its own (MEDI-650). */
+  .alerts .standalone-link:not(:focus-visible) {
+    padding-block: 28px 0;
+  }
+
   .forecast .area-view .alert {
     padding-top: 0;
     border-top: 0;

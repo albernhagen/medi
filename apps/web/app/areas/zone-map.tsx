@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -44,6 +45,7 @@ import {
   placeLabels,
   pointAt,
   project,
+  touchedPin,
   unitsPerPixel,
   unproject,
   viewBounds,
@@ -51,6 +53,7 @@ import {
   zonePath,
   zoneLine,
   zoom,
+  type MapPoint,
   type MapView,
   type PlaceLookupResult,
   type ZonesResult,
@@ -263,7 +266,8 @@ function PlainPin({
   scale: number;
   /** How far the label's top is from the pin, in pixels; undefined when it has no room. */
   labelTop: number | undefined;
-  onChoose: () => void;
+  /** A click or a tap, with where it landed, or a key without. */
+  onChoose: (event?: MouseEvent) => void;
 }) {
   const at = project(pin);
   const press = pin.does
@@ -373,6 +377,9 @@ export function ZoneMap({
   const [picked, setPicked] = useState<{ point: Coordinates; seq: number } | null>(null);
   const [card, setCard] = useState<CardLookup>({ status: "loading" });
   const drag = useRef<Drag | null>(null);
+  const plainMap = useRef<SVGSVGElement | null>(null);
+  /** Whether the last press on the plain map was a finger's tap: not a mouse's, and not a pan. */
+  const byTap = useRef(false);
   const seq = useRef(0);
   // The base map (MEDI-516) draws over the plain map once it has loaded. Until then, and whenever
   // it can't load, the plain map below is the map.
@@ -482,7 +489,20 @@ export function ZoneMap({
     return () => watcher.disconnect();
   }, []);
 
+  /** The pin near a finger's tap on the plain map, on it or not; undefined for a mouse or a key. */
+  function nearTap(event?: MouseEvent): ZoneMapPin | undefined {
+    if (!event || !byTap.current || !plainMap.current) return undefined;
+    const box = plainMap.current.getBoundingClientRect();
+    const units = unitsPerPixel(view, box);
+    const inPixels = ({ x, y }: MapPoint) => ({ x: x / units, y: y / units });
+    return touchedPin(
+      pins.filter((pin) => pin.does).map((pin) => ({ pin, ...inPixels(project(pin)) })),
+      inPixels(pointAt(view, box, { x: event.clientX, y: event.clientY })),
+    )?.pin;
+  }
+
   function onPointerDown(event: PointerEvent<SVGSVGElement>) {
+    byTap.current = event.pointerType === "touch";
     // A pin has its own press, never a lookup.
     if ((event.target as Element).closest(".map-area") || event.button !== 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -500,6 +520,7 @@ export function ZoneMap({
     const to = { x: event.clientX, y: event.clientY };
     if (!d.moved && isClick(d.from, to)) return;
     d.moved = true;
+    byTap.current = false;
     const scale = unitsPerPixel(d.view, event.currentTarget.getBoundingClientRect());
     setView(pan(d.view, -(to.x - d.from.x) * scale, -(to.y - d.from.y) * scale));
   }
@@ -508,6 +529,9 @@ export function ZoneMap({
     const d = drag.current;
     drag.current = null;
     if (!d || d.id !== event.pointerId || d.moved) return;
+    // onClick presses the pin, once the tap is over: its press can scroll the page, and a click
+    // still to come would land on whatever is then under the finger.
+    if (nearTap(event)) return;
     const at = pointAt(view, event.currentTarget.getBoundingClientRect(), {
       x: event.clientX,
       y: event.clientY,
@@ -515,6 +539,11 @@ export function ZoneMap({
     // Off the edge of the world there is no place: no pin, no card, no lookup.
     if (!onWorld(at)) return;
     pick(unproject(at));
+  }
+
+  function onClick(event: MouseEvent) {
+    const near = nearTap(event);
+    if (near) press(near.id);
   }
 
   function onKeyDown(event: KeyboardEvent<SVGSVGElement>) {
@@ -583,6 +612,7 @@ export function ZoneMap({
           />
         </div>
         <svg
+          ref={plainMap}
           viewBox={viewBox(view)}
           role="application"
           aria-label={`Map of ${shows}`}
@@ -592,6 +622,7 @@ export function ZoneMap({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={() => (drag.current = null)}
+          onClick={onClick}
           onKeyDown={onKeyDown}
         >
           <g className="map-zones">
@@ -613,7 +644,10 @@ export function ZoneMap({
               pin={pin}
               scale={scale}
               labelTop={labelTops.get(pin.id)}
-              onChoose={() => press(pin.id)}
+              onChoose={(event) => {
+                // A tap near a pin is the map's own (onClick): the nearest pin gets it.
+                if (!nearTap(event)) press(pin.id);
+              }}
             />
           ))}
           {here ? (

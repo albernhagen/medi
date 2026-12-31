@@ -232,7 +232,7 @@ function Times({ forecast, zone }: { forecast: ApiAvalancheForecast; zone: strin
   return (
     <p className="note quiet">
       <IssuedLine forecast={forecast} zone={zone} />.{" "}
-      <a href={forecast.forecastUrl} rel="noreferrer">
+      <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
         Original forecast
       </a>
     </p>
@@ -282,7 +282,7 @@ function Warnings({ forecast }: { forecast: ApiAvalancheForecast }) {
         <p>
           In effect for this zone, but Medi couldn&apos;t load its text.{" "}
           {forecast.forecastUrl ? (
-            <a href={forecast.forecastUrl} rel="noreferrer">
+            <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
               Read it on the center&apos;s site
             </a>
           ) : (
@@ -438,7 +438,7 @@ export function AvalancheTop({
             One rating for the whole zone, from avalanche.org&apos;s map. {forecast.center.name}{" "}
             publishes the full forecast, with the danger by elevation and the problems, on its own
             site.{" "}
-            <a href={forecast.forecastUrl} rel="noreferrer">
+            <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
               Read the full forecast
             </a>
           </p>
@@ -747,7 +747,7 @@ export function AvalancheDetails({
         Word for word from {center}
         {author && author !== center ? `, by ${author}` : ""}.{" "}
         <IssuedLine forecast={forecast} zone={zone} />.{" "}
-        <a href={forecast.forecastUrl} rel="noreferrer">
+        <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
           Original forecast
         </a>
         {forecast.source.name === "avalanche.org" ? null : ", with its photos"}
@@ -810,7 +810,7 @@ export function AvalancheDetails({
           ) : forecast.summaries.length > 0 ? null : (
             <p>
               {center}&apos;s full discussion is on its site.{" "}
-              <a href={forecast.forecastUrl} rel="noreferrer">
+              <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
                 Read it there
               </a>
               .

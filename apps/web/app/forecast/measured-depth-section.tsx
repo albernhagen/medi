@@ -88,7 +88,7 @@ export function MeasuredDepth({ view }: { view: MeasuredDepthView }) {
       <p className="note quiet">
         {view.station}, {view.where}. Depth at this point can differ with elevation, wind and
         aspect.{" "}
-        <a href={view.url} rel="noreferrer">
+        <a className="standalone-link" href={view.url} rel="noreferrer">
           Station page
         </a>
       </p>

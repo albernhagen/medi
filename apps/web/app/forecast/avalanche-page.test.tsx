@@ -334,7 +334,7 @@ describe("ForecastPage with the avalanche forecast", () => {
       "Avalanche warningIn effect for this zone, but Medi couldn&#x27;t load its text. Read it on the center&#x27;s site.",
     );
     expect(top).toContain(
-      `<a href="${sampleAvalancheBody().forecastUrl.replaceAll("&", "&amp;")}"`,
+      `<a class="standalone-link" href="${sampleAvalancheBody().forecastUrl.replaceAll("&", "&amp;")}"`,
     );
   });
 

@@ -49,6 +49,20 @@ class FakeMap {
   getCanvas() {
     return { style: {} };
   }
+  /** A finger or a mouse goes down on the map, as MapLibre's own element hears it. */
+  press: (event: { pointerType: string }) => void = () => {};
+  getCanvasContainer() {
+    return {
+      addEventListener: (type: string, listener: typeof this.press) => {
+        expect(type).toBe("pointerdown");
+        this.press = listener;
+      },
+    };
+  }
+  /** 100 px a degree, from 108° west and 38° north. */
+  project([longitude, latitude]: [number, number]) {
+    return { x: (longitude + 108) * 100, y: (38 - latitude) * 100 };
+  }
   easeTo(to: unknown) {
     this.eased.push(to);
   }
@@ -132,6 +146,39 @@ describe("startBaseMap", () => {
 
     expect(chosen).toEqual(["a"]);
     expect(picked).toEqual([{ latitude: 40, longitude: -105 }]);
+  });
+
+  it("GivenATouchNearAPin_ThenTheNearestThatCanBePressedIsChosen_AndAMouseThereStillPicksThePoint", async () => {
+    const chosen: string[] = [];
+    const picked: unknown[] = [];
+    // At 30, 10 px; the next one is at 60, 10 px, and one that can't be pressed is at 45, 10 px.
+    const near = { ...pin("near"), does: "mark its row" };
+    const { starting, map } = await start([near], chosen, picked);
+    map.fire("load");
+    const handle = await starting;
+    handle.setAreas(
+      [],
+      [near, { ...near, id: "next", longitude: -107.4 }, { ...pin("here"), longitude: -107.55 }],
+    );
+    const click = (x: number, y: number) =>
+      map.fire("click", { point: { x, y }, lngLat: { lat: 40, wrap: () => ({ lng: -105 }) } });
+
+    map.press({ pointerType: "touch" });
+    click(44, 10);
+    click(46, 10);
+    expect(chosen).toEqual(["near", "next"]);
+    // Drawn over the point, but the finger's nearest pin wins over another one's label.
+    map.hit = [{ properties: { id: "next" } }];
+    click(30, 20);
+    expect(chosen).toEqual(["near", "next", "near"]);
+    map.hit = [];
+    click(30, 33);
+    expect(picked).toHaveLength(1);
+
+    map.press({ pointerType: "mouse" });
+    click(31, 20);
+    expect(chosen).toHaveLength(3);
+    expect(picked).toHaveLength(2);
   });
 
   it("GivenNewAreasAfterASave_ThenTheSameMapSwapsItsZonesAndPinsAndTheNewPinCanBeChosen", async () => {

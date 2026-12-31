@@ -7,10 +7,10 @@ import {
   toNearbyStations,
 } from "../../lib/medi-api-client";
 import type { SaveAreaState } from "../areas/areas";
-import type { PlaceLookupResult } from "../areas/areas-map";
+import { project, unitsPerPixel, type PlaceLookupResult } from "../areas/areas-map";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import type { SnowDepthResult } from "./measured-depth";
-import { placeRows, stationRows } from "./nearby";
+import { nearbyMap, placeRows, stationRows } from "./nearby";
 import { depthBody, placesBody, stationsBody, zonesBody } from "./nearby-sample";
 import { NearbyMap, PlaceList, StationTable } from "./nearby-view";
 
@@ -201,10 +201,11 @@ describe("the place list's Save", () => {
 
 describe("the small map's pins", () => {
   const lookup = vi.fn<() => Promise<PlaceLookupResult>>();
+  const HERE = { latitude: 39.11539, longitude: -107.6584 };
   const map = (
     <>
       <NearbyMap
-        point={{ latitude: 39.11539, longitude: -107.6584 }}
+        point={HERE}
         name="Grand Mesa"
         stations={stations}
         places={places}
@@ -251,6 +252,76 @@ describe("the small map's pins", () => {
     await act(async () => base.onPin("point"));
     expect(card()).toBeUndefined();
     expect(page.scrolls).toEqual([]);
+  });
+
+  describe("a finger or a mouse near a pin on the plain map (MEDI-650)", () => {
+    const FRAME = { left: 0, top: 0, width: 420, height: 420 };
+    const { pins, first } = nearbyMap(HERE, "Grand Mesa", stations, places, []);
+    /** Where the pin with this name is drawn, in the browser's window. */
+    const middle = (name: string) => {
+      const at = project(pins.find((p) => p.about.startsWith(name))!);
+      const units = unitsPerPixel(first, FRAME);
+      return { x: (at.x - first.x) / units + 210, y: (at.y - first.y) / units + 210 };
+    };
+    const svg = () =>
+      Object.assign(
+        all((n) => n.nodeName === "svg" && n.attributes.get("role") === "application")[0]!,
+        { getBoundingClientRect: () => FRAME },
+      );
+    /** A press that starts `away` px left of a pin's middle and ends `slide` px lower. */
+    async function press(pointerType: string, name: string, away: number, slide = 0) {
+      const { x, y } = middle(name);
+      const fields = { pointerType, pointerId: 1, button: 0, clientX: x - away };
+      const target = svg();
+      await page.send("pointerdown", target, { ...fields, clientY: y });
+      if (slide) await page.send("pointermove", target, { ...fields, clientY: y + slide });
+      await page.send("pointerup", target, { ...fields, clientY: y + slide });
+      await page.send("click", target, { ...fields, clientY: y + slide });
+    }
+    beforeEach(async () => {
+      lookup.mockReset();
+      lookup.mockResolvedValue({ ok: false, failure: "unavailable" });
+      await show(map);
+    });
+
+    it("GivenATouch21PxFromAStation_ThenThePageScrollsToItsRowOnce", async () => {
+      await press("touch", "Made Up Creek", 21);
+      expect(page.scrolls.map((s) => s.on)).toEqual(["station-5678"]);
+      expect(card()).toBeUndefined();
+    });
+
+    it("GivenATouch21PxFromAPlace_ThenItsCardOpensWithNoRequest", async () => {
+      await press("touch", "Invented Peak", 21);
+      expect(card()!.textContent).toContain("Invented Peak");
+      expect(lookup).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a mouse as near", "mouse", 21],
+      ["a finger farther away", "touch", 23],
+    ])("Given %s_ThenThePointItselfIsLookedUp", async (_name, pointerType, away) => {
+      await press(pointerType, "Made Up Creek", away);
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(page.scrolls).toEqual([]);
+    });
+
+    it("GivenAFingerPansTheMapFromBesideAPin_ThenThatPinIsNotPressed", async () => {
+      await press("touch", "Made Up Creek", 15, 10);
+      expect(page.scrolls).toEqual([]);
+      expect(lookup).not.toHaveBeenCalled();
+    });
+
+    it("GivenATouchOnOnePinsLabelButNearerAnotherPin_ThenTheNearerPinIsPressed", async () => {
+      const { x, y } = middle("Made Up Creek");
+      const at = { pointerType: "touch", pointerId: 1, button: 0, clientX: x, clientY: y };
+      const target = pin("Invented Peak");
+      svg();
+      await page.send("pointerdown", target, at);
+      await page.send("pointerup", target, at);
+      await page.send("click", target, at);
+      expect(page.scrolls.map((s) => s.on)).toEqual(["station-5678"]);
+      expect(card()).toBeUndefined();
+    });
   });
 
   it("GivenTheMapIsFarFromTheScreen_ThenItsScriptWaitsUntilItIsNear", async () => {

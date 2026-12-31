@@ -17,7 +17,7 @@ export function VideoSummarySection({ video, zone }: { video: ApiVideoSummary; z
       <p className="note quiet">
         Summarized by AI from his video.{" "}
         <FreshnessLine what="Video from" at={dated("video", video.video.publishedAt, zone)} />.{" "}
-        <a href={video.video.url} rel="noreferrer">
+        <a className="standalone-link" href={video.video.url} rel="noreferrer">
           Watch it on YouTube
         </a>
       </p>

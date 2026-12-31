@@ -108,7 +108,9 @@
   column-gap: var(--space-4);
 }
 
+/* Positioned, so the room a link above it takes past its own line (globals.css) doesn't cover it. */
 .link-line a {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-height: 44px;

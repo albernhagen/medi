@@ -29,7 +29,7 @@ function CaicFrame({ children, top }: { children: ReactNode; top: boolean }) {
 
 function SiteLink({ children }: { children: ReactNode }) {
   return (
-    <a href={CAIC_URL} rel="noreferrer">
+    <a className="standalone-link" href={CAIC_URL} rel="noreferrer">
       {children}
     </a>
   );

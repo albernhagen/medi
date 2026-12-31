@@ -137,14 +137,14 @@ export interface StylePin extends Coordinates {
   snow?: string;
   /** Whether its table row is marked too: the pin is drawn larger, with a ring. */
   chosen?: boolean;
+  /** What pressing it does, such as "mark its row"; missing for a pin that can't be pressed. */
+  does?: string;
 }
 
 /** A pin as zone-map.tsx shows it: its drawing, its words, and what a press on it does. */
 export interface ZoneMapPin extends StylePin {
   /** What the pin is, for its tooltip and a screen reader. */
   about: string;
-  /** What pressing it does, such as "mark its row"; missing for a pin that can't be pressed. */
-  does?: string;
   /** The place's facts: pressing the pin opens its card with them, and no lookup is made. */
   facts?: PlaceFacts;
 }

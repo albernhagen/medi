@@ -432,7 +432,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Snow type word (MEDI-426)**
 
 - One word for the snow: Wet, Dense, Average, Light or Very light, or "Rain and snow" or "Rain" when rain falls. It sits under the snow bar on a day card, and after "Snow type:" above the storm's detail sentence.
-- Plain text in ink with a dotted underline, the only sign that it can be pressed. Its target is 44 px tall. No colour of its own.
+- Plain text in ink with a dotted underline, the only sign that it can be pressed. Its target is at least 44 px both ways. No colour of its own.
 - Pressing, focusing or hovering it shows its numbers in one line: "0.8″ of water at about 14 to 1 makes 11″ of snow". The line opens under the word on the raised colour with a 1 px rule and the 6 px radius, no shadow, 14 px, over what follows, never wider than its card or column. Escape, moving on or a press elsewhere closes it.
 - The same line is the word's accessible description.
 
@@ -471,6 +471,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 ## Accessibility
 
 - WCAG 2.2 AA: text contrast at least 4.5:1, every control usable by keyboard, a visible focus ring.
+- **Touch targets (MEDI-650):** interactive controls are at least 44 x 44 px on touch screens. One drawn smaller, such as a word, a stand-alone link or a map marker, keeps its look and gets a larger invisible target. A link inside a sentence may stay text-sized; one that is a line or a sentence of its own, such as "Original forecast", may not. Where two markers' targets overlap on a map, the one nearer the touch wins.
 - Every input has a label; every image that carries meaning has alternative text. The danger block and rose carry their meaning in text beside them, so the drawing can be hidden from screen readers.
 - Charts have a text summary or table for screen readers (Medi's choice).
 - Respect reduced-motion settings.

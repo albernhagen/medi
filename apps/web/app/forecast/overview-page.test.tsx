@@ -244,7 +244,7 @@ describe("Overview", () => {
         "Issued Thu, Feb 19, 4:30 PM MST, expires Fri, Feb 20, 4:30 PM MST. Original forecast",
     );
     expect(html).toContain(
-      '<a href="https://avalanche.state.co.us/?lat=39.11539&amp;lng=-107.6584" rel="noreferrer">Original forecast</a>',
+      '<a class="standalone-link" href="https://avalanche.state.co.us/?lat=39.11539&amp;lng=-107.6584" rel="noreferrer">Original forecast</a>',
     );
   });
 

@@ -12,6 +12,7 @@ One in, one out: the section replaces the page's single "Measured snow depth" se
   - Avalanche zones filled with today's danger colour, as on the [Areas map](areas-map.md), with the same key and credits.
   - A square for each station, labelled with its name and depth. Pressing one scrolls to its table row and puts focus on it.
   - A small open dot for each nearby place that isn't saved, and a dark dot for each of the user's other saved areas. Pressing a dot opens the Areas map's card (name, elevation, zone and danger, Open forecast, Save) with no request.
+  - A finger reaches a square or a dot from 22 px away, and the nearest one wins ([Areas map](areas-map.md), Touching a pin).
   - Pressing anywhere else drops a pin and opens the same card after one place lookup. A place already saved shows "Saved as …" in place of Save.
   - The first view holds every station and nearby place. Moving the map asks Medi for nothing, and the map never asks for a forecast.
   - The base map's script loads only when the map is within 300 px of the screen. Without WebGL, or when the base map can't load, the plain map shows and the table and list work the same.
@@ -64,6 +65,6 @@ The section's table keeps its 3 stations within 15 miles. `GET /snow/stations/ma
 - **Presses** (`nearby-view.tsx`): the client components. `actions.ts` has the two server actions, `stationDepthAction` (`GET /snow/depth` at the station's own place; another station's days are never shown as its own) and `lookUpNearbyAction` (`GET /location/forecast-point`). Save opens the add-place sheet, or posts `saveAreaAction` without JavaScript.
 - **Shared map** (`apps/web/app/areas/zone-map.tsx`): the map itself, taken out of the Areas map so both pages use it.
 - **Requests:** the section is in the [Snowpack view](area-views.md), which makes 7 requests; three of them are for this section (stations, places and zones). A row's first opening and a press on an unnamed point make one each. See [rate limit](rate-limit.md).
-- Tests: `nearby.test.ts`, `nearby-page.test.tsx`, `nearby-view.test.tsx` (presses, on a stand-in for the DOM), `lib/nearby-places-client.test.ts`, `lib/snow-stations-client.test.ts`; in the API `internal/places/nearby_test.go`, `internal/providers/photon/client_test.go`, `cmd/api/placesaround_test.go`.
+- Tests: `nearby.test.ts`, `nearby-page.test.tsx`, `nearby-view.test.tsx` (presses, on a stand-in for the DOM), `e2e/touch-targets.spec.ts` (taps beside each marker, on both maps, in Chromium), `lib/nearby-places-client.test.ts`, `lib/snow-stations-client.test.ts`; in the API `internal/places/nearby_test.go`, `internal/providers/photon/client_test.go`, `cmd/api/placesaround_test.go`.
 - Checked in headless Firefox at 360 and 1280 px in both themes, with a fake API. That browser had no WebGL, so the station squares and open dots were seen on the plain map only.
 - Decision: [ADR-0206](../architecture/adr/0206-nearby-places-from-photon-reverse.md). Security: [nearby stations and places](../security/nearby-stations-and-places.md).

@@ -50,7 +50,7 @@ export function AccuracyTable({ view }: { view: AccuracyView }) {
       </HowToRead>
       <p className="note quiet">
         {view.station}, {view.where}, from {view.period}.{" "}
-        <a href={view.url} rel="noreferrer">
+        <a className="standalone-link" href={view.url} rel="noreferrer">
           Station page
         </a>
       </p>

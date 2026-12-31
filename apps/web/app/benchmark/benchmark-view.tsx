@@ -19,7 +19,7 @@ function Site({ view }: { view: SiteView }) {
         <>
           <p className="muted">
             {view.station}, {view.period}.{" "}
-            <a href={view.url} rel="noreferrer">
+            <a className="standalone-link" href={view.url} rel="noreferrer">
               Station page
             </a>
           </p>

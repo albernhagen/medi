@@ -115,7 +115,9 @@ describe("the AI summary on the area page", () => {
     expect(paragraph).toContain(
       "Suggestion, not safety guidance. Read the full forecast from Colorado Avalanche Information Center.",
     );
-    expect(html).toContain('<a href="https://avalanche.state.co.us/forecasts/" rel="noreferrer">');
+    expect(html).toContain(
+      '<a class="standalone-link" href="https://avalanche.state.co.us/forecasts/" rel="noreferrer">',
+    );
     expect(section).toBe("");
   });
 
@@ -145,7 +147,9 @@ describe("the AI summary on the area page", () => {
     expect(text).toContain(
       "Suggestion, not safety guidance. Read the full forecast from Colorado Avalanche Information Center.",
     );
-    expect(html).toContain('<a href="https://avalanche.state.co.us/forecasts/" rel="noreferrer">');
+    expect(html).toContain(
+      '<a class="standalone-link" href="https://avalanche.state.co.us/forecasts/" rel="noreferrer">',
+    );
   });
 
   it("GivenAnAnswerWithAnHttpForecastLink_WhenShown_ThenTheSummaryAndItsLink", () => {
@@ -159,7 +163,7 @@ describe("the AI summary on the area page", () => {
     });
     const { html, text } = view(read ? { ok: true, summary: read } : { ok: false });
     expect(text).toContain("Light snow overnight.");
-    expect(html).toContain(`<a href="${forecastUrl}" rel="noreferrer">`);
+    expect(html).toContain(`<a class="standalone-link" href="${forecastUrl}" rel="noreferrer">`);
   });
 
   it.each([
