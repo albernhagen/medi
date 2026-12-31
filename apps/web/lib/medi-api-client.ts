@@ -1476,9 +1476,8 @@ export function toApiSummary(body: unknown): ApiSummary | undefined {
   if (!ride || !avoid || !watch || !gaps) return undefined;
   const createdAt = body.createdAt == null ? null : timeOrNull(body.createdAt);
   if (createdAt === undefined) return undefined;
-  const forecastUrl =
-    body.forecastUrl == null || body.forecastUrl === "" ? "" : httpsUrl(body.forecastUrl);
-  if (forecastUrl === undefined) return undefined;
+  // A bad link drops only itself: the summary is still worth showing.
+  const forecastUrl = webUrl(body.forecastUrl) ?? "";
   return { status, summary, ride, avoid, watch, gaps, createdAt, forecastUrl };
 }
 
