@@ -53,8 +53,6 @@ const (
 	// effort keeps the model's thinking short: thinking is on by default and counts against
 	// max_tokens, so more of it would cut summaries off.
 	effort = "low"
-	// maxPromptBytes caps System plus Prompt, and so the input tokens of each request.
-	maxPromptBytes = 64 << 10
 	// requestTimeout bounds each try.
 	requestTimeout = 30 * time.Second
 	// retryDelay is the wait before the one retry.
@@ -146,7 +144,7 @@ func (c *Client) DailyCap() int { return c.dailyCap }
 func (c *Client) Model() string { return c.model }
 
 // Summarize sends one Messages API request, retrying once on a network error, a timeout, a 429
-// or a 5xx, unless Options.NoRetry is set. Every try counts against the daily cap; past it, or for a prompt over maxPromptBytes, it
+// or a 5xx, unless Options.NoRetry is set. Every try counts against the daily cap; past it, or for a prompt over summary.MaxPromptBytes, it
 // sends nothing and returns summary.ErrLimitReached. When the count can't be read it sends nothing
 // and returns summary.ErrUnavailable. A refusal or a max_tokens stop returns the token counts with
 // summary.ErrNoSummary.
@@ -154,9 +152,9 @@ func (c *Client) Summarize(ctx context.Context, req summary.Request) (summary.Re
 	if !c.Configured() {
 		return summary.Result{}, summary.ErrNotConfigured
 	}
-	if size := len(req.System) + len(req.Prompt); size > maxPromptBytes {
-		c.logger.Warn("Claude request not made: prompt too large", "bytes", size, "max_bytes", maxPromptBytes)
-		return summary.Result{}, fmt.Errorf("%w: prompt is %d bytes, over %d", summary.ErrLimitReached, size, maxPromptBytes)
+	if size := len(req.System) + len(req.Prompt); size > summary.MaxPromptBytes {
+		c.logger.Warn("Claude request not made: prompt too large", "bytes", size, "max_bytes", summary.MaxPromptBytes)
+		return summary.Result{}, fmt.Errorf("%w: prompt is %d bytes, over %d", summary.ErrLimitReached, size, summary.MaxPromptBytes)
 	}
 	body, err := json.Marshal(c.newRequest(req))
 	if err != nil {

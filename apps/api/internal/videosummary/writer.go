@@ -45,7 +45,8 @@ const MaxTranscriptBytes = 48 << 10
 // ErrBadAnswer means Claude's answer failed a check, so nothing is stored.
 var ErrBadAnswer = errors.New("videosummary: the answer failed a check")
 
-// ErrTooLong means the transcript is over MaxTranscriptBytes, so no request was made.
+// ErrTooLong means the transcript is over MaxTranscriptBytes, or the request made from it is over
+// summary.MaxPromptBytes, so no request was made.
 var ErrTooLong = errors.New("videosummary: the transcript is too long to summarize")
 
 // zone dates the video for Claude: Chris Tomer forecasts from Colorado.
@@ -135,6 +136,9 @@ const askAgain = `
 
 Your first answer for this area can't be used, because its %s failed Medi's check: %s. Answer again, with every field. An amount or a quoted phrase that is not in the transcript must be left out, never replaced by another.`
 
+// askAgainRoom is what NewRequest keeps free for askAgain with its field and rule filled in.
+const askAgainRoom = len(askAgain) + 200
+
 // firstAnswer starts each rule that only the first of two answers broke.
 const firstAnswer = "first answer: "
 
@@ -160,7 +164,8 @@ func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place)
 	if err != nil {
 		return Content{}, []string{err.Error()}, err
 	}
-	first, failed, err := w.ask(ctx, req, t.Text)
+	_, _, hasRegion := region.Of(p.County, p.State, p.Country)
+	first, failed, err := w.ask(ctx, req, t.Text, hasRegion)
 	var refused *refusedError
 	if !errors.As(err, &refused) {
 		return first, failed, err
@@ -169,7 +174,7 @@ func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place)
 		failed[i] = firstAnswer + failed[i]
 	}
 	req.System += fmt.Sprintf(askAgain, refused.field, refused.rule)
-	second, again, err := w.ask(ctx, req, t.Text)
+	second, again, err := w.ask(ctx, req, t.Text, hasRegion)
 	if err == nil && second.empty() {
 		err = fmt.Errorf("%w: not covered, after a first answer that was", ErrBadAnswer)
 		again = append(again, err.Error())
@@ -185,12 +190,12 @@ func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place)
 }
 
 // ask makes one request and checks its answer. After a refusedError the Content holds the lines that passed.
-func (w *Writer) ask(ctx context.Context, req summary.Request, transcript string) (out Content, failed []string, err error) {
+func (w *Writer) ask(ctx context.Context, req summary.Request, transcript string, hasRegion bool) (out Content, failed []string, err error) {
 	res, err := w.claude.Summarize(ctx, req)
 	if err != nil {
 		return Content{}, []string{err.Error()}, err
 	}
-	out, dropped, err := parse(res.Text, transcript)
+	out, dropped, err := parse(res.Text, transcript, hasRegion)
 	var refused *refusedError
 	switch {
 	case errors.As(err, &refused):
@@ -206,7 +211,8 @@ func (w *Writer) ask(ctx context.Context, req summary.Request, transcript string
 
 // NewRequest builds the request, with the place's mountain region and the state's other regions when Medi knows
 // them. They, the place and the transcript go in the user message as JSON, whose encoder escapes <, > and &, so
-// none can close the fence.
+// none can close the fence. A request too large for the Summarizer is ErrTooLong, which costs only this place its
+// summary: the Summarizer's own error for it would stop the run.
 func NewRequest(t videoforecast.Transcript, p Place) (summary.Request, error) {
 	if len(t.Text) > MaxTranscriptBytes {
 		return summary.Request{}, fmt.Errorf("%w: %d bytes", ErrTooLong, len(t.Text))
@@ -235,11 +241,15 @@ func NewRequest(t videoforecast.Transcript, p Place) (summary.Request, error) {
 	if err != nil {
 		loc = time.UTC
 	}
-	return summary.Request{
+	req := summary.Request{
 		System: SystemPrompt,
 		Prompt: fmt.Sprintf("Area: %s\n%sThe video came out on %s.\n\n%s\n%s\n%s", place, where,
 			t.Video.PublishedAt.In(loc).Format("Monday, January 2, 2006"), fenceOpen, data, fenceClose),
-	}, nil
+	}
+	if size := len(req.System) + len(req.Prompt) + askAgainRoom; size > summary.MaxPromptBytes {
+		return summary.Request{}, fmt.Errorf("%w: a request of %d bytes", ErrTooLong, size)
+	}
+	return req, nil
 }
 
 // drop is a line left out of the answer, and why. The reason is fit for the log.
@@ -261,10 +271,15 @@ func (e *refusedError) Error() string {
 
 func (e *refusedError) Unwrap() error { return ErrBadAnswer }
 
+// errNoRegion is a restOfState for a county that isn't in the region table: without a region, what he says for the
+// state counts for the area.
+var errNoRegion = errors.New("without a Region line, what he says for the state goes in the other fields")
+
 // parse checks Claude's answer against the transcript it was given. A bad field is dropped. For a bad
 // takeaway the error is a refusedError, and the Content holds the lines that passed. An answer may have no
-// takeaway when restOfState is all it holds: he spoke only of other parts of the state.
-func parse(answer, transcript string) (Content, []drop, error) {
+// takeaway when restOfState is all it holds: he spoke only of other parts of the state. hasRegion is false when the
+// request named no region; restOfState is then a bad field.
+func parse(answer, transcript string, hasRegion bool) (Content, []drop, error) {
 	answer = strings.TrimSpace(answer)
 	answer = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(answer, "```json"), "```"), "```"))
 	var in struct {
@@ -327,6 +342,10 @@ func parse(answer, transcript string) (Content, []drop, error) {
 		if err != nil {
 			dropped = append(dropped, drop{f.name, err})
 		}
+	}
+	if !hasRegion && out.RestOfState != "" {
+		out.RestOfState = ""
+		dropped = append(dropped, drop{"restOfState", errNoRegion})
 	}
 	own := out
 	own.RestOfState = ""

@@ -17,7 +17,7 @@ Claude was told only an area's county and state. Chris Tomer never names countie
 - **A table in the code.** `internal/region` maps a county to one mountain region, with its corner of the state, its other names and its well-known places. It is a domain package with no I/O. Medi's own morning summary will use it too, so it holds nothing about video.
 - **The request carries it.** Claude gets the area's region and the state's other regions with their places. A county that isn't in the table is asked about with its county and state, as before.
 - **A new field, `restOfState`.** What he says for the state's other regions goes there and in no other line. It goes through every check the other lines do, and is dropped alone when it fails one or when one of the area's lines already holds the same words.
-- **It may stand alone.** When he speaks only of other parts of the state there is nothing to say for the area, so an answer with `restOfState` and nothing else needs no takeaway. If that one field fails its check, the answer is asked for again like a bad takeaway.
+- **It may stand alone.** When he speaks only of other parts of the state there is nothing to say for the area, so an answer with `restOfState` and nothing else needs no takeaway. If that one field fails its check, the answer is asked for again like a bad takeaway. For a county that isn't in the table the field always fails.
 - **Shown as "Rest of Colorado".** The API sends the state's name beside the field, so the page needs no lookup of its own. The email shows the line once a state, in the first block that has it.
 - **Format 4.** Stored summaries in format 3 are written again, inside the same daily limits.
 
@@ -31,7 +31,7 @@ Claude was told only an area's county and state. Chris Tomer never names countie
 
 ## Consequences
 
-- Each request is about 1,000 tokens longer: the longer instructions, and the regions of the state.
+- Each request is about 1,000 tokens longer: the longer instructions, and the regions of the state. The longest transcript sent (48 KB) still fits under the 64 KB prompt cap. One that needs so much JSON escaping that it does not fit costs the county its summary, and the run goes on.
 - The table is kept by hand. A wrong county or place puts his words under the wrong label. What was checked, and what was not, is in [mountain regions](../../features/mountain-regions.md).
 - The first run after the change writes each county again, once, for a current video.
 - Two areas in different regions of one state have different lines for the rest of it. The email shows only the first.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/region"
 	"medi/internal/summary"
 	"medi/internal/types"
 	"medi/internal/videoforecast"
@@ -410,6 +412,38 @@ func TestNewRequest_KeepsTheTranscriptInsideTheFence(t *testing.T) {
 	}
 }
 
+// The longest transcript must fit in one request with the largest region data, and so must a second request.
+func TestNewRequest_FitsTheSummarizersCap(t *testing.T) {
+	// Of the states and provinces in the table, British Columbia has the most region data.
+	kootenay := Place{County: "Regional District of Central Kootenay", State: "British Columbia", Country: "CA"}
+	if _, _, ok := region.Of(kootenay.County, kootenay.State, kootenay.Country); !ok {
+		t.Fatal("no region for Central Kootenay")
+	}
+	// Each paragraph is about 30 seconds of talk, and has a line break and a quotation to escape.
+	const paragraph = "03:17 \"Don't bank on it,\" he says. "
+	paragraphs := strings.Repeat(paragraph+strings.Repeat("snow ", 80)+"\n", MaxTranscriptBytes/400)
+	tr := transcript()
+	tr.Text = paragraphs[:MaxTranscriptBytes]
+	req, err := NewRequest(tr, kootenay)
+	if err != nil {
+		t.Fatalf("a transcript of MaxTranscriptBytes: %v", err)
+	}
+	for _, rule := range []error{errNoRegion, errors.New("a quoted phrase that is not in the transcript")} {
+		if note := fmt.Sprintf(askAgain, "windAndTemperature", rule); len(note) > askAgainRoom {
+			t.Errorf("askAgain is %d bytes, over the %d kept free", len(note), askAgainRoom)
+		}
+	}
+	if size := len(req.System) + len(req.Prompt) + askAgainRoom; size > summary.MaxPromptBytes {
+		t.Errorf("the request is %d bytes, over %d", size, summary.MaxPromptBytes)
+	}
+
+	// Escaping can double a text. That is this place's failure, not the Summarizer's, which would stop the run.
+	tr.Text = strings.Repeat(`"`, MaxTranscriptBytes)
+	if _, err := NewRequest(tr, kootenay); !errors.Is(err, ErrTooLong) {
+		t.Errorf("a transcript of quotation marks: err = %v, want ErrTooLong", err)
+	}
+}
+
 // What Claude is told of where the area is (MEDI-775).
 func TestNewRequest_SaysWhereTheAreaIs(t *testing.T) {
 	ask := func(p Place) summary.Request {
@@ -508,7 +542,7 @@ func TestParse_TheTakeaway(t *testing.T) {
 		"too long, cut by sentence": {answer: takeawayOnly(long), want: strings.TrimSpace(strings.Repeat("Snow falls near Mt. Sneffels today. ", 5))},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, _, err := parse(tc.answer, invented)
+			got, _, err := parse(tc.answer, invented, true)
 			if tc.bad != errors.Is(err, ErrBadAnswer) || (!tc.bad && err != nil) || got.Takeaway != tc.want {
 				t.Errorf("parse = %+v, %v; want %q, bad %v", got, err, tc.want, tc.bad)
 			}
@@ -517,6 +551,58 @@ func TestParse_TheTakeaway(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A county that isn't in the region table has no "rest of the state": what he says for the state is the area's.
+func TestParse_WithNoRegionTakesNoRestOfTheState(t *testing.T) {
+	const rest = `"restOfState": "The southern mountains get 8 inches."`
+	for name, tc := range map[string]struct {
+		answer  string
+		want    Content
+		dropped int
+		refused error
+	}{
+		"alone": {answer: `{"covered": true, "takeaway": "", ` + rest + `}`,
+			refused: &refusedError{"restOfState", errNoRegion}},
+		"beside a takeaway": {answer: `{"covered": true, "takeaway": "Snow.", ` + rest + `}`,
+			want: Content{Takeaway: "Snow."}, dropped: 1},
+		"empty": {answer: `{"covered": true, "takeaway": "Snow.", "restOfState": ""}`, want: Content{Takeaway: "Snow."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, dropped, err := parse(tc.answer, invented, false)
+			if !reflect.DeepEqual(got, tc.want) || len(dropped) != tc.dropped || !reflect.DeepEqual(err, tc.refused) {
+				t.Errorf("parse = %+v, %v, %v; want %+v, %d dropped, %v", got, dropped, err, tc.want, tc.dropped, tc.refused)
+			}
+		})
+	}
+}
+
+func TestGet_WithNoRegionAsksAgainForARestOfTheStateAlone(t *testing.T) {
+	const alone = `{"covered": true, "takeaway": "", "restOfState": "The southern mountains get 8 inches."}`
+	montrose := Place{County: "Montrose County", State: "Colorado", Country: "US"}
+	if _, _, ok := region.Of(montrose.County, montrose.State, montrose.Country); ok {
+		t.Fatal("Montrose County has a region now: use another county that has none")
+	}
+	t.Run("the second answer is good", func(t *testing.T) {
+		svc, c, _, _, _ := setup("")
+		asked := inTurn(c, alone, takeawayOnly("The southern mountains get 8 inches."))
+		got, err := svc.Get(context.Background(), montrose)
+		if want := (Content{Takeaway: "The southern mountains get 8 inches."}); err != nil || got == nil || !reflect.DeepEqual(got.Content, want) || len(*asked) != 2 {
+			t.Fatalf("Get = %+v, %v, %d requests", got, err, len(*asked))
+		}
+		if note := strings.TrimPrefix((*asked)[1].System, SystemPrompt); !strings.Contains(note, errNoRegion.Error()) {
+			t.Errorf("the second request adds %q", note)
+		}
+	})
+	t.Run("the same answer twice is not stored", func(t *testing.T) {
+		svc, _, m, _, _ := setup(alone)
+		if got, err := svc.Get(context.Background(), montrose); got != nil || !errors.Is(err, ErrBadAnswer) {
+			t.Errorf("Get = %+v, %v; want ErrBadAnswer", got, err)
+		}
+		if s := m.m[Key("aaaaaaaaaa1", montrose)]; s.Failures != 1 || !s.empty() {
+			t.Errorf("stored = %+v, want one failure counted and no text", s)
+		}
+	})
 }
 
 // Every field goes through every check. A bad optional field is dropped alone; a bad takeaway is an error,
@@ -558,7 +644,7 @@ func TestParse_ChecksEveryField(t *testing.T) {
 				}
 				f.set(answer, text)
 				raw, _ := json.Marshal(answer)
-				got, dropped, err := parse(string(raw), invented)
+				got, dropped, err := parse(string(raw), invented, true)
 				want := wanted()
 				if f.clear == nil {
 					want.Takeaway = ""
@@ -597,7 +683,7 @@ func TestParse_OptionalFields(t *testing.T) {
 			want: Content{Takeaway: "Snow.", Changed: strings.TrimSpace(strings.Repeat("It is slower than the day before. ", 3))}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, dropped, err := parse(tc.answer, invented)
+			got, dropped, err := parse(tc.answer, invented, true)
 			if err != nil || !reflect.DeepEqual(got, tc.want) || len(dropped) != tc.dropped {
 				t.Errorf("parse = %+v, %v, %v; want %+v, %d dropped", got, dropped, err, tc.want, tc.dropped)
 			}
@@ -630,7 +716,7 @@ func TestParse_OnlyTheRestOfTheState(t *testing.T) {
 			want: Content{Takeaway: "Snow."}, dropped: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, dropped, err := parse(tc.answer, invented)
+			got, dropped, err := parse(tc.answer, invented, true)
 			field := ""
 			var refused *refusedError
 			if errors.As(err, &refused) {
@@ -710,7 +796,7 @@ func TestSystemPrompt_HoldsExamplesThatPassTheChecks(t *testing.T) {
 		if !strings.Contains(SystemPrompt, ex.transcript) || !strings.Contains(SystemPrompt, ex.answer) {
 			t.Fatalf("%s: the prompt lacks its example", name)
 		}
-		if _, dropped, err := parse(ex.answer, ex.transcript); err != nil || len(dropped) != 0 {
+		if _, dropped, err := parse(ex.answer, ex.transcript, true); err != nil || len(dropped) != 0 {
 			t.Errorf("%s: parse = %v, %v", name, dropped, err)
 		}
 		for _, never := range []string{"County", "no wind", "no detail", "listed dates", "this afternoon", "next few days", "hide and seek", "skunked", "Colorado", "Montana", "Washington"} {
@@ -719,7 +805,7 @@ func TestSystemPrompt_HoldsExamplesThatPassTheChecks(t *testing.T) {
 			}
 		}
 	}
-	full, _, _ := parse(exampleAnswer, exampleTranscript)
+	full, _, _ := parse(exampleAnswer, exampleTranscript, true)
 	if len(full.Storms) != 3 || full.Storms[2] != (Storm{"Also listed", "Jan 17, Jan 19 to 21."}) ||
 		full.Amounts == "" || full.DependsOn == "" || full.Changed == "" || full.WindAndTemperature == "" || full.RestOfState == "" {
 		t.Errorf("a storm coming = %+v", full)
@@ -728,7 +814,7 @@ func TestSystemPrompt_HoldsExamplesThatPassTheChecks(t *testing.T) {
 	if strings.Contains(full.Takeaway+full.Amounts+full.DependsOn+full.WindAndTemperature, "Juniper") || !strings.Contains(full.RestOfState, "5 to 9 inches at Juniper Notch") {
 		t.Errorf("a storm coming = %+v", full)
 	}
-	quiet, _, _ := parse(quietAnswer, quietTranscript)
+	quiet, _, _ := parse(quietAnswer, quietTranscript, true)
 	if want := (Content{Takeaway: "No real storm in sight for the Alder Range through Feb 1."}); !reflect.DeepEqual(quiet, want) {
 		t.Errorf("no real storm = %+v, want %+v", quiet, want)
 	}
@@ -812,7 +898,7 @@ func TestParse_DropsAChangeOrWindLineThatOnlySaysSomethingIsMissing(t *testing.T
 	try := func(field, text, want string) {
 		t.Helper()
 		raw, _ := json.Marshal(map[string]any{"covered": true, "takeaway": "Snow.", field: text})
-		got, dropped, err := parse(string(raw), invented)
+		got, dropped, err := parse(string(raw), invented, true)
 		kept := got.Changed + got.WindAndTemperature
 		if err != nil || kept != want || (want == "") != (len(dropped) == 1 && dropped[0].field == field) {
 			t.Errorf("%s %q: parse = %q, %v, %v; want %q", field, text, kept, dropped, err, want)
@@ -831,7 +917,7 @@ func TestParse_DropsAChangeOrWindLineThatOnlySaysSomethingIsMissing(t *testing.T
 // The prompt asks for the mountains, but an answer with the county's name is still shown.
 func TestParse_TakesAnAnswerThatNamesTheCounty(t *testing.T) {
 	const text = "No real storm in sight for San Juan County through Jan 9."
-	got, dropped, err := parse(takeawayOnly(text), invented)
+	got, dropped, err := parse(takeawayOnly(text), invented, true)
 	if err != nil || len(dropped) != 0 || got.Takeaway != text {
 		t.Errorf("parse = %+v, %v, %v", got, dropped, err)
 	}

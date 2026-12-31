@@ -26,7 +26,7 @@ In detail:
 - The YouTube link is built from the checked 11-character video ID, never taken from the transcript or Claude. The web client accepts https links only.
 - Claude gets the county, state and country of an area and the mountain regions of that state, from a table in the code, and no user, name or coordinates. The job reads areas without their user or name. Its log holds counts and, for each county, its name, state, outcome and broken rules, never a point: the place lookup gets no logger, because it logs the point of a failed lookup, and only the lookup's status is logged. The API logs the same line for an opened area's county, with no user in it.
 - Nominatim gets the coordinates of saved points, as it already does for the forecast.
-- Spend: at most 15 requests a UTC day for this feature inside the shared 40, both counted in Firestore before each request. A transcript over 48 KB is not sent.
+- Spend: at most 15 requests a UTC day for this feature inside the shared 40, both counted in Firestore before each request. A transcript over 48 KB is not sent, nor one whose request would pass the 64 KB prompt cap.
 - `firestore.rules` refuse `videoSummaries`, `videoSummaryRuns` and `videoSummaryCalls` to every client.
 - Tests use invented text; the repo never holds a real transcript or summary.
 
