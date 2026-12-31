@@ -387,6 +387,9 @@ describe("adjusted chances", () => {
     for (const day of model.daily) {
       day.adjustedSnow = day.snow.map((c) => ({ ...c, chance: c.chance === null ? null : 91 }));
     }
+    model.hourly.adjustedSnowTotal = model.hourly.snowTotal.map((s) =>
+      s ? { p10: 11, p25: 12.1, p50: 13, p75: 14.6, p90: 40, members: s.members } : null,
+    );
   }
   const panel = probabilityPanel({ ok: true, probabilities: api }, view.hourly.times);
 
@@ -406,9 +409,67 @@ describe("adjusted chances", () => {
     expect(plain(adjusted)).toContain("from Red Mountain Pass");
   });
 
+  const ADJUSTED = "Snow total, adjusted for terrain";
+
+  it("GivenAFactor_WhenDrawn_ThenTheAdjustedBandsHaveALabelledRowUnderTheRawOnes", () => {
+    const html = field(panel, {}, false, 936);
+    const snow = row(html, "Snow total");
+    const adjusted = row(html, ADJUSTED);
+    const band = readyView!.ensembles[0]!.snowTotal[35]!;
+    // The raw row keeps its raw bands and the model lines.
+    expect(visible(snow)).toContain(
+      `Likely ${band.innerLow.toFixed(1)}–${band.innerHigh.toFixed(1)}″`,
+    );
+    expect(visible(snow)).not.toContain("12.1–14.6″");
+    expect(snow).toContain('class="line model-');
+    // The adjusted row comes next, with its own bands, reading and stake card, and no model lines.
+    expect(headings(html).indexOf(ADJUSTED)).toBeGreaterThan(-1);
+    expect(html.indexOf(`>${ADJUSTED}<`)).toBeLessThan(html.indexOf(">Snowfall per 6 hours<"));
+    expect(adjusted.split("12.1–14.6″")).toHaveLength(3);
+    expect(adjusted).toContain('class="band-outer"');
+    expect(adjusted).not.toContain('class="line model-');
+    expect(plain(adjusted)).toContain("same runs as the adjusted chances of snow by day");
+    // Gusts are never adjusted: the same bands as without a factor.
+    expect(row(html, "Wind gusts")).toBe(row(field(ready, {}, false, 936), "Wind gusts"));
+  });
+
+  it("GivenAFactor_WhenDrawn_ThenTheRawAndAdjustedChartsShareOneScale", () => {
+    const html = field(panel, {}, false, 936);
+    const ticks = (heading: string) => {
+      const chart = row(html, heading);
+      return [...chart.matchAll(/<text[^>]*class="tick"[^>]*>[^<]*</g)].map((m) => m[0]);
+    };
+    expect(ticks("Snow total").length).toBeGreaterThan(1);
+    expect(ticks("Snow total")).toEqual(ticks(ADJUSTED));
+  });
+
+  it("GivenBandsSwitchedOff_WhenDrawn_ThenTheAdjustedRowStaysAndSaysSo", () => {
+    const on = field(panel, {}, false, 936);
+    const off = field(panel, { bands: false }, false, 936);
+    expect(layout(off)).toEqual(layout(on));
+    expect(headings(off)).toEqual(headings(on));
+    expect(row(off, ADJUSTED)).not.toContain("band-");
+    expect(plain(row(off, ADJUSTED))).toContain("Chance bands are off.");
+  });
+
+  it("GivenTheSnowTotalClosed_WhenDrawn_ThenTheAdjustedBandsCloseWithIt", () => {
+    const html = renderToStaticMarkup(
+      <SnowField
+        hourly={view.hourly}
+        days={view.fieldDays}
+        start={35}
+        startClosed={["snow"]}
+        probabilities={panel}
+      />,
+    );
+    expect(html).toContain(">Snow total<");
+    expect(html).not.toContain(ADJUSTED);
+  });
+
   it("GivenNoFactor_WhenDrawn_ThenOnlyTheRawRowsShow", () => {
     const html = field(ready);
     expect(html).not.toContain("Adjusted for terrain");
+    expect(html).not.toContain(ADJUSTED);
     expect(html).not.toContain(">Raw<");
     expect(html.match(/class="chance-rows/g)).toHaveLength(1);
   });

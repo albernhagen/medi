@@ -2193,6 +2193,8 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
   const precipitationTotal = spreadsOf(hourly.precipitationTotal, hours);
   const gust = spreadsOf(hourly.gust, hours);
   if (!snowTotal || !precipitationTotal || !gust) return undefined;
+  // Bad adjusted bands are dropped on their own, like bad adjusted chances below (MEDI-633).
+  const adjustedSnowTotal = spreadsOf(hourly.adjustedSnowTotal, hours);
   const days: ApiProbabilityModel["daily"] = [];
   for (const [i, day] of daily.entries()) {
     if (!isRecord(day) || day.date !== dates[i]) return undefined;
@@ -2208,7 +2210,12 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
     id: value.id,
     name: value.name,
     members,
-    hourly: { snowTotal, precipitationTotal, gust },
+    hourly: {
+      snowTotal,
+      precipitationTotal,
+      gust,
+      ...(adjustedSnowTotal ? { adjustedSnowTotal } : {}),
+    },
     daily: days,
   };
   // The same limits as the forecast's factors: a bad one is no factor.
