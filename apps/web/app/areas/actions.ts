@@ -98,7 +98,7 @@ function pointFrom(latitude: unknown, longitude: unknown): Coordinates | null {
 const forecastAt = ({ latitude, longitude }: Coordinates) =>
   forecastPath({ latitude: String(latitude), longitude: String(longitude) });
 
-/** The add-place sheet's first step (MEDI-349): the shared places within 1 mile of the point. */
+/** The add-place sheet (MEDI-349): the shared places within 1 mile of the point. */
 export async function sharedPlacesAction(
   latitude: unknown,
   longitude: unknown,
@@ -108,7 +108,10 @@ export async function sharedPlacesAction(
   return withAreas((api) => api.getSharedPlaces(point), forecastAt(point));
 }
 
-/** The sheet's second step: the ski areas, passes and peaks within 10 miles of the place. */
+/**
+ * The ski areas, passes and peaks within 10 miles of the place. No screen asks for them since
+ * MEDI-664; a follow-up offers them after the save.
+ */
 export async function placesAroundAction(
   latitude: unknown,
   longitude: unknown,
@@ -119,7 +122,7 @@ export async function placesAroundAction(
 }
 
 /**
- * The sheet's Save: the place, its elevations and the ticked nearby places. When all of them are
+ * The sheet's Save area: the place, its name, its elevations and any nearby places. When all of them are
  * saved it goes to the new area's forecast page. Otherwise it answers with what happened, and
  * leaves the page as it is: reading the forecast page again would turn its Save into Rename and
  * Delete, and take the sheet and its message with it.

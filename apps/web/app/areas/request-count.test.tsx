@@ -64,6 +64,8 @@ function countingApi(overrides: Record<string, () => Promise<Response>> = {}) {
         id: `a${stored.length + 1}`,
         placeName: "",
         ...body,
+        // As in the API, an area on a shared place takes that place's name.
+        ...(body.placeId ? { name: "US 160" } : {}),
         createdAt: "2026-12-26T09:00:00Z",
       });
       return reply(stored.at(-1), 201);
@@ -181,7 +183,31 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(revalidated).toHaveLength(1);
   });
 
-  it("GivenTheAddPlaceSheet_WhenItSavesAPlaceAndFiveNearby_ThenFifteenRequestsAndTheNewForecast", async () => {
+  it("GivenTheAddPlaceSheet_WhenItSavesASharedPlaceUnderATypedName_ThenFiveRequestsAndTheNewForecast", async () => {
+    const at = { latitude: 39.11539, longitude: -107.6584 };
+    const before = api.calls.length;
+    // The most the screen sends: the pin's elevation too, when it asks which place is meant.
+    await sharedPlacesAction(at.latitude, at.longitude);
+    await lookupPlaceAction(at.latitude, at.longitude);
+    const save = addPlaceAction({
+      name: "Wolf Creek Pass",
+      ...at,
+      placeId: "p1",
+      elevations: null,
+      nearby: [],
+    });
+    await expect(save).rejects.toThrow("NEXT_REDIRECT");
+    expect(api.calls.slice(before)).toEqual([
+      "GET /places/nearby",
+      "GET /location/forecast-point",
+      "GET /areas",
+      "POST /areas",
+      "PATCH /areas/a1",
+    ]);
+  });
+
+  // No screen sends nearby places since MEDI-664; the save still takes them for a follow-up.
+  it("GivenTheSaveWithFiveNearbyPlaces_ThenFifteenRequestsAndTheNewForecast", async () => {
     const at = { latitude: 39.11539, longitude: -107.6584 };
     const before = api.calls.length;
     await sharedPlacesAction(at.latitude, at.longitude);

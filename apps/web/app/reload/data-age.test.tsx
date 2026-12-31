@@ -20,8 +20,7 @@ vi.mock("next/navigation", async (actual) => ({
 }));
 vi.mock("../areas/actions", () => ({
   sharedPlacesAction: vi.fn(async () => ({ ok: true, places: [] })),
-  placesAroundAction: vi.fn(),
-  lookupPlaceAction: vi.fn(),
+  lookupPlaceAction: async () => ({ ok: false, failure: "unavailable" }),
   addPlaceAction: vi.fn(),
 }));
 
