@@ -1,10 +1,21 @@
 # What Chris Tomer says for an area
 
-MEDI-408, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md). Security: [tomer-video-summary.md](../security/tomer-video-summary.md). The transcript it starts from: [video-forecast-transcript.md](video-forecast-transcript.md).
+MEDI-408 and MEDI-667, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md) and [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md). Security: [tomer-video-summary.md](../security/tomer-video-summary.md). The transcript it starts from: [video-forecast-transcript.md](video-forecast-transcript.md).
 
 ## Product
 
-For a saved area, the forecast page has a third short block after the avalanche center's and the weather office's words: "What Chris Tomer says". It is a summary of at most 120 words of his newest "Mountain Weather Update" video: first the area's own part of its state, then the rest of the state, then the timing of the storms that reach it. It names him, gives the video's date and links to it on YouTube, and a line in Sources credits it. The daily email has the same block for each area.
+For a saved area, the forecast page has a third short block after the avalanche center's and the weather office's words: "What Chris Tomer says". It says what his newest "Mountain Weather Update" video means for the area, so a reader can tell in ten seconds what he expects there, when, how sure he is and what it depends on. It opens with one takeaway, then has a labelled line for each thing he talks about, in this order. A line he gives nothing for is left out.
+
+| Label                | What it holds                                                                                                                   | At most        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| (none, it is first)  | The takeaway: the next storm that matters, its dates and how sure he is. Or that little is coming.                              | 30 words       |
+| Storms               | Each storm's dates and what he says of it, in date order. Only storms he ties to the area, its state or a region that holds it. | 4, of 20 words |
+| How much             | The amounts he says out loud, each with its place and period. When he gives none for the area's part of the state, it says so.  | 35 words       |
+| How sure he is       | How sure he is, and what has to happen first.                                                                                   | 35 words       |
+| What changed         | What he says moved since his last video. Medi doesn't compare videos itself.                                                    | 25 words       |
+| Wind and temperature | For the area or its state, with the place he names.                                                                             | 30 words       |
+
+The block names him, gives the video's date and links to it on YouTube, and a line in Sources credits it. The daily email has the same block, with the same labels in the same order, for each area.
 
 The block is left out, and the rest of the page and email stay as they are, when:
 
@@ -18,10 +29,29 @@ The video usually comes out in the morning, after the 5:30 AM email. So the emai
 ## How it works
 
 1. The hourly `videoforecast` job stores a new transcript, then reads the points of every saved area, looks up each point's county and state, and writes the summaries the newest video lacks, one per county, at most 10 a run. It does this also when the transcript step failed, for the last stored video. Once a run has written them all, later runs do nothing until there is a new video or the saved areas change.
-2. `GET /areas/{id}/video-summary` returns `{ areaId, video: { title, url, publishedAt }, summary }`, or `video: null` when there is nothing to show. It writes the summary when the county has none yet, so an area saved later gets one when it is opened. After a failed request it waits 15 minutes before it asks again for that county.
+2. `GET /areas/{id}/video-summary` returns `{ areaId, video: { title, url, publishedAt }, summary, storms: [{ when, what }], amounts, dependsOn, changed, windAndTemperature }`, or `video: null` when there is nothing to show. `summary` is the takeaway, and an empty line is left out. The page shows `summary` alone when an older API sends nothing else. It writes the summary when the county has none yet, so an area saved later gets one when it is opened. After a failed request it waits 15 minutes before it asks again for that county.
 3. The digest reads what is stored and never calls Claude.
 
-The prompt asks for his words only: spoken amounts with their doubts and conditions kept, dates in place of "tomorrow", and nothing about other states. Code then checks the answer: plain text, no links, no number that isn't in the transcript, at most 120 words. An answer that fails is not shown; after two for one video, the county isn't asked again.
+The prompt asks for his words only: spoken amounts with their place, doubts and conditions kept, dates in place of "tomorrow", nothing about other states, and nothing about what a storm means for the area that he doesn't say. It holds one worked example with a made-up transcript.
+
+Code then checks every field: plain text, no links, no amount that isn't in the transcript, and no quoted phrase that isn't in it. The amounts it checks are:
+
+- every number in digits, except dates, and every number from ten up in words;
+- a smaller number in words with a unit at most three words after it, such as "five more inches". The units are inches, feet, miles, degrees, percent, mph and the metric ones;
+- an amount with no number, such as "a foot", "several feet", "a few inches", "double digits" or "teens". He must have said the same one: "half a foot", "3/4 of a foot" and "a foot and a half of snow" don't allow "a foot". "A high degree of confidence" is not an amount.
+
+It doesn't check these, so only the prompt guards them: a number he did say but for another place, period or unit, such as the "two" of "two and a half feet"; a number below ten in words with no unit near it; words with no amount, such as "feet of snow"; and doubts left out, such as "less than".
+
+The transcript's timestamps don't count as spoken numbers. A field over its limit loses whole sentences from its end, so the prompt asks for a few words fewer than the limit.
+
+- A line that fails is left out, and the log says which one and why, with no transcript text. One bad storm drops the whole Storms line, because a list with a storm missing would look complete.
+- A takeaway that fails means nothing is stored. After two such answers for one video, the county isn't asked again.
+
+A full answer is about 500 tokens, well under the 3,072 a Claude request may write.
+
+## Changing the fields
+
+Each stored summary has a format number (`CurrentFormat` in `apps/api/internal/videosummary/videosummary.go`, now 2). A summary with another number, or none, counts as not written: the page and the email show nothing for it, and the next job run or page view writes it again, once, inside the daily limits. Raise the number when the fields or their meaning change. The mark that a video is covered holds the number too, so it can't hide old summaries.
 
 A video summary counts in the shared 40 Claude requests a day and in its own limit of 15.
 

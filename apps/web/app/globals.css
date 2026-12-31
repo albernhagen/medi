@@ -2834,6 +2834,36 @@ button:disabled {
   border-top: 1px solid var(--rule);
 }
 
+/* What Chris Tomer says (MEDI-667): the takeaway, then a label beside its text, laid out like the
+   weather office's sections but closer together, so it reads in one look. */
+.video-takeaway {
+  font-size: var(--text-label);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.video-lines {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.video-lines > div {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 70ch);
+  gap: var(--space-1) var(--space-6);
+}
+
+.video-lines dt {
+  font-weight: 700;
+}
+
+.video-lines dd {
+  grid-column: 2;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .discussion-part .note::first-letter {
   text-transform: uppercase;
 }
@@ -3046,6 +3076,14 @@ button:disabled {
 
   .forecast .discussion-part {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .video-lines > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .video-lines dd {
+    grid-column: 1;
   }
 
   /* One problem a row, so its rose and the center's notes on it fit a 360 px screen. */

@@ -1,6 +1,6 @@
 ---
 title: One summary of Chris Tomer's newest video per county, written by the video job
-status: proposed
+status: proposed; its one text of at most 120 words and "an answer is refused" rule amended by ADR-0273 (a takeaway and labelled lines, each checked on its own)
 date: 2026-12-30
 ---
 
