@@ -402,6 +402,29 @@ describe("the forecast page's Save this area", () => {
   });
 });
 
+describe("the runbook for correcting a shared place's name", () => {
+  const runbook = readFileSync(
+    new URL("../../../../docs/runbooks/rename-shared-place.md", import.meta.url),
+    "utf8",
+  );
+  it("GivenItsCheck_WhenThePointIsOpenedWithoutAName_ThenTheNewNameAndEveryLabelItNamesShow", async () => {
+    const check = runbook.split("## Check\n")[1]!.split("\n## ")[0]!;
+    // The labels it names are in bold or quotes; a quoted point is what the operator types.
+    const named = [...check.matchAll(/\*\*(.+?)\*\*|"([^"\d]+)"/g)].map((m) => m[1] ?? m[2]!);
+    expect(named).toEqual(["Save this area", "Forecast for", "Cancel"]);
+    actions.shared.mockResolvedValue({
+      ok: true,
+      places: [{ ...pass, name: "Wolf Creek Pass", distanceMiles: 0.35 }],
+    });
+    await open();
+    for (const label of named) expect(text()).toContain(label);
+    expect(labels()[1]).toMatch(/^Wolf Creek Pass, 11,018 ft/);
+    await press("Cancel");
+    expect(actions.add).not.toHaveBeenCalled();
+    expect(runbook).not.toMatch(/already on medi/i);
+  });
+});
+
 describe("the sheet at 360 px", () => {
   const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
   it("GivenAControl_WhenStyled_ThenItIsAtLeast44PxTall", () => {
