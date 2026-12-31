@@ -12,6 +12,7 @@ import (
 // value is one value in Firestore's JSON shape.
 type value struct {
 	StringValue    *string    `json:"stringValue,omitempty"`
+	BytesValue     []byte     `json:"bytesValue,omitempty"`
 	DoubleValue    *float64   `json:"doubleValue,omitempty"`
 	IntegerValue   *string    `json:"integerValue,omitempty"`
 	BooleanValue   *bool      `json:"booleanValue,omitempty"`
@@ -138,6 +139,8 @@ func stateFields(s avalanchelog.State) fields {
 	f.time("backfillEmptyAt", s.BackfillEmptyAt)
 	f.time("backfillDoneAt", s.BackfillDoneAt)
 	f.time("blockedAt", s.BlockedAt)
+	f.number("indexedTo", s.IndexedTo)
+	f.text("indexVersion", s.IndexVersion)
 	f.text("lease", s.Lease)
 	f.time("leaseUntil", s.LeaseUntil)
 	return f
@@ -267,5 +270,6 @@ func (d document) state() (avalanchelog.State, error) {
 		BackfillVersion: f["backfillVersion"].text(), GapFrom: f["gapFrom"].text(), GapTo: f["gapTo"].text(),
 		GapPage: f["gapPage"].number(), GapSince: gapSince, GapEmptyAt: gapEmpty,
 		BackfillPage: f["backfillPage"].number(), BackfillEmptyAt: empty, BackfillDoneAt: done, BlockedAt: blocked,
+		IndexedTo: f["indexedTo"].number(), IndexVersion: f["indexVersion"].text(),
 		Lease: f["lease"].text(), LeaseUntil: lease}, nil
 }

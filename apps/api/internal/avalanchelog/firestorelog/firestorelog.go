@@ -1,6 +1,7 @@
 // Package firestorelog is the Firestore adapter for avalanchelog.Store (MEDI-690, ADR-0287). Each report
-// is the document avalancheReports/{source}_{source ID}, and each source's state is
-// avalancheSources/{source}. docs/features/avalanche-activity.md lists the fields.
+// is the document avalancheReports/{source}_{source ID}, each season's list for the map is
+// avalancheSeasons/{source}_{first year} (ADR-0338), and each source's state is avalancheSources/{source}.
+// docs/features/avalanche-activity.md lists the fields.
 //
 // Two fields exist only to be queried, because a range on one field needs no composite index:
 // sourceDay ("avcan_2026-12-24") and cellDay ("51_-118_2026-12-24", the whole degrees below the report's
@@ -15,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -42,6 +44,8 @@ const (
 	// reports, so maxMarks is never reached unless something is wrong.
 	marksPage = 300
 	maxMarks  = 12_000
+	// lookupBatch is how many reports one answer holds when they are read by ID.
+	lookupBatch = 100
 )
 
 // Store keeps the avalanche log in Firestore.
@@ -136,41 +140,17 @@ func (s *Store) Marks(ctx context.Context, source, from, to string) (map[string]
 
 // MarksOf looks the reports up by their document IDs.
 func (s *Store) MarksOf(ctx context.Context, source string, sourceIDs []string) (map[string]avalanchelog.Mark, error) {
-	out := map[string]avalanchelog.Mark{}
-	if len(sourceIDs) == 0 {
-		return out, nil
-	}
-	var names []string
-	// Firestore answers once for an ID that is asked twice.
-	for _, sourceID := range slices.Compact(slices.Sorted(slices.Values(sourceIDs))) {
-		id, err := documentID(source, sourceID)
-		if err != nil {
-			return nil, err
-		}
-		names = append(names, s.client.Name(ReportCollection, id))
-	}
-	entries, err := s.batchGet(ctx, map[string]any{"documents": names, "mask": map[string]any{"fieldPaths": markFields}})
+	docs, err := s.lookup(ctx, source, sourceIDs, markFields)
 	if err != nil {
 		return nil, err
 	}
-	answered := 0
-	for _, e := range entries {
-		if e.Found == nil {
-			if e.Missing != "" {
-				answered++
-			}
-			continue
-		}
-		answered++
-		id, mark, err := e.Found.mark()
+	out := map[string]avalanchelog.Mark{}
+	for _, d := range docs {
+		id, mark, err := d.mark()
 		if err != nil {
 			return nil, err
 		}
 		out[id] = mark
-	}
-	// Taking an unanswered report for a missing one would look like a report nobody has stored.
-	if answered < len(names) {
-		return nil, errors.New("firestore batchGet did not answer for every report")
 	}
 	return out, nil
 }
@@ -251,11 +231,16 @@ func (s *Store) query(ctx context.Context, q rangeQuery, each func(document) err
 	return false, nil
 }
 
-// Save replaces the reports' documents, saveBatch a commit. A commit is all or nothing; the reports of
-// earlier commits stay.
+// Save replaces the reports' documents, saveBatch a commit, after their seasons' lists. A commit is all or
+// nothing; the reports of earlier commits stay.
 func (s *Store) Save(ctx context.Context, reports []avalanchelog.Report) error {
 	writes := make([]firestorerest.Write, 0, len(reports))
+	bySource := map[string]map[string]avalanchelog.Report{}
 	for _, r := range reports {
+		if bySource[r.Source] == nil {
+			bySource[r.Source] = map[string]avalanchelog.Report{}
+		}
+		bySource[r.Source][r.SourceID] = r
 		id, err := documentID(r.Source, r.SourceID)
 		if err != nil {
 			return err
@@ -263,10 +248,16 @@ func (s *Store) Save(ctx context.Context, reports []avalanchelog.Report) error {
 		writes = append(writes, firestorerest.Write{"update": map[string]any{
 			"name": s.client.Name(ReportCollection, id), "fields": reportFields(r)}})
 	}
+	for source, saved := range bySource {
+		if err := s.updateSeasons(ctx, source, slices.Collect(maps.Keys(saved)), saved); err != nil {
+			return err
+		}
+	}
 	return s.commit(ctx, writes)
 }
 
-// MarkRemoved sets removedAt on the reports and leaves the rest of each as it was.
+// MarkRemoved takes the reports out of their seasons' lists, sets removedAt on each and leaves the rest of it
+// as it was.
 func (s *Store) MarkRemoved(ctx context.Context, source string, sourceIDs []string, at time.Time) error {
 	writes := make([]firestorerest.Write, 0, len(sourceIDs))
 	for _, sourceID := range sourceIDs {
@@ -280,6 +271,9 @@ func (s *Store) MarkRemoved(ctx context.Context, source string, sourceIDs []stri
 			"updateMask":      map[string]any{"fieldPaths": []string{"removedAt"}},
 			"currentDocument": map[string]any{"exists": true},
 		})
+	}
+	if err := s.updateSeasons(ctx, source, sourceIDs, nil); err != nil {
+		return err
 	}
 	return s.commit(ctx, writes)
 }
@@ -320,52 +314,13 @@ func (s *Store) UpdateState(ctx context.Context, source string, change func(aval
 	})
 }
 
-// state reads with POST (batchGet), in a transaction when one is given: the emulator never answers a GET
-// with a transaction in its URL (ADR-0069).
 func (s *Store) state(ctx context.Context, source, transaction string) (avalanchelog.State, error) {
 	if !firestorerest.ValidDocumentID(source) {
 		return avalanchelog.State{}, errors.New("the source's ID can't be a document ID")
 	}
-	request := map[string]any{"documents": []string{s.client.Name(StateCollection, source)}}
-	if transaction != "" {
-		request["transaction"] = transaction
-	}
-	entries, err := s.batchGet(ctx, request)
-	if err != nil {
-		var status *firestorerest.StatusError
-		if transaction != "" && errors.As(err, &status) && firestorerest.Contention(status.Status) {
-			err = firestorerest.ErrContention
-		}
+	d, err := s.one(ctx, s.client.Name(StateCollection, source), transaction)
+	if err != nil || d == nil {
 		return avalanchelog.State{}, err
 	}
-	for _, e := range entries {
-		switch {
-		case e.Found != nil:
-			return e.Found.state()
-		case e.Missing != "":
-			return avalanchelog.State{}, nil
-		}
-	}
-	return avalanchelog.State{}, errors.New("firestore batchGet did not answer for the source's state")
-}
-
-// got is one entry of a batchGet answer.
-type got struct {
-	Found   *document `json:"found"`
-	Missing string    `json:"missing"`
-}
-
-func (s *Store) batchGet(ctx context.Context, request map[string]any) ([]got, error) {
-	status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("batchGet"), request)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK {
-		return nil, &firestorerest.StatusError{Status: status}
-	}
-	var entries []got
-	if err := json.Unmarshal(body, &entries); err != nil {
-		return nil, errors.New("firestore batchGet answer is not JSON")
-	}
-	return entries, nil
+	return d.state()
 }

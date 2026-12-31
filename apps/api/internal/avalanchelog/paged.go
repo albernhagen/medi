@@ -27,8 +27,9 @@ var ErrBlocked = errors.New("the source asked not to be read")
 // shift as reports arrive, so a report is known by its ID only.
 type PagedSource interface {
 	Info() Info
-	// Covers reports whether a point is so near the source's area that its reports may be within RadiusKm.
-	Covers(latitude, longitude float64) bool
+	// Covers reports whether any point of a box is so near the source's area that its reports may be within
+	// RadiusKm of it.
+	Covers(box Box) bool
 	// Allowed returns ErrBlocked when the source's robots.txt disallows Page, and another error when that
 	// can't be told. Every collection asks it first.
 	Allowed(ctx context.Context) error

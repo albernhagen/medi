@@ -1,5 +1,6 @@
 // Command mockseed is a test tool (MEDI-669, ADR-0285): it fills the Firebase emulators with the made-up data
-// stack's test people, and with a season of stored history for two of their areas (MEDI-686, internal/mockseason).
+// stack's test people, with a season of stored history for two of their areas (MEDI-686, internal/mockseason) and
+// with two seasons of avalanches for the map (MEDI-692).
 // compose.mock.yaml runs it once at each start; running it again changes nothing.
 //
 //	FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 mockseed -project demo-medi
@@ -83,7 +84,7 @@ type stores struct {
 	signIn func(ctx context.Context, email string) (string, error)
 	// avalanches is Medi's stored avalanche reports.
 	avalanches avalanchelog.Store
-	// history stores the areas' season up to now.
+	// history stores the areas' season up to now, and two seasons of avalanches for the map.
 	history func(ctx context.Context, now time.Time) error
 }
 
@@ -116,7 +117,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		fmt.Fprintf(stderr, "mockseed: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "%d test accounts and the history of %d areas are in project %s on the emulators.\n", len(people), len(mockseason.Areas), t.project)
+	fmt.Fprintf(stdout, "%d test accounts, the history of %d areas and the avalanches of the map are in project %s on the emulators.\n", len(people), len(mockseason.Areas), t.project)
 	if *withReports {
 		stored, err := seedAvalanches(ctx, s.avalanches, now)
 		if err != nil {
@@ -224,14 +225,17 @@ func open(t target) (stores, error) {
 	}
 	history := mockseason.Stores{Avalanches: firestorehistory.New(client, time.Now),
 		Forecasts: firestorerecords.New(client, time.Now), Summaries: firestoresummaries.New(client)}
+	avalanches := firestorelog.New(client)
 	return stores{
 		invites:    invites,
 		areas:      firestoreareas.New(client),
-		avalanches: firestorelog.New(client),
+		avalanches: avalanches,
 		signIn: func(ctx context.Context, email string) (string, error) {
 			return signIn(ctx, t.auth, email)
 		},
-		history: func(ctx context.Context, now time.Time) error { return mockseason.Seed(ctx, history, now) },
+		history: func(ctx context.Context, now time.Time) error {
+			return errors.Join(mockseason.Seed(ctx, history, now), mockseason.SeedMap(ctx, avalanches, now))
+		},
 	}, nil
 }
 

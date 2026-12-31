@@ -39,7 +39,7 @@ func (f *fakePages) Info() avalanchelog.Info {
 	return avalanchelog.Info{ID: avalanchelog.CAIC, Name: "CAIC", URL: "https://example.invalid"}
 }
 
-func (f *fakePages) Covers(float64, float64) bool { return !f.outside }
+func (f *fakePages) Covers(avalanchelog.Box) bool { return !f.outside }
 
 func (f *fakePages) Allowed(context.Context) error {
 	if f.gate != nil {

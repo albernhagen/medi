@@ -1247,6 +1247,33 @@ definitions:
         example: upper
         type: string
     type: object
+  main.AvalancheMapResponse:
+    properties:
+      avalanches:
+        description: Avalanches are newest first, one by one; empty when grouped.
+        items:
+          $ref: '#/definitions/main.MapAvalancheResponse'
+        type: array
+      grouped:
+        description: Grouped is true when more than 500 avalanches matched. They are
+          then in groups and not in avalanches.
+        type: boolean
+      groups:
+        description: Groups are the avalanches in each cell of a grid over the box,
+          at most 256; empty when not grouped.
+        items:
+          $ref: '#/definitions/main.MapGroupResponse'
+        type: array
+      sources:
+        description: Sources credits each source and says how current it is.
+        items:
+          $ref: '#/definitions/main.ActivitySourceResponse'
+        type: array
+      summary:
+        allOf:
+        - $ref: '#/definitions/main.MapSummaryResponse'
+        description: Summary counts every avalanche that matched, grouped or not.
+    type: object
   main.AvalancheNoticeResponse:
     properties:
       content:
@@ -2315,6 +2342,109 @@ definitions:
         example: worked
         type: string
     type: object
+  main.MapAvalancheResponse:
+    properties:
+      aspects:
+        description: 'Aspects are compass points: N, NE, E, SE, S, SW, W or NW.'
+        example:
+        - "N"
+        - NE
+        items:
+          type: string
+        type: array
+      date:
+        description: Date is the day of the observation, YYYY-MM-DD.
+        example: "2026-12-24"
+        type: string
+      elevations:
+        description: Elevations are belowTreeline, nearTreeline or aboveTreeline.
+        example:
+        - aboveTreeline
+        items:
+          type: string
+        type: array
+      id:
+        description: 'ID names the avalanche within its source: the report''s ID,
+          a dot and the avalanche''s place in the report.'
+        example: 0d6f1c2e-1111-4a5b-9c1d-000000000001.1
+        type: string
+      latitude:
+        example: 51.3
+        type: number
+      longitude:
+        example: -117.52
+        type: number
+      problem:
+        description: Problem is a code such as stormSlab, windSlab or looseWet; empty
+          when not known.
+        example: stormSlab
+        type: string
+      reportId:
+        description: ReportID is the same for the avalanches of one report. They share
+          the link, date, point and text.
+        example: 0d6f1c2e-1111-4a5b-9c1d-000000000001
+        type: string
+      size:
+        description: Size is the destructive size, 1 to 5 in halves; null when not
+          known.
+        example: 2.5
+        type: number
+        x-nullable: true
+      source:
+        description: Source is the ID of the entry in sources it came from.
+        example: avcan
+        type: string
+      text:
+        description: Text is the report's, cut at 1,000 bytes with an ellipsis. It
+          keeps its line breaks.
+        type: string
+      trigger:
+        enum:
+        - natural
+        - person
+        - explosive
+        - other
+        - unknown
+        type: string
+      type:
+        description: Type is slab, loose, cornice or glide; empty when not known.
+        example: slab
+        type: string
+      url:
+        description: URL is the original report, or the source's page when the report
+          has no known address.
+        example: https://avalanche.ca/min
+        type: string
+    type: object
+  main.MapGroupResponse:
+    properties:
+      count:
+        example: 42
+        type: integer
+      largestSize:
+        description: LargestSize is the largest destructive size; null when none has
+          one.
+        example: 3
+        type: number
+        x-nullable: true
+      latitude:
+        example: 39.6123
+        type: number
+      longitude:
+        example: -106.0421
+        type: number
+    type: object
+  main.MapMonthResponse:
+    properties:
+      count:
+        example: 17
+        type: integer
+      month:
+        example: 12
+        maximum: 12
+        minimum: 1
+        type: integer
+    type: object
   main.MapSnowStation:
     properties:
       date:
@@ -2362,6 +2492,35 @@ definitions:
         description: WaterInches is the snow water equivalent.
         example: 12.4
         type: number
+    type: object
+  main.MapSummaryResponse:
+    properties:
+      avalanches:
+        example: 5
+        type: integer
+      largestSize:
+        description: LargestSize is the largest destructive size; null when no avalanche
+          has one.
+        example: 2.5
+        type: number
+        x-nullable: true
+      months:
+        description: Months counts them by month of any year, from January, without
+          the months that have none.
+        items:
+          $ref: '#/definitions/main.MapMonthResponse'
+        type: array
+      personTriggered:
+        description: PersonTriggered is how many avalanches people set off.
+        example: 1
+        type: integer
+      rose:
+        description: |-
+          Rose counts avalanches by aspect and elevation band, without the empty cells. An avalanche on two
+          aspects counts under both.
+        items:
+          $ref: '#/definitions/main.ActivityRoseResponse'
+        type: array
     type: object
   main.MeResponse:
     properties:
@@ -4806,6 +4965,127 @@ paths:
               type: string
             type: object
       summary: Get the avalanche forecast for a point
+      tags:
+      - avalanche
+  /avalanche/map:
+    get:
+      description: 'Returns the avalanches people reported in a box, from one day
+        to another, both included. Up to 500 come one by one, newest first. When more
+        match, grouped is true and they come as groups, one for each cell of a 16
+        by 16 grid over the box that has any. The summary counts every avalanche that
+        matched, by aspect and elevation band and by month. The box is at most 60
+        degrees from south to north and 120 from west to east, and can''t cross the
+        180th meridian. The same request gets the same answer for 5 minutes. Only
+        the accounts that may read CAIC''s Regional Discussion get CAIC''s avalanches:
+        for any other account they are not in the avalanches, the groups, the summary
+        or the sources. 400 says in plain words what is wrong with the request. 503
+        with code store_unavailable means the store can''t be read.'
+      parameters:
+      - description: Western edge in decimal degrees
+        example: -109.1
+        in: query
+        maximum: 180
+        minimum: -180
+        name: west
+        required: true
+        type: number
+      - description: Southern edge in decimal degrees
+        example: 36.9
+        in: query
+        maximum: 90
+        minimum: -90
+        name: south
+        required: true
+        type: number
+      - description: Eastern edge in decimal degrees
+        example: -102
+        in: query
+        maximum: 180
+        minimum: -180
+        name: east
+        required: true
+        type: number
+      - description: Northern edge in decimal degrees
+        example: 41.1
+        in: query
+        maximum: 90
+        minimum: -90
+        name: north
+        required: true
+        type: number
+      - description: First day, YYYY-MM-DD
+        example: "2026-10-01"
+        in: query
+        name: from
+        required: true
+        type: string
+      - description: Last day, YYYY-MM-DD
+        example: "2026-12-31"
+        in: query
+        name: to
+        required: true
+        type: string
+      - description: Smallest destructive size; leaves out avalanches without one
+        in: query
+        maximum: 5
+        minimum: 1
+        name: size
+        type: number
+      - description: What set it off
+        enum:
+        - natural
+        - person
+        - explosive
+        - other
+        - unknown
+        in: query
+        name: trigger
+        type: string
+      - description: An aspect it ran on, or unknown for none given
+        enum:
+        - "N"
+        - NE
+        - E
+        - SE
+        - S
+        - SW
+        - W
+        - NW
+        - unknown
+        in: query
+        name: aspect
+        type: string
+      - description: An elevation band it ran in, or unknown for none given
+        enum:
+        - belowTreeline
+        - nearTreeline
+        - aboveTreeline
+        - unknown
+        in: query
+        name: elevation
+        type: string
+      - description: Month of any year
+        in: query
+        maximum: 12
+        minimum: 1
+        name: month
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AvalancheMapResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get the avalanches in a map box for a range of days
       tags:
       - avalanche
   /avalanche/reports:

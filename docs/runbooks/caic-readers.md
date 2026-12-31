@@ -1,6 +1,6 @@
 # Choose who sees CAIC's full Regional Discussion and avalanches
 
-CAIC is the Colorado Avalanche Information Center. The same people get its full Regional Discussion on the forecast page and the avalanches reported to it from `GET /avalanche/activity`, which no page shows yet. This page also says how to [start reading the avalanches again](#start-reading-the-avalanches-again) after CAIC refused Medi, and how to [stop and delete them](#stop-and-delete-the-avalanches).
+CAIC is the Colorado Avalanche Information Center. The same people get its full Regional Discussion on the forecast page and the avalanches reported to it from `GET /avalanche/activity` and `GET /avalanche/map`, which no page shows yet. This page also says how to [start reading the avalanches again](#start-reading-the-avalanches-again) after CAIC refused Medi, and how to [stop and delete them](#stop-and-delete-the-avalanches).
 
 Use the switch on Medi's Admin page. It needs no deploy ([ADR-0239](../architecture/adr/0239-the-owner-picks-caic-readers-on-the-admin-page.md)). At most 3 people see the full text. CAIC's terms prohibit automated reading, so turning someone on means accepting that risk for them.
 
@@ -44,10 +44,10 @@ Use this if CAIC objects to Medi keeping its records. The delete can't be undone
 
 1. **Stop at once.** In the same `caic` document, add the field `blockedAt` with the type **timestamp** and the time now. Another type doesn't work. Wait 2 minutes, for a collection that is already running.
 2. **Stop for good.** Open a PR that changes `MEDI_CAIC_COLLECT` to `"false"` in two files: the setting in `infra/prod/services.tf`, and the check of it in `infra/prod/tests/services.tftest.hcl`. With only the first, the Terraform test fails and the PR can't merge. Approve its plan, merge it and approve the apply, as in [Deploys](deploys.md). The deploy starts after that. Step 1 keeps the collection stopped until then.
-3. **Delete.** In Firestore, delete the whole `avalancheReports` collection from the menu next to its name. Check the name first. It also holds Avalanche Canada's reports, which Medi reads again by itself after the next step.
+3. **Delete.** In Firestore, delete the whole `avalancheReports` collection from the menu next to its name. Check the name first. It also holds Avalanche Canada's reports, which Medi reads again by itself after the next step. Then delete the whole `avalancheSeasons` collection the same way: it holds the days, places and sizes of the same avalanches, for the map.
 4. Delete the document `avalancheSources/avcan`, so that Avalanche Canada's history is read again from today back. Keep the `caic` document: it holds the stop.
-5. Check: `avalancheReports` comes back when someone opens a place in Canada. Filter it by `source` equal to `caic`. There must be none.
+5. Check: `avalancheReports` comes back when someone opens a place in Canada. Filter it by `source` equal to `caic`. There must be none, and no document in `avalancheSeasons` whose name starts with `caic_`.
 
-The daily database backups still hold the records for 7 days. If you [restore one](alerts.md) from before, delete the collection again.
+The daily database backups still hold the records for 7 days. If you [restore one](alerts.md) from before, delete both collections again.
 
 To collect again later, set `MEDI_CAIC_COLLECT` back in both files and delete the `caic` document. Medi then reads the whole history again.

@@ -223,15 +223,33 @@ func TestCovers_ColoradoAnd50KmAround(t *testing.T) {
 	for _, corner := range [][2]float64{{37, -109.05}, {37, -102.04}, {41, -109.05}, {41, -102.04}} {
 		for lat := corner[0] - 1; lat <= corner[0]+1; lat += 0.02 {
 			for lon := corner[1] - 1; lon <= corner[1]+1; lon += 0.02 {
-				if avalanchelog.DistanceKm(corner[0], corner[1], lat, lon) <= avalanchelog.RadiusKm && !source.Covers(lat, lon) {
+				if avalanchelog.DistanceKm(corner[0], corner[1], lat, lon) <= avalanchelog.RadiusKm && !source.Covers(point(lat, lon)) {
 					t.Fatalf("%v, %v is within 50 km of the corner %v and not covered", lat, lon, corner)
 				}
 			}
 		}
 	}
 	for name, at := range map[string][2]float64{"Alta": {40.59, -111.64}, "Rogers Pass": {51.3, -117.52}, "Jackson": {43.5, -110.8}} {
-		if source.Covers(at[0], at[1]) {
+		if source.Covers(point(at[0], at[1])) {
 			t.Errorf("%s is covered", name)
 		}
 	}
+	// A box is covered when it holds Colorado, or only touches it.
+	for name, tc := range map[string]struct {
+		box  avalanchelog.Box
+		want bool
+	}{
+		"the western states": {avalanchelog.Box{MinLatitude: 30, MaxLatitude: 50, MinLongitude: -125, MaxLongitude: -100}, true},
+		"a corner":           {avalanchelog.Box{MinLatitude: 41, MaxLatitude: 45, MinLongitude: -112, MaxLongitude: -109}, true},
+		"north of it":        {avalanchelog.Box{MinLatitude: 42, MaxLatitude: 60, MinLongitude: -125, MaxLongitude: -100}, false},
+		"west of it":         {avalanchelog.Box{MinLatitude: 30, MaxLatitude: 50, MinLongitude: -125, MaxLongitude: -110}, false},
+	} {
+		if source.Covers(tc.box) != tc.want {
+			t.Errorf("%s: covered = %v", name, !tc.want)
+		}
+	}
+}
+
+func point(lat, lon float64) avalanchelog.Box {
+	return avalanchelog.Box{MinLatitude: lat, MaxLatitude: lat, MinLongitude: lon, MaxLongitude: lon}
 }

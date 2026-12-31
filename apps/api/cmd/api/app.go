@@ -89,8 +89,9 @@ type App struct {
 	// avalancheZonesService serves GET /avalanche/zones: one shared copy of avalanche.org's zone
 	// map, refreshed at most every 30 minutes (MEDI-284).
 	avalancheZonesService avalanche.ZonesService
-	// avalancheLog serves GET /avalanche/activity from the stored reports of every source (MEDI-690,
-	// ADR-0287). A read collects a source again when its last collection is more than 30 minutes old.
+	// avalancheLog serves GET /avalanche/activity and GET /avalanche/map from the stored reports of every
+	// source (MEDI-690, ADR-0287; MEDI-692, ADR-0338). A read collects a source again when its last collection
+	// is more than 30 minutes old.
 	avalancheLog AvalancheLog
 	// reportsService serves GET /avalanche/reports from Avalanche Canada's reports in avalancheLog (MEDI-77).
 	reportsService avalanche.ReportsService

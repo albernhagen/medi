@@ -1,6 +1,6 @@
 ---
 title: CAIC's reported avalanches are collected for everyone's Colorado reads and served only to CAIC's readers
-status: proposed
+status: proposed; extended by ADR-0338, which serves them on `GET /avalanche/map` too
 date: 2026-12-31
 ---
 
