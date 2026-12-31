@@ -66,6 +66,30 @@ for (const [name, path, control, count] of [
   });
 }
 
+// The weather.gc.ca link ends right above it, and its larger target must not take the button's taps.
+test("GivenAWeatherAlert_WhenItsTitleIsTouchedAnywhere_ThenTheTouchReachesItsButton", async ({
+  page,
+}) => {
+  await page.goto(`${CANADA}&view=avalanche`);
+  await settled(page);
+  const missed = await page
+    .locator(".alert summary")
+    .first()
+    .evaluate((summary) => {
+      summary.scrollIntoView({ block: "center" });
+      const box = summary.getBoundingClientRect();
+      const spots: string[] = [];
+      for (let y = 1; y < box.height; y += 3) {
+        for (let x = 1; x < box.width; x += 6) {
+          const hit = document.elementFromPoint(box.left + x, box.top + y);
+          if (!summary.contains(hit)) spots.push(`${x},${y}: ${hit?.textContent}`);
+        }
+      }
+      return spots;
+    });
+  expect(missed).toEqual([]);
+});
+
 // A phone's day cards leave the word out.
 test("GivenATablet_WhenADayCardsSnowTypeIsTouched_ThenTheTargetIs44PxBothWays", async ({
   page,
