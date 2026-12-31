@@ -144,13 +144,17 @@ import type {
 } from "../app/areas/areas";
 import {
   AVALANCHE_STATUSES,
+  SKY_WORDS,
+  type ApiDayGust,
   type ApiGlance,
+  type ApiGlanceDay,
   type ApiGlanceElevation,
   type ApiBandDangers,
   type ApiGlanceAvalanche,
   type ApiGlanceSnowpack,
   type ApiGlanceStation,
   type ApiGlanceWeather,
+  type ApiLikelyRange,
   type ApiSnowRange,
   type GlanceResult,
   type GlanceSource,
@@ -1359,6 +1363,51 @@ function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
     next24h: snowRangeOf(value.next24h),
     next3d: snowRangeOf(value.next3d),
     next7d: snowRangeOf(value.next7d),
+    days: Array.isArray(value.days) ? value.days.slice(0, GLANCE_DAYS).map(glanceDayOf) : [],
+  };
+}
+
+/** Today, tomorrow and the day after. */
+const GLANCE_DAYS = 3;
+
+/** One of the glance's days (MEDI-640). A value that is missing or malformed is null alone. */
+function glanceDayOf(value: unknown): ApiGlanceDay {
+  const day = isRecord(value) ? value : {};
+  const { sky, gust } = day;
+  const word = isRecord(sky) ? SKY_WORDS.find((w) => w === sky.word) : undefined;
+  return {
+    date: calendarDate(day.date),
+    highF: likelyRangeOf(day.high, finite),
+    lowF: likelyRangeOf(day.low, finite),
+    sky: word ?? null,
+    gust: dayGustOf(gust),
+    windMph: likelyRangeOf(day.wind, amount),
+    freezingFt: likelyRangeOf(day.freezing, finite),
+  };
+}
+
+/** A YYYY-MM-DD date, or "". */
+function calendarDate(value: unknown): string {
+  return typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value))
+    ? value
+    : "";
+}
+
+function dayGustOf(value: unknown): ApiDayGust | null {
+  const range = likelyRangeOf(value, amount);
+  if (!range || !isRecord(value)) return null;
+  // The API's time is local with its offset, so its own digits are the hour on the area's clock.
+  const hour =
+    typeof value.peaksAt === "string"
+      ? /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):\d{2}/.exec(value.peaksAt)?.[1]
+      : undefined;
+  const from = amount(value.windFromDeg);
+  return {
+    ...range,
+    peakHour: hour === undefined ? null : Number(hour),
+    windFromDeg: from === undefined || from > 360 ? null : from,
   };
 }
 
@@ -1371,17 +1420,26 @@ function nullable<T>(value: unknown, of: (v: unknown) => T | undefined): T | nul
 }
 
 /**
- * A window's snow, or null when no model covers it or its average is missing or malformed: that cell
- * shows a dash and the row still loads. A likely range that is off is left out alone.
+ * A value across the models, or null when no model has it or its average is missing or malformed:
+ * that cell shows a dash and the row still loads. A likely range that is off is left out alone.
+ * `number` checks each number: `amount` for one that can't be below zero, else `finite`.
  */
-function snowRangeOf(value: unknown): ApiSnowRange | null {
+function likelyRangeOf(
+  value: unknown,
+  number: (v: unknown) => number | undefined,
+): ApiLikelyRange | null {
   if (!isRecord(value)) return null;
-  const average = amount(value.average);
+  const average = number(value.average);
   if (average === undefined) return null;
-  const low = amount(value.likelyLow);
-  const high = amount(value.likelyHigh);
+  const low = number(value.likelyLow);
+  const high = number(value.likelyHigh);
   const likely = low === undefined || high === undefined || low > high ? null : { low, high };
-  return { average, likely, modelsSplit: value.modelsSplit === true };
+  return { average, likely };
+}
+
+function snowRangeOf(value: unknown): ApiSnowRange | null {
+  const range = likelyRangeOf(value, amount);
+  return range && { ...range, modelsSplit: isRecord(value) && value.modelsSplit === true };
 }
 
 /** A level on the danger scale, 1 to 5, or undefined. */

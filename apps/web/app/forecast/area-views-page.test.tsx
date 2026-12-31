@@ -8,7 +8,7 @@ import { AREA_VIEWS, PAGE_SECTIONS, type AreaView } from "./page-sections";
 import { sampleAvalancheBody, sampleForecast } from "./sample";
 import { sampleSeasonBody } from "./season-sample";
 
-// The area page's five views (MEDI-706), rendered as the server does, over a stand-in for the API.
+// The area page's seven views (MEDI-706, MEDI-757), rendered as the server does, over a stand-in for the API.
 
 const address = vi.hoisted(() => ({ query: null as URLSearchParams | null }));
 vi.mock("next/headers", () => ({
@@ -30,6 +30,24 @@ const plain = (html: string) =>
     .join("")
     .replaceAll("&#x27;", "'");
 
+const VIDEO = {
+  areaId: "a1",
+  summary: "Invented snow.",
+  video: {
+    title: "x",
+    url: "https://www.youtube.com/watch?v=a",
+    publishedAt: "2026-02-20T01:00:00Z",
+  },
+};
+const MESA_LAKES = {
+  id: "a1",
+  name: "Mesa Lakes",
+  latitude: 39.11539,
+  longitude: -107.6584,
+  placeName: "",
+  createdAt: "2026-02-01T09:00:00Z",
+  elevations: [{ label: "Lake", feet: 10536 }],
+};
 let saved: object[] = [];
 let avalanche: () => Promise<Response> = () => reply(sampleAvalancheBody());
 beforeEach(() => {
@@ -48,12 +66,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function open(params: Record<string, string>): Promise<string> {
+/** Waits for every streamed part, as the browser gets it once the stream ends. */
+const streamed = async (page: ReactNode) => new Response((await prerender(page)).prelude).text();
+
+async function open(params: Record<string, string>, render = streamed): Promise<string> {
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) => {
       const { pathname } = new URL(url);
       if (pathname === "/areas") return reply({ areas: saved });
+      if (pathname === "/areas/a1/video-summary") return reply(VIDEO);
       if (pathname === "/weather/forecast") return reply(sampleForecast());
       if (pathname === "/avalanche/forecast") return avalanche();
       if (pathname === "/snow/season") return reply(sampleSeasonBody());
@@ -63,8 +85,7 @@ async function open(params: Record<string, string>): Promise<string> {
   const page: ReactNode = await ForecastPage({
     searchParams: Promise.resolve({ ...point, ...params }),
   });
-  const { prelude } = await prerender(page);
-  return new Response(prelude).text();
+  return render(page);
 }
 
 const nav = (html: string) => /<nav [^>]*aria-label="Area sections"[^]*?<\/nav>/.exec(html)![0];
@@ -75,6 +96,7 @@ const homes = (view: AreaView) =>
 
 describe("the area page's views", () => {
   it.each(AREA_VIEWS)("GivenTheView_%s_ThenOnlyItsOwnSectionsShow", async (view) => {
+    saved = [MESA_LAKES];
     const html = await open({ view });
     const ids = [...html.matchAll(/<section [^>]*?\bid="([^"]+)"/g)].map((m) => m[1]!);
     expect(ids.length).toBeGreaterThan(0);
@@ -100,12 +122,21 @@ describe("the area page's views", () => {
   });
 
   it("GivenTheSubNav_ThenItsPlainLinksKeepTheRestOfTheAddress", async () => {
-    const html = await open({ area: "a1", elevation: "12500", day: "2026-02-21", view: "weather" });
+    saved = [MESA_LAKES];
+    const html = await open({ area: "a1", elevation: "12500", day: "2026-02-21", view: "charts" });
     const links = [...nav(html).matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) =>
       Object.fromEntries(new URLSearchParams(m[1]!.replaceAll("&amp;", "&").split("?")[1])),
     );
     const kept = { ...point, area: "a1", elevation: "12500", day: "2026-02-21" };
     expect(links).toEqual(AREA_VIEWS.map((view) => ({ ...kept, view })));
+  });
+
+  it("GivenASharedLinkToTheOldWeatherView_ThenChartsOpensAndTheLinksSayCharts (MEDI-757)", async () => {
+    const html = await open({ view: "weather" });
+    expect(html).toContain('<section id="hourly"');
+    expect(html).toContain('<section id="by-model"');
+    expect(plain(nav(html))).toMatch(/^OverviewChartsAvalanche/);
+    expect(html).not.toContain("view=weather");
   });
 
   it("GivenTheAccuracyIsSwitchedOff_ThenThereIsNoHistoryTabOrView", async () => {
@@ -122,11 +153,11 @@ describe("the area page's views", () => {
       .filter((c) => /class="day-card-press" aria-current="true"/.test(c));
     expect(marked).toHaveLength(1);
     expect(plain(marked[0]!)).toContain("February 22");
-    expect(await open({ view: "weather", day: "2026-02-21" })).toContain(
+    expect(await open({ view: "charts", day: "2026-02-21" })).toContain(
       'aria-valuetext="Saturday, February 21, 3 PM"',
     );
     // A day the forecast doesn't have is ignored.
-    expect(await open({ view: "weather", day: "1999-01-01" })).toContain(
+    expect(await open({ view: "charts", day: "1999-01-01" })).toContain(
       "Friday, February 20, 11 PM",
     );
   });
@@ -175,7 +206,7 @@ describe("links from Overview to a section in another view", () => {
 describe("today's danger beside the Avalanche link", () => {
   // The streamed chip follows the page, in its own hidden block.
   const chip = (html: string) =>
-    /<span class="area-nav-danger">[^]*?<\/div>/.exec(html)?.[0] ?? null;
+    /<span class="area-nav-danger"><span>[^]*?<\/div>/.exec(html)?.[0] ?? null;
 
   it("GivenACurrentRating_ThenTheHighestNumberShowsInItsColourWithItsWord", async () => {
     for (const view of AREA_VIEWS) {
@@ -184,6 +215,14 @@ describe("today's danger beside the Avalanche link", () => {
         '<span class="danger-chip danger-swatch-4">4</span> <!-- -->High',
       );
     }
+  });
+
+  it("GivenTheRatingIsStillLoading_ThenItsPlaceIsHeldBesideTheName (MEDI-757)", async () => {
+    avalanche = () => new Promise<Response>(() => {});
+    const html = await open({}, async (page) => renderToStaticMarkup(page));
+    expect(nav(html)).toMatch(
+      /Avalanche<\/span>(?:<!--[^<>]*-->)*<span class="area-nav-danger"><\/span>/,
+    );
   });
 
   it("GivenNoCurrentRating_ThenNoNumber", async () => {
@@ -204,17 +243,7 @@ describe("the header", () => {
   const head = (html: string) => /<header class="forecast-head">[^]*?<\/header>/.exec(html)![0];
 
   it("GivenASavedArea_ThenManageHoldsItsControlsAndFullAddress", async () => {
-    saved = [
-      {
-        id: "a1",
-        name: "Mesa Lakes",
-        latitude: 39.11539,
-        longitude: -107.6584,
-        placeName: "",
-        createdAt: "2026-02-01T09:00:00Z",
-        elevations: [{ label: "Lake", feet: 10536 }],
-      },
-    ];
+    saved = [MESA_LAKES];
     const top = head(await open({ area: "a1", view: "snowpack" }));
     expect(top).toContain("<h1>Mesa Lakes</h1>");
     expect(top.match(/>Manage<\/button>/g)).toHaveLength(1);
@@ -260,12 +289,18 @@ describe("Sources and the loading state", () => {
     address.query = new URLSearchParams({ ...point, name: "Wolf Creek Pass", view: "avalanche" });
     const html = renderToStaticMarkup(<Loading />);
     expect(html).toContain("<h1>Wolf Creek Pass</h1>");
-    expect(plain(nav(html))).toBe("OverviewWeatherAvalancheSnowpack");
+    expect(plain(nav(html))).toBe("OverviewChartsAvalancheDiscussionSnowpack");
+    // The danger's place is held, so the names after it don't move when the page comes (MEDI-757).
+    expect(nav(html)).toContain('<span class="area-nav-danger"></span>');
+    expect(nav(html)).not.toContain("area-nav-held");
     const current = nav(html)
       .split("<li>")
       .find((li) => li.includes('aria-current="page"'));
     expect(plain(current!)).toContain("Avalanche");
     expect(html).toContain("Loading the forecast");
+    // A saved area usually has a Tomer tab, so its place is held too.
+    address.query = new URLSearchParams({ ...point, area: "a1" });
+    expect(nav(renderToStaticMarkup(<Loading />))).toContain('data-name="Tomer"');
     // No point in the address: no area, so no views.
     address.query = new URLSearchParams();
     expect(renderToStaticMarkup(<Loading />)).not.toContain("Area sections");

@@ -42,7 +42,7 @@ describe("ElevationSwitch", () => {
     const [own, ski] = [...html.matchAll(/href="([^"]+)"/g)].map((m) =>
       Object.fromEntries(new URLSearchParams(m[1]!.replaceAll("&amp;", "&").split("?")[1])),
     );
-    const kept = { latitude: "37.9", longitude: "-107.7", area: "red1", view: "weather" };
+    const kept = { latitude: "37.9", longitude: "-107.7", area: "red1", view: "charts" };
     expect(own).toEqual({ ...kept, day: "2026-02-22" });
     expect(ski).toEqual({ ...kept, day: "2026-02-22", elevation: "12500" });
   });

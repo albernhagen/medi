@@ -1,14 +1,27 @@
 // The Areas page's comparison table (MEDI-318, docs/product/redesign.md, "Areas page"): its
-// columns, how each sorts, the sort kept on the device, the lead sentence, each cell's words and the
-// sub-rows of an area's other elevations (MEDI-637).
+// columns, how each sorts, the sort kept on the device, the lead sentence, each cell's words (the
+// weather and wind of three days too, MEDI-641) and the sub-rows of an area's other elevations
+// (MEDI-637).
 // Pure functions only: no React, no fetch, no clock. The numbers come from the glance (MEDI-293).
-import { length, lengthRange } from "../../lib/units";
+import {
+  length,
+  lengthRange,
+  speed,
+  speedRange,
+  temperature,
+  temperatureRange,
+} from "../../lib/units";
+import { compassWord } from "../forecast/chart-geometry";
+import { dayName } from "../forecast/forecast";
+import { clockWords } from "../forecast/stake";
 import type { ApiArea } from "./areas";
 import { elevationsOf, feetText, savedDefaultIndex } from "./elevations";
 import type {
   ApiBandDangers,
   ApiGlance,
+  ApiGlanceDay,
   ApiGlanceElevation,
+  ApiLikelyRange,
   ApiSnowRange,
   GlanceResult,
 } from "./glance";
@@ -21,6 +34,13 @@ export const SORT_KEYS = [
   "next24h",
   "next3d",
   "next7d",
+  "highToday",
+  "highTomorrow",
+  "highDayAfter",
+  "freezingToday",
+  "gustToday",
+  "gustTomorrow",
+  "gustDayAfter",
 ] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 export type SortDirection = "ascending" | "descending";
@@ -29,22 +49,30 @@ export interface AreaSort {
   direction: SortDirection;
 }
 
-/**
- * The column groups a narrow table switches between. The Area column always shows, and holds the
- * danger there, so danger needs no group (MEDI-637).
- */
-export const COLUMN_GROUPS = ["snow", "snowpack"] as const;
+/** The column groups the buttons above the table choose between, in their order (MEDI-641). */
+export const COLUMN_GROUPS = ["snow", "safety", "weather", "wind", "snowpack"] as const;
 export type ColumnGroup = (typeof COLUMN_GROUPS)[number];
-export const GROUP_LABELS: Record<ColumnGroup, string> = { snow: "Snow", snowpack: "Snowpack" };
+export const GROUP_LABELS: Record<ColumnGroup, string> = {
+  snow: "Snow",
+  safety: "Safety",
+  weather: "Weather",
+  wind: "Wind",
+  snowpack: "Snowpack",
+};
 
 export interface Column {
   key: SortKey;
   label: string;
-  /** "area" shows in every group, "safety" only in a table wide enough for every column. */
-  group: ColumnGroup | "area" | "safety";
+  /** "area" shows in every group. */
+  group: ColumnGroup | "area";
   /** The direction a first press sorts in: names A to Z, numbers most first. */
   first: SortDirection;
+  /** The place of its day in the glance's `days`, for a weather or wind column. */
+  day?: 0 | 1 | 2;
 }
+
+/** The third day's heading until a row names its weekday. */
+const DAY_AFTER = "In 2 days";
 
 export const COLUMNS: readonly Column[] = [
   { key: "area", label: "Area", group: "area", first: "ascending" },
@@ -55,7 +83,16 @@ export const COLUMNS: readonly Column[] = [
   { key: "next24h", label: "Next 24 h", group: "snow", first: "descending" },
   { key: "next3d", label: "3 days", group: "snow", first: "descending" },
   { key: "next7d", label: "7 days", group: "snow", first: "descending" },
+  { key: "highToday", label: "Today", group: "weather", first: "descending", day: 0 },
+  { key: "highTomorrow", label: "Tomorrow", group: "weather", first: "descending", day: 1 },
+  { key: "highDayAfter", label: DAY_AFTER, group: "weather", first: "descending", day: 2 },
+  { key: "freezingToday", label: "Freezing level", group: "weather", first: "descending", day: 0 },
+  { key: "gustToday", label: "Today", group: "wind", first: "descending", day: 0 },
+  { key: "gustTomorrow", label: "Tomorrow", group: "wind", first: "descending", day: 1 },
+  { key: "gustDayAfter", label: DAY_AFTER, group: "wind", first: "descending", day: 2 },
 ];
+
+export const columnOf = (key: SortKey): Column => COLUMNS.find((c) => c.key === key)!;
 
 /** The sort with no choice saved on the device: by name, A to Z. */
 export const DEFAULT_SORT: Readonly<AreaSort> = { key: "area", direction: "ascending" };
@@ -69,6 +106,30 @@ export interface CompareRow {
 /** The loaded glance of a row, or null while it loads or when it failed. */
 function glanceOf(row: CompareRow): ApiGlance | null {
   return row.result?.ok ? row.result.glance : null;
+}
+
+/**
+ * A column's heading. The third day is named by its weekday, "Sat", once a row has loaded, unless the
+ * areas' clocks are on different dates.
+ */
+export function columnLabel(column: Column, rows: readonly CompareRow[]): string {
+  if (column.day !== 2) return column.label;
+  const dates = new Set(rows.flatMap((row) => glanceOf(row)?.weather.days[2]?.date || []));
+  const [date] = dates;
+  return date && dates.size === 1 ? dayName(date).slice(0, 3) : column.label;
+}
+
+/** The group's name a column's heading needs with it, since Weather and Wind both have a "Today"; else null. */
+export function headingGroup(column: Column): string | null {
+  if (column.group !== "weather" && column.group !== "wind") return null;
+  return column.key === "freezingToday" ? null : GROUP_LABELS[column.group];
+}
+
+/** What the table is sorted by, in words for its caption: "High temperature, Tomorrow". */
+export function sortedByText(column: Column, rows: readonly CompareRow[]): string {
+  const label = columnLabel(column, rows);
+  if (headingGroup(column) === null) return label;
+  return `${column.group === "wind" ? "Peak gust" : "High temperature"}, ${label}`;
 }
 
 /** The highest rated band of a day, or null when no band has a rating on the scale. */
@@ -91,10 +152,17 @@ export function windowOf(glance: ApiGlance, key: SnowWindow): ApiSnowRange | nul
   return glance.weather.status === "ok" ? glance.weather[key] : null;
 }
 
+/** The day a weather or wind column is for, only when the weather answered. */
+function dayOf(glance: ApiGlance, column: Column): ApiGlanceDay | null {
+  if (column.day === undefined || glance.weather.status !== "ok") return null;
+  return glance.weather.days[column.day] ?? null;
+}
+
 /**
  * What a row sorts by in a column, or null when it has no value there (loading, failed or no
- * data). Snow sorts by the models' average at the area's default elevation; danger by today, then
- * tomorrow, or by tomorrow alone when today has no rating (an evening forecast).
+ * data). Snow sorts by the models' average at the area's default elevation, and so do the days' high
+ * temperature, peak gust and freezing level; danger by today, then tomorrow, or by tomorrow alone
+ * when today has no rating (an evening forecast).
  */
 export function sortValue(row: CompareRow, key: SortKey): number | string | null {
   if (key === "area") return row.area.name.toLocaleLowerCase("en-US");
@@ -111,8 +179,16 @@ export function sortValue(row: CompareRow, key: SortKey): number | string | null
       return glance.station?.newSnow24hInches ?? null;
     case "snowpack":
       return glance.snowpack?.percentOfNormal ?? null;
-    default:
+    case "next24h":
+    case "next3d":
+    case "next7d":
       return windowOf(glance, key)?.average ?? null;
+    default: {
+      const column = columnOf(key);
+      const day = dayOf(glance, column);
+      if (key === "freezingToday") return day?.freezingFt?.average ?? null;
+      return (column.group === "wind" ? day?.gust : day?.highF)?.average ?? null;
+    }
   }
 }
 
@@ -145,8 +221,7 @@ export function nextSort(current: AreaSort, key: SortKey): AreaSort {
       direction: current.direction === "ascending" ? "descending" : "ascending",
     };
   }
-  const column = COLUMNS.find((c) => c.key === key);
-  return { key, direction: column?.first ?? "descending" };
+  return { key, direction: columnOf(key).first };
 }
 
 /** The localStorage key holding the chosen sort. */
@@ -300,6 +375,98 @@ export function mainSnowCell(glance: ApiGlance, key: SnowWindow): SnowCell | str
   return weatherProblem(glance) ?? snowCell(windowOf(glance, key));
 }
 
+/** One line of a weather or wind cell. */
+export interface CellLine {
+  /** What shows. A line may break between the parts, never inside one. */
+  parts: readonly string[];
+  /** What a screen reader hears instead: the units and "to" in words. */
+  spoken: string;
+  /** "main" is the cell's main number; "quiet" is quiet text. */
+  look: "main" | "plain" | "quiet";
+}
+
+const line = (look: CellLine["look"], parts: readonly string[], spoken?: string): CellLine => ({
+  parts,
+  spoken: spoken ?? parts.join(" "),
+  look,
+});
+
+/** A dash, never 0, with words for screen readers saying what is missing. */
+const missing = (spoken: string): CellLine => line("quiet", ["–"], spoken);
+
+/** The words a screen reader hears for a range: "19 to 23". */
+const spokenRange = (text: string): string => text.replace("–", " to ");
+
+/** One day's weather: the sky, the high and low, and the high's likely range; a dash for each missing. */
+export function weatherLines(day: ApiGlanceDay | null): CellLine[] {
+  const { sky = null, highF = null, lowF = null } = day ?? {};
+  if (!sky && !highF && !lowF) return [missing("no data")];
+  const lines = [sky ? line("plain", sky.split(" ")) : missing("no sky data")];
+  if (!highF && !lowF) return [...lines, missing("no high or low data")];
+  const degrees = (range: ApiLikelyRange | null) => (range ? temperature(range.average) : "–");
+  const spoken = (name: string, range: ApiLikelyRange | null) =>
+    range ? `${name} ${degrees(range)}F` : `no ${name} data`;
+  lines.push(
+    line(
+      "main",
+      [`${degrees(highF)} / ${degrees(lowF)}`],
+      `${spoken("high", highF)}, ${spoken("low", lowF)}`,
+    ),
+  );
+  if (highF?.likely) {
+    const likely = temperatureRange(highF.likely.low, highF.likely.high);
+    lines.push(line("quiet", ["high likely", likely], `high likely ${spokenRange(likely)}F`));
+  }
+  return lines;
+}
+
+/** "NW" for 315°: the letters of the eight compass points' words. */
+const compassLetters = (degrees: number): string =>
+  compassWord(degrees).replace(/north|south|east|west/g, (word) => word[0]!.toUpperCase());
+
+/** One day's wind: the peak gust with where from and when, its likely range, and the average wind. */
+export function windLines(day: ApiGlanceDay | null): CellLine[] {
+  const { gust = null, windMph = null } = day ?? {};
+  if (!gust && !windMph) return [missing("no data")];
+  const lines: CellLine[] = [];
+  if (gust) {
+    const { windFromDeg: from, peakHour } = gust;
+    const peak = `gusts ${speed(gust.average)}`;
+    const when = peakHour === null ? null : clockWords(peakHour);
+    const details = [from === null ? null : compassLetters(from), when].filter(Boolean).join(", ");
+    const spoken = [from === null ? peak : `${peak} from the ${compassWord(from)}`, when];
+    lines.push(line("main", details ? [peak, details] : [peak], spoken.filter(Boolean).join(", ")));
+    if (gust.likely) {
+      const likely = speedRange(gust.likely.low, gust.likely.high);
+      lines.push(line("quiet", ["likely", likely], `likely ${spokenRange(likely)} mph`));
+    }
+  } else lines.push(missing("no gust data"));
+  lines.push(windMph ? line("quiet", ["wind", speed(windMph.average)]) : missing("no wind data"));
+  return lines;
+}
+
+/** Today's highest daytime freezing level over its likely range, to the nearest 100 ft. */
+export function freezingLines(level: ApiLikelyRange | null): CellLine[] {
+  if (!level) return [missing("no data")];
+  const feet = (value: number) => feetText(Math.round(value / 100) * 100);
+  const lines = [line("main", [feet(level.average)])];
+  if (level.likely) {
+    const ends = new Set([level.likely.low, level.likely.high].map((v) => feet(v).slice(0, -3)));
+    const likely = [...ends].join("–");
+    lines.push(line("quiet", ["likely", likely], `likely ${spokenRange(likely)} ft`));
+  }
+  return lines;
+}
+
+/** A main row's cell in a weather or wind column, or why the weather has no numbers. */
+export function dayCell(glance: ApiGlance, column: Column): CellLine[] {
+  const problem = weatherProblem(glance);
+  if (problem) return [problem === "–" ? missing("no data") : line("plain", [problem])];
+  const day = dayOf(glance, column);
+  if (column.key === "freezingToday") return freezingLines(day?.freezingFt ?? null);
+  return column.group === "wind" ? windLines(day) : weatherLines(day);
+}
+
 /** A pin's 7-day snow, the same number as the table's 7-day cell, or "" while there is none to show. */
 export function pinSnowText(result: GlanceResult | undefined): string {
   const week = result?.ok ? windowOf(result.glance, "next7d") : null;
@@ -339,19 +506,26 @@ export interface SubRow {
   /** "Ski line, 12,500 ft". */
   heading: string;
   /** One cell for each column after Area, in the table's order. */
-  cells: { column: Column; cell: SnowCell | string }[];
+  cells: { column: Column; cell: SnowCell | CellLine[] | string }[];
   /** The 7-day window, for the bar. */
   week: ApiSnowRange | null;
+}
+
+/**
+ * A sub-row's cell. The API works out the days' temperatures and sky at the default elevation only, so
+ * those are a dash here; wind and the freezing level are the same at every elevation.
+ */
+function subCell(elevation: ApiGlanceElevation, column: Column): SubRow["cells"][number]["cell"] {
+  if (isSnowWindow(column.key)) return snowCell(elevation[column.key]);
+  const varies = column.group === "weather" && column.key !== "freezingToday";
+  return varies ? [missing("not worked out for this elevation")] : SAME;
 }
 
 /** The rows to show under an area's main row: one per other elevation. */
 export function subRows(glance: ApiGlance | null): SubRow[] {
   return otherElevations(glance).map((e) => ({
     heading: elevationText(e),
-    cells: COLUMNS.slice(1).map((column) => ({
-      column,
-      cell: isSnowWindow(column.key) ? snowCell(e[column.key]) : SAME,
-    })),
+    cells: COLUMNS.slice(1).map((column) => ({ column, cell: subCell(e, column) })),
     week: e.next7d,
   }));
 }

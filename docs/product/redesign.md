@@ -14,9 +14,9 @@ The plan every redesign ticket builds from. Andy reviewed the mock and said to b
 | Forecast length                | 14 days, as a day-by-day strip and as hourly charts showing 3, 7 or 14 days                                                          |
 | Snow stations                  | Nearby SNOTEL stations (the US government's automated mountain snow sensors) with depth, new snow, water content and air temperature |
 
-## Five views of the area page (2026-12-30)
+## Views of the area page (2026-12-30, 2026-12-31)
 
-Andy asked for a sub nav and a less overwhelming area page. It is now five views: Overview, Weather, Avalanche, Snowpack and History (MEDI-706, MEDI-707). This replaces the "Forecast page order" row above and the order under [Forecast page](#forecast-page). The header, the sub nav and each view's order are in the Layout section of [design.md](../../design.md#layout).
+Andy asked for a sub nav and a less overwhelming area page. The next day Andy asked for the weather office's discussion and Chris Tomer on their own tabs, and a new name for Weather. It is now seven views: Overview, Charts, Avalanche, Discussion, Tomer, Snowpack and History (MEDI-706, MEDI-707, MEDI-757). This replaces the "Forecast page order" row above and the order under [Forecast page](#forecast-page). The header, the sub nav and each view's order are in the Layout section of [design.md](../../design.md#layout).
 
 ## Rules for every screen
 
@@ -61,8 +61,10 @@ Top to bottom:
 | Next 24 h | The models' average snow, the likely range (25% to 75%) under it, "Models split" when they are far apart                                                                                                                                      |
 | 3 days    | The same                                                                                                                                                                                                                                      |
 | 7 days    | The same, with a bar of the likely range on one scale for every row                                                                                                                                                                           |
+| Weather   | Today, tomorrow and the day after: the sky word, the average high and low, the high's likely range. Then today's daytime freezing level with its likely range (MEDI-641)                                                                      |
+| Wind      | The same three days: the average peak gust with its direction and hour, its likely range, the average wind (MEDI-641)                                                                                                                         |
 
-Where the seven columns don't fit (a table of 1040 px or narrower, which includes the space beside the map on most laptops) the table keeps Area, with the danger under the name, and shows one group at a time, chosen with two buttons: Snow and Snowpack. On a phone each row stacks, the area above its numbers. Rename and Delete move off the row into the area's own page.
+Five buttons at every width choose one group of columns at a time beside Area: Snow, Safety (the danger), Weather, Wind and Snowpack (MEDI-641). In a table of 1040 px or narrower, which includes the space beside the map on most laptops, the danger is under the area's name unless Safety is chosen. A wider one keeps the Danger column beside every group and shows Snowpack with Snow. On a phone each row stacks, the area above its numbers. Rename and Delete move off the row into the area's own page.
 
 ## Forecast page
 

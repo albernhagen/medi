@@ -289,7 +289,7 @@ describe("chance bands and model lines", () => {
   it("GivenThePageIsWaiting_WhenItFirstRenders_ThenTheLinesShowAndTheBandsAreLoading", async () => {
     const screen = (probabilities: Promise<ProbabilityResult | null>) => (
       <ForecastScreen
-        shown="weather"
+        shown="charts"
         state={{ status: "ready", input, forecast }}
         now={NOW}
         probabilities={probabilities}

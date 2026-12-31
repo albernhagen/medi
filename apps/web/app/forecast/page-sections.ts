@@ -1,18 +1,31 @@
-// The area page's five views and which view each of its sections is in (MEDI-706). The page is one
-// address, /forecast, and its `view` parameter picks the view. A new section adds an entry here,
+// The area page's seven views and which view each of its sections is in (MEDI-706, MEDI-757). The page is
+// one address, /forecast, and its `view` parameter picks the view. A new section adds an entry here,
 // with its id on the section's element; the types refuse an entry with no view.
 
 /** The views, in the order the sub nav lists them. The first is the one an area opens on. */
-export const AREA_VIEWS = ["overview", "weather", "avalanche", "snowpack", "history"] as const;
+export const AREA_VIEWS = [
+  "overview",
+  "charts",
+  "avalanche",
+  "discussion",
+  "tomer",
+  "snowpack",
+  "history",
+] as const;
 export type AreaView = (typeof AREA_VIEWS)[number];
 
 export const VIEW_LABELS: Record<AreaView, string> = {
   overview: "Overview",
-  weather: "Weather",
+  charts: "Charts",
   avalanche: "Avalanche",
+  discussion: "Discussion",
+  tomer: "Tomer",
   snowpack: "Snowpack",
   history: "History",
 };
+
+/** Views that had another name, so a shared link still opens them (MEDI-757). */
+export const OLD_VIEW_NAMES: Readonly<Record<string, AreaView>> = { weather: "charts" };
 
 export interface PageSection {
   /** The id on the section's element, which a link's #id names. */
@@ -27,15 +40,16 @@ export interface PageSection {
 export const PAGE_SECTIONS = [
   { id: "snow", view: "overview" },
   { id: "days", view: "overview" },
-  { id: "hourly", view: "weather" },
-  { id: "by-model", view: "weather" },
-  { id: "discussion", view: "weather" },
-  { id: "video-summary", view: "weather" },
+  { id: "hourly", view: "charts" },
+  { id: "by-model", view: "charts" },
   // Overview has only each warning's name and how long it runs, with a link here (MEDI-707).
   { id: "alerts", view: "avalanche" },
   // On Overview this is the short summary in overview-view.tsx.
   { id: "avalanche", view: "avalanche", alsoIn: ["overview"] },
   { id: "avalanche-text", view: "avalanche" },
+  // For a Canadian point this is the town forecast.
+  { id: "discussion", view: "discussion" },
+  { id: "video-summary", view: "tomer" },
   { id: "season-snowpack", view: "snowpack" },
   { id: "nearby", view: "snowpack" },
   { id: "nearby-map", view: "snowpack" },

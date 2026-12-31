@@ -171,14 +171,21 @@
   list-style: none;
 }
 
-.area-nav a {
+/* A link is as tall as the row, so its bar is on the row's rule at any text size. */
+.area-nav li {
+  display: flex;
+  flex: none;
+}
+
+.area-nav a,
+.area-nav-held::before {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
   box-sizing: border-box;
   min-width: 44px;
-  height: 48px;
+  min-height: 48px;
   padding-top: 3px;
   border-bottom: 3px solid transparent;
   color: var(--quiet);
@@ -186,6 +193,15 @@
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
+}
+
+/* The place of a tab whose answer isn't in yet. */
+.area-nav-held {
+  visibility: hidden;
+}
+
+.area-nav-held::before {
+  content: attr(data-name);
 }
 
 .area-nav a:hover,
@@ -203,8 +219,22 @@
   outline-offset: -4px;
 }
 
+/* The danger's place is always as wide as its longest word, drawn here and hidden, so the tabs after it
+   don't move when the rating arrives or differs. 2em is the number's chip and the space after it. */
 .area-nav-danger {
+  display: inline-grid;
   font-size: var(--text-sm);
+}
+
+.area-nav-danger::before {
+  padding-left: 2em;
+  visibility: hidden;
+  content: "Considerable";
+}
+
+.area-nav-danger > *,
+.area-nav-danger::before {
+  grid-area: 1 / 1;
 }
 
 .area-nav-name {
