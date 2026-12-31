@@ -63,6 +63,7 @@ flowchart LR
   api -->|HTTPS, User-Agent| providers[USGS, OpenStreetMap, Open-Meteo, NWS, Environment Canada, avalanche.org, Avalanche Canada, CAIC, SNOTEL, BC snow stations, Photon]
   api -->|HTTPS, signing keys| google[Google certificates for Firebase ID tokens]
   api -->|summaries, API key| claude[Claude Messages API]
+  api -->|who is signing in to /mcp, ADR-0333| claudeai[Client documents on claude.ai and claude.com]
   user -.->|:4000 UI| emu[firebase-emulators: Auth 9099, Firestore 8081]
   user -.->|:8025 inbox| mail[mailpit: SMTP 1025]
   web -->|sign-in, local only| emu

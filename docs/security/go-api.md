@@ -6,7 +6,7 @@ Covers the Go API as a whole (`apps/api`) and what it calls. Each route has its 
 
 - **Entry point:** Go API (`apps/api`, ADR-0006)
 - **Who can reach it:** Private Cloud Run service, called only by the web service (ADR-0085); locally binds `:8080` on all interfaces
-- **Authn/authz:** Every route but `GET /health` and `GET /ping` needs a Firebase ID token for an invited email, checked by one middleware (ADR-0062, `signed-in-api.md`); `GET /swagger/*` only when local, without a token
+- **Authn/authz:** Every route but `GET /health`, `GET /ping` and the ones that connect Claude (ADR-0333, `mcp-sign-in.md`) needs a Firebase ID token for an invited email, checked by one middleware (ADR-0062, `signed-in-api.md`); `GET /swagger/*` only when local, without a token
 - **Notes:**
   - Per-user rate limit of 140 requests a minute after sign-in, in memory (R-MEDI-199 in `rate-limit.md`)
   - Unsigned requests are not limited (R-MEDI-199-3)

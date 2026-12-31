@@ -17,7 +17,7 @@
 
 - Business rules live in the domain layer with no framework, database, network or cloud SDK imports. Ports are owned by the domain, adapters implement them, and entry points only parse, call and render.
 - The browser never calls the API. The Next.js server does.
-- Every API route but `GET /health` and `GET /ping` needs a signed-in, invited user (Swagger is open only on a developer machine).
+- Every API route but `GET /health`, `GET /ping` and the four routes Claude signs in through needs a signed-in, invited user (Swagger is open only on a developer machine). `/mcp` takes its own tokens (ADR-0333).
 - Change a schema or port first, then every adapter and fake, with their tests in the same PR.
 
 **Process**

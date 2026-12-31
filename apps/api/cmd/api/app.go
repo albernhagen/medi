@@ -162,6 +162,9 @@ type App struct {
 	pushService PushService
 	// pushTestLimiter caps each user's test notifications per minute. Nil means no limit.
 	pushTestLimiter *ratelimit.Limiter
+	// mcp connects Claude to Medi: its OAuth sign-in and POST /mcp (MEDI-830, ADR-0333). Nil when
+	// MEDI_PUBLIC_URL is empty: none of its routes exist.
+	mcp *mcpConnection
 }
 
 // forecastScoresCapShare is the part of the Open-Meteo daily cap the forecast scores may spend: 800 of the
@@ -434,6 +437,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			tzSvc, logger, time.Now),
 		forecastScoresService: scoresSvc,
 		benchmarkScores:       benchmarkSvc,
+		mcp:                   newMCPConnection(cfg, logger, fsClient, meSvc, nil),
 	}
 
 	// The summary: Claude's client counts its calls in Firestore, and one stored summary is kept per
