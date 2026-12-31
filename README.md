@@ -7,6 +7,7 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 - `apps/api`: Go API. See `apps/api/CLAUDE.md`.
 - `apps/web`: Next.js web portal (App Router, TypeScript strict).
 - `compose.yaml`: the local stack (api, web, Firebase emulators, Mailpit, digest-cron).
+- `compose.mock.yaml`: the same stack with made-up data for every outside service ([docs/features/mock-data.md](docs/features/mock-data.md)).
 - `docs/runbooks/local-dev.md`: start, stop, reset and troubleshooting.
 - `docs/runbooks/first-deploy.md`: the ordered steps from an empty GCP account to the live site and its daily email.
 - `docs/runbooks/deploys.md`: how a merge to `main` goes live, and what to do about a bad release.
@@ -50,6 +51,12 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/invite -project demo-medi ad
 ```
 
 See [docs/features/invites.md](docs/features/invites.md).
+
+With made-up data in place of the live services, and test accounts already invited:
+
+```sh
+docker compose -f compose.yaml -f compose.mock.yaml up --build
+```
 
 Send the daily digest (one email per invited user with saved areas: avalanche danger, key messages, summary and weather) to Mailpit, then read it at http://localhost:8025:
 
