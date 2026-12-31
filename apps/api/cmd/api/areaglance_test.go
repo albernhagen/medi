@@ -32,14 +32,15 @@ func (s *stubTodayService) GetToday(_ types.ForecastPoint, elevationsFeet ...flo
 }
 
 func sampleToday() *weather.Today {
-	gust, high, low, west := 34.0, 24.0, 9.0, 270
+	gust, west := 34.0, 270
 	return &weather.Today{
 		Date: "2026-12-26", TimeZone: "America/Denver", FetchedAt: time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC),
 		Snow: &weather.SnowRange{Low: 0.5, High: 3.0, Average: 1.4, LikelyLow: 0.9, LikelyHigh: 2.1, Models: 7}, GustMph: &gust,
-		Next24h:  &weather.SnowRange{Low: 1, High: 3, Models: 7},
-		Next3d:   &weather.SnowRange{Low: 4, High: 9, Average: 6.5, LikelyLow: 5, LikelyHigh: 7.5, Split: true, Models: 7},
-		Next7d:   &weather.SnowRange{Low: 6, High: 14, Models: 5},
-		PeakGust: &weather.PeakGust{Mph: 41, DirectionDeg: &west}, HighF: &high, LowF: &low,
+		Next24h: &weather.SnowRange{Low: 1, High: 3, Models: 7},
+		Next3d:  &weather.SnowRange{Low: 4, High: 9, Average: 6.5, LikelyLow: 5, LikelyHigh: 7.5, Split: true, Models: 7},
+		Next7d:  &weather.SnowRange{Low: 6, High: 14, Models: 5},
+		// The weather service works out the peak gust; the route must not send it.
+		PeakGust:      &weather.PeakGust{Mph: 41, DirectionDeg: &west},
 		FreezingToday: &weather.FreezingRange{LowFt: 8200, HighFt: 10400, Models: 6},
 	}
 }
@@ -250,9 +251,7 @@ func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t 
 		`"next24h":{"low":1,"high":3,"models":7,`,
 		`"next3d":{"low":4,"high":9,"models":7,"average":6.5,"likelyLow":5,"likelyHigh":7.5,"modelsSplit":true}`,
 		`"next7d":{"low":6,"high":14,"models":5,`,
-		`"peakGust":{"mph":41,"directionDeg":270}`,
 		`"freezingToday":{"lowFt":8200,"highFt":10400,"models":6}`, `"freezingTomorrow":null`,
-		`"highF":24`, `"lowF":9`,
 		`"centerShortName":"avalanche-canada"`,
 		`"today":{"above":3,"near":2,"below":null}`,
 		`"tomorrow":{"above":4,"near":3,"below":2}`,
@@ -264,6 +263,11 @@ func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t 
 			t.Errorf("body lacks %s:\n%s", want, raw)
 		}
 	}
+	for _, gone := range []string{`"peakGust"`, `"highF"`, `"lowF"`} {
+		if strings.Contains(raw, gone) {
+			t.Errorf("body has %s:\n%s", gone, raw)
+		}
+	}
 	if strings.Contains(strings.ToLower(raw), "chance") || strings.Contains(strings.ToLower(raw), "probabilit") {
 		t.Errorf("the glance has chances: %s", raw)
 	}
@@ -271,14 +275,14 @@ func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t 
 
 func TestGetAreaGlance_GivenValuesThatCantBeWorkedOut_ThenNullNeverZero(t *testing.T) {
 	today := sampleToday()
-	today.Next24h, today.Next3d, today.Next7d, today.PeakGust, today.HighF, today.LowF = nil, nil, nil, nil, nil, nil
+	today.Next24h, today.Next3d, today.Next7d = nil, nil, nil
 	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: today},
 		&stubAvalancheService{err: avalanche.ErrNoZone})
 	app.snowDepthService = &stubSnowDepthService{err: errors.New("snotel down")}
 	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
 	raw := w.Body.String()
 	for _, want := range []string{
-		`"next24h":null`, `"next3d":null`, `"next7d":null`, `"peakGust":null`, `"highF":null`, `"lowF":null`,
+		`"next24h":null`, `"next3d":null`, `"next7d":null`,
 		`"today":null`, `"tomorrow":null`, `"problems":[]`, `"station":null`,
 	} {
 		if !strings.Contains(raw, want) {

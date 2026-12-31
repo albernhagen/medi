@@ -28,9 +28,6 @@ const answer = {
     next24h: { low: 1, high: 3, models: 7 },
     next3d: { low: 4, high: 9, models: 7 },
     next7d: { low: 6, high: 14, models: 5 },
-    peakGust: { mph: 41, directionDeg: 270 },
-    highF: 24,
-    lowF: -3,
     freezingToday: { lowFt: 8200, highFt: 10400, models: 6 },
     freezingTomorrow: null,
   },
@@ -221,7 +218,7 @@ describe("toApiGlance", () => {
 
   it("GivenTheTablesNumbersAreNullOrLeftOut_ThenNullAndTheRowStillHasItsGlance", () => {
     const glance = toApiGlance({
-      weather: { status: "ok", snow: null, gustMph: null, next24h: null, peakGust: null },
+      weather: { status: "ok", snow: null, gustMph: null, next24h: null },
       avalanche: { status: "no_zone", today: null },
     });
     expect(glance).toMatchObject({
@@ -260,12 +257,6 @@ describe("toApiGlance", () => {
     ["an elevation that isn't a number", { elevationFeet: "high" }],
   ])("Given %s_ThenUndefined", (_name, over) => {
     expect(toApiGlance({ ...answer, ...over })).toBeUndefined();
-  });
-
-  it("GivenABadGustOrTemperatureNoPageShows_ThenTheRowStillHasItsWeather", () => {
-    // The route still sends these; the table stopped showing them, so they can't fail a row.
-    const odd = { ...answer.weather, peakGust: { mph: 30, directionDeg: 400 }, highF: "warm" };
-    expect(toApiGlance({ ...answer, weather: odd })?.weather.status).toBe("ok");
   });
 
   it("GivenADateButNoDayName_ThenTheDateNamesTheDay", () => {

@@ -452,14 +452,14 @@ const docTemplate = `{
         },
         "/areas/{id}/glance": {
             "get": {
-                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust, high and low in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the peak gust in the next 24 hours with its direction; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "areas"
                 ],
-                "summary": "Snow, wind, temperature, avalanche danger and the nearest station for a saved area",
+                "summary": "Snow, wind, freezing level, avalanche danger and the nearest station for a saved area",
                 "parameters": [
                     {
                         "type": "string",
@@ -2208,20 +2208,6 @@ const docTemplate = `{
                 }
             }
         },
-        "main.AreaGlanceGust": {
-            "type": "object",
-            "properties": {
-                "directionDeg": {
-                    "description": "DirectionDeg is where the wind comes from at those peaks, 0 to 359 degrees; null when unknown.",
-                    "type": "integer",
-                    "example": 270
-                },
-                "mph": {
-                    "type": "number",
-                    "example": 41
-                }
-            }
-        },
         "main.AreaGlanceResponse": {
             "type": "object",
             "properties": {
@@ -2487,15 +2473,6 @@ const docTemplate = `{
                     "type": "number",
                     "example": 34
                 },
-                "highF": {
-                    "description": "HighF and LowF are the middle of the models' high and low temperature today, in °F; null when unknown.",
-                    "type": "number",
-                    "example": 24
-                },
-                "lowF": {
-                    "type": "number",
-                    "example": 9
-                },
                 "modelsDisagree": {
                     "description": "ModelsDisagree is true when the high is more than twice the low and over 1 inch above it: show the range.",
                     "type": "boolean",
@@ -2519,14 +2496,6 @@ const docTemplate = `{
                     "description": "NoSnow is true when the highest model rounds to 0.0 inches.",
                     "type": "boolean",
                     "example": false
-                },
-                "peakGust": {
-                    "description": "PeakGust is over the next 24 hours; null when no model has gusts for all of it.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/main.AreaGlanceGust"
-                        }
-                    ]
                 },
                 "resetAt": {
                     "description": "ResetAt is when Open-Meteo calls start again, for daily_limit.",

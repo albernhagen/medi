@@ -25,7 +25,7 @@ const (
 	glanceWeatherFailed     = "failed"
 )
 
-// AreaGlanceResponse is the body of GET /areas/{id}/glance: one saved area's snow, wind and temperature,
+// AreaGlanceResponse is the body of GET /areas/{id}/glance: one saved area's snow, wind, freezing level,
 // avalanche danger and nearest SNOTEL station, for the Areas page's row and table. Each part has its own
 // status, so one failing never hides the other. A value that can't be worked out is null, never 0. It has
 // no chances of snow: those cost about five times a forecast.
@@ -139,13 +139,6 @@ type AreaGlanceLikelySnow struct {
 	ModelsSplit bool `json:"modelsSplit" example:"true"`
 }
 
-// AreaGlanceGust is the middle of the models' highest gusts over the next 24 hours.
-type AreaGlanceGust struct {
-	Mph float64 `json:"mph" example:"41"`
-	// DirectionDeg is where the wind comes from at those peaks, 0 to 359 degrees; null when unknown.
-	DirectionDeg *int `json:"directionDeg" example:"270"`
-}
-
 // AreaGlanceBands is one day's danger by elevation band: 1 (Low) to 5 (Extreme), or null for a band with
 // no rating (including early season).
 type AreaGlanceBands struct {
@@ -179,11 +172,6 @@ type AreaGlanceWeather struct {
 	Next24h *AreaGlanceSnowRange `json:"next24h"`
 	Next3d  *AreaGlanceSnowRange `json:"next3d"`
 	Next7d  *AreaGlanceSnowRange `json:"next7d"`
-	// PeakGust is over the next 24 hours; null when no model has gusts for all of it.
-	PeakGust *AreaGlanceGust `json:"peakGust"`
-	// HighF and LowF are the middle of the models' high and low temperature today, in °F; null when unknown.
-	HighF *float64 `json:"highF" example:"24"`
-	LowF  *float64 `json:"lowF" example:"9"`
 	// FreezingToday and FreezingTomorrow are each day's lowest and highest freezing level in feet above sea
 	// level, the middle of the models; null when no model has it for the whole day.
 	FreezingToday    *AreaGlanceFreezing `json:"freezingToday"`
@@ -247,8 +235,8 @@ type AreaGlanceAvalanche struct {
 }
 
 // handleGetAreaGlance godoc
-// @Summary      Snow, wind, temperature, avalanche danger and the nearest station for a saved area
-// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust, high and low in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the peak gust in the next 24 hours with its direction; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
+// @Summary      Snow, wind, freezing level, avalanche danger and the nearest station for a saved area
+// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -474,16 +462,11 @@ func newAreaGlanceWeather(t *weather.Today) AreaGlanceWeather {
 		Next24h:          newAreaGlanceSnowRange(t.Next24h),
 		Next3d:           newAreaGlanceSnowRange(t.Next3d),
 		Next7d:           newAreaGlanceSnowRange(t.Next7d),
-		HighF:            t.HighF,
-		LowF:             t.LowF,
 		FreezingToday:    newAreaGlanceFreezing(t.FreezingToday),
 		FreezingTomorrow: newAreaGlanceFreezing(t.FreezingTomorrow),
 	}
 	if t.Snow != nil {
 		w.Snow = &AreaGlanceSnow{Low: t.Snow.Low, Middle: t.Snow.Average, High: t.Snow.High, AreaGlanceLikelySnow: newAreaGlanceLikelySnow(t.Snow)}
-	}
-	if t.PeakGust != nil {
-		w.PeakGust = &AreaGlanceGust{Mph: t.PeakGust.Mph, DirectionDeg: t.PeakGust.DirectionDeg}
 	}
 	return w
 }

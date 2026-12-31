@@ -200,8 +200,8 @@ func putAt[V, T any](values ModelValues[T], model string, column []*V, i int, co
 }
 
 // presentAt returns the values the column has at the given indexes, skipping missing ones.
-func presentAt(column []*float64, indexes []int) []float64 {
-	present := make([]float64, 0, len(indexes))
+func presentAt[T any](column []*T, indexes []int) []T {
+	present := make([]T, 0, len(indexes))
 	for _, i := range indexes {
 		if v, ok := valueAt(column, i); ok {
 			present = append(present, v)

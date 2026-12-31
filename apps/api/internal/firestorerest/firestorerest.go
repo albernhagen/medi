@@ -40,7 +40,8 @@ const (
 	// security rules, as the server SDKs do.
 	emulatorToken = "owner"
 	// batchDocuments is how many documents one GetDocuments call asks for. A forecast record, the largest
-	// document read this way, is about 30 KB of JSON, so a batch stays under MaxBodyBytes.
+	// document read this way, is at most about 45 KB of JSON, so a batch stays under MaxBodyBytes
+	// (TestWaterAheadReadsAFullBatchOfFullRecords in firestorerecords).
 	batchDocuments = 20
 	// maxDocumentIDBytes is Firestore's limit on a document ID.
 	maxDocumentIDBytes = 1500

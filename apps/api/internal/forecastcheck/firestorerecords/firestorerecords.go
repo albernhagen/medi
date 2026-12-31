@@ -2,7 +2,9 @@
 // record is the document forecastRecords/{latE2}_{lonE2}_{YYYY-MM-DD}: the point in hundredths of a
 // degree and the issue date. Its fields are latitude, longitude, issueDate, timeZone, fetchedAt,
 // elevationM, recordedAt and models: a map from Medi's model ID (such as GfsSeamless) to waterIn and
-// snowIn, each a map from days ahead ("0" to "14") to inches. A day the model has no value for is absent.
+// snowIn, each a map from days ahead ("0" to "14") to inches, and today: the issue date's gustMph, windMph,
+// windFromDeg, lowF, highF, rainIn, freezingLowFt and freezingHighFt (ADR-0247). A day or a value the model
+// does not have is absent. Records from before ADR-0247 have no today.
 //
 // Put replaces the whole document; Create leaves one that exists alone. The documents never expire, and firestore.rules deny every client.
 package firestorerecords
@@ -18,6 +20,7 @@ import (
 
 	"medi/internal/firestorerest"
 	"medi/internal/forecastcheck"
+	"medi/internal/weather"
 )
 
 // Collection holds one document per point and issue date.
@@ -58,6 +61,23 @@ func byDay(inches map[int]float64) map[string]any {
 	fields := make(map[string]any, len(inches))
 	for day, v := range inches {
 		fields[strconv.Itoa(day)] = number(v)
+	}
+	return mapValue(fields)
+}
+
+// today is the issue date's weather, with only the values the model has.
+func today(w weather.DayWeather) map[string]any {
+	fields := map[string]any{}
+	for name, v := range map[string]*float64{
+		"gustMph": w.GustMph, "windMph": w.WindMph, "lowF": w.LowF, "highF": w.HighF, "rainIn": w.RainIn,
+		"freezingLowFt": w.FreezingLowFt, "freezingHighFt": w.FreezingHighFt,
+	} {
+		if v != nil {
+			fields[name] = number(*v)
+		}
+	}
+	if w.WindFromDeg != nil {
+		fields["windFromDeg"] = number(float64(*w.WindFromDeg))
 	}
 	return mapValue(fields)
 }
@@ -167,7 +187,11 @@ func (s *Store) document(r forecastcheck.Record) (map[string]any, error) {
 	}
 	models := make(map[string]any, len(r.Models))
 	for name, days := range r.Models {
-		models[name] = mapValue(map[string]any{"waterIn": byDay(days.Water), "snowIn": byDay(days.Snow)})
+		fields := map[string]any{"waterIn": byDay(days.Water), "snowIn": byDay(days.Snow)}
+		if days.Today != (weather.DayWeather{}) {
+			fields["today"] = today(days.Today)
+		}
+		models[name] = mapValue(fields)
 	}
 	return map[string]any{
 		"fields": map[string]any{
