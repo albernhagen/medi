@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { EmptyState, TooManyRequestsState } from "../../components/states";
 import { ADMIN_PATH } from "../admin/admin";
 import { DataAge } from "../reload/data-age";
+import { InstallNote } from "../shell/install-note";
 import { AreaChoiceProvider } from "./area-choice";
 import { AreaNotice, HEADING_ID } from "./area-rows";
 import { AREA_LIMIT, type AreasResult } from "./areas";
@@ -100,6 +101,7 @@ export function AreasView({
         failed={!result.ok}
         more={count > 0 ? `${count} of ${AREA_LIMIT} areas.` : undefined}
       />
+      <InstallNote focusId={HEADING_ID} />
       <AreaChoiceProvider>
         <div className="areas-columns">
           <div className="areas-map-column">{map}</div>

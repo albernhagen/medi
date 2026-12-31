@@ -1,6 +1,6 @@
 # Security: content security policy
 
-Covers the browser rule for which hosts a Medi page may load from or send to (MEDI-321, [ADR-0169](../architecture/adr/0169-content-security-policy.md), [ADR-0180](../architecture/adr/0180-terrain-tiles-host.md) for the terrain host): `apps/web/lib/content-security-policy.ts` builds it, `apps/web/proxy.ts` sends it, and `apps/web/app/layout.tsx` puts the nonce on its inline theme script.
+Covers the browser rule for which hosts a Medi page may load from or send to (MEDI-321, [ADR-0169](../architecture/adr/0169-content-security-policy.md), [ADR-0180](../architecture/adr/0180-terrain-tiles-host.md) for the terrain host): `apps/web/lib/content-security-policy.ts` builds it, `apps/web/proxy.ts` sends it, and `apps/web/app/layout.tsx` puts the nonce on its two inline scripts: the theme script and the install script (MEDI-648).
 
 ## Trust boundary
 

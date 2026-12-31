@@ -33,7 +33,7 @@ export function ShellSearch() {
  * The frame around every page: a top bar with Medi's logo (it opens Areas; signed out, the sign-in page), the search box and
  * "Use my location" on signed-in pages (MEDI-310), the navigation (signed-in pages too), and the area header (filled by
  * the root layout's `area` slot on /forecast, empty elsewhere) on a line of its own; and a footer
- * with the theme switch (MEDI-290). On phones the search box takes the bar's full width under the
+ * with the theme switch (MEDI-290) and the install entry (MEDI-648). On phones the search box takes the bar's full width under the
  * name, and the navigation moves to a bar at the bottom of the screen (design.md, Navigation).
  */
 export function AppShell({
@@ -41,12 +41,15 @@ export function AppShell({
   search = null,
   nav = <Nav />,
   themeSwitch = <ThemeSwitch />,
+  installEntry = null,
   children,
 }: {
   areaHeader?: ReactNode;
   search?: ReactNode;
   nav?: ReactNode;
   themeSwitch?: ReactNode;
+  /** Shown in the footer beside the theme switch (MEDI-648). */
+  installEntry?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -69,7 +72,10 @@ export function AppShell({
       </div>
       {themeSwitch ? (
         <footer className="shell-foot">
-          <div className="shell-foot-inner">{themeSwitch}</div>
+          <div className="shell-foot-inner">
+            {themeSwitch}
+            {installEntry}
+          </div>
         </footer>
       ) : null}
     </>

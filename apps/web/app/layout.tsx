@@ -7,6 +7,8 @@ import { GROUND, THEME_SCRIPT } from "../lib/theme";
 import "./globals.css";
 import { hasSession } from "./search/load";
 import { AppShell, ShellSearch } from "./shell/app-shell";
+import { installScript } from "./shell/install";
+import { InstallEntry } from "./shell/install-entry";
 import { Nav } from "./shell/nav";
 import { ThemeSwitch } from "./shell/theme-switch";
 
@@ -75,6 +77,12 @@ export default async function RootLayout({
           suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }}
         />
+        {/* Keeps Android's install prompt if it comes before React loads (MEDI-648). */}
+        <script
+          nonce={nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: installScript(signedIn) }}
+        />
       </head>
       <body>
         <AppShell
@@ -82,6 +90,7 @@ export default async function RootLayout({
           search={signedIn ? <ShellSearch /> : null}
           nav={signedIn ? <Nav /> : null}
           themeSwitch={signedIn ? <ThemeSwitch /> : null}
+          installEntry={signedIn ? <InstallEntry /> : null}
         >
           {children}
         </AppShell>
