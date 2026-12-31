@@ -26,7 +26,7 @@ type CachedForecastProvider interface {
 // TodayService gives a saved area's weather for its glance on the Areas page (MEDI-135, MEDI-293): today's
 // snow and gust, and the snow ranges for the next 24 hours, 3 days and 7 days. ErrDailyLimit
 // (errors.Is with openmeteo.ErrDailyLimit) means the glance's calls are used up and nothing recent is saved.
-// Each of elevationsFeet gets its own snow ranges in Today.AtElevations (MEDI-350), worked out from the
+// Each of elevationsFeet gets its own values in Today.AtElevations (MEDI-350, MEDI-652), worked out from the
 // same forecast at the point's own elevation, so they cost no Open-Meteo call.
 type TodayService interface {
 	GetToday(point types.ForecastPoint, elevationsFeet ...float64) (*Today, error)
@@ -104,9 +104,9 @@ type Today struct {
 	Next24h *SnowRange
 	Next3d  *SnowRange
 	Next7d  *SnowRange
-	// AtElevations are the snow ranges at the other elevations GetToday was asked for, in the order asked,
-	// worked out from the same forecast (ADR-0161). An elevation out of range is left out.
-	AtElevations []ElevationSnow
+	// AtElevations are the values at the other elevations GetToday was asked for, in the order asked, worked
+	// out from the same forecast (ADR-0161). An elevation out of range is left out.
+	AtElevations []ElevationToday
 	// FreezingToday and FreezingTomorrow are each day's lowest and highest freezing level; nil when no
 	// model has it for every hour of the day.
 	FreezingToday    *FreezingRange
@@ -118,12 +118,11 @@ type Today struct {
 	Thaw *ThawNote
 }
 
-// ElevationSnow is the glance's snow ranges at another elevation of the same place.
-type ElevationSnow struct {
-	Feet    float64
-	Next24h *SnowRange
-	Next3d  *SnowRange
-	Next7d  *SnowRange
+// ElevationToday is the glance at another elevation of the same place. Snow, the good-snow numbers and the
+// thaw note are for Feet; gusts and freezing levels are the place's, since the models can't tell heights apart.
+type ElevationToday struct {
+	Feet float64
+	Today
 }
 
 // FreezingRange is one day's lowest and highest freezing level in feet above sea level: the middle of
@@ -132,6 +131,17 @@ type FreezingRange struct {
 	LowFt  float64
 	HighFt float64
 	Models int
+}
+
+// AtElevation is the glance at one of the other elevations GetToday was asked for, or nil when it was not
+// asked for or is out of range.
+func (t *Today) AtElevation(feet float64) *Today {
+	for i := range t.AtElevations {
+		if t.AtElevations[i].Feet == feet {
+			return &t.AtElevations[i].Today
+		}
+	}
+	return nil
 }
 
 // NoSnow is the forecast page's rule: the high rounds to 0.0 inches. False when no model has the day.
@@ -235,58 +245,38 @@ func (s *todayService) GetToday(point types.ForecastPoint, elevationsFeet ...flo
 	return from(full)
 }
 
-// todayAt is todayFrom plus the snow ranges at each of elevationsFeet, worked out from the same answer at
-// ownFeet with the forecast route's derived columns (derivedSnowColumns). The answer is never changed.
+// todayAt is the glance at ownFeet, the answer's own elevation, plus one at each of elevationsFeet, worked
+// out from the same answer with the forecast route's derived columns (derivedSnowColumns). The answer is
+// never changed.
 func todayAt(resp *openmeteo.ForecastAPIResponse, now time.Time, ownFeet float64, elevationsFeet []float64) (*Today, error) {
-	today, err := todayFrom(resp, now, ownFeet)
-	if err != nil || len(elevationsFeet) == 0 {
-		return today, err
-	}
-	starts, hourStart, err := hourStarts(resp, now)
+	// Snow from water at the same hourly ratios as the forecast page (ADR-0109).
+	columns, _, _ := snowColumns(resp)
+	today, err := todayFrom(resp, columns, now, ownFeet)
 	if err != nil {
 		return nil, err
 	}
-	next24 := windowHours(starts, hourStart, Next24Hours)
-	next3d := windowHours(starts, hourStart, Next3Days)
-	next7d := windowHours(starts, hourStart, Next7Days)
 	for _, feet := range elevationsFeet {
 		if !ValidElevation(ownFeet, feet) {
 			continue
 		}
 		columns, _, _ := derivedSnowColumns(resp, ownFeet, feet)
-		consensus := consensusColumns(columns)
-		today.AtElevations = append(today.AtElevations, ElevationSnow{
-			Feet:    feet,
-			Next24h: snowRange(consensus, next24),
-			Next3d:  snowRange(consensus, next3d),
-			Next7d:  snowRange(consensus, next7d),
-		})
+		at, err := todayFrom(resp, columns, now, feet)
+		if err != nil {
+			return nil, err
+		}
+		// Gusts don't vary by height. Which models have a whole day can, by their snow.
+		at.GustMph = today.GustMph
+		today.AtElevations = append(today.AtElevations, ElevationToday{Feet: feet, Today: *at})
 	}
 	return today, nil
 }
 
-// hourStarts parses the answer's hours in its time zone, with the start of the current hour there.
-func hourStarts(resp *openmeteo.ForecastAPIResponse, now time.Time) (map[int]time.Time, time.Time, error) {
-	location, err := time.LoadLocation(resp.Timezone)
-	if err != nil {
-		return nil, time.Time{}, fmt.Errorf("failed to load timezone location %s: %w", resp.Timezone, err)
-	}
-	local := now.In(location)
-	hourStart := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), 0, 0, 0, location)
-	starts := make(map[int]time.Time, len(resp.Hourly.Time))
-	for i, t := range resp.Hourly.Time {
-		if parsed, err := time.ParseInLocation("2006-01-02T15:04", t, location); err == nil {
-			starts[i] = parsed
-		}
-	}
-	return starts, hourStart, nil
-}
-
 // todayFrom adds up the answer's hours in its time zone with the code the forecast page uses
-// (mapDailyForecast), so the glance and the page agree. Only models in consensus count (ADR-0123). A model
-// whose day or window is partial is left out of it. Open-Meteo's own daily sums are never used: for some
-// models they don't match the hours. ownFeet is the point's elevation, which the freezing level is held against.
-func todayFrom(resp *openmeteo.ForecastAPIResponse, now time.Time, ownFeet float64) (*Today, error) {
+// (mapDailyForecast), so the glance and the page agree. columns are the answer's, at the elevation feet.
+// Only models in consensus count (ADR-0123). A model whose day or window is partial is left out of it.
+// Open-Meteo's own daily sums are never used: for some models they don't match the hours. The freezing
+// level is held against feet.
+func todayFrom(resp *openmeteo.ForecastAPIResponse, columns []modelColumns, now time.Time, feet float64) (*Today, error) {
 	location, err := time.LoadLocation(resp.Timezone)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load timezone location %s: %w", resp.Timezone, err)
@@ -314,8 +304,6 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, now time.Time, ownFeet float
 		return nil, fmt.Errorf("the answer has no hours for %s", date)
 	}
 
-	// Snow from water at the same hourly ratios as the forecast page (ADR-0109).
-	columns, _, _ := snowColumns(resp)
 	day := mapDailyForecast(columns, hours)
 	var snow, gusts []float64
 	for _, m := range AllModels {
@@ -342,8 +330,8 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, now time.Time, ownFeet float
 	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
 	today.FreezingToday = freezingRange(consensus, resp.Hourly.Time, hours, midnight)
 	today.FreezingTomorrow = freezingRange(consensus, resp.Hourly.Time, tomorrowHours, midnight.AddDate(0, 0, 1))
-	today.GoodSnow = goodSnowInputs(consensus, starts, next3d, ownFeet)
-	today.Thaw = thawNote(consensus, starts, next3d, ownFeet)
+	today.GoodSnow = goodSnowInputs(consensus, starts, next3d, feet)
+	today.Thaw = thawNote(consensus, starts, next3d, feet)
 	return today, nil
 }
 

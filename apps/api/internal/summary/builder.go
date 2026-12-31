@@ -122,7 +122,7 @@ func (b *Builder) Build(point types.ForecastPoint) (*Bundle, error) {
 	if forecastErr != nil {
 		bundle.Weather = WeatherSection{Missing: missingReason(forecastErr), Days: []WeatherDay{}}
 	} else {
-		bundle.Weather = mapWeather(forecast, bundle.Days)
+		bundle.Weather = MapWeather(forecast, bundle.Days)
 	}
 
 	bundle.Region = RegionUS

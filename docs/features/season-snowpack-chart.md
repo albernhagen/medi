@@ -2,7 +2,7 @@
 
 The forecast page says how this winter's snowpack compares with normal and draws the season's chart: the water in the snow climbing against the normal, over the range of past winters (MEDI-476). It works for US and Canadian points alike. The numbers come from `GET /snow/season` ([snowpack against normal](snowpack-normals.md)). They are snow water equivalent, the water held in the snow, never depth.
 
-One in, one out: the section adds one link, "Snowpack", to the "On this page" row and replaces nothing. The stations' 30-day depth charts stay, because depth has no published normal.
+One in, one out: the section added one link to the row of jumps the page had then and replaced nothing; it is now in the [Snowpack view](area-views.md). The stations' 30-day depth charts stay, because depth has no published normal.
 
 ## Product
 

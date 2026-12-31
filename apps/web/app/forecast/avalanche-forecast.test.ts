@@ -3,7 +3,6 @@ import { toApiAvalancheForecast } from "../../lib/medi-api-client";
 import {
   asksAvalanche,
   avalancheShown,
-  centerAndZone,
   dangerLabel,
   dangerRows,
   dangerText,
@@ -13,6 +12,7 @@ import {
   observationsLink,
   sizeSteps,
   sizeWords,
+  todaysDanger,
   toProblems,
   zoneName,
   type ApiAvalancheForecast,
@@ -285,20 +285,6 @@ describe("links and names", () => {
       "Snoqualmie Pass",
     );
   });
-
-  it("GivenEachResult_WhenTheHeadingLineAsks_ThenNamesTheCenterAndZoneOnlyOnceOneLoaded", () => {
-    const center = { id: "NWAC", name: "Northwest Avalanche Center", url: null };
-    const zone = { name: "Snoqualmie Pass", url: null };
-    expect(centerAndZone(ok(forecast({ center, zone })))).toBe(
-      "Northwest Avalanche Center, Snoqualmie Pass",
-    );
-    const caic = { id: "CAIC", name: "Colorado Avalanche Information Center", url: null };
-    expect(
-      centerAndZone(ok(forecast({ center: caic, zone: { name: "CAIC zone", url: null } }))),
-    ).toBe("Colorado Avalanche Information Center");
-    expect(centerAndZone({ ok: false, failure: "no_zone" })).toBeNull();
-    expect(centerAndZone(null)).toBeNull();
-  });
 });
 
 describe("lookUpAvalanche", () => {
@@ -333,5 +319,38 @@ describe("lookUpAvalanche", () => {
     const source = { getAvalancheForecast: vi.fn(() => Promise.resolve(ok())) };
     expect(await lookUpAvalanche(canada, source)).toEqual(ok());
     expect(source.getAvalancheForecast).toHaveBeenCalledOnce();
+  });
+});
+
+describe("today's danger for the sub nav (MEDI-706)", () => {
+  const zone = "America/Denver";
+  const noon = { now: new Date("2026-02-20T19:00:00Z"), zone };
+
+  it("GivenACurrentForecast_ThenTheHighestLevelOfToday", () => {
+    expect(todaysDanger(ok(), noon)).toBe(4);
+    expect(todaysDanger(ok(forecast({ danger: [day(null, 2, 3)] })), noon)).toBe(3);
+  });
+
+  it("GivenTheDayBefore_ThenNoneYet_AndTheDayAfterItsOwnDay", () => {
+    expect(todaysDanger(ok(), { now: new Date("2026-02-20T01:00:00Z"), zone })).toBeNull();
+    // The forecast's second day.
+    expect(todaysDanger(ok(), { now: new Date("2026-02-21T19:00:00Z"), zone })).toBe(3);
+  });
+
+  it("GivenAForecastWithNoDate_ThenItsFirstDayCountsAsToday", () => {
+    expect(todaysDanger(ok(forecast({ expiresAt: null })), noon)).toBe(4);
+  });
+
+  it("GivenNoCurrentRating_ThenNone", () => {
+    expect(todaysDanger(ok(forecast({ expired: true })), noon)).toBeNull();
+    expect(todaysDanger(ok(forecast({ danger: [day(null, null, null)] })), noon)).toBeNull();
+    expect(todaysDanger(ok(forecast({ danger: [] })), noon)).toBeNull();
+    expect(todaysDanger({ ok: false, failure: "no_zone" }, noon)).toBeNull();
+    expect(todaysDanger(null, noon)).toBeNull();
+  });
+
+  it("GivenOnlyTheMapsRating_ThenThatOne", () => {
+    const overallDanger = { level: 2 };
+    expect(todaysDanger(ok(forecast({ linkOnly: true, overallDanger })), noon)).toBe(2);
   });
 });

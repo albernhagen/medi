@@ -10,12 +10,12 @@ Every route needs a valid sign-in token; without one it answers 401 `unauthentic
 | -------------------- | ------------------------------------------------------------ | ------------------------------------ |
 | `GET /areas`         | none                                                         | 200 `{"areas": [...]}`, oldest first |
 | `POST /areas`        | `{"name", "latitude", "longitude", "kind"}` or `{"placeId"}` | 201, the area                        |
-| `PATCH /areas/{id}`  | `{"name"}` (only the name can change)                        | 200, the area                        |
+| `PATCH /areas/{id}`  | `{"name"}` or `{"defaultElevationFeet"}`, not both           | 200, the area                        |
 | `DELETE /areas/{id}` | none                                                         | 204                                  |
 
-`PUT /areas/{id}/elevations` and `GET /areas/{id}/elevations/suggested` set and suggest the 1 to 3 elevations an area follows; `POST /areas` takes them too ([area elevations](area-elevations.md)).
+`PUT /areas/{id}/elevations` and `GET /areas/{id}/elevations/suggested` set and suggest the 1 to 3 elevations an area follows; `POST /areas` takes them too. `PATCH` with `defaultElevationFeet` picks the one the Areas table and the daily email use ([area elevations](area-elevations.md)).
 
-An area is `{"id", "name", "latitude", "longitude", "placeName", "placeId", "elevationFeet", "elevations", "createdAt"}`. `placeName` is the name the location lookup gave the point when it was saved. `placeId` is the shared place the area points at, and `elevationFeet` that place's elevation ([place-registry.md](place-registry.md)).
+An area is `{"id", "name", "latitude", "longitude", "placeName", "placeId", "elevationFeet", "elevations", "defaultElevationFeet", "createdAt"}`. `placeName` is the name the location lookup gave the point when it was saved. `placeId` is the shared place the area points at, and `elevationFeet` that place's elevation ([place-registry.md](place-registry.md)).
 
 - **Shared place:** with `placeId`, the area takes that place's name, point and elevation; an unknown one is 400 `place_not_found` and saves nothing. Without it, the area keeps its name, and a new shared place, named by the location lookup, is made from the point and `kind` (peak, pass, ski area, town, trailhead, lake or other, the default; anything else is 400 `invalid_kind`). Renaming or deleting an area never changes the place.
 

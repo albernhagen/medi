@@ -4,7 +4,7 @@
 // Pure functions only: no React, no fetch, no clock. The numbers come from the glance (MEDI-293).
 import { length, lengthRange } from "../../lib/units";
 import type { ApiArea } from "./areas";
-import { elevationsOf, feetText } from "./elevations";
+import { elevationsOf, feetText, savedDefaultIndex } from "./elevations";
 import type {
   ApiBandDangers,
   ApiGlance,
@@ -86,14 +86,14 @@ export type SnowWindow = (typeof SNOW_WINDOWS)[number];
 const isSnowWindow = (key: SortKey): key is SnowWindow =>
   (SNOW_WINDOWS as readonly SortKey[]).includes(key);
 
-/** The window's snow at the area's own elevation, only when the weather answered. */
+/** The window's snow at the area's default elevation, only when the weather answered. */
 export function windowOf(glance: ApiGlance, key: SnowWindow): ApiSnowRange | null {
   return glance.weather.status === "ok" ? glance.weather[key] : null;
 }
 
 /**
  * What a row sorts by in a column, or null when it has no value there (loading, failed or no
- * data). Snow sorts by the models' average at the area's own elevation; danger by today, then
+ * data). Snow sorts by the models' average at the area's default elevation; danger by today, then
  * tomorrow, or by tomorrow alone when today has no rating (an evening forecast).
  */
 export function sortValue(row: CompareRow, key: SortKey): number | string | null {
@@ -295,7 +295,7 @@ export function snowCell(range: ApiSnowRange | null): SnowCell | string {
   };
 }
 
-/** The main row's snow cell, at the area's own elevation, or why the weather has no numbers. */
+/** The main row's snow cell, at the area's default elevation, or why the weather has no numbers. */
 export function mainSnowCell(glance: ApiGlance, key: SnowWindow): SnowCell | string {
   return weatherProblem(glance) ?? snowCell(windowOf(glance, key));
 }
@@ -306,14 +306,24 @@ export function pinSnowText(result: GlanceResult | undefined): string {
   return week ? length(week.average) : "";
 }
 
+/** The place in the glance's elevations of the default, which the main row shows (MEDI-652). */
+function defaultIndex(elevations: readonly ApiGlanceElevation[]): number {
+  return Math.max(
+    0,
+    elevations.findIndex((e) => e.default),
+  );
+}
+
 /**
- * The elevations an area follows besides its own, or none when the weather has no numbers at any of
- * them: then the row has no button and no sub-rows.
+ * The elevations an area follows besides its default, or none when the weather has no numbers at
+ * any of them: then the row has no button and no sub-rows.
  */
 export function otherElevations(glance: ApiGlance | null): ApiGlanceElevation[] {
   if (!glance || glance.weather.status !== "ok") return [];
   const elevations = glance.elevations ?? [];
-  return elevations.some((e) => SNOW_WINDOWS.some((key) => e[key])) ? elevations.slice(1) : [];
+  if (!elevations.some((e) => SNOW_WINDOWS.some((key) => e[key]))) return [];
+  const main = defaultIndex(elevations);
+  return elevations.filter((_, i) => i !== main);
 }
 
 /** The disclosure button's words: "1 more elevation", "2 more elevations". */
@@ -324,7 +334,7 @@ export function moreElevationsText(count: number): string {
 /** What a sub-row says in a column that doesn't vary by elevation. */
 export const SAME = "same";
 
-/** One of an area's other elevations as a table row under the area's own. */
+/** One of an area's other elevations as a table row under the area's main row. */
 export interface SubRow {
   /** "Ski line, 12,500 ft". */
   heading: string;
@@ -334,7 +344,7 @@ export interface SubRow {
   week: ApiSnowRange | null;
 }
 
-/** The rows to show under an area's own: one per other elevation. */
+/** The rows to show under an area's main row: one per other elevation. */
 export function subRows(glance: ApiGlance | null): SubRow[] {
   return otherElevations(glance).map((e) => ({
     heading: elevationText(e),
@@ -430,14 +440,17 @@ function elevationText(elevation: { label: string; feet: number }): string {
 }
 
 /**
- * The Area cell's quiet line: the forecast elevation with its name when it has one, then the
- * avalanche center, "Pass, 11,018 ft, CAIC". While the glance loads, or when it has no elevation,
- * the one saved with the area. An elevation that isn't known is left out, never 0 ft.
+ * The Area cell's quiet line: the default elevation with its name when it has one, then the
+ * avalanche center, "Pass, 11,018 ft, CAIC". While the glance loads, or when it has no elevations,
+ * the default saved with the area. An elevation that isn't known is left out, never 0 ft.
  */
 export function areaFacts(area: ApiArea, glance: ApiGlance | null): string {
-  const own = glance?.elevations?.[0] ?? elevationsOf(area)[0];
-  const feet = glance?.elevationFeet ?? own?.feet ?? 0;
-  const elevation = feet >= 1 ? elevationText({ label: own?.label ?? "", feet }) : "";
+  const read = glance?.elevations ?? [];
+  const index = read.length > 0 ? defaultIndex(read) : savedDefaultIndex(area);
+  const main = (read.length > 0 ? read : elevationsOf(area))[index];
+  // The place's own elevation is the glance's own number for the point, when it has one.
+  const feet = (index === 0 ? glance?.elevationFeet : null) ?? main?.feet ?? 0;
+  const elevation = feet >= 1 ? elevationText({ label: main?.label ?? "", feet }) : "";
   return [elevation, glance?.avalanche.centerShortName.trim()].filter(Boolean).join(", ");
 }
 

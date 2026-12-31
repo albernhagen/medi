@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -698,5 +699,129 @@ func TestCreate_GivenThePlaceCantBeMade_ThenTheAnswerUsesTheLookupsElevationAndL
 	}
 	if !reflect.DeepEqual(read.Elevations, want) {
 		t.Errorf("after linking = %+v, want %+v", read.Elevations, want)
+	}
+}
+
+// areaWithThreeElevations is uid-1's area at 10,000 ft that also follows 11,500.4 and 9,000 ft.
+func areaWithThreeElevations(t *testing.T, svc *areas.Service) areas.Area {
+	t.Helper()
+	a, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39.1, Longitude: -107.6,
+		Elevations: []areas.Elevation{{Label: "Lake"}, {Label: "Ridge", Feet: 11500.4}, {Label: "Trailhead", Feet: 9000}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.DefaultElevation() != 0 || a.DefaultElevationFeet != nil {
+		t.Fatalf("a new area's default is %d (%v), want its own elevation", a.DefaultElevation(), a.DefaultElevationFeet)
+	}
+	return a
+}
+
+func TestSetDefaultElevation_GivenEachOfTheAreasElevations_ThenStoredAndTheOwnOneAsNoDefault(t *testing.T) {
+	svc, store, _ := newService()
+	ctx := context.Background()
+	a := areaWithThreeElevations(t, svc)
+	// Whole feet match an elevation with decimals.
+	for _, c := range []struct {
+		feet   float64
+		index  int
+		stored any
+	}{{11500, 1, 11500.4}, {9000, 2, 9000.0}, {10000, 0, nil}} {
+		got, err := svc.SetDefaultElevation(ctx, "uid-1", a.ID, c.feet)
+		if err != nil || got.DefaultElevation() != c.index {
+			t.Fatalf("%v ft: default %d, %v; want %d", c.feet, got.DefaultElevation(), err, c.index)
+		}
+		if read, err := svc.Get(ctx, "uid-1", a.ID); err != nil || read.DefaultElevation() != c.index {
+			t.Errorf("%v ft: read back %d, %v; want %d", c.feet, read.DefaultElevation(), err, c.index)
+		}
+		var stored any
+		if d := store.Users["uid-1"][a.ID].DefaultElevationFeet; d != nil {
+			stored = *d
+		}
+		if stored != c.stored {
+			t.Errorf("%v ft: stored %v, want %v", c.feet, stored, c.stored)
+		}
+	}
+}
+
+func TestSetDefaultElevation_GivenARefusal_ThenNothingChanges(t *testing.T) {
+	svc, store, _ := newService()
+	ctx := context.Background()
+	a := areaWithThreeElevations(t, svc)
+	if _, err := svc.SetDefaultElevation(ctx, "uid-1", a.ID, 9000); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		user, id string
+		feet     float64
+		want     error
+	}{
+		{"uid-1", a.ID, 12000, areas.ErrNotAreaElevation},
+		{"uid-1", a.ID, math.NaN(), areas.ErrNotAreaElevation},
+		{"uid-2", a.ID, 11500, areas.ErrNotFound},
+		{"uid-1", "bad", 11500, areas.ErrNotFound},
+		{"a/b", a.ID, 11500, areas.ErrInvalidUser},
+	} {
+		if _, err := svc.SetDefaultElevation(ctx, c.user, c.id, c.feet); !errors.Is(err, c.want) {
+			t.Errorf("%s, %s, %v ft: err = %v, want %v", c.user, c.id, c.feet, err, c.want)
+		}
+	}
+	if d := store.Users["uid-1"][a.ID].DefaultElevationFeet; d == nil || *d != 9000 {
+		t.Errorf("stored default = %v, want 9000 still", d)
+	}
+}
+
+func TestSetDefaultElevation_GivenAnAreaNotLinkedToItsPlace_ThenErrNoOwnElevation(t *testing.T) {
+	svc, _, places, _ := newServiceWithPlaces()
+	places.Err = errors.New("places are down")
+	a, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39.1, Longitude: -107.6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetDefaultElevation(context.Background(), "uid-1", a.ID, 10000); !errors.Is(err, areas.ErrNoOwnElevation) {
+		t.Errorf("err = %v, want ErrNoOwnElevation", err)
+	}
+}
+
+func TestSetElevations_GivenADefault_ThenKeptWhileItIsInTheListAndClearedWhenItIsRemoved(t *testing.T) {
+	svc, store, _ := newService()
+	ctx := context.Background()
+	a := areaWithThreeElevations(t, svc)
+	if _, err := svc.SetDefaultElevation(ctx, "uid-1", a.ID, 11500); err != nil {
+		t.Fatal(err)
+	}
+	// The web's editor sends whole feet, and the list can change its order.
+	got, err := svc.SetElevations(ctx, "uid-1", a.ID, []areas.Elevation{{}, {Feet: 9000}, {Label: "Top", Feet: 11500}})
+	if err != nil || got.DefaultElevation() != 2 {
+		t.Fatalf("default = %d, %v; want the third elevation", got.DefaultElevation(), err)
+	}
+	got, err = svc.SetElevations(ctx, "uid-1", a.ID, []areas.Elevation{{}, {Feet: 9000}})
+	if err != nil || got.DefaultElevation() != 0 {
+		t.Fatalf("default = %d, %v; want the place's own", got.DefaultElevation(), err)
+	}
+	if d := store.Users["uid-1"][a.ID].DefaultElevationFeet; d != nil {
+		t.Errorf("stored default = %v, want it cleared", *d)
+	}
+	// Following it again doesn't bring the default back.
+	if got, err = svc.SetElevations(ctx, "uid-1", a.ID, []areas.Elevation{{}, {Feet: 11500}}); err != nil || got.DefaultElevation() != 0 {
+		t.Errorf("default = %d, %v; want the place's own", got.DefaultElevation(), err)
+	}
+}
+
+func TestWithOwnElevation_GivenAStoredDefaultThatNoLongerFits_ThenThePlacesOwn(t *testing.T) {
+	top := 15000.0
+	stored := areas.Area{PlaceID: "P0000000000000000001", ElevationFeet: 9500, DefaultElevationFeet: &top,
+		Elevations: []areas.Elevation{{Label: "Pass", Feet: 9500}, {Label: "Summit", Feet: 15000}}}
+	if got := areas.WithOwnElevation(stored); got.DefaultElevation() != 1 {
+		t.Errorf("default = %d, want the summit", got.DefaultElevation())
+	}
+	// 15,000 ft is more than 6,000 ft above a place at 3,500 ft.
+	moved := stored
+	moved.ElevationFeet = 3500
+	unlinked := stored
+	unlinked.PlaceID = ""
+	for name, a := range map[string]areas.Area{"out of range": moved, "not linked": unlinked} {
+		if got := areas.WithOwnElevation(a); got.DefaultElevation() != 0 || got.DefaultElevationFeet != nil {
+			t.Errorf("%s: default = %d (%v), want the place's own", name, got.DefaultElevation(), got.DefaultElevationFeet)
+		}
 	}
 }

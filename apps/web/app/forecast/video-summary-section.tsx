@@ -8,7 +8,7 @@ type Props = { result: Promise<ApiVideoSummary | null>; zone: string };
 
 export function VideoSummarySection({ video, zone }: { video: ApiVideoSummary; zone: string }) {
   return (
-    <section className="video-summary" aria-labelledby="video-summary-heading">
+    <section id="video-summary" className="video-summary" aria-labelledby="video-summary-heading">
       <h2 id="video-summary-heading">What Chris Tomer says</h2>
       <p className="note quiet">
         Summarized by AI from his video of {videoDate(video.video.publishedAt, zone)}.{" "}
