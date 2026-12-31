@@ -10,8 +10,9 @@ import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
 import { BASE_MAP_UNAVAILABLE } from "./map-style";
 import { MAP_TAB_ID, PHONE_QUERY, VIEW_STORAGE_KEY } from "./phone-view";
 
-// Runs the effects and presses that tie the map's pins to the table's rows (MEDI-322). The repo has
-// no browser test tool, so React mounts the real page view on the stand-in for the DOM in fake-dom.ts.
+// Runs the effects and presses that tie the map's pins to the table's rows (MEDI-322). The
+// browser tests press nothing, so React mounts the real page view on the stand-in for the DOM in
+// fake-dom.ts.
 // The base map is replaced by a recorder; its own test is base-map-drawing.test.ts.
 
 const base = vi.hoisted(() => ({
