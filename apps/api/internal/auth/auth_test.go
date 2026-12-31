@@ -182,6 +182,24 @@ func TestServiceMe_GivenATokenForAnInvitedOrUninvitedEmail_ThenUserOrNotInvited(
 	}
 }
 
+func TestServiceCheckInvited_GivenAnEmailMeJustLetIn_ThenTheSameAnswerWithoutAnotherLookup(t *testing.T) {
+	invites := authtest.NewInvites("friend@example.com")
+	svc := auth.NewService(signedVerifier(t), invites, func() time.Time { return now }, quiet)
+	if _, err := svc.Me(context.Background(), authtest.Signed(authtest.Claims("friend@example.com", now))); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CheckInvited(context.Background(), "Friend@example.com"); err != nil || invites.Calls != 1 {
+		t.Errorf("err = %v after %d lookups, want nil after 1", err, invites.Calls)
+	}
+	if err := svc.CheckInvited(context.Background(), "stranger@example.com"); !errors.Is(err, auth.ErrNotInvited) {
+		t.Errorf("a stranger: %v, want ErrNotInvited", err)
+	}
+	invites.Err = errors.New("down")
+	if err := svc.CheckInvited(context.Background(), "other@example.com"); !errors.Is(err, auth.ErrInvitesUnavailable) {
+		t.Errorf("list down: %v, want ErrInvitesUnavailable", err)
+	}
+}
+
 func TestServiceMe_GivenTheListCantBeRead_ThenInvitesUnavailable(t *testing.T) {
 	list := authtest.NewInvites("friend@example.com")
 	list.Err = errors.New("connection refused")

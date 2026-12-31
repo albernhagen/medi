@@ -18,6 +18,46 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/.well-known/oauth-authorization-server": {
+            "get": {
+                "description": "OAuth 2 authorization server metadata (RFC 8414). A client sends its metadata document's address as its client ID; there is no registration. Open: it holds none of Medi's data. The route exists only when MEDI_PUBLIC_URL is set.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcp"
+                ],
+                "summary": "Describe the sign-in for Claude's connectors",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/mcpauth.ServerMetadata"
+                        }
+                    }
+                }
+            }
+        },
+        "/.well-known/oauth-protected-resource": {
+            "get": {
+                "description": "OAuth 2 protected resource metadata (RFC 9728) for POST /mcp: its address and who gives out its tokens. Open: it holds none of Medi's data. The same answer is at this path with /mcp after it. The route exists only when MEDI_PUBLIC_URL is set.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcp"
+                ],
+                "summary": "Describe what an MCP token opens",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/mcpauth.ResourceMetadata"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/status": {
             "get": {
                 "description": "When the morning email, the forecast check and the Chris Tomer video job last finished and whether they worked, and today's use of each daily cap. Reads only what Medi's own Firestore holds: it calls no data source and spends nothing from a cap. A line that can't be read is unknown and the rest stand. Only for the owner.",
@@ -1653,7 +1693,7 @@ const docTemplate = `{
         },
         "/me": {
             "get": {
-                "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list. Every route but /health and /ping makes the same check and gives the same 401, 403 and 503 answers.",
+                "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list. Every route but /health, /ping, /mcp and the open OAuth ones makes the same check and gives the same 401, 403 and 503 answers.",
                 "produces": [
                     "application/json"
                 ],
@@ -1693,6 +1733,241 @@ const docTemplate = `{
                         "description": "Google's signing keys or the invite list could not be read",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/oauth/approve": {
+            "post": {
+                "description": "Checks the request again, as GET /oauth/request does, and makes a code for the signed-in user. Returns the address to send their browser to. The code works once, within 60 seconds.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcp"
+                ],
+                "summary": "Approve a client's request to connect",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "The authorization request's parameters",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.OAuthRequestBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.OAuthApprovalResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_request, invalid_client, invalid_target or unsupported_response_type; no code made",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "temporarily_unavailable: the client's document can't be read, or the code can't be stored",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/oauth/request": {
+            "get": {
+                "description": "Checks an OAuth 2 authorization request and returns what to tell the person before they approve it. The client must be a metadata document on claude.ai or claude.com that lists the redirect URI. Show a refusal on the page; never redirect with it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcp"
+                ],
+                "summary": "Check a client's request to connect",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "code",
+                        "name": "response_type",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The address of the client's metadata document",
+                        "name": "client_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Where the client wants the code",
+                        "name": "redirect_uri",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The PKCE challenge",
+                        "name": "code_challenge",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "S256",
+                        "name": "code_challenge_method",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The address of Medi's /mcp",
+                        "name": "resource",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The client's own text, returned with the code",
+                        "name": "state",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.OAuthConsentResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_request, invalid_client, invalid_target or unsupported_response_type",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "temporarily_unavailable: the client's document can't be read right now",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/oauth/token": {
+            "post": {
+                "description": "The OAuth 2 token endpoint: trades a code with its PKCE verifier, or a refresh token, for an access token that works on /mcp only, for an hour. A refresh returns the same refresh token until it has less than 7 of its 30 days left, then a new one. Open: the code or refresh token is the proof.",
+                "consumes": [
+                    "application/x-www-form-urlencoded"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcp"
+                ],
+                "summary": "Get tokens for /mcp",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "authorization_code or refresh_token",
+                        "name": "grant_type",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The client the code or refresh token was made for",
+                        "name": "client_id",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "For authorization_code",
+                        "name": "code",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "For authorization_code",
+                        "name": "code_verifier",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "For authorization_code: the same as in the request",
+                        "name": "redirect_uri",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "For refresh_token",
+                        "name": "refresh_token",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "The address of Medi's /mcp",
+                        "name": "resource",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.OAuthTokenResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_request, invalid_grant, invalid_target or unsupported_grant_type",
+                        "schema": {
+                            "$ref": "#/definitions/main.OAuthErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "temporarily_unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/main.OAuthErrorResponse"
                         }
                     }
                 }
@@ -5890,6 +6165,98 @@ const docTemplate = `{
                 }
             }
         },
+        "main.OAuthApprovalResponse": {
+            "type": "object",
+            "properties": {
+                "redirectTo": {
+                    "description": "RedirectTo is where to send the person's browser. It holds a code that works once, for 60 seconds: never\nlog it.",
+                    "type": "string",
+                    "example": "https://claude.ai/api/mcp/auth_callback?code=...\u0026iss=https%3A%2F%2Fmedi.example.com\u0026state=af0ifjsldkj"
+                }
+            }
+        },
+        "main.OAuthConsentResponse": {
+            "type": "object",
+            "properties": {
+                "clientName": {
+                    "description": "ClientName is the name in the client's document: text from outside Medi, to show as text only.",
+                    "type": "string",
+                    "example": "Claude"
+                },
+                "redirectHost": {
+                    "description": "RedirectHost is the host the answer goes to.",
+                    "type": "string",
+                    "example": "claude.ai"
+                }
+            }
+        },
+        "main.OAuthErrorResponse": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string",
+                    "example": "invalid_grant"
+                },
+                "error_description": {
+                    "type": "string",
+                    "example": "the refresh token has expired or doesn't match this client"
+                }
+            }
+        },
+        "main.OAuthRequestBody": {
+            "type": "object",
+            "properties": {
+                "client_id": {
+                    "type": "string",
+                    "example": "https://claude.ai/oauth/mcp-oauth-client-metadata"
+                },
+                "code_challenge": {
+                    "type": "string",
+                    "example": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+                },
+                "code_challenge_method": {
+                    "type": "string",
+                    "example": "S256"
+                },
+                "redirect_uri": {
+                    "type": "string",
+                    "example": "https://claude.ai/api/mcp/auth_callback"
+                },
+                "resource": {
+                    "type": "string",
+                    "example": "https://medi.example.com/mcp"
+                },
+                "response_type": {
+                    "type": "string",
+                    "example": "code"
+                },
+                "state": {
+                    "type": "string",
+                    "example": "af0ifjsldkj"
+                }
+            }
+        },
+        "main.OAuthTokenResponse": {
+            "type": "object",
+            "properties": {
+                "access_token": {
+                    "type": "string",
+                    "example": "..."
+                },
+                "expires_in": {
+                    "type": "integer",
+                    "example": 3600
+                },
+                "refresh_token": {
+                    "type": "string",
+                    "example": "..."
+                },
+                "token_type": {
+                    "type": "string",
+                    "example": "Bearer"
+                }
+            }
+        },
         "main.PingResponse": {
             "type": "object",
             "properties": {
@@ -7833,6 +8200,101 @@ const docTemplate = `{
                 "windSpeed": {
                     "type": "string",
                     "example": "mph"
+                }
+            }
+        },
+        "mcpauth.ResourceMetadata": {
+            "type": "object",
+            "properties": {
+                "authorization_servers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "https://medi.example.com"
+                    ]
+                },
+                "bearer_methods_supported": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "header"
+                    ]
+                },
+                "resource": {
+                    "type": "string",
+                    "example": "https://medi.example.com/mcp"
+                },
+                "resource_name": {
+                    "type": "string",
+                    "example": "Medi"
+                }
+            }
+        },
+        "mcpauth.ServerMetadata": {
+            "type": "object",
+            "properties": {
+                "authorization_endpoint": {
+                    "type": "string",
+                    "example": "https://medi.example.com/connect"
+                },
+                "authorization_response_iss_parameter_supported": {
+                    "description": "IssParameterSupported says the redirect names the issuer (RFC 9207).",
+                    "type": "boolean",
+                    "example": true
+                },
+                "client_id_metadata_document_supported": {
+                    "description": "ClientIDMetadataDocumentSupported is what makes Claude send its document's address as its client ID,\ntogether with the auth method \"none\". Without both it asks for dynamic registration, which Medi hasn't.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "code_challenge_methods_supported": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "S256"
+                    ]
+                },
+                "grant_types_supported": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "authorization_code",
+                        "refresh_token"
+                    ]
+                },
+                "issuer": {
+                    "type": "string",
+                    "example": "https://medi.example.com"
+                },
+                "response_types_supported": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "code"
+                    ]
+                },
+                "token_endpoint": {
+                    "type": "string",
+                    "example": "https://medi.example.com/oauth/token"
+                },
+                "token_endpoint_auth_methods_supported": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "none"
+                    ]
                 }
             }
         },
