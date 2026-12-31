@@ -380,9 +380,10 @@ describe("the readings as the stake moves (MEDI-620)", () => {
     reading.replace(NOW_TEXT, "").replace(/<span class="stake-value">.*?<\/li>/g, "");
 
   /**
-   * True when `text` can't take more lines than `longest` at any width: its words are some of
-   * `longest`'s words, in order, each no longer. Digits all have one width on the page. One word
-   * always takes one line.
+   * A stand-in for the line count, which only a browser can measure: true when `text`'s words match
+   * some of `longest`'s words, in order, each with no more letters. It counts letters, not drawn
+   * width, so a new wording with wider letters could pass here and still wrap. One word always
+   * passes, since it takes one line. Check a new wording by hand in a browser, at 360 and 1280 px.
    */
   const fits = (text: string, longest: string) => {
     const words = text.split(/\s+/).filter(Boolean);
@@ -406,18 +407,26 @@ describe("the readings as the stake moves (MEDI-620)", () => {
   ];
 
   // Every 11th hour across the 14 days, so the changing data's gaps all come up, with the hours each
-  // side of day 7's end and of ECMWF's last hour, and the last one. A draw takes about 20 ms, so
-  // every hour in every state would take 40 seconds.
+  // side of day 7's end and of ECMWF's last hour, and the last one. A draw takes about 20 ms, and up
+  // to 170 ms on a busy CI runner, so not every hour is drawn, and each test takes at most 8 of them
+  // to stay well inside the 5-second limit. Every test compares with hour 0, so with each other.
   const last = hourly.times.length - 1;
-  const stops = new Set([167, 168, 239, 240, last]);
-  for (let hour = 0; hour < last; hour += 11) stops.add(hour);
+  const every11th = Array.from({ length: Math.ceil(last / 11) }, (_, i) => i * 11);
+  const stops = [...new Set([...every11th, 167, 168, 239, 240, last])].sort((a, b) => a - b);
+  const STOPS_PER_TEST = 8;
+  const cases = states.flatMap(([name, ...state]) =>
+    Array.from({ length: Math.ceil(stops.length / STOPS_PER_TEST) }, (_, i) => {
+      const hours = stops.slice(i * STOPS_PER_TEST, (i + 1) * STOPS_PER_TEST);
+      return [name, hours[0]!, hours.at(-1)!, hours, ...state] as const;
+    }),
+  );
 
-  it.each(states)(
-    "GivenTheStakeMovedAcross14Days_WhenDrawnWith_%s_ThenOnlyHeldTextAndValuesChange",
-    (_, panel, choices, phone) => {
+  it.each(cases)(
+    "GivenTheStakeMovedAcross14Days_WhenDrawnWith_%s_FromHour%iTo%i_ThenOnlyHeldTextAndValuesChange",
+    (_, _from, _to, hours, panel, choices, phone) => {
       const first = readings(0, panel, choices, phone).map(frameOf);
       expect(first.length).toBeGreaterThanOrEqual(8);
-      for (const hour of stops) {
+      for (const hour of hours) {
         const now = readings(hour, panel, choices, phone);
         expect(now.map(frameOf)).toEqual(first);
         for (const held of now
