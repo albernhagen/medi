@@ -442,6 +442,8 @@ func TestParse_ChecksEveryField(t *testing.T) {
 		"an amount he never gave": "Expect 18 inches.",
 		"an amount in words":      "Expect ten to eighteen inches.",
 		"a vague amount":          "Double digits are likely.",
+		"a word before the unit":  "Eighteen more fresh inches.",
+		"several of a unit":       "Several feet.",
 		"a made-up quote":         `He calls it "a sure thing".`,
 		"a curly made-up quote":   "He calls it “a sure thing”.",
 		"a single-quoted one":     "He calls it 'a sure thing'.",
@@ -582,10 +584,62 @@ func TestUnspoken_MatchesWholeNumberWordsOnly(t *testing.T) {
 		"1 to 2 inches in 24 hours.":                              "", "5 to 11 inches.": "",
 		// Amounts with no digit. "Eight chances" is not one.
 		"Up to eighteen inches.": "18", "A ten-inch day.": "10", "Five to eleven inches, and eight chances.": "",
-		"About a foot, double digits.": "", "An inch.": "an inch", "Triple digits.": "triple digit",
+		"Half a foot, a half foot, double digits.": "", "About a foot.": "a foot", "An inch.": "an inch", "Triple digits.": "triple digit",
 	} {
 		if got := unspoken(text, said); got != want {
 			t.Errorf("unspoken(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestUnspoken_AmountsInWords(t *testing.T) {
+	for _, tt := range []struct{ said, text, want string }{
+		// A part of a unit, or more than one, never vouches for the whole one, nor the whole one for them.
+		{"maybe half a foot at Wolf Creek", "Wolf Creek could get a foot.", "a foot"},
+		{"maybe half a foot at Wolf Creek", "Wolf Creek could get one foot.", "one foot"},
+		{"maybe half a foot at Wolf Creek", "Wolf Creek could get a half foot.", ""},
+		{"half an inch", "An inch.", "an inch"},
+		{"a quarter of an inch", "An inch.", "an inch"},
+		{"a foot", "Half a foot.", "a foot"},
+		{"a foot and a half", "A foot.", "a foot"},
+		{"a foot", "A foot and a half.", "a foot"},
+		{"a foot and a half", "One and a half feet.", ""},
+		{"one and a half feet", "Three and a half feet.", "half feet"},
+		{"half a foot to a foot", "Half a foot to a foot.", ""},
+		{"one foot", "Another solid foot.", ""},
+		{"six inches to 1 foot", "Six inches to a foot.", ""},
+		{"point 0.1 inch", "An inch.", "an inch"},
+		// Words between the number and the unit.
+		{"some snow", "Another eighteen more inches by Friday.", "18"},
+		{"some snow", "Eighteen fresh inches.", "18"},
+		{"some snow", "Five more, very fresh inches.", "5"},
+		{"some snow", "Two to three more feet.", "2"},
+		{"eighteen inches", "Eighteen more inches.", ""},
+		{"two storms, six inches", "Two storms bring six inches.", ""},
+		// Other units, ten and up with no unit, and amounts with no number.
+		{"some snow", "Thirty centimeters.", "30"},
+		{"some snow", "Five millimetres.", "5"},
+		{"some snow", "Eighteen at Wolf Creek.", "18"},
+		{"some snow", "Highs in the twenties.", "20"},
+		{"in the 20s", "Highs in the twenties.", ""},
+		{"some snow", "Highs in the teens.", "teens"},
+		{"some snow", "Several feet.", "several feet"},
+		{"a few inches", "A few feet.", "few feet"},
+		{"a few inches", "A few more inches.", ""},
+		{"a couple inches", "A couple of inches.", ""},
+		{"some snow", "A couple of degrees colder.", "couple degrees"},
+		{"half a dozen inches", "A dozen inches.", "dozen inches"},
+		{"two dozen inches", "A dozen inches.", "dozen inches"},
+		{"two tenths of an inch", "Three tenths of an inch.", "an inch"},
+		{"two tenths of an inch", "Two tenths inch.", ""},
+		{"8,000 feet", "Snow above eight thousand feet.", ""},
+		{"eight thousand feet", "8 inches above 8,000 feet.", "8"},
+		// Not amounts.
+		{"some snow", "One storm. Feet of snow are not likely, and a storm at the foot of the pass is weak.", ""},
+		{"some snow", "Two storms, and a few more chances.", ""},
+	} {
+		if got := unspoken(tt.text, tt.said); got != tt.want {
+			t.Errorf("he says %q: unspoken(%q) = %q, want %q", tt.said, tt.text, got, tt.want)
 		}
 	}
 }

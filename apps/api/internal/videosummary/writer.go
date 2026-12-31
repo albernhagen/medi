@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -78,7 +79,7 @@ The fields. Every one but covered and takeaway may be empty, "" or [], and is wh
 Rules
 - Use only what he says. Never add a forecast, amount, place or date he doesn't give.
 - Keep every doubt and condition he puts on an amount or a storm. "Double digits if the Front Range low forms, which he isn't sure of" must not become "double digits".
-- Write amounts the way he says them, in digits, with the unit as a word and no conversion: "a foot" stays "a foot".
+- Write amounts the way he says them, in digits, with the unit as a word and no conversion: "a foot" stays "a foot", and "a few inches" stays "a few inches".
 - An amount for one place is never written as if it were for another. Keep the place and the period with it.
 - Never say what a storm means for the area beyond what he says. A Front Range low is not said to favor or miss the San Juans unless he says so.
 - Say what a map shows in plain words, or leave it out. Never write "highlighting", "in the reds", "bullseye" or "decent colors".
@@ -382,23 +383,32 @@ var numberWords = map[string]int{
 
 var wordPattern = regexp.MustCompile(`[a-z]+`)
 
-// spokenNumbers returns the numbers written as words in lower-case text, "ones" and "twos" included. A
-// compound is one number: "twenty-four" is 24, and neither 20 nor 4.
-func spokenNumbers(lower string) map[string]bool {
-	out := map[string]bool{}
-	words := wordPattern.FindAllStringIndex(lower, -1)
-	value := func(i int) (int, bool) {
-		if i >= len(words) {
-			return 0, false
-		}
-		w := lower[words[i][0]:words[i][1]]
-		for _, form := range []string{w, strings.TrimSuffix(w, "s"), strings.TrimSuffix(w, "es")} {
-			if n, ok := numberWords[form]; ok {
-				return n, true
-			}
-		}
-		return 0, w == "hundred"
+// numberWord returns the number one lower-case word stands for, "ones", "sixes" and "twenties" included.
+func numberWord(w string) (int, bool) {
+	switch w {
+	case "hundred":
+		return 100, true
+	case "thousand":
+		return 1000, true
 	}
+	forms := []string{w, strings.TrimSuffix(w, "s"), strings.TrimSuffix(w, "es")}
+	if stem, ok := strings.CutSuffix(w, "ies"); ok {
+		forms = append(forms, stem+"y")
+	}
+	for _, form := range forms {
+		if n, ok := numberWords[form]; ok {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+// spokenNumbers returns the numbers written as words in lower-case text. A compound is one number:
+// "twenty-four" is 24, and neither 20 nor 4. "Eight thousand" is 8000, not 8.
+func spokenNumbers(lower string) map[int]bool {
+	out := map[int]bool{}
+	words := wordPattern.FindAllStringIndex(lower, -1)
+	word := func(i int) string { return lower[words[i][0]:words[i][1]] }
 	// joined is true when only a space or a hyphen stands between word i and the next.
 	joined := func(i int) bool {
 		if i+1 >= len(words) {
@@ -407,27 +417,24 @@ func spokenNumbers(lower string) map[string]bool {
 		between := lower[words[i][1]:words[i+1][0]]
 		return between == " " || between == "-"
 	}
-	hundred := func(i int) bool { return i < len(words) && lower[words[i][0]:words[i][1]] == "hundred" }
 	for i := 0; i < len(words); i++ {
-		n, ok := value(i)
-		switch {
-		case !ok:
+		n, ok := numberWord(word(i))
+		if !ok {
 			continue
-		case hundred(i):
-			n = 100
-		default:
-			if n >= 20 && joined(i) {
-				if unit, ok := value(i + 1); ok && unit >= 1 && unit <= 9 {
-					n += unit
-					i++
-				}
-			}
-			if joined(i) && hundred(i+1) {
-				n *= 100
+		}
+		if n >= 20 && n < 100 && joined(i) {
+			if unit, ok := numberWord(word(i + 1)); ok && unit >= 1 && unit <= 9 {
+				n += unit
 				i++
 			}
 		}
-		out[strconv.Itoa(n)] = true
+		for _, scale := range []string{"hundred", "thousand"} {
+			if times, _ := numberWord(scale); n < times && joined(i) && word(i+1) == scale {
+				n *= times
+				i++
+			}
+		}
+		out[n] = true
 	}
 	return out
 }
@@ -435,23 +442,149 @@ func spokenNumbers(lower string) map[string]bool {
 // thousands is the comma in "10,000".
 var thousands = regexp.MustCompile(`(\d),(\d{3})\b`)
 
-// wordAmount is an amount written in words before its unit: "ten to eighteen inches".
-var wordAmount = regexp.MustCompile(`(?i)\b((?:(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|to|or|and)[ -])+)(?:inch|inches|foot|feet|mph|degrees|percent)\b`)
+// amountUnits are the units an amount may be in, and the name of each for comparing: "feet" is "foot".
+var amountUnits = map[string]string{
+	"inch": "inch", "inches": "inch", "foot": "foot", "feet": "foot", "mile": "mile", "miles": "mile",
+	"degree": "degree", "degrees": "degree", "percent": "percent", "mph": "mph", "kph": "kph",
+	"millimeter": "mm", "millimeters": "mm", "millimetre": "mm", "millimetres": "mm", "mm": "mm",
+	"centimeter": "cm", "centimeters": "cm", "centimetre": "cm", "centimetres": "cm", "cm": "cm",
+	"meter": "meter", "meters": "meter", "metre": "meter", "metres": "meter",
+	"kilometer": "km", "kilometers": "km", "kilometre": "km", "kilometres": "km", "km": "km",
+}
 
-// looseAmount is an amount with no number: "a foot", "an inch", "double digits". saidLoosely is what a
-// speaker may say for it. Both read bareWords.
 var (
-	looseAmount = regexp.MustCompile(`\ban? (foot|inch)\b|\b(double|triple) digit`)
-	saidLoosely = regexp.MustCompile(`\b(?:an?|one|1|half) (foot|inch)\b|\b(double|triple) digit`)
+	// one is the words for a single unit: "a foot", "another inch".
+	one = map[string]bool{"a": true, "an": true, "another": true, "one": true, "1": true}
+	// vague is the words for an amount with no number: "several feet".
+	vague = map[string]bool{"several": true, "few": true, "couple": true, "dozen": true, "dozens": true,
+		"hundreds": true, "thousands": true, "multiple": true, "many": true}
+	// part is the words for a part of a unit: "half a foot", "two tenths of an inch".
+	part = map[string]bool{"half": true, "quarter": true, "quarters": true, "third": true, "thirds": true,
+		"tenth": true, "tenths": true}
 )
 
+// maxBetween is how many words may stand between an amount and its unit: "eighteen more fresh inches".
+const maxBetween = 3
+
+// clauseEnd is where an amount and its unit can't be on both sides.
+var clauseEnd = regexp.MustCompile(`[.!?;:]\s`)
+
+// digitless is an amount with no number and no unit.
+var digitless = regexp.MustCompile(`\b(?:single|double|triple) digit|\bteens\b`)
+
+// unitAmounts finds the amounts before a unit in text. numbers are those written in number words. loose are
+// those with no number of their own, each by what it means and with the words to report: "half a foot" and
+// "a half foot" mean the same, and neither is "a foot".
+func unitAmounts(text string) (numbers map[int]bool, loose map[string]string) {
+	numbers, loose = map[int]bool{}, map[string]string{}
+	for _, clause := range clauseEnd.Split(text, -1) {
+		words := strings.Fields(bareWords(clause))
+		at := func(i int) string {
+			if i < 0 || i >= len(words) {
+				return ""
+			}
+			return words[i]
+		}
+		isNumber := func(i int) bool {
+			_, ok := numberWord(at(i))
+			return ok || numberPattern.MatchString(at(i))
+		}
+		for i, word := range words {
+			unit, ok := amountUnits[word]
+			if !ok {
+				continue
+			}
+			single := word != "feet" && !strings.HasSuffix(word, "s")
+			// The nearest word before the unit that can be an amount. "A" counts only before one unit: in "a
+			// storm with feet of snow" it does not.
+			j := i - 1
+			for ; j >= 0 && j >= i-1-maxBetween; j-- {
+				w := at(j)
+				if isNumber(j) || vague[w] || part[w] || (one[w] && single) {
+					break
+				}
+				if amountUnits[w] != "" || w == "the" || w == "on" || w == "per" {
+					j = -1
+				}
+			}
+			if j < 0 || j < i-1-maxBetween {
+				continue
+			}
+			w := at(j)
+			meaning := unit
+			switch {
+			case part[w]:
+				meaning = w + " " + unit
+			case vague[w]:
+				meaning = w + " of " + unit
+			case !one[w] || !single || isNumber(j-1):
+				// A number, with the rest of its range: "two to three feet".
+				from := j
+				for isNumber(from-1) || (from > 0 && slices.Contains([]string{"to", "or", "and"}, at(from-1))) {
+					from--
+				}
+				for n := range spokenNumbers(strings.Join(words[from:j+1], " ")) {
+					numbers[n] = true
+				}
+				meaning = ""
+			}
+			// What stands before it: "half" of "half a foot", "two" of "two dozen inches", or "two and" of "two
+			// and a half feet".
+			k := j - 1
+			for one[at(k)] && !isNumber(k) || at(k) == "of" {
+				k--
+			}
+			switch {
+			case meaning == "":
+			case part[at(k)]:
+				meaning = at(k) + " " + meaning
+				if isNumber(k-1) && at(k-1) != "one" {
+					meaning = count(at(k-1)) + " " + meaning
+				}
+			case (part[w] || vague[w]) && isNumber(k) && at(k) != "one":
+				meaning = count(at(k)) + " " + meaning
+			case part[w] && at(k) == "and":
+				meaning = count(at(k-1)) + " and " + meaning
+			}
+			// What stands after it: "a foot and a half" is no foot.
+			if k := i + 2; at(i+1) == "and" {
+				if one[at(k)] {
+					k++
+				}
+				if part[at(k)] && amountUnits[at(k+1)] == "" && !one[at(k+1)] && at(k+1) != "of" {
+					meaning = count(w) + " and " + at(k) + " " + unit
+				}
+			}
+			if meaning != "" {
+				loose[meaning] = w + " " + word
+			}
+		}
+	}
+	return numbers, loose
+}
+
+// count is a number word in digits, and "a" as 1, so "a foot and a half" is "one and a half feet".
+func count(w string) string {
+	if n, ok := numberWord(w); ok {
+		return strconv.Itoa(n)
+	}
+	if one[w] {
+		return "1"
+	}
+	return w
+}
+
 // unspoken returns the first amount in text that the transcript doesn't hold, in digits or as a word, or
-// "". A number in words counts only before a unit: "one storm" is no amount. It catches a made-up or
-// converted amount. Dates are left out: the prompt has Claude work them out from "tomorrow".
+// "". A number in words below ten counts only before a unit: "one storm" is no amount. It catches a made-up or
+// converted amount. It does not see that a number he says is used for another place or unit. Dates are left
+// out: the prompt has Claude work them out from "tomorrow".
 func unspoken(text, transcript string) string {
 	clean := func(s string) string { return thousands.ReplaceAllString(s, "$1$2") }
 	lower := strings.ToLower(clean(transcript))
-	said := spokenNumbers(lower)
+	said := map[string]bool{}
+	for n := range spokenNumbers(lower) {
+		said[strconv.Itoa(n)] = true
+	}
 	for _, n := range numberPattern.FindAllString(lower, -1) {
 		said[n] = true
 	}
@@ -472,20 +605,27 @@ func unspoken(text, transcript string) string {
 			return n
 		}
 	}
-	for _, m := range wordAmount.FindAllStringSubmatch(text, -1) {
-		for n := range spokenNumbers(strings.ToLower(m[1])) {
-			if !said[n] {
-				return n
-			}
+	numbers, loose := unitAmounts(text)
+	for n := range spokenNumbers(strings.ToLower(text)) {
+		if n >= 10 {
+			numbers[n] = true
 		}
 	}
-	loose := map[string]bool{}
-	for _, m := range saidLoosely.FindAllStringSubmatch(bareWords(transcript), -1) {
-		loose[m[1]+m[2]] = true
+	for _, n := range slices.Sorted(maps.Keys(numbers)) {
+		if digits := strconv.Itoa(n); !said[digits] {
+			return digits
+		}
 	}
-	for _, m := range looseAmount.FindAllStringSubmatch(bareWords(text), -1) {
-		if !loose[m[1]+m[2]] {
-			return m[0]
+	_, saidLoose := unitAmounts(lower)
+	for _, meaning := range slices.Sorted(maps.Keys(loose)) {
+		if _, ok := saidLoose[meaning]; !ok {
+			return loose[meaning]
+		}
+	}
+	saidBare := bareWords(transcript)
+	for _, amount := range digitless.FindAllString(bareWords(text), -1) {
+		if !strings.Contains(saidBare, amount) {
+			return amount
 		}
 	}
 	return ""

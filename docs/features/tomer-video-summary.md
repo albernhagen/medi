@@ -34,7 +34,15 @@ The video usually comes out in the morning, after the 5:30 AM email. So the emai
 
 The prompt asks for his words only: spoken amounts with their place, doubts and conditions kept, dates in place of "tomorrow", nothing about other states, and nothing about what a storm means for the area that he doesn't say. It holds one worked example with a made-up transcript.
 
-Code then checks every field: plain text, no links, no amount that isn't in the transcript (in digits, in words before a unit, "a foot" or "double digits"), and no quoted phrase that isn't in it. The transcript's timestamps don't count as spoken numbers. A field over its limit loses whole sentences from its end, so the prompt asks for a few words fewer than the limit.
+Code then checks every field: plain text, no links, no amount that isn't in the transcript, and no quoted phrase that isn't in it. The amounts it checks are:
+
+- every number in digits, except dates, and every number from ten up in words;
+- a smaller number in words with a unit at most three words after it, such as "five more inches". The units are inches, feet, miles, degrees, percent, mph and the metric ones;
+- an amount with no number, such as "a foot", "several feet", "a few inches", "double digits" or "teens". He must have said the same one: "half a foot" doesn't allow "a foot".
+
+It doesn't check these, so only the prompt guards them: a number he did say but for another place, period or unit; a number below ten in words with no unit near it; words with no amount, such as "feet of snow"; and doubts left out, such as "less than".
+
+The transcript's timestamps don't count as spoken numbers. A field over its limit loses whole sentences from its end, so the prompt asks for a few words fewer than the limit.
 
 - A line that fails is left out, and the log says which one and why, with no transcript text. One bad storm drops the whole Storms line, because a list with a storm missing would look complete.
 - A takeaway that fails means nothing is stored. After two such answers for one video, the county isn't asked again.
