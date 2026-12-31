@@ -41,6 +41,7 @@ import {
   type Value,
 } from "./forecast";
 import {
+  ANCHOR_NOTE,
   BANDS,
   COMBINED_ID,
   ENSEMBLE_GRID_KM,
@@ -1872,11 +1873,14 @@ export function SnowField({
         </p>
         <p>{COARSE_NOTE}</p>
         {ensemble ? (
-          <p>
-            Ensembles run on a coarse grid, about {ENSEMBLE_GRID_KM} km across, so they can miss
-            local mountain effects, such as snow a ridge squeezes out or blocks. The model lines
-            include finer-grid models.
-          </p>
+          <>
+            <p>
+              Ensembles run on a coarse grid, about {ENSEMBLE_GRID_KM} km across, so they can miss
+              local mountain effects, such as snow a ridge squeezes out or blocks. The model lines
+              include finer-grid models.
+            </p>
+            <p>{ANCHOR_NOTE}</p>
+          </>
         ) : null}
       </HowToRead>
       <div className="field-board">

@@ -26,7 +26,7 @@ import (
 
 var elevationNow = time.Date(2026, 12, 26, 14, 0, 0, 0, time.UTC)
 
-// rainAtThePass is 8 days in Denver of light rain at 35°F from four models, with the freezing level at
+// rainAtThePass is 8 days in Denver of light rain at 38°F from four models, with the freezing level at
 // 12,000 ft, saved for a point at 11,018 ft. Higher up the same water falls as snow.
 func rainAtThePass() *openmeteo.ForecastAPIResponse {
 	const n = 8 * 24
@@ -42,8 +42,8 @@ func rainAtThePass() *openmeteo.ForecastAPIResponse {
 		saved.Hourly.Time = append(saved.Hourly.Time, time.Date(2026, 12, 26, i, 0, 0, 0, time.UTC).Format("2006-01-02T15:04"))
 	}
 	h := &saved.Hourly
-	h.PrecipitationGemSeamless, h.SnowfallGemSeamless, h.Temperature2MGemSeamless = hourly(0.02), hourly(0), hourly(35)
-	h.PrecipitationEcmwfIfs, h.SnowfallEcmwfIfs, h.Temperature2MEcmwfIfs = hourly(0.03), hourly(0), hourly(35)
+	h.PrecipitationGemSeamless, h.SnowfallGemSeamless, h.Temperature2MGemSeamless = hourly(0.02), hourly(0), hourly(38)
+	h.PrecipitationEcmwfIfs, h.SnowfallEcmwfIfs, h.Temperature2MEcmwfIfs = hourly(0.03), hourly(0), hourly(38)
 	h.FreezingLevelHeightGemSeamless, h.WindGusts10MGemSeamless = hourly(12000), hourly(15)
 	return saved
 }

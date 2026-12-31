@@ -213,8 +213,8 @@ func TestMapForecast_DailyValuesUseHoursPresent(t *testing.T) {
 	if !ok || low.Fahrenheit != 0 {
 		t.Errorf("day 1 GFS low = %v (present %v), want 0°F", low.Fahrenheit, ok)
 	}
-	// Open-Meteo's 0.5 in at hours 4 and 5 is 7:1 snow, turned into snow at each hour's ratio (ADR-0109).
-	want := 0.5 / OpenMeteoSnowRatio * (day1.HourlyForecasts[4].SnowRatio + day1.HourlyForecasts[5].SnowRatio)
+	// The 0.5 in of water at hours 4 and 5 is all snow, at each hour's ratio (ADR-0109).
+	want := 0.5 * (day1.HourlyForecasts[4].SnowRatio + day1.HourlyForecasts[5].SnowRatio)
 	total, ok := day1.TotalSnowfall[ModelGfsSeamless]
 	if !ok || math.Abs(total.Inches-want) > 1e-9 {
 		t.Errorf("day 1 GFS total snowfall = %v (present %v), want %v in", total.Inches, ok, want)

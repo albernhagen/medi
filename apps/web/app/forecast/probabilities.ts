@@ -53,6 +53,7 @@ export interface ApiProbabilityModel {
    */
   adjustmentFactor?: number;
   hourly: {
+    /** From members anchored to their parent model. The API's raw members are not read here. */
     snowTotal: (ApiSpread | null)[];
     precipitationTotal: (ApiSpread | null)[];
     /** Only from the ensembles that send gusts (GFS and ECMWF). */
@@ -133,6 +134,10 @@ export const SNOW_THRESHOLDS = [1, 6, 12] as const;
 
 /** The ensembles' grid, for the note that they can miss local mountain effects. */
 export const ENSEMBLE_GRID_KM = 25;
+
+/** What the snow bands and chances are (MEDI-853): the limits are the API's, in ensemble.go. */
+export const ANCHOR_NOTE =
+  "So the snow bands and chances use members (an ensemble's runs) anchored to their parent model, the single model the ensemble comes from. Each day, Medi multiplies the water in all of an ensemble's runs by one number, from 0.5 to 2.5, to bring their average to the parent's. The parent sets the amount and the runs show the spread. On a day with almost no water, or past the parent's last day, the runs count as they are.";
 
 /** The id of the choice that mixes every ensemble's runs. */
 export const COMBINED_ID = "combined";

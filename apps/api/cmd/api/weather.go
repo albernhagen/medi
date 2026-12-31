@@ -174,7 +174,8 @@ type WeatherHourlyModel struct {
 	Temperature   []*float64 `json:"temperature"`
 	Precipitation []*float64 `json:"precipitation"`
 	// SnowWater and RainWater split precipitation into the water that fell as snow and as rain. For NBM and
-	// RRFS rain water is the model's rain; for the others snow water is Open-Meteo's snowfall over 7.
+	// RRFS rain water is the model's rain; the others' water is all snow when the models' median temperature
+	// is 32°F or colder, all rain at 38°F or warmer, and in between a share of each.
 	SnowWater     []*float64 `json:"snowWater"`
 	RainWater     []*float64 `json:"rainWater"`
 	Snowfall      []*float64 `json:"snowfall"`
