@@ -296,14 +296,9 @@ func mapReadings(triplet string, data []snotel.StationData, end time.Time) (Stat
 		r := math.Round(math.Max(0, *depth-*before)*10) / 10
 		return &r
 	}
-	// A value dated today can't be the day's closing one yet, so its time is not known.
-	readingAt := time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, end.Location())
-	if readingAt.After(end) {
-		readingAt = time.Time{}
-	}
 	return StationReadings{
 		Date:         latest,
-		ReadingAt:    readingAt,
+		ReadingAt:    snotelReadingAt(day, end),
 		DepthIn:      depth,
 		NewSnow24hIn: rise(1),
 		NewSnow3dIn:  rise(3),
@@ -311,4 +306,15 @@ func mapReadings(triplet string, data []snotel.StationData, end time.Time) (Stat
 		WaterIn:      value(snotel.WaterEquivalentElement, latest),
 		AirTempF:     value(snotel.AirTempObservedElement, latest),
 	}, true
+}
+
+// snotelReadingAt is when a SNOTEL value dated day was read: the midnight that ends the day at the station, in
+// whose time zone readAt, the time of the answer, is given. A value dated today can't be the day's closing one
+// yet, so its time is not known: zero.
+func snotelReadingAt(day, readAt time.Time) time.Time {
+	at := time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, readAt.Location())
+	if at.After(readAt) {
+		return time.Time{}
+	}
+	return at
 }

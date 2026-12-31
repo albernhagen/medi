@@ -90,6 +90,10 @@ type Service interface {
 	// range, and any other error when no station came back and SNOTEL's station list or the readings of every
 	// station in range failed.
 	GetMapStations(latitude, longitude float64) (MapStations, error)
+	// GetStationReadings returns the latest readings of one station another answer named, by the station
+	// table's rules and from its cache (MEDI-833). It returns nil, with no error, when the station has no
+	// recent reading, and for an Alberta station, whose depth Medi doesn't read.
+	GetStationReadings(station Station) (*StationReadings, error)
 	// ListStations returns the cached station list, so the season service reuses it (MEDI-473).
 	ListStations() ([]Station, error)
 }
