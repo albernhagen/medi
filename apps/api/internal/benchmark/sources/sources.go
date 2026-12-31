@@ -24,10 +24,11 @@ const (
 )
 
 // EnsembleRequest asks for all of Medi's ensembles in one call. The pages use two (ADR-0130), which cost
-// less but would be two fetches per site.
+// less but would be two fetches per site. It has its own variables: the records keep no temperature, so the job
+// doesn't pay for the one the pages ask for (ADR-0341).
 var EnsembleRequest = openmeteo.EnsembleRequest{
 	Name:          "benchmark",
-	Variables:     openmeteo.EnsembleWithGusts.Variables,
+	Variables:     []string{openmeteo.EnsembleSnowfall, openmeteo.EnsemblePrecipitation, openmeteo.EnsembleWindGusts},
 	Models:        slices.Concat(openmeteo.EnsembleWithGusts.Models, openmeteo.EnsembleWithoutGusts.Models),
 	MemberColumns: openmeteo.EnsembleWithGusts.MemberColumns + openmeteo.EnsembleWithoutGusts.MemberColumns,
 }

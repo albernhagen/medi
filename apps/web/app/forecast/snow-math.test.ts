@@ -174,7 +174,9 @@ describe("snowMathParagraphs", () => {
       "Over the next 7 days, the ratio came from NBM's own ratio, in 6-hour blocks cold and wet enough to trust it (28°F or colder, at least 0.05″ of water) for 2 hours and the models' middle temperature and the wind above the ground for 2 hours. It runs from 6 to 17.",
     );
     expect(paragraphs.join(" ")).toMatch(/NBM's snow is NBM's own/);
-    expect(paragraphs.join(" ")).toMatch(/water under each model's snow includes rain/);
+    expect(paragraphs[5]).toBe(
+      "The water under each model's snow includes rain. Medi splits it by the models' middle temperature: all snow at 32°F or colder, all rain at 38°F or warmer, and a mix between. NBM's split is its own. Rain makes no snow, so water times the ratio can be more than the snow shown.",
+    );
   });
 
   it("GivenOneSourceAndOneRatio_WhenExplained_ThenSaysItOnce", () => {

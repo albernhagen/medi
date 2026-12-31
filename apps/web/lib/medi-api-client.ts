@@ -2583,6 +2583,8 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
   if (!snowTotal || !precipitationTotal || !gust) return undefined;
   // Bad adjusted bands are dropped on their own, like bad adjusted chances below (MEDI-633).
   const adjustedSnowTotal = spreadsOf(hourly.adjustedSnowTotal, hours);
+  // So are bad temperatures, or none from an older API: the snow and gust bands still show (MEDI-854).
+  const temperature = spreadsOf(hourly.temperature, hours);
   const days: ApiProbabilityModel["daily"] = [];
   for (const [i, day] of daily.entries()) {
     if (!isRecord(day) || day.date !== dates[i]) return undefined;
@@ -2603,6 +2605,7 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
       precipitationTotal,
       gust,
       ...(adjustedSnowTotal ? { adjustedSnowTotal } : {}),
+      ...(temperature ? { temperature } : {}),
     },
     daily: days,
   };

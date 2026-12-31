@@ -4,7 +4,8 @@
 //
 // Two fields exist only to be queried, because a range on one field needs no composite index:
 // sourceDay ("avcan_2026-12-24") and cellDay ("51_-118_2026-12-24", the whole degrees below the report's
-// position and its day).
+// position and its day). CAIC's cellDay starts with "caic_", so a query for an account that may not read
+// CAIC can't match one of its reports (ADR-0327).
 //
 // Only the API and its commands read and write it; firestore.rules refuses every client.
 package firestorelog
@@ -16,6 +17,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"time"
 
 	"medi/internal/avalanchelog"
@@ -56,7 +58,14 @@ func cell(latitude, longitude float64) (int, int) {
 	return int(math.Floor(latitude)), int(math.Floor(longitude))
 }
 
-func cellDay(lat, lon int, day string) string { return fmt.Sprintf("%d_%d_%s", lat, lon, day) }
+// cellDay is the key Near looks a report up by. CAIC's have their own.
+func cellDay(caic bool, lat, lon int, day string) string {
+	key := fmt.Sprintf("%d_%d_%s", lat, lon, day)
+	if caic {
+		key = avalanchelog.CAIC + "_" + key
+	}
+	return key
+}
 
 func sourceDay(source, day string) string { return source + "_" + day }
 
@@ -68,44 +77,102 @@ func documentID(source, sourceID string) (string, error) {
 	return id, nil
 }
 
-// Near reads each degree cell the box touches: one query a cell, newest days first.
-func (s *Store) Near(ctx context.Context, box avalanchelog.Box, from, to string) ([]avalanchelog.Report, error) {
+// Near reads each degree cell the box touches: one query a cell, newest days first, and a second one for
+// CAIC's reports when access allows them.
+func (s *Store) Near(ctx context.Context, box avalanchelog.Box, from, to string, access avalanchelog.Access) ([]avalanchelog.Report, error) {
 	minLat, minLon := cell(box.MinLatitude, box.MinLongitude)
 	maxLat, maxLon := cell(box.MaxLatitude, box.MaxLongitude)
+	kinds := []bool{false}
+	if access.CAIC {
+		kinds = append(kinds, true)
+	}
 	var out []avalanchelog.Report
-	for lat := minLat; lat <= maxLat; lat++ {
-		for lon := minLon; lon <= maxLon; lon++ {
-			_, err := s.query(ctx, rangeQuery{field: "cellDay", from: cellDay(lat, lon, from), to: cellDay(lat, lon, to), page: nearPage, limit: maxNear},
-				func(d document) error {
-					r, err := d.report()
-					out = append(out, r)
-					return err
-				})
-			if err != nil {
-				return nil, err
+	for _, caic := range kinds {
+		for lat := minLat; lat <= maxLat; lat++ {
+			for lon := minLon; lon <= maxLon; lon++ {
+				_, err := s.query(ctx, rangeQuery{field: "cellDay", from: cellDay(caic, lat, lon, from), to: cellDay(caic, lat, lon, to), page: nearPage, limit: maxNear},
+					func(d document) error {
+						r, err := d.report()
+						out = append(out, r)
+						return err
+					})
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
 	return out, nil
 }
 
+// markFields are the only fields a mark needs.
+var markFields = []string{"sourceDay", "sourceId", "observedOn", "hash", "collectedAt", "removedAt"}
+
+func (d document) mark() (string, avalanchelog.Mark, error) {
+	id := d.Fields["sourceId"].text()
+	if id == "" {
+		return "", avalanchelog.Mark{}, errors.New("firestore avalanche report has no sourceId")
+	}
+	collected, err := d.Fields["collectedAt"].time()
+	return id, avalanchelog.Mark{ObservedOn: d.Fields["observedOn"].text(), Hash: d.Fields["hash"].text(),
+		Removed: d.Fields["removedAt"].TimestampValue != nil, CollectedAt: collected}, err
+}
+
 // Marks reads the hash of each of a source's reports in the days.
 func (s *Store) Marks(ctx context.Context, source, from, to string) (map[string]avalanchelog.Mark, error) {
 	out := map[string]avalanchelog.Mark{}
 	all, err := s.query(ctx, rangeQuery{field: "sourceDay", from: sourceDay(source, from), to: sourceDay(source, to),
-		page: marksPage, limit: maxMarks, only: []string{"sourceDay", "sourceId", "observedOn", "hash", "removedAt"}},
+		page: marksPage, limit: maxMarks, only: markFields},
 		func(d document) error {
-			id := d.Fields["sourceId"].text()
-			if id == "" {
-				return errors.New("firestore avalanche report has no sourceId")
-			}
-			out[id] = avalanchelog.Mark{ObservedOn: d.Fields["observedOn"].text(), Hash: d.Fields["hash"].text(), Removed: d.Fields["removedAt"].TimestampValue != nil}
-			return nil
+			id, mark, err := d.mark()
+			out[id] = mark
+			return err
 		})
 	if err == nil && !all {
 		err = errors.New("more avalanche reports are stored for these days than can be read")
 	}
 	return out, err
+}
+
+// MarksOf looks the reports up by their document IDs.
+func (s *Store) MarksOf(ctx context.Context, source string, sourceIDs []string) (map[string]avalanchelog.Mark, error) {
+	out := map[string]avalanchelog.Mark{}
+	if len(sourceIDs) == 0 {
+		return out, nil
+	}
+	var names []string
+	// Firestore answers once for an ID that is asked twice.
+	for _, sourceID := range slices.Compact(slices.Sorted(slices.Values(sourceIDs))) {
+		id, err := documentID(source, sourceID)
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, s.client.Name(ReportCollection, id))
+	}
+	entries, err := s.batchGet(ctx, map[string]any{"documents": names, "mask": map[string]any{"fieldPaths": markFields}})
+	if err != nil {
+		return nil, err
+	}
+	answered := 0
+	for _, e := range entries {
+		if e.Found == nil {
+			if e.Missing != "" {
+				answered++
+			}
+			continue
+		}
+		answered++
+		id, mark, err := e.Found.mark()
+		if err != nil {
+			return nil, err
+		}
+		out[id] = mark
+	}
+	// Taking an unanswered report for a missing one would look like a report nobody has stored.
+	if answered < len(names) {
+		return nil, errors.New("firestore batchGet did not answer for every report")
+	}
+	return out, nil
 }
 
 type rangeQuery struct {
@@ -263,21 +330,13 @@ func (s *Store) state(ctx context.Context, source, transaction string) (avalanch
 	if transaction != "" {
 		request["transaction"] = transaction
 	}
-	status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("batchGet"), request)
-	switch {
-	case err != nil:
+	entries, err := s.batchGet(ctx, request)
+	if err != nil {
+		var status *firestorerest.StatusError
+		if transaction != "" && errors.As(err, &status) && firestorerest.Contention(status.Status) {
+			err = firestorerest.ErrContention
+		}
 		return avalanchelog.State{}, err
-	case transaction != "" && firestorerest.Contention(status):
-		return avalanchelog.State{}, firestorerest.ErrContention
-	case status != http.StatusOK:
-		return avalanchelog.State{}, &firestorerest.StatusError{Status: status}
-	}
-	var entries []struct {
-		Found   *document `json:"found"`
-		Missing string    `json:"missing"`
-	}
-	if err := json.Unmarshal(body, &entries); err != nil {
-		return avalanchelog.State{}, errors.New("firestore batchGet answer is not JSON")
 	}
 	for _, e := range entries {
 		switch {
@@ -288,4 +347,25 @@ func (s *Store) state(ctx context.Context, source, transaction string) (avalanch
 		}
 	}
 	return avalanchelog.State{}, errors.New("firestore batchGet did not answer for the source's state")
+}
+
+// got is one entry of a batchGet answer.
+type got struct {
+	Found   *document `json:"found"`
+	Missing string    `json:"missing"`
+}
+
+func (s *Store) batchGet(ctx context.Context, request map[string]any) ([]got, error) {
+	status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("batchGet"), request)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, &firestorerest.StatusError{Status: status}
+	}
+	var entries []got
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, errors.New("firestore batchGet answer is not JSON")
+	}
+	return entries, nil
 }

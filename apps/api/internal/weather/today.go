@@ -255,6 +255,12 @@ func (s *todayService) GetToday(point types.ForecastPoint, elevationsFeet ...flo
 	return from(full)
 }
 
+// TodayFromAnswer is the glance from a saved Open-Meteo answer the caller holds, at the answer's own
+// elevation and at each of elevationsFeet. It makes no call.
+func TodayFromAnswer(resp *openmeteo.ForecastAPIResponse, now time.Time, elevationsFeet ...float64) (*Today, error) {
+	return todayAt(resp, now, types.NewElevationFromMeters(resp.Elevation).Feet, elevationsFeet)
+}
+
 // todayAt is the glance at ownFeet, the answer's own elevation, plus one at each of elevationsFeet, worked
 // out from the same answer with the forecast route's derived columns (derivedSnowColumns). The answer is
 // never changed.

@@ -37,7 +37,7 @@ func TestZoneNotices_GivenTheRecordedMapLayersWarning_ThenItShowsWithTheCentersC
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := []Notice{{Kind: NoticeWarning, Content: warningText}}; !reflect.DeepEqual(got.Notices, want) {
+		if want := []Notice{{Kind: NoticeWarning, ID: "7", Content: warningText}}; !reflect.DeepEqual(got.Notices, want) {
 			t.Fatalf("notices = %+v, want %+v", got.Notices, want)
 		}
 	}
@@ -78,17 +78,21 @@ func TestZoneNotices_GivenNoneOrAnUnknownProduct_ThenNoNoticeAndNoRequest(t *tes
 
 func TestZoneNotices_GivenTheTextCantBeRead_ThenTheWarningStaysWithoutIt(t *testing.T) {
 	fc := loadForecastSnapshot(t)
-	for name, fp := range map[string]*countingForecast{
-		"the request fails":         {resp: fc, warningErr: errors.New("connection refused")},
-		"an empty answer":           {resp: fc, warning: &nac.WarningResponse{}},
-		"the forecast comes back":   {resp: fc, warning: warningAnswer("forecast", fc.ExpiresTime)},
-		"an answer with no wording": {resp: fc, warning: &nac.WarningResponse{Id: 7, ProductType: "warning"}},
+	for name, tc := range map[string]struct {
+		fp *countingForecast
+		id string
+	}{
+		"the request fails":         {&countingForecast{resp: fc, warningErr: errors.New("connection refused")}, ""},
+		"an empty answer":           {&countingForecast{resp: fc, warning: &nac.WarningResponse{}}, ""},
+		"the forecast comes back":   {&countingForecast{resp: fc, warning: warningAnswer("forecast", fc.ExpiresTime)}, ""},
+		"an answer with no wording": {&countingForecast{resp: fc, warning: &nac.WarningResponse{Id: 7, ProductType: "warning"}}, "7"},
 	} {
+		fp := tc.fp
 		got, err := newTestService(flaggedLayer(t, "warning"), fp, &fakeClock{t: fc.PublishedTime}).GetForecast(aspenLat, aspenLon)
 		if err != nil {
 			t.Fatalf("%s: the forecast failed with its warning: %v", name, err)
 		}
-		if want := []Notice{{Kind: NoticeWarning}}; !reflect.DeepEqual(got.Notices, want) {
+		if want := []Notice{{Kind: NoticeWarning, ID: tc.id}}; !reflect.DeepEqual(got.Notices, want) {
 			t.Errorf("%s: notices = %+v, want %+v", name, got.Notices, want)
 		}
 	}

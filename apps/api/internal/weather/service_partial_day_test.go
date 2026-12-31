@@ -44,16 +44,16 @@ func TestMapForecast_SnowAndRainWater(t *testing.T) {
 		// 2027-01-02 at Red Mountain Pass, about 20°F: ECMWF had 0.58 in of water, 4.06 in of Open-Meteo
 		// snowfall and 0.12 in of showers that the page drew as rain. Showers are not read any more.
 		{"cold ECMWF hour is all snow", ModelEcmwIfs,
-			hourlyColumns{precipitation: inch(0.58), openMeteoSnowfall: inch(4.06), rain: inch(0)}, 0.58, 0, true},
+			hourlyColumns{precipitation: inch(0.58), sevenToOneSnowfall: inch(4.06), rain: inch(0)}, 0.58, 0, true},
 		{"mixed GFS hour", ModelGfsSeamless,
-			hourlyColumns{precipitation: inch(0.3), openMeteoSnowfall: inch(0.7)}, 0.1, 0.2, true},
+			hourlyColumns{precipitation: inch(0.3), sevenToOneSnowfall: inch(0.7)}, 0.1, 0.2, true},
 		{"rain never below 0", ModelIconSeamless,
-			hourlyColumns{precipitation: inch(0.1), openMeteoSnowfall: inch(1.4)}, 0.2, 0, true},
+			hourlyColumns{precipitation: inch(0.1), sevenToOneSnowfall: inch(1.4)}, 0.2, 0, true},
 		{"RRFS uses its rain", ModelNcepRrfsConus,
-			hourlyColumns{precipitation: inch(0.3), rain: inch(0.1), openMeteoSnowfall: inch(5)}, 0.2, 0.1, true},
+			hourlyColumns{precipitation: inch(0.3), rain: inch(0.1), sevenToOneSnowfall: inch(5)}, 0.2, 0.1, true},
 		{"NBM snow never below 0", ModelNcepNbmConus,
 			hourlyColumns{precipitation: inch(0.1), rain: inch(0.2)}, 0, 0.2, true},
-		{"no water", ModelGfsSeamless, hourlyColumns{openMeteoSnowfall: inch(1)}, 0, 0, false},
+		{"no water", ModelGfsSeamless, hourlyColumns{sevenToOneSnowfall: inch(1)}, 0, 0, false},
 		{"NBM without rain", ModelNcepNbmConus, hourlyColumns{precipitation: inch(0.1)}, 0, 0, false},
 	}
 	for _, tt := range tests {

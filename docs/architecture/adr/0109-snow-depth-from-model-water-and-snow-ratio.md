@@ -1,6 +1,6 @@
 ---
 title: Snow depth from each model's water and an hourly snow ratio, not Open-Meteo's fixed 7 to 1
-status: proposed; its ratio for an hour with no usable NBM ratio extended by ADR-0278 (wind and temperature aloft)
+status: proposed; its ratio for an hour with no usable NBM ratio extended by ADR-0278 (wind and temperature aloft); its snow water from Open-Meteo's snowfall over 7 superseded by ADR-0330
 date: 2026-12-29
 ---
 

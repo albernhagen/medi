@@ -1,6 +1,6 @@
 ---
 title: Snow at another elevation is the snow at the place's own, changed for the temperature
-status: proposed
+status: proposed; its split of most models' and ensemble members' water superseded by ADR-0330
 date: 2026-12-31
 ---
 

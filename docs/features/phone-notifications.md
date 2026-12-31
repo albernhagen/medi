@@ -1,6 +1,6 @@
 # Phone notifications
 
-Medi can send a notification to a phone or computer whose owner turned them on (MEDI-583, MEDI-588, [ADR-0251](../architecture/adr/0251-web-push-notifications.md), [ADR-0303](../architecture/adr/0303-service-worker-for-phone-notifications.md)). The only notification so far is a test message. Security: [phone-notifications.md](../security/phone-notifications.md).
+Medi can send a notification to a phone or computer whose owner turned them on (MEDI-583, MEDI-588, [ADR-0251](../architecture/adr/0251-web-push-notifications.md), [ADR-0303](../architecture/adr/0303-service-worker-for-phone-notifications.md)). What it sends: a test message, [avalanche alerts and the morning summary](avalanche-alerts.md). Security: [phone-notifications.md](../security/phone-notifications.md).
 
 One in, one out: "This device" is a new setting on the Alerts page. It replaces that page's line saying phone notifications are coming. No screen, navigation link or API route is added.
 

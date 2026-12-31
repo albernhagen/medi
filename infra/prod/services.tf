@@ -28,6 +28,8 @@ locals {
       MEDI_LOG_FORMAT     = "json"
       MEDI_PUBLIC_URL     = local.public_url
       MEDI_OWNEREMAIL     = var.owner_email != "" ? var.owner_email : var.alert_email
+      # Collect the avalanches reported to CAIC (ADR-0327). It has nothing to do with who may see them.
+      MEDI_CAIC_COLLECT = "true"
     }, var.digest_from == "" ? {} : { MEDI_DIGEST_FROM = var.digest_from })
     # The Resend key, for welcome emails, has a value only once there is a sender (runbook step 12).
     secrets = merge({

@@ -1,9 +1,11 @@
-// Package caic reads the Colorado Avalanche Information Center's Regional Discussion from the JSON
-// its own map page reads (MEDI-84, ADR-0068). It only makes requests; when to ask, the account
-// check, robots.txt rules and caching live in internal/avalanche.
+// Package caic reads the Colorado Avalanche Information Center: the Regional Discussion from the JSON its
+// own map page reads (MEDI-84, ADR-0068), and the reported avalanches from its unpublished feed on another
+// host (MEDI-691, ADR-0327). It only makes requests; when to ask, the account check, robots.txt rules and
+// caching live in internal/avalanche, and in internal/avalanchelog for the avalanches.
 package caic
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,8 +16,12 @@ import (
 	"time"
 )
 
-// BaseURL is CAIC's site.
-const BaseURL = "https://avalanche.state.co.us"
+const (
+	// BaseURL is CAIC's site.
+	BaseURL = "https://avalanche.state.co.us"
+	// APIBaseURL is the host of the reported avalanches. It has its own robots.txt.
+	APIBaseURL = "https://api.avalanche.state.co.us"
+)
 
 const (
 	// RobotsPath is the site's robots.txt.
@@ -93,15 +99,22 @@ func (c *Client) GetRegionalAreas() (*AreaCollection, error) {
 	return &areas, nil
 }
 
-// getJSON reads path with the Regional Discussion query. A non-200 answer is a *StatusError.
+// getJSON reads path with the Regional Discussion query.
 func (c *Client) getJSON(path string, maxBytes int64, into any) error {
 	q := url.Values{}
 	q.Set("productType", "regionaldiscussion")
 	q.Set("includeExpired", "true")
-	u := c.baseURL + path + "?" + q.Encode()
+	return c.get(context.Background(), path+"?"+q.Encode(), maxBytes, into)
+}
 
-	c.logger.Debug("fetching CAIC regional discussion data", "path", path)
-	resp, err := c.httpClient.Get(u)
+// get reads a path and its query as JSON. A non-200 answer is a *StatusError.
+func (c *Client) get(ctx context.Context, path string, maxBytes int64, into any) error {
+	c.logger.Debug("fetching CAIC data", "path", path)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return fmt.Errorf("failed to ask for %s: %w", path, err)
+	}
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to fetch %s: %w", path, err)
 	}

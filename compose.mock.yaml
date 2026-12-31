@@ -60,6 +60,8 @@ services:
       # One test opens many pages as one person.
       MEDI_RATELIMIT_PERMINUTE: "6000"
       MEDI_CAIC_OWNEREMAIL: ${MEDI_CAIC_OWNEREMAIL:-owner@example.com}
+      # true collects the stand-in's made-up CAIC avalanches (MEDI-691).
+      MEDI_CAIC_COLLECT: ${MEDI_CAIC_COLLECT:-false}
     volumes:
       - mock-ca:/ca:ro
     depends_on:

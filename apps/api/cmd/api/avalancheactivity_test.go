@@ -13,13 +13,15 @@ import (
 	"testing"
 	"time"
 
-	"medi/internal/auth/authtest"
+	"medi/internal/avalanche"
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avcanlog"
 	"medi/internal/avalanchelog/avcanlog/avcanlogtest"
+	"medi/internal/avalanchelog/caiclog"
+	"medi/internal/avalanchelog/caiclog/caicfeedtest"
 	"medi/internal/avalanchelog/memorylog"
-
-	"github.com/gin-gonic/gin"
+	"medi/internal/invites"
+	"medi/internal/providers/avcan"
 )
 
 func activityNow() time.Time { return time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC) }
@@ -35,22 +37,16 @@ type stubAvalancheLog struct {
 	err   error
 }
 
-func (s stubAvalancheLog) Near(context.Context, float64, float64, int) (avalanchelog.Found, error) {
+func (s stubAvalancheLog) Near(context.Context, float64, float64, int, avalanchelog.Access) (avalanchelog.Found, error) {
 	return s.found, s.err
 }
 
-// getActivity asks the whole router, signed in.
+// getActivity asks the whole router, signed in as someone who doesn't read CAIC.
 func getActivity(t *testing.T, log AvalancheLog, query string) *httptest.ResponseRecorder {
 	t.Helper()
-	app := newMeTestApp(t, authtest.Keys{})
-	app.router = gin.New()
+	app, _ := newInvitesTestApp(t, "owner@example.com", &memoryInvites{})
 	app.avalancheLog = log
-	app.registerRoutes()
-	req := httptest.NewRequest(http.MethodGet, "/avalanche/activity"+query, nil)
-	req.Header.Set("Authorization", "Bearer "+authtest.Signed(claims("friend@example.com", nil)))
-	w := httptest.NewRecorder()
-	app.router.ServeHTTP(w, req)
-	return w
+	return callAs(app, "friend@example.com", http.MethodGet, "/avalanche/activity"+query, "")
 }
 
 func activityBody(t *testing.T, w *httptest.ResponseRecorder) AvalancheActivityResponse {
@@ -140,5 +136,148 @@ func TestHandleGetAvalancheActivity_MapsErrors(t *testing.T) {
 		if tc.err != nil && (!strings.Contains(w.Body.String(), `"store_unavailable"`) || strings.Contains(w.Body.String(), "firestore")) {
 			t.Errorf("body = %s", w.Body)
 		}
+	}
+}
+
+// colorado is near the made-up CAIC avalanches, 7 days back.
+const colorado = "?latitude=39.8&longitude=-105.78&days=7"
+
+// noCanada is Avalanche Canada with no report.
+type noCanada struct{}
+
+func (noCanada) GetSubmissions(_, _ string) (avcan.SubmissionList, error) {
+	return avcan.SubmissionList{}, nil
+}
+
+// newCAICTestApp serves the made-up CAIC avalanches from the real log, seeded as if just collected, so
+// nothing is asked of a feed. setting is MEDI_CAIC_OWNEREMAIL's emails.
+func newCAICTestApp(t *testing.T, people *memoryInvites, setting ...string) (*App, *bytes.Buffer) {
+	t.Helper()
+	page, err := caiclog.New(caicfeedtest.New(t).Client(), caicfeedtest.UserAgent, activityNow).Page(t.Context(), 1)
+	if err != nil || len(page.Reports) != 2 {
+		t.Fatalf("%d made-up avalanches, %v", len(page.Reports), err)
+	}
+	store := memorylog.New()
+	_ = store.Save(t.Context(), page.Reports)
+	_ = store.UpdateState(t.Context(), avalanchelog.CAIC, func(avalanchelog.State) (avalanchelog.State, bool) {
+		return avalanchelog.State{CollectedAt: activityNow(), BackfillPage: 1, BackfilledTo: "2020-01-01"}, true
+	})
+	app, logs := newInvitesTestApp(t, "owner@example.com", people)
+	app.invitesService = invites.NewService(invites.Options{Store: people, CAICReaders: setting, Logger: app.logger})
+	app.avalancheLog = newAvalancheLog(avalancheFeeds{canada: noCanada{}, colorado: caicfeedtest.New(t).Client()}, caicfeedtest.UserAgent, app.logger, store, activityNow)
+	return app, logs
+}
+
+func TestHandleGetAvalancheActivity_GivenACAICReader_ThenItsAvalanchesWithTheLinkAndTheCredit(t *testing.T) {
+	people := &memoryInvites{emails: []string{"owner@example.com", "friend@example.com"}, caic: map[string]bool{"friend@example.com": true}}
+	app, logs := newCAICTestApp(t, people, "owner@example.com")
+	for name, email := range map[string]string{"named by the setting": "owner@example.com", "chosen on the Admin page": "friend@example.com"} {
+		w := callAs(app, email, http.MethodGet, "/avalanche/activity"+colorado, "")
+		body := activityBody(t, w)
+		if body.Total != 2 || body.Summary.Avalanches != 2 || body.Summary.PersonTriggered != 1 || *body.Summary.LargestSize != 2 {
+			t.Fatalf("%s: %s", name, w.Body)
+		}
+		first := body.Reports[0]
+		if first.Source != "caic" || first.URL != "https://avalanche.state.co.us/invented/skier" || first.Date != "2026-12-25" || !first.Incident ||
+			first.Text != "Made up: <b>12 inches</b> deep & 40 feet wide.\nNobody was hurt." || body.Reports[1].Incident {
+			t.Errorf("%s: reports = %+v", name, body.Reports)
+		}
+		credit := body.Sources[len(body.Sources)-1]
+		if credit.ID != "caic" || credit.Name != "Colorado Avalanche Information Center" || credit.URL != "https://avalanche.state.co.us/" || credit.Status != "ok" {
+			t.Errorf("%s: credit = %+v", name, credit)
+		}
+		if got := w.Header().Get("Cache-Control"); got != "private, no-store" {
+			t.Errorf("Cache-Control = %q", got)
+		}
+		if strings.Contains(w.Body.String(), "Invented Observer") {
+			t.Errorf("%s: the answer names the observer", name)
+		}
+	}
+	if strings.Contains(logs.String(), "Made up") || strings.Contains(logs.String(), "@") {
+		t.Errorf("logs = %s", logs)
+	}
+}
+
+func TestHandleGetAvalancheActivity_GivenAnyOtherAccount_ThenNothingShowsThatCAICHasRecords(t *testing.T) {
+	invited := []string{"owner@example.com", "friend@example.com"}
+	for name, tc := range map[string]struct {
+		people  *memoryInvites
+		setting []string
+		email   string
+	}{
+		"not a reader":                          {&memoryInvites{emails: invited}, []string{"owner@example.com"}, "friend@example.com"},
+		"no reader at all, the owner":           {&memoryInvites{emails: invited}, nil, "owner@example.com"},
+		"no reader at all, a friend":            {&memoryInvites{emails: invited}, nil, "friend@example.com"},
+		"chosen, but the choices can't be read": {&memoryInvites{emails: invited, caic: map[string]bool{"friend@example.com": true}, err: errors.New("down")}, nil, "friend@example.com"},
+	} {
+		app, _ := newCAICTestApp(t, tc.people, tc.setting...)
+		got := callAs(app, tc.email, http.MethodGet, "/avalanche/activity"+colorado, "")
+		if body := activityBody(t, got); body.Total != 0 || len(body.Sources) != 1 || body.Sources[0].ID != "avcan" {
+			t.Errorf("%s: %s", name, got.Body)
+		}
+		// The same answer, byte for byte, as from a log that never heard of CAIC.
+		app.avalancheLog = newTestAvalancheLog(noCanada{}, app.logger)
+		if want := callAs(app, tc.email, http.MethodGet, "/avalanche/activity"+colorado, ""); got.Body.String() != want.Body.String() {
+			t.Errorf("%s: got %s, want %s", name, got.Body, want.Body)
+		}
+		if header := got.Header().Get("Cache-Control"); header != "private, no-store" {
+			t.Errorf("%s: Cache-Control = %q", name, header)
+		}
+	}
+}
+
+// Even a point in Colorado that passed as Canadian gets no CAIC record from the other route over the store,
+// also for a reader.
+func TestHandleGetAvalancheReports_NeverHoldsACAICRecord(t *testing.T) {
+	app, logs := newCAICTestApp(t, &memoryInvites{}, "owner@example.com")
+	app.reportsService = avalanche.NewReportsService(app.logger, app.avalancheLog, vancouver{}, activityNow)
+	w := callAs(app, "owner@example.com", http.MethodGet, "/avalanche/reports?latitude=39.8&longitude=-105.78", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"total":0`) || strings.Contains(w.Body.String(), "invented") {
+		t.Errorf("status %d, body %s, logs %s", w.Code, w.Body, logs)
+	}
+}
+
+// MEDI_CAIC_COLLECT alone decides whether CAIC is asked. A refusal ends the collection at its first request.
+func TestNewAvalancheLog_AsksCAICOnlyWhenTheSettingIsOn(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		feed, store := caicfeedtest.New(t), memorylog.New()
+		feed.Robots(http.StatusForbidden, "")
+		log := newAvalancheLog(avalancheFeeds{canada: noCanada{}, colorado: feed.Client(), collectColorado: on}, caicfeedtest.UserAgent,
+			slog.New(slog.DiscardHandler), store, activityNow)
+		if _, err := log.Near(t.Context(), 39.8, -105.78, 7, avalanchelog.Access{CAIC: true}); err != nil {
+			t.Fatal(err)
+		}
+		state, _ := store.State(t.Context(), avalanchelog.CAIC)
+		if asked := len(feed.Requests()); on != (asked == 1) || on == state.BlockedAt.IsZero() {
+			t.Errorf("collecting %v: %d requests, state %+v", on, asked, state)
+		}
+	}
+}
+
+// The whole way with the real client: a non-reader's request fills the store, and only a reader sees it.
+func TestAvalancheActivity_GivenNoReaders_ThenCAICIsCollectedTheSameAndServedToNobody(t *testing.T) {
+	requests := map[bool][]string{}
+	for _, withReader := range []bool{true, false} {
+		feed, store := caicfeedtest.New(t), memorylog.New()
+		app, _ := newInvitesTestApp(t, "owner@example.com", &memoryInvites{})
+		if withReader {
+			app.invitesService = invites.NewService(invites.Options{Store: &memoryInvites{}, CAICReaders: []string{"owner@example.com"}, Logger: app.logger})
+		}
+		app.avalancheLog = avalanchelog.NewService(store, nil, avalanchelog.Options{Now: activityNow, Logger: app.logger,
+			Paged: caiclog.New(feed.Client(), caicfeedtest.UserAgent, activityNow), Sleep: func(context.Context, time.Duration) error { return nil }})
+		if body := activityBody(t, callAs(app, "friend@example.com", http.MethodGet, "/avalanche/activity"+colorado, "")); body.Total != 0 || len(body.Sources) != 0 {
+			t.Errorf("a non-reader got %+v", body)
+		}
+		if marks, _ := store.MarksOf(t.Context(), avalanchelog.CAIC, []string{"invented-skier", "9000001", "invented-ahead", "invented-nowhere", "invented-unapproved"}); len(marks) != 2 {
+			t.Errorf("stored %+v, want the two usable records", marks)
+		}
+		body := activityBody(t, callAs(app, "owner@example.com", http.MethodGet, "/avalanche/activity"+colorado, ""))
+		if want := map[bool]int{true: 2}[withReader]; body.Total != want {
+			t.Errorf("reader %v: the owner got %d reports, want %d", withReader, body.Total, want)
+		}
+		requests[withReader] = feed.Requests()
+	}
+	if len(requests[true]) < 2 || strings.Join(requests[true], " ") != strings.Join(requests[false], " ") {
+		t.Errorf("requests with a reader %q and without %q", requests[true], requests[false])
 	}
 }
