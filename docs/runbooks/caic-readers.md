@@ -43,11 +43,11 @@ When CAIC answers 401, 403 or 429, or its robots.txt disallows the feed, Medi st
 Use this if CAIC objects to Medi keeping its records. The delete can't be undone.
 
 1. **Stop at once.** In the same `caic` document, add the field `blockedAt` with the type **timestamp** and the time now. Another type doesn't work. Wait 2 minutes, for a collection that is already running.
-2. **Stop for good.** Set `MEDI_CAIC_COLLECT` to `"false"` in `infra/prod/services.tf`, merge that and let it deploy.
+2. **Stop for good.** Open a PR that changes `MEDI_CAIC_COLLECT` to `"false"` in two files: the setting in `infra/prod/services.tf`, and the check of it in `infra/prod/tests/services.tftest.hcl`. With only the first, the Terraform test fails and the PR can't merge. Approve its plan, merge it and approve the apply, as in [Deploys](deploys.md). The deploy starts after that. Step 1 keeps the collection stopped until then.
 3. **Delete.** In Firestore, delete the whole `avalancheReports` collection from the menu next to its name. Check the name first. It also holds Avalanche Canada's reports, which Medi reads again by itself after the next step.
 4. Delete the document `avalancheSources/avcan`, so that Avalanche Canada's history is read again from today back. Keep the `caic` document: it holds the stop.
 5. Check: `avalancheReports` comes back when someone opens a place in Canada. Filter it by `source` equal to `caic`. There must be none.
 
 The daily database backups still hold the records for 7 days. If you [restore one](alerts.md) from before, delete the collection again.
 
-To collect again later, set `MEDI_CAIC_COLLECT` back and delete the `caic` document. Medi then reads the whole history again.
+To collect again later, set `MEDI_CAIC_COLLECT` back in both files and delete the `caic` document. Medi then reads the whole history again.

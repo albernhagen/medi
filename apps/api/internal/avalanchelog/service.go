@@ -19,6 +19,9 @@ const (
 	freshFor = 30 * time.Minute
 	// retryAfter is how long after a failure a read tries the source again.
 	retryAfter = time.Minute
+	// pagedEvery is the least time between the starts of two collections from a PagedSource, also when the
+	// first one failed or its process died.
+	pagedEvery = freshFor
 	// recentDays is how many days back each collection reads again.
 	recentDays = 7
 	// BackfillUntil is the first day of the history Medi wants.
@@ -99,6 +102,9 @@ type State struct {
 	// collection that left the gap started. GapTo is then the oldest day read of it, and GapFrom is empty.
 	GapPage  int
 	GapSince time.Time
+	// GapEmptyAt is when the gap was first found to have an empty page after GapPage, zero once a page there
+	// has reports.
+	GapEmptyAt time.Time
 	// BackfillPage is the last page the backfill read, 0 before the first. BackfillEmptyAt is when that page
 	// was first found empty, and BackfillDoneAt when the history had been read to its end.
 	BackfillPage    int
@@ -279,10 +285,14 @@ func (s *Service) unread(state State, from string) bool {
 }
 
 // due reports whether a collection may start: the last is too old, none is running anywhere, and the last
-// failure is a minute past. Never for a source that blocked Medi.
-func (s *Service) due(state State) bool {
-	now := s.opts.Now()
-	return state.BlockedAt.IsZero() && !s.fresh(state) && !now.Before(state.LeaseUntil) && (state.FailedAt.IsZero() || now.Sub(state.FailedAt) >= retryAfter)
+// failure is a minute past, or pagedEvery for a PagedSource. Never for a source that blocked Medi.
+func (s *Service) due(source named, state State) bool {
+	now, retry, free := s.opts.Now(), retryAfter, state.LeaseUntil
+	if _, paged := source.(PagedSource); paged {
+		// A lease nobody gave back is from a collection that died, leaseFor after its start.
+		retry, free = pagedEvery, free.Add(pagedEvery-leaseFor)
+	}
+	return state.BlockedAt.IsZero() && !s.fresh(state) && !now.Before(free) && (state.FailedAt.IsZero() || now.Sub(state.FailedAt) >= retry)
 }
 
 // refreshed returns each source's state after its collection, when one was due. They run at the same time,
@@ -294,7 +304,7 @@ func (s *Service) refreshed(ctx context.Context, sources []named) ([]State, []er
 		states[i], errs[i] = s.store.State(ctx, source.Info().ID)
 		_, paged := source.(PagedSource)
 		if errs[i] == nil && !(paged && s.opts.PagedOff) && !s.fresh(states[i]) {
-			running[i] = s.collecting(source, s.due(states[i]))
+			running[i] = s.collecting(source, s.due(source, states[i]))
 		}
 	}
 	wait, cancel := context.WithTimeout(ctx, s.opts.Wait)
@@ -355,7 +365,7 @@ func (s *Service) collect(source named) {
 	var before State
 	err := s.store.UpdateState(ctx, id, func(state State) (State, bool) {
 		before = state
-		if claimed = s.due(state); claimed {
+		if claimed = s.due(source, state); claimed {
 			state.Lease, state.LeaseUntil = lease, started.Add(leaseFor)
 		}
 		return state, claimed

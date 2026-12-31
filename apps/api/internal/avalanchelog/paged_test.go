@@ -27,7 +27,9 @@ type fakePages struct {
 	asked   []int
 	robots  error
 	// fail is the answer to a page instead of its reports, until it is cleared.
-	fail          map[int]error
+	fail map[int]error
+	// empty are the pages answered with no reports, whatever the feed holds.
+	empty         map[int]bool
 	beforeHistory int
 	outside       bool
 	gate          chan struct{}
@@ -52,6 +54,9 @@ func (f *fakePages) Page(_ context.Context, number int) (avalanchelog.Page, erro
 	f.asked = append(f.asked, number)
 	if err := f.fail[number]; err != nil {
 		return avalanchelog.Page{}, err
+	}
+	if f.empty[number] {
+		return avalanchelog.Page{}, nil
 	}
 	page := avalanchelog.Page{BeforeHistory: f.beforeHistory > 0 && number >= f.beforeHistory}
 	for _, r := range f.reports[min(100*(number-1), len(f.reports)):min(100*number, len(f.reports))] {
@@ -173,6 +178,7 @@ func TestPages_GivenAFreshStore_ThenNoRequest(t *testing.T) {
 func TestPages_StopsAtThePageThatHoldsAStoredReport(t *testing.T) {
 	p := pagedLog(100)
 	p.collect(t)
+	p.collect(t) // the backfill finds an empty page, and waits a day
 	p.feed.post(150, "2026-12-25")
 	if got := p.collect(t); got != "1 2" {
 		t.Errorf("read %s, want the pages up to the first stored report", got)
@@ -259,10 +265,11 @@ func TestPages_GivenFailuresAndNewReports_ThenEveryReportIsStoredInTheEnd(t *tes
 			p.feed.post([]int{0, 130, 620, 40, 250}[i%5], "2026-12-20")
 			if broken%2 == 0 {
 				p.feed.fail = map[int]error{i*7%12 + 1: errors.New("down")}
+				p.feed.empty = map[int]bool{i*5%12 + 1: true}
 			}
 			p.collect(t)
 		}
-		store.left, p.feed.fail = 0, nil
+		store.left, p.feed.fail, p.feed.empty = 0, nil, nil
 		for range 40 {
 			p.clock.add(24 * time.Hour)
 			p.collect(t)
@@ -299,6 +306,74 @@ func TestPages_GivenAnEmptyPage_ThenItIsTheEndOnlyWhenStillEmptyADayLater(t *tes
 	}
 	if found := p.read(t, 30, reader); found.Credits[0].Status != avalanchelog.StatusOK {
 		t.Errorf("with the whole history read: %+v", found.Credits)
+	}
+}
+
+// An empty answer in the middle of the feed says nothing about what comes after it.
+func TestPages_GivenAnEmptyPageWhileCatchingUp_ThenTheRestIsReadLater(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first             bool // the first collection of all
+		reports, empty    int
+		asked, afterwards string
+	}{
+		"new reports on two pages": {false, 150, 2, "1 2", "1 2"},
+		"on page 4":                {false, 450, 4, "1 2 3 4", "1 3 4 5"},
+		"the first collection":     {true, 450, 3, "1 2 3", "1 2 3 4 5 6"},
+	} {
+		p := pagedLog(100)
+		if !tc.first {
+			p.collect(t)
+			p.collect(t) // the backfill finds its first empty page
+		}
+		p.feed.post(tc.reports, "2026-12-25")
+		p.feed.empty = map[int]bool{tc.empty: true}
+		if got := p.collect(t); got != tc.asked || p.missing(t) == 0 {
+			t.Errorf("%s: read %s, %d not stored", name, got, p.missing(t))
+		}
+		if found := p.read(t, 30, reader); found.Credits[0].Status != avalanchelog.StatusStale {
+			t.Errorf("%s: credits = %+v, want stale", name, found.Credits)
+		}
+		p.feed.empty = nil
+		if got := p.collect(t); got != tc.afterwards || p.missing(t) != 0 || p.state().GapPage != 0 {
+			t.Errorf("%s: then read %s, %d not stored, state %+v", name, got, p.missing(t), p.state())
+		}
+	}
+}
+
+func TestPages_GivenAnEmptyPageInAGap_ThenTheGapClosesOnlyWhenStillEmptyADayLater(t *testing.T) {
+	gap := func() *pagedSetup {
+		p := pagedLog(100)
+		p.collect(t)
+		p.feed.post(750, "2026-12-20")
+		p.feed.empty = map[int]bool{7: true}
+		if got := p.collect(t); got != "1 2 3 4 5 6 7" || p.state().GapPage != 6 || p.state().GapEmptyAt.IsZero() {
+			t.Fatalf("read %s, state %+v", got, p.state())
+		}
+		return p
+	}
+
+	p := gap()
+	if got := p.collect(t); got != "1 6 7" || p.state().GapPage != 6 {
+		t.Errorf("the same day read %s, state %+v", got, p.state())
+	}
+	p.feed.empty = nil
+	if p.collect(t); p.missing(t) != 0 || p.state().GapPage != 0 || !p.state().GapEmptyAt.IsZero() {
+		t.Errorf("once page 7 is back: %d not stored, state %+v", p.missing(t), p.state())
+	}
+
+	p = gap()
+	p.clock.add(24 * time.Hour)
+	if got := p.collect(t); got != "1 6 7" || p.state().GapPage != 0 || p.state().GapTo != "" || !p.state().GapEmptyAt.IsZero() {
+		t.Errorf("still empty a day later: read %s, state %+v", got, p.state())
+	}
+
+	// The gap now starts at another page, so what was seen of the old one says nothing.
+	p = gap()
+	p.feed.post(600, "2026-12-26")
+	p.clock.add(24 * time.Hour)
+	p.feed.empty = map[int]bool{6: true}
+	if got := p.collect(t); got != "1 2 3 4 5 6" || p.state().GapPage != 5 || !p.state().GapEmptyAt.Equal(p.clock.now()) {
+		t.Errorf("with a new gap before the old one: read %s, state %+v", got, p.state())
 	}
 }
 
@@ -344,6 +419,38 @@ func TestPages_GivenARefusal_ThenNothingIsAskedUntilAPersonClearsIt(t *testing.T
 		})
 		if got := p.collect(t); !strings.HasPrefix(got, "1") {
 			t.Errorf("%s: once cleared read %q", name, got)
+		}
+	}
+}
+
+// CAIC's terms prohibit robots, so a fault there must not make Medi ask more often.
+func TestPages_GivenACollectionThatFailedOrDied_ThenTheNextStartsAfterHalfAnHour(t *testing.T) {
+	for name, breakIt := range map[string]func(*pagedSetup){
+		"robots.txt fails":     func(p *pagedSetup) { p.feed.robots = errors.New("CAIC answered HTTP 503") },
+		"the first page fails": func(p *pagedSetup) { p.feed.fail[1] = errors.New("CAIC answered HTTP 500") },
+		"nothing is usable":    func(p *pagedSetup) { p.feed.dropped["r00000"] = true },
+		"the process dies": func(p *pagedSetup) {
+			p.opts.Sleep = func(context.Context, time.Duration) error { panic("gone") }
+			p.restart()
+		},
+	} {
+		p := pagedLog(1)
+		sleep := p.opts.Sleep
+		breakIt(p)
+		p.collect(t)
+		p.feed.robots, p.feed.fail, p.feed.dropped, p.opts.Sleep = nil, nil, nil, sleep
+		p.restart()
+		for range 29 {
+			p.clock.add(time.Minute)
+			p.read(t, 7, reader)
+		}
+		if got := p.feed.requests(); got != "" || !p.state().CollectedAt.IsZero() {
+			t.Errorf("%s: read %s within 29 minutes", name, got)
+		}
+		p.clock.add(time.Minute)
+		p.read(t, 7, reader)
+		if got := p.feed.requests(); got != "1 2" {
+			t.Errorf("%s: after 30 minutes read %q", name, got)
 		}
 	}
 }

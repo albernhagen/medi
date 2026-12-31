@@ -15,7 +15,7 @@ const (
 	olderPages  = 5
 	// pagePause is the least time between two requests to a PagedSource.
 	pagePause = 2 * time.Second
-	// emptyFor is how long the page after the last one must stay empty to count as the end of the history.
+	// emptyFor is how long a page must stay empty to count as the end of the history or of a gap.
 	emptyFor = 24 * time.Hour
 )
 
@@ -55,7 +55,8 @@ var errNoPlace = errors.New("the collection's place could not be saved")
 // then some older pages. Each page is stored and its place written down before the next is asked for.
 //
 // When recentPages are not enough to meet a stored report, or a request fails before that, the pages from
-// there on are a gap. The first collection has no gap: the backfill goes on from where it stopped.
+// there on are a gap. The first collection has no gap: the backfill goes on from where it stopped. An empty
+// page proves nothing about the reports after it, so it ends this collection and leaves the place before it.
 func (s *Service) collectPages(ctx context.Context, source PagedSource, lease string, before State, started time.Time) error {
 	if err := source.Allowed(ctx); err != nil {
 		return err
@@ -71,7 +72,14 @@ func (s *Service) collectPages(ctx context.Context, source PagedSource, lease st
 			// Most likely the source changed its answer. Calling that fresh would show a quiet week.
 			return fmt.Errorf("none of the %d newest reports could be used", len(page.IDs))
 		}
-		met = len(stored) > 0 || page.empty() || page.BeforeHistory
+		if page.empty() {
+			s.opts.Logger.Warn("an avalanche page is empty; the next collection asks for it again", "source", id, "page", last)
+			if !s.update(id, lease, func(st *State) { st.CollectedAt, st.FailedAt = started, time.Time{} }) {
+				return errNoPlace
+			}
+			return nil
+		}
+		met = len(stored) > 0 || page.BeforeHistory
 		// Before the page is stored: a collection that ends in between would leave stored reports on it, and
 		// the next one would take them for the ones from before the gap.
 		if !met && !s.update(id, lease, func(st *State) {
@@ -79,7 +87,7 @@ func (s *Service) collectPages(ctx context.Context, source PagedSource, lease st
 				st.BackfillPage, st.BackfilledTo = last, cmp.Or(page.Oldest, st.BackfilledTo)
 				return
 			}
-			st.GapPage, st.GapTo = last, cmp.Or(page.Oldest, st.GapTo)
+			st.GapPage, st.GapEmptyAt, st.GapTo = last, time.Time{}, cmp.Or(page.Oldest, st.GapTo)
 			if st.GapSince.IsZero() {
 				st.GapSince = started
 			}
@@ -91,7 +99,7 @@ func (s *Service) collectPages(ctx context.Context, source PagedSource, lease st
 		}
 		if (met || last == recentPages) && !s.update(id, lease, func(st *State) {
 			if met {
-				st.GapPage, st.GapSince, st.GapTo = before.GapPage, before.GapSince, before.GapTo
+				st.GapPage, st.GapSince, st.GapEmptyAt, st.GapTo = before.GapPage, before.GapSince, before.GapEmptyAt, before.GapTo
 				st.BackfillPage = max(st.BackfillPage, 1)
 			}
 			st.CollectedAt, st.FailedAt = started, time.Time{}
@@ -134,9 +142,16 @@ func (s *Service) readOlderPages(ctx context.Context, source PagedSource, lease 
 		}
 		if !s.update(id, lease, func(st *State) {
 			switch {
+			case gap && page.empty() && st.GapEmptyAt.IsZero():
+				st.GapEmptyAt = started
+			case gap && page.empty() && started.Sub(st.GapEmptyAt) < emptyFor:
+				// Not known yet. GapPage stays at the page before, for the reason above.
 			case gap && (page.empty() || page.BeforeHistory || storedBefore(stored, st.GapSince)):
-				st.GapPage, st.GapSince, st.GapTo = 0, time.Time{}, ""
+				st.GapPage, st.GapSince, st.GapEmptyAt, st.GapTo = 0, time.Time{}, time.Time{}, ""
 			case gap:
+				if last > st.GapPage {
+					st.GapEmptyAt = time.Time{}
+				}
 				st.GapPage, st.GapTo = last, cmp.Or(page.Oldest, st.GapTo)
 			case page.empty() && st.BackfillEmptyAt.IsZero():
 				st.BackfillPage, st.BackfillEmptyAt = last, started
@@ -153,6 +168,9 @@ func (s *Service) readOlderPages(ctx context.Context, source PagedSource, lease 
 			return errNoPlace
 		}
 		s.opts.Logger.Info("avalanche backfill", "source", id, "page", last, "gap", gap, "oldest", page.Oldest, "reports", len(page.Reports), "left_out", len(page.IDs)-len(page.Reports)+page.Unreadable)
+		if page.empty() {
+			return nil
+		}
 	}
 	return nil
 }

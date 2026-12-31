@@ -133,6 +133,7 @@ func stateFields(s avalanchelog.State) fields {
 	f.text("gapTo", s.GapTo)
 	f.number("gapPage", s.GapPage)
 	f.time("gapSince", s.GapSince)
+	f.time("gapEmptyAt", s.GapEmptyAt)
 	f.number("backfillPage", s.BackfillPage)
 	f.time("backfillEmptyAt", s.BackfillEmptyAt)
 	f.time("backfillDoneAt", s.BackfillDoneAt)
@@ -255,15 +256,16 @@ func (d document) state() (avalanchelog.State, error) {
 	failed, failedErr := f["failedAt"].time()
 	lease, leaseErr := f["leaseUntil"].time()
 	gapSince, gapErr := f["gapSince"].time()
+	gapEmpty, gapEmptyErr := f["gapEmptyAt"].time()
 	empty, emptyErr := f["backfillEmptyAt"].time()
 	done, doneErr := f["backfillDoneAt"].time()
 	blocked, blockedErr := f["blockedAt"].time()
-	if err := errors.Join(collectedErr, failedErr, leaseErr, gapErr, emptyErr, doneErr, blockedErr); err != nil {
+	if err := errors.Join(collectedErr, failedErr, leaseErr, gapErr, gapEmptyErr, emptyErr, doneErr, blockedErr); err != nil {
 		return avalanchelog.State{}, fmt.Errorf("firestore avalanche source has a bad time: %w", err)
 	}
 	return avalanchelog.State{CollectedAt: collected, FailedAt: failed, BackfilledTo: f["backfilledTo"].text(),
 		BackfillVersion: f["backfillVersion"].text(), GapFrom: f["gapFrom"].text(), GapTo: f["gapTo"].text(),
-		GapPage: f["gapPage"].number(), GapSince: gapSince, BackfillPage: f["backfillPage"].number(),
-		BackfillEmptyAt: empty, BackfillDoneAt: done, BlockedAt: blocked,
+		GapPage: f["gapPage"].number(), GapSince: gapSince, GapEmptyAt: gapEmpty,
+		BackfillPage: f["backfillPage"].number(), BackfillEmptyAt: empty, BackfillDoneAt: done, BlockedAt: blocked,
 		Lease: f["lease"].text(), LeaseUntil: lease}, nil
 }

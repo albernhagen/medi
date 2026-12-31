@@ -60,7 +60,7 @@ The read waits at most 10 seconds, then answers with what is stored. After a fai
 
 `MEDI_CAIC_COLLECT` turns it on. It is on in prod and off by default. Off means no request to CAIC; what is stored is still served to CAIC's readers. The collector doesn't know who they are, and collects the same when there are none.
 
-A read of a point in or near Colorado, whoever asks, starts a collection when the last one is more than 30 minutes old. It has the same lease, and the same try a minute after a failure. Then:
+A read of a point in or near Colorado, whoever asks, starts a collection when the last one is more than 30 minutes old. It has the same lease. After a failure the next try is 30 minutes later, not a minute, because CAIC prohibits robots. When the process stops in the middle, the next collection starts 30 minutes after that one did. Then:
 
 1. It reads robots.txt on `api.avalanche.state.co.us`.
 2. It reads the feed's first page of 100 avalanches, newest first, and then further pages until one holds a stored avalanche, at most 5 in all.
@@ -70,6 +70,7 @@ Requests are at least 2 seconds apart. Each page is stored, and its number writt
 
 - **Going on.** The older pages start with the page the last collection stopped at, so 4 of the 5 are new.
 - **A gap** opens when 5 pages don't reach a stored avalanche, or a request fails before one is reached. Its pages are read before the rest of the history. Until then an answer that covers its days is `stale`.
+- **An empty page** says nothing about the avalanches after it. In step 2 it ends the collection, and the next one asks for that page again. In a gap it closes the gap only when it is still empty at least a day later.
 - **The end.** One empty page doesn't end the history. It does when it is still empty at least a day later. So does a page with nothing newer than water year 2011.
 - **A refusal.** On a 401, 403 or 429, or when robots.txt disallows the feed, Medi writes `blockedAt` in `avalancheSources/caic` and asks CAIC's feed nothing more until a person clears it ([runbook](../runbooks/caic-readers.md)). Its readers then get the stored avalanches, marked `stale` after 30 minutes. The Regional Discussion is read from another host and has its own one-day pause.
 - **Left out:** an avalanche dated more than a day ahead, without coordinates, or not approved by CAIC. A stored one that is no longer approved is hidden, like a removed report. A first page with nothing usable counts as a failure.
@@ -120,7 +121,7 @@ An answer that is empty, or holds an item Medi can't read, marks nothing. Neithe
 | `sourceDay`, `cellDay`                | For queries: `avcan_2026-12-24`, and the whole degrees and day, `51_-118_2026-12-24`. CAIC's starts with `caic_`, so the query for another account can't match it |
 | `hash`, `collectedAt`, `removedAt`    | A hash of what the source said, when Medi last wrote it, and when the source was found to no longer have it                                                       |
 
-`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `lease` and `leaseUntil`. CAIC's has `backfillPage`, `backfillEmptyAt` (when that page was first empty), `backfillDoneAt`, `gapPage`, `gapSince` and `blockedAt` too. Neither collection expires.
+`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `lease` and `leaseUntil`. CAIC's has `backfillPage`, `backfillEmptyAt` (when that page was first empty), `backfillDoneAt`, `gapPage`, `gapSince`, `gapEmptyAt` (when a page of the gap was first empty) and `blockedAt` too. Neither collection expires.
 
 ## Running it locally
 
