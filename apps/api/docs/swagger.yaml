@@ -137,6 +137,62 @@ definitions:
           $ref: '#/definitions/main.ActivityRoseResponse'
         type: array
     type: object
+  main.AlertChoice:
+    properties:
+      email:
+        example: false
+        type: boolean
+      inches:
+        description: Inches is the least new snow over the next 24 hours to alert
+          for, 1 to 36. Only the snow alert has it.
+        example: 6
+        type: integer
+      level:
+        description: Level is the lowest avalanche danger rating to alert for, 3 to
+          5. Only the danger alert has it.
+        example: 4
+        type: integer
+      phone:
+        example: true
+        type: boolean
+    type: object
+  main.AlertChoiceRequest:
+    properties:
+      email:
+        example: true
+        type: boolean
+      inches:
+        description: Inches is 1 to 36, for the snow alert only.
+        example: 12
+        type: integer
+      level:
+        description: Level is 3 to 5, for the danger alert only.
+        example: 3
+        type: integer
+      phone:
+        example: true
+        type: boolean
+    type: object
+  main.AlertChoicesResponse:
+    properties:
+      areas:
+        items:
+          $ref: '#/definitions/main.AreaAlertChoices'
+        type: array
+    type: object
+  main.AreaAlertChoices:
+    properties:
+      areaId:
+        example: q3Xk9TzP2mLwR8sVb1Yc
+        type: string
+      choices:
+        additionalProperties:
+          $ref: '#/definitions/main.AlertChoice'
+        description: |-
+          Choices has every alert type as a key: daily, danger, avalancheWarning, newForecast, snow and
+          weatherWarning.
+        type: object
+    type: object
   main.AreaElevation:
     properties:
       feet:
@@ -261,6 +317,35 @@ definitions:
         example: 3
         type: integer
     type: object
+  main.AreaGlanceDay:
+    properties:
+      date:
+        description: Date is the day, YYYY-MM-DD in the area's time zone.
+        example: "2026-12-26"
+        type: string
+      freezing:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceLikely'
+        description: Freezing is the highest freezing level from 06:00 to 18:00, in
+          feet above sea level.
+      gust:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceGust'
+        description: Gust is the day's strongest gust, in mph.
+      high:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceLikely'
+        description: High and Low are the day's highest and lowest temperature, in
+          °F.
+      low:
+        $ref: '#/definitions/main.AreaGlanceLikely'
+      sky:
+        $ref: '#/definitions/main.AreaGlanceSky'
+      wind:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceLikely'
+        description: Wind is the average sustained wind from 06:00 to 18:00, in mph.
+    type: object
   main.AreaGlanceElevation:
     properties:
       default:
@@ -302,6 +387,47 @@ definitions:
         description: Reason is one short plain sentence.
         example: 9″ of dry snow by Friday, light wind
         type: string
+    type: object
+  main.AreaGlanceGust:
+    properties:
+      average:
+        example: 24.5
+        type: number
+      likelyHigh:
+        example: 27.5
+        type: number
+      likelyLow:
+        description: |-
+          LikelyLow and LikelyHigh are the 25th and 75th percentile of the models' values; the lowest and highest
+          with fewer than 4 models.
+        example: 22
+        type: number
+      peaksAt:
+        description: PeaksAt is the start of the hour the average of the models is
+          highest, local with its UTC offset (RFC 3339).
+        example: "2026-12-26T14:00:00-07:00"
+        type: string
+      windFromDeg:
+        description: |-
+          WindFromDeg is where the wind comes from in that hour, in degrees, the mean of the models; left out when
+          no model has a direction or they cancel out.
+        example: 270
+        type: integer
+    type: object
+  main.AreaGlanceLikely:
+    properties:
+      average:
+        example: 24.5
+        type: number
+      likelyHigh:
+        example: 27.5
+        type: number
+      likelyLow:
+        description: |-
+          LikelyLow and LikelyHigh are the 25th and 75th percentile of the models' values; the lowest and highest
+          with fewer than 4 models.
+        example: 22
+        type: number
     type: object
   main.AreaGlanceResponse:
     properties:
@@ -361,6 +487,25 @@ definitions:
         description: |-
           Weather, GoodSnow and ThawNote are for the area's default elevation (MEDI-652), the entry of Elevations
           marked default.
+    type: object
+  main.AreaGlanceSky:
+    properties:
+      agree:
+        description: Agree is how many of the Models models have this word.
+        example: 5
+        type: integer
+      models:
+        example: 7
+        type: integer
+      word:
+        enum:
+        - Snow
+        - Rain
+        - Cloudy
+        - Partly cloudy
+        - Sunny
+        example: Partly cloudy
+        type: string
     type: object
   main.AreaGlanceSnow:
     properties:
@@ -506,6 +651,12 @@ definitions:
         description: Date is today, YYYY-MM-DD in TimeZone.
         example: "2026-12-26"
         type: string
+      days:
+        description: Days are today, tomorrow and the day after in TimeZone, in that
+          order; left out unless status is ok.
+        items:
+          $ref: '#/definitions/main.AreaGlanceDay'
+        type: array
       fetchedAt:
         description: FetchedAt is when the data came from Open-Meteo, in UTC.
         example: "2026-12-26T15:00:00Z"
@@ -734,16 +885,44 @@ definitions:
         example: https://www.youtube.com/watch?v=abcdefghijk
         type: string
     type: object
+  main.AreaVideoStorm:
+    properties:
+      what:
+        example: The storm he is watching for Colorado.
+        type: string
+      when:
+        example: Jan 9 to 10
+        type: string
+    type: object
   main.AreaVideoSummaryResponse:
     properties:
+      amounts:
+        description: Amounts are the ones he says, each with its place and period.
+        example: No amount for the Elk Mountains. The Front Range could see 5 to 9
+          inches by Jan 10.
+        type: string
       areaId:
         example: q3Xk9TzP2mLwR8sVb1Yc
         type: string
+      changed:
+        description: Changed is what he says moved since his last video.
+        example: The Jan 9 storm is slower than the day before.
+        type: string
+      dependsOn:
+        description: DependsOn is how sure he is and what has to happen first.
+        example: Not sure. The snow only comes if the storm tracks south.
+        type: string
+      storms:
+        description: Storms are at most 4, in date order.
+        items:
+          $ref: '#/definitions/main.AreaVideoStorm'
+        type: array
       summary:
-        description: Summary is plain text of at most 120 words; left out when there
-          is nothing to show.
-        example: Light snow is likely in the San Juans on Jan 2 to Jan 4, if the low
-          forms.
+        description: |-
+          Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is
+          nothing to show. The fields below are the lines after it, each left out when the video says nothing
+          for it.
+        example: The next storm is Jan 9 to 10, and he doubts the forecast for it.
         type: string
       video:
         allOf:
@@ -751,6 +930,9 @@ definitions:
         description: Video is the video the summary comes from; null when there is
           nothing to show.
         x-nullable: true
+      windAndTemperature:
+        example: Colder behind the storm on Jan 11.
+        type: string
     type: object
   main.AreasResponse:
     properties:
@@ -1910,6 +2092,16 @@ definitions:
       title:
         example: Central Mountains
         type: string
+    type: object
+  main.SetAlertChoicesRequest:
+    properties:
+      choices:
+        additionalProperties:
+          $ref: '#/definitions/main.AlertChoiceRequest'
+        description: |-
+          Choices is required and replaces every earlier choice. Its keys are alert types: daily, danger,
+          avalancheWarning, newForecast, snow and weatherWarning. A type left out goes back to its default.
+        type: object
     type: object
   main.SetAreaElevationsRequest:
     properties:
@@ -3304,6 +3496,59 @@ paths:
       summary: Rename a saved area or set its default elevation
       tags:
       - areas
+  /areas/{id}/alert-choices:
+    put:
+      consumes:
+      - application/json
+      description: Replaces every alert choice of one of the signed-in user's areas
+        (MEDI-582). An alert type, switch or amount left out goes back to its default.
+        When anything is refused, nothing changes. Another user's area answers 404,
+        like a missing one.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The choices
+        in: body
+        name: choices
+        required: true
+        schema:
+          $ref: '#/definitions/main.SetAlertChoicesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AreaAlertChoices'
+        "400":
+          description: bad body or an unknown field (invalid_request), an unknown
+            alert type (invalid_alert_type), a level not 3 to 5 or not on danger (invalid_alert_level)
+            or inches not 1 to 36 or not on snow (invalid_alert_inches)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be changed (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Set the alert choices of one saved area
+      tags:
+      - areas
   /areas/{id}/elevations:
     put:
       consumes:
@@ -3474,16 +3719,20 @@ paths:
         call only (null when none is in range, the source failed or it took over 4
         seconds). Each snow period also has the average of its models, the likely
         range (25th to 75th percentile, or the lowest and highest with fewer than
-        4 models) and whether the models are split. The area''s elevations each have
+        4 models) and whether the models are split. Today, tomorrow and the day after
+        each have, at the default elevation, the high and low temperature, the strongest
+        gust with its hour and direction, the daytime wind and the daytime high freezing
+        level, each as the models'' average and likely range, and the most common
+        daytime sky word with how many models agree. The area''s elevations each have
         their snow ranges, and one is marked default: the snow, goodSnow and thawNote
         are worked out at that elevation (defaultElevationFeet of the area, else the
         place''s own). The answer has goodSnow, thawNote and rowDanger only when they
         apply. Each part has its own status, and a value that can''t be worked out
-        is null. The weather comes from the point''s full forecast: the forecast page''s
-        cache, else the forecast saved in Firestore, with no Open-Meteo call; only
-        a forecast not saved in the last 3 hours costs a call, from the glance''s
-        quarter of the daily cap. No chances of snow. Another user''s area answers
-        404, like a missing one.'
+        is null, or left out of a day. The weather comes from the point''s full forecast:
+        the forecast page''s cache, else the forecast saved in Firestore, with no
+        Open-Meteo call; only a forecast not saved in the last 3 hours costs a call,
+        from the glance''s quarter of the daily cap. No chances of snow. Another user''s
+        area answers 404, like a missing one.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -3564,14 +3813,15 @@ paths:
       - areas
   /areas/{id}/video-summary:
     get:
-      description: 'For one of the signed-in user''s areas: a short AI summary of
-        what the newest "Mountain Weather Update" video says for the area''s part
-        of its state, its state and the storms that reach it, with the video''s title,
-        date and YouTube link. Areas in one county share it. It is its own call because
-        Claude can take several seconds for a new area. Video is null when there is
-        nothing to show: no video in the last 48 hours, one that says nothing about
-        the area''s state, a used-up daily cap, a failure, or no Claude key. Another
-        user''s area answers 404, like a missing one.'
+      description: 'For one of the signed-in user''s areas: an AI summary of what
+        the newest "Mountain Weather Update" video says for the area''s part of its
+        state, its state and the storms that reach it: a takeaway, then short lines
+        for the storms, how much, how sure he is, what changed, and wind and temperature,
+        with the video''s title, date and YouTube link. Areas in one county share
+        it. It is its own call because Claude can take several seconds for a new area.
+        Video is null when there is nothing to show: no video in the last 48 hours,
+        one that says nothing about the area''s state, a used-up daily cap, a failure,
+        or no Claude key. Another user''s area answers 404, like a missing one.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -3603,6 +3853,81 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: What Chris Tomer's newest video says for a saved area
+      tags:
+      - areas
+  /areas/alert-choices:
+    get:
+      description: 'Returns, for each of the signed-in user''s saved areas, oldest
+        first, which alerts they want and whether by email, phone or both (MEDI-582).
+        Every alert type is present: daily (the daily email), danger (avalanche danger
+        at or above level), avalancheWarning, newForecast (a new avalanche forecast),
+        snow (inches or more forecast over the next 24 hours) and weatherWarning.
+        Whatever the user never changed has its default.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AlertChoicesResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be read (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Read the alert choices of all the caller's areas
+      tags:
+      - areas
+    put:
+      consumes:
+      - application/json
+      description: Replaces every alert choice of every area the signed-in user has
+        saved, all or none (MEDI-582). An alert type, switch or amount left out goes
+        back to its default. An area saved later starts with the defaults. With no
+        saved areas, nothing changes and the list is empty.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: The choices
+        in: body
+        name: choices
+        required: true
+        schema:
+          $ref: '#/definitions/main.SetAlertChoicesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AlertChoicesResponse'
+        "400":
+          description: bad body or an unknown field (invalid_request), an unknown
+            alert type (invalid_alert_type), a level not 3 to 5 or not on danger (invalid_alert_level)
+            or inches not 1 to 36 or not on snow (invalid_alert_inches)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be changed (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Set the same alert choices on all the caller's areas
       tags:
       - areas
   /avalanche/activity:

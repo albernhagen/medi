@@ -3,15 +3,16 @@
 // and list rules (design.md, Components and States).
 import type { ReactNode } from "react";
 import { TooManyRequestsState } from "../../components/states";
-import { ADMIN_PATH } from "../admin/admin";
 import { DataAge } from "../reload/data-age";
 import { InstallNote } from "../shell/install-note";
 import { PlaceSearch } from "../shell/place-search";
 import { AreaChoiceProvider } from "./area-choice";
 import { AreaNotice, HEADING_ID } from "./area-rows";
 import { AREA_LIMIT, type AreasResult } from "./areas";
+import "./areas-phone.css";
 import { AreasTable } from "./areas-table";
 import type { Glances } from "./loaded-glances";
+import { PhoneViews } from "./phone-views";
 
 /**
  * What shows in place of the table when the list isn't here: that the API's per-minute limit held
@@ -81,23 +82,14 @@ export function SavedAreas({ result, glances, notice, allOpen = false }: SavedAr
   );
 }
 
-/** The way to the Admin page, which the Areas page shows only to Medi's owner (MEDI-606). */
-export function AdminLink() {
-  return (
-    <p className="admin-link">
-      <a href={ADMIN_PATH}>Admin</a>
-    </p>
-  );
-}
-
 /**
  * The dashboard page: when its data was loaded with the Refresh button and the count of areas, the
- * map, then the saved areas; the last two side by side above 1000 px. With no areas saved, the
- * search for the first one, then the map across the page's width.
+ * map, then the saved areas; the last two side by side above 1000 px. A phone shows one of the two,
+ * the saved areas first, behind a List and Map switch (MEDI-649). With no areas saved, the search
+ * for the first one, then the map across the page's width.
  */
 export function AreasView({
   fetchedAt,
-  footer,
   map,
   hasMap = true,
   ...props
@@ -108,8 +100,6 @@ export function AreasView({
   map?: ReactNode;
   /** False when `map` is only a note that there is none. */
   hasMap?: boolean;
-  /** Shown under the table, such as the owner's link to the Admin page. */
-  footer?: ReactNode;
 }) {
   const { result } = props;
   const count = result.ok ? result.areas.length : 0;
@@ -129,13 +119,14 @@ export function AreasView({
         {first ? <FirstArea hasMap={hasMap} /> : null}
         {/* The map keeps its place in the tree when the first area arrives, so a save sheet open
             on it stays open. */}
-        <div className={first ? undefined : "areas-columns"}>
-          <div className="areas-map-column">{map}</div>
-          <div className="areas-list">
-            <SavedAreas {...props} />
-            {footer}
+        <PhoneViews count={result.ok ? count : null} hasMap={hasMap}>
+          <div className={first ? undefined : "areas-columns"}>
+            <div className="areas-map-column">{map}</div>
+            <div className="areas-list">
+              <SavedAreas {...props} />
+            </div>
           </div>
-        </div>
+        </PhoneViews>
       </AreaChoiceProvider>
     </main>
   );

@@ -387,7 +387,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			Shared: firestorecalls.New(fsClient),
 		})
 		app.videoSummaries = videosummary.NewService(firestorevideos.New(fsClient), firestorevideosummaries.New(fsClient),
-			videosummary.NewWriter(videoClaude), time.Now)
+			videosummary.NewWriter(videoClaude, logger), time.Now)
 	} else {
 		logger.Warn("MEDI_ANTHROPIC_APIKEY is not set: area summaries answer not_configured")
 	}

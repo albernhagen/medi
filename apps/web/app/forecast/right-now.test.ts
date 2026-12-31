@@ -6,11 +6,11 @@ import {
   conditionsNow,
   currentHour,
   nearestReading,
-  rightNowText,
+  rightNowReadings,
   skyNow,
   isCurrentReading,
-  stationSentence,
-  weatherSentences,
+  snowReading,
+  weatherReadings,
   type ApiStationReading,
   type Conditions,
 } from "./right-now";
@@ -28,32 +28,42 @@ const full: Conditions = {
   windFrom: 225,
   gustMph: 23.6,
   code: 3,
+  visibilityFeet: 10_000,
 };
 
-describe("weatherSentences", () => {
-  it("GivenEveryValue_ThenWritesTemperatureWindGustsAndSky", () => {
-    expect(weatherSentences(full)).toEqual([
-      "19°F, feels like 8°",
-      "Wind 12 mph from the southwest, gusts 24",
-      "Cloudy",
+describe("weatherReadings", () => {
+  const reading = (change: Partial<Conditions>, i: number) =>
+    weatherReadings({ ...full, ...change })[i];
+
+  it("GivenEveryValue_ThenTemperatureWindAndSkyEachWithAQuietLine", () => {
+    expect(weatherReadings(full)).toEqual([
+      { label: "Temperature", value: "19°F", note: "Feels like 8°" },
+      { label: "Wind", value: "12 mph", note: "From the southwest, gusts 24 mph" },
+      { label: "Sky", value: "Cloudy", note: "Visibility 2 mi" },
     ]);
   });
 
-  it("GivenOneMissingValue_ThenDropsOnlyThatPhrase", () => {
-    expect(weatherSentences({ ...full, feelsLikeF: null })[0]).toBe("19°F");
-    expect(weatherSentences({ ...full, temperatureF: null })[0]).toBe("Feels like 8°");
-    expect(weatherSentences({ ...full, gustMph: null })[1]).toBe("Wind 12 mph from the southwest");
-    expect(weatherSentences({ ...full, windFrom: null })[1]).toBe("Wind 12 mph, gusts 24");
-    expect(weatherSentences({ ...full, windMph: null })[1]).toBe("Gusts 24 mph");
-    expect(weatherSentences({ ...full, code: null })).toHaveLength(2);
-    expect(weatherSentences({ ...full, code: 1234 })).toHaveLength(2);
+  it("GivenOneMissingValue_ThenDropsOnlyThatPartAndNeverWritesADash", () => {
+    expect(reading({ feelsLikeF: null }, 0)?.note).toBeNull();
+    expect(reading({ temperatureF: null }, 0)).toEqual({
+      label: "Feels like",
+      value: "8°F",
+      note: null,
+    });
+    expect(reading({ gustMph: null }, 1)?.note).toBe("From the southwest");
+    expect(reading({ windFrom: null }, 1)?.note).toBe("Gusts 24 mph");
+    expect(reading({ gustMph: null, windFrom: null }, 1)?.note).toBeNull();
+    expect(reading({ windMph: null }, 1)).toEqual({ label: "Gusts", value: "24 mph", note: null });
+    expect(reading({ visibilityFeet: null }, 2)?.note).toBeNull();
+    expect(weatherReadings({ ...full, code: null })).toHaveLength(2);
+    expect(weatherReadings({ ...full, code: 1234 })).toHaveLength(2);
   });
 
   it("GivenCalmWind_ThenNamesNoDirection", () => {
-    expect(weatherSentences({ ...full, windMph: 0.2 })[1]).toBe("Wind 0 mph, gusts 24");
+    expect(reading({ windMph: 0.2 }, 1)).toMatchObject({ value: "0 mph", note: "Gusts 24 mph" });
   });
 
-  it("GivenNothingKnown_ThenNoSentences", () => {
+  it("GivenNothingKnown_ThenNoReadings", () => {
     const none: Conditions = {
       temperatureF: null,
       feelsLikeF: null,
@@ -61,8 +71,9 @@ describe("weatherSentences", () => {
       windFrom: null,
       gustMph: null,
       code: null,
+      visibilityFeet: null,
     };
-    expect(weatherSentences(none)).toEqual([]);
+    expect(weatherReadings(none)).toEqual([]);
   });
 });
 
@@ -106,7 +117,7 @@ describe("currentHour", () => {
   });
 });
 
-describe("conditionsNow and rightNowText", () => {
+describe("conditionsNow and rightNowReadings", () => {
   const withFeels = (feels: (number | null)[] | undefined): ApiForecast => ({
     ...sample,
     conditions: {
@@ -122,23 +133,25 @@ describe("conditionsNow and rightNowText", () => {
     expect(c.code).toBe(sample.conditions!.weatherCode[12]);
     expect(c.temperatureF).not.toBeNull();
     expect(c.windMph).not.toBeNull();
-    const text = rightNowText(withFeels(feels), at(12))!;
-    expect(text).toMatch(/^Right now: -?\d+°F, feels like 8°\. Wind \d+ mph/);
-    expect(text.endsWith(".")).toBe(true);
+    expect(rightNowReadings(withFeels(feels), at(12)).map((r) => r.label)).toEqual([
+      "Temperature",
+      "Wind",
+      "Sky",
+    ]);
   });
 
   it("GivenNoFeelsLikeSeries_ThenDropsThatPhraseOnly", () => {
-    const text = rightNowText(withFeels(undefined), at(12))!;
-    expect(text).not.toContain("feels like");
-    expect(text).toMatch(/^Right now: -?\d+°F\. Wind/);
+    const [temperature] = rightNowReadings(withFeels(undefined), at(12));
+    expect(temperature?.value).toMatch(/^-?\d+°F$/);
+    expect(temperature?.note).toBeNull();
   });
 
-  it("GivenNoHourForNow_ThenNoLine", () => {
-    expect(rightNowText(sample, new Date(Date.parse(times[0]!) - HOUR))).toBeNull();
+  it("GivenNoHourForNow_ThenNoReadings", () => {
+    expect(rightNowReadings(sample, new Date(Date.parse(times[0]!) - HOUR))).toEqual([]);
     expect(conditionsNow(sample, new Date(Date.parse(times.at(-1)!) + 2 * HOUR))).toBeNull();
   });
 
-  it("GivenNoValueForTheHour_ThenNoLine", () => {
+  it("GivenNoValueForTheHour_ThenNoReadings", () => {
     const { conditions: _conditions, ...rest } = sample;
     void _conditions;
     const blank: ApiForecast = {
@@ -154,13 +167,12 @@ describe("conditionsNow and rightNowText", () => {
         })),
       },
     };
-    expect(rightNowText(blank, at(12))).toBeNull();
+    expect(rightNowReadings(blank, at(12))).toEqual([]);
   });
 });
 
-describe("stationSentence", () => {
+describe("snowReading", () => {
   const station: ApiStationReading = {
-    name: "Red Mountain Pass",
     date: "2026-12-28",
     depthInches: 43.2,
     newSnow24hInches: 0.6,
@@ -168,20 +180,30 @@ describe("stationSentence", () => {
   const zone = "America/Denver";
   // Noon on the reading's day at the point.
   const now = new Date("2026-12-28T19:00:00Z");
-  const say = (change: Partial<ApiStationReading> = {}, when = now) =>
-    stationSentence({ ...station, ...change }, when, zone);
+  const say = (change: Partial<ApiStationReading> = {}, percent: number | null = 124, when = now) =>
+    snowReading({ ...station, ...change }, percent, when, zone);
 
-  it("GivenBothReadings_ThenNamesDepthAndNewSnow", () => {
-    expect(say()).toBe("43″ on the ground at Red Mountain Pass SNOTEL, 1″ new in 24 hours.");
+  it("GivenEveryValue_ThenTheDepthWithNewSnowAndPercentOfNormal", () => {
+    expect(say()).toEqual({
+      label: "Snow on the ground",
+      value: "43″",
+      note: "1″ new in 24 hours, snowpack 124% of normal",
+    });
   });
 
-  it("GivenOneReading_ThenDropsTheOther", () => {
-    expect(say({ newSnow24hInches: null })).toBe("43″ on the ground at Red Mountain Pass SNOTEL.");
-    expect(say({ depthInches: null })).toBe("1″ new in 24 hours at Red Mountain Pass SNOTEL.");
+  it("GivenAMissingValue_ThenDropsOnlyIt", () => {
+    expect(say({}, null)?.note).toBe("1″ new in 24 hours");
+    expect(say({ newSnow24hInches: null })?.note).toBe("Snowpack 124% of normal");
+    expect(say({ newSnow24hInches: null }, null)?.note).toBeNull();
+    expect(say({ depthInches: null })).toEqual({
+      label: "New snow in 24 hours",
+      value: "1″",
+      note: "Snowpack 124% of normal",
+    });
   });
 
   it("GivenZeroDepth_ThenStillSaysIt", () => {
-    expect(say({ depthInches: 0 })).toMatch(/^0″ on the ground/);
+    expect(say({ depthInches: 0 })?.value).toBe("0″");
   });
 
   it("GivenNoReadings_ThenNothing", () => {
@@ -189,12 +211,12 @@ describe("stationSentence", () => {
   });
 
   it("GivenAReadingFromYesterday_ThenStillSaysIt", () => {
-    expect(say({}, new Date("2026-12-29T19:00:00Z"))).toMatch(/^43″ on the ground/);
+    expect(say({}, null, new Date("2026-12-29T19:00:00Z"))?.value).toBe("43″");
   });
 
   it("GivenAReadingTwoOrMoreDaysOld_ThenNothing", () => {
-    expect(say({}, new Date("2026-12-30T19:00:00Z"))).toBeNull();
-    expect(say({}, new Date("2026-12-31T19:00:00Z"))).toBeNull();
+    expect(say({}, 124, new Date("2026-12-30T19:00:00Z"))).toBeNull();
+    expect(say({}, 124, new Date("2026-12-31T19:00:00Z"))).toBeNull();
   });
 
   it("GivenAReadingDatedAfterToday_ThenNothing", () => {

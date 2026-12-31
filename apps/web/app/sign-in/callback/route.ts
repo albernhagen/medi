@@ -5,6 +5,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { exchangeGoogleCode, getMe, signInWithGoogleIdToken } from "../../../lib/auth-client";
 import { sessionCookies } from "../../../lib/session-renewal";
+import { navSlotCookie } from "../../shell/nav-slot";
 import { finishGoogleSignIn, FLOW_COOKIES, flowCookieOptions, redirectUri } from "../google-flow";
 import { signInMode } from "../session";
 
@@ -68,6 +69,10 @@ export async function GET(request: NextRequest): Promise<Response> {
     response.cookies.set(name, "", flowCookieOptions(0));
   }
   for (const cookie of sessionCookies(result.session, false)) {
+    response.cookies.set(cookie.name, cookie.value, cookie.options);
+  }
+  if (result.navSlot) {
+    const cookie = navSlotCookie(result.navSlot, false);
     response.cookies.set(cookie.name, cookie.value, cookie.options);
   }
   return response;

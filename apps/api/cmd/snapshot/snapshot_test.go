@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"medi/internal/providers/nac"
 	"medi/internal/providers/nws"
@@ -179,6 +180,28 @@ func TestCaptureSnapshots(t *testing.T) {
 		url := fmt.Sprintf("https://api.avalanche.org/v2/public/product?type=forecast&center_id=%s&zone_id=%d",
 			nacZone.Properties.CenterId, nacZone.Id)
 		saveRawJSON(t, filepath.Join(root, "internal/avalanche/testdata/nac_forecast_response.json"), url)
+	})
+
+	// --- NAC product list and one product by its ID, Colorado's of the last week, for the avalanche history
+	// (MEDI-674). The README beside the files says what to change after a recording.
+	t.Run("nac_products", func(t *testing.T) {
+		dir := filepath.Join(root, "internal/avalanchehistory/sources/samples")
+		now := time.Now().UTC()
+		data := saveRawJSON(t, filepath.Join(dir, "nac_products_CAIC.json"),
+			fmt.Sprintf("https://api.avalanche.org/v2/public/products?avalanche_center_id=CAIC&date_start=%s&date_end=%s",
+				now.AddDate(0, 0, -7).Format(time.DateOnly), now.Format(time.DateOnly)))
+		var products []nac.Product
+		if err := json.Unmarshal(data, &products); err != nil {
+			t.Fatalf("unmarshal products: %v", err)
+		}
+		for _, p := range products {
+			if p.ProductType == "forecast" {
+				saveRawJSON(t, filepath.Join(dir, fmt.Sprintf("nac_product_%d.json", p.Id)),
+					fmt.Sprintf("https://api.avalanche.org/v2/public/product/%d", p.Id))
+				return
+			}
+		}
+		t.Fatal("the last week has no forecast")
 	})
 
 	// --- Avalanche Canada forecast areas (outlines) and forecast products (danger ratings), for the

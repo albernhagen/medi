@@ -1,12 +1,14 @@
-// The third forecaster on the page (MEDI-408): a short summary of what Chris Tomer's newest video
-// says for the saved area, after the avalanche center's and the weather office's own words. It and
-// its line in Sources stream in on their own and leave nothing behind when there is no summary.
+// The third forecaster on the page (MEDI-408): what Chris Tomer's newest video says for the saved
+// area, after the avalanche center's and the weather office's own words: a takeaway, then a labelled
+// line for each thing he says (MEDI-667). It and its line in Sources stream in on their own and leave
+// nothing behind when there is no summary.
 import { Suspense } from "react";
-import { videoDate, type ApiVideoSummary } from "./video-summary";
+import { videoDate, videoLines, type ApiVideoSummary } from "./video-summary";
 
 type Props = { result: Promise<ApiVideoSummary | null>; zone: string };
 
 export function VideoSummarySection({ video, zone }: { video: ApiVideoSummary; zone: string }) {
+  const lines = videoLines(video);
   return (
     <section id="video-summary" className="video-summary" aria-labelledby="video-summary-heading">
       <h2 id="video-summary-heading">What Chris Tomer says</h2>
@@ -16,7 +18,19 @@ export function VideoSummarySection({ video, zone }: { video: ApiVideoSummary; z
           Watch it on YouTube
         </a>
       </p>
-      <p className="full-text">{video.summary}</p>
+      <p className={lines.length > 0 ? "full-text video-takeaway" : "full-text"}>{video.summary}</p>
+      {lines.length > 0 ? (
+        <dl className="video-lines">
+          {lines.map(({ label, items }) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              {items.map((item, i) => (
+                <dd key={i}>{item}</dd>
+              ))}
+            </div>
+          ))}
+        </dl>
+      ) : null}
     </section>
   );
 }

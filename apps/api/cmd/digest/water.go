@@ -23,17 +23,20 @@ const olderAvalanchesTimeout = 90 * time.Second
 const maxAWDBCalls = 50
 
 // nightly runs the digest, then records the measured SNOTEL water near the saved areas (MEDI-344,
-// ADR-0148), Alberta's snow water (MEDI-496) and the water history backfill (MEDI-356), then waits for the
-// older avalanche reports a forecast's read started to fetch (MEDI-690). These steps never change
-// the report or the exit code: their failures are logged only.
+// ADR-0148), Alberta's snow water (MEDI-496), the water history backfill (MEDI-356) and the avalanche
+// forecasts (MEDI-674), then waits for the older avalanche reports a forecast's read started to fetch
+// (MEDI-690). These steps never change the report or the exit code: their failures are logged only.
 type nightly struct {
 	digest runner
 	// water is nil when the step is off.
 	water func(ctx context.Context)
 	// snowWater is nil when the step is off. It runs after the water step (MEDI-496).
 	snowWater func(ctx context.Context)
-	// backfill is nil when the step is off. It runs after the snow water step (MEDI-356).
+	// backfill is nil when the step is off (MEDI-356).
 	backfill func(ctx context.Context)
+	// avalanche is nil when the step is off. It runs after the other saving steps, so it takes no time from
+	// them (MEDI-674).
+	avalanche func(ctx context.Context)
 	// olderAvalanches is nil when the step is off. It runs last: the fetch goes on beside the other steps.
 	olderAvalanches func(ctx context.Context)
 	logger          *slog.Logger
@@ -44,6 +47,7 @@ func (n nightly) Run(ctx context.Context) (digest.Report, error) {
 	n.step(ctx, "measured water", n.water, waterTimeout)
 	n.step(ctx, "snow water", n.snowWater, snowWaterTimeout)
 	n.step(ctx, "water history backfill", n.backfill, backfillTimeout)
+	n.step(ctx, "avalanche history", n.avalanche, avalancheHistoryTimeout)
 	n.step(ctx, "older avalanche reports", n.olderAvalanches, olderAvalanchesTimeout)
 	return report, err
 }

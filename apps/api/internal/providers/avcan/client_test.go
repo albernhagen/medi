@@ -2,6 +2,7 @@ package avcan
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -306,7 +307,9 @@ func TestGetForecastAreasAndProducts_GivenAnErrorStatus_ThenAnError(t *testing.T
 	if _, err := c.GetForecastAreas(); err == nil {
 		t.Error("areas: want an error")
 	}
-	if _, err := c.GetForecastProducts(); err == nil {
-		t.Error("products: want an error")
+	_, err := c.GetForecastProducts()
+	var status *StatusError
+	if !errors.As(err, &status) || status.Status != http.StatusForbidden {
+		t.Errorf("products: err = %v, want status 403", err)
 	}
 }

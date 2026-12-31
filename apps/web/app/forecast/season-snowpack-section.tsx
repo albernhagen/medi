@@ -1,9 +1,11 @@
-// The season snowpack (MEDI-476, design.md: Snowpack this season): the line near the top and the
-// section, both from one GET /snow/season answer. Each streams in on its own: the forecast shows
+// The season snowpack (MEDI-476, design.md: Snowpack this season): Overview's line and the section,
+// both from one GET /snow/season answer. Each streams in on its own: the forecast shows
 // while it loads, and a failure shows in the section only.
 import { Suspense, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
+import { HowToRead } from "./how-to-read";
+import type { NearbyStationsResult } from "./nearby";
 import {
   SEASON_MAX_STATION_MILES,
   seasonSnowpackView,
@@ -36,6 +38,12 @@ function SeasonSnowpack({
   const view = seasonSnowpackView(season, pointElevationFeet);
   return (
     <SeasonFrame>
+      <HowToRead>
+        <p>
+          {view.normal} These figures are the water held in the snow, not its depth.{" "}
+          {SETTLED_WATER_NOTE}
+        </p>
+      </HowToRead>
       <div className="depth-latest">
         <p className="large-reading">{view.lead}</p>
         <p>
@@ -48,8 +56,7 @@ function SeasonSnowpack({
         ) : null}
       </div>
       <p className="note quiet">
-        {view.station}, {view.where}. {view.normal} These figures are the water held in the snow,
-        not its depth. {SETTLED_WATER_NOTE}{" "}
+        {view.station}, {view.where}.{" "}
         <a href={view.url} rel="noreferrer">
           Station page
         </a>
@@ -121,27 +128,34 @@ export function SeasonSnowpackSlot({
 
 interface LineProps {
   result: Promise<SnowSeasonResult | null>;
+  /** The page's nearby stations, or null when it doesn't ask for them: they are counted. */
+  stations: Promise<NearbyStationsResult> | null;
   /** The address's query: the line links to the section, in its Snowpack view (MEDI-706). */
   query: string;
 }
 
-async function LiveSnowpackLine({ result, query }: LineProps) {
-  const answer = await result;
+async function LiveSnowpackLine({ result, stations, query }: LineProps) {
+  const [answer, nearby] = await Promise.all([result, stations]);
   const line = answer?.ok ? snowpackLine(answer.season) : null;
   if (!line) return null;
+  const count = nearby?.ok ? nearby.stations.length : 0;
   return (
     <div className="forecast-wrap">
-      <p className="snowpack-line">
+      <p className="link-line">
         <ViewLink query={query} view="snowpack" section="season-snowpack">
-          {line.link}
+          {line}
         </ViewLink>
-        {line.rest}
+        {count > 0 ? (
+          <span className="quiet">
+            {`, ${count} snow ${count === 1 ? "station" : "stations"} nearby`}
+          </span>
+        ) : null}
       </p>
     </div>
   );
 }
 
-/** The line under "Right now": nothing while it waits, when too early, or when there is no answer. */
+/** The line at the end of Overview: nothing while it waits, when too early, or when there is no answer. */
 export function SnowpackLineSlot(props: LineProps) {
   return (
     <Suspense fallback={null}>

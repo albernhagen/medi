@@ -741,25 +741,20 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
   });
 });
 
-describe("the owner's Admin link (MEDI-606)", () => {
-  const pageFor = async (me: Record<string, unknown>) => {
+describe("the Areas page and the owner (MEDI-639)", () => {
+  it("GivenTheOwner_WhenAreasOpens_ThenThePageHasNoAdminLinkAndAsksNothingAboutThem", async () => {
     const api = fakeApi({});
-    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
-      new URL(url).pathname === "/me" ? reply(me) : api(url, init),
-    );
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      asked.push(new URL(url).pathname);
+      return new URL(url).pathname === "/me"
+        ? reply({ uid: "u", email: "owner@example.com", owner: true })
+        : api(url, init);
+    });
     const { prelude } = await prerender(await AreasPage());
-    return new Response(prelude).text();
-  };
-
-  it("GivenTheOwner_WhenAreasOpens_ThenThePageEndsWithAdmin", async () => {
-    const html = await pageFor({ uid: "u", email: "owner@example.com", owner: true });
-    expect(html).toContain('<p class="admin-link"><a href="/admin">Admin</a></p>');
-    expect(html).not.toContain("Invite people");
-    expect(html).not.toContain('href="/invites"');
-  });
-
-  it("GivenAnyoneElse_WhenAreasOpens_ThenThereIsNoAdminLink", async () => {
-    const html = await pageFor({ uid: "u", email: "friend@example.com" });
+    const html = await new Response(prelude).text();
     expect(html).not.toContain('href="/admin"');
+    // The navigation asks who the owner is, from the root layout.
+    expect(asked).not.toContain("/me");
   });
 });

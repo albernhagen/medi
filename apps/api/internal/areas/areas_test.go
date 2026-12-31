@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/alerts"
 	"medi/internal/areas"
 	"medi/internal/areas/areastest"
 )
@@ -223,6 +224,12 @@ func TestEveryMethod_GivenAUserIDThatCantBeADocumentID_ThenErrInvalidUser(t *tes
 		}
 		if _, err := svc.Rename(ctx, uid, strings.Repeat("a", 20), "x"); !errors.Is(err, areas.ErrInvalidUser) {
 			t.Errorf("rename %q: err = %v", uid, err)
+		}
+		if _, err := svc.SetAlerts(ctx, uid, strings.Repeat("a", 20), nil); !errors.Is(err, areas.ErrInvalidUser) {
+			t.Errorf("set alerts %q: err = %v", uid, err)
+		}
+		if _, err := svc.SetAllAlerts(ctx, uid, nil); !errors.Is(err, areas.ErrInvalidUser) {
+			t.Errorf("set all alerts %q: err = %v", uid, err)
 		}
 		if err := svc.Delete(ctx, uid, strings.Repeat("a", 20)); !errors.Is(err, areas.ErrInvalidUser) {
 			t.Errorf("delete %q: err = %v", uid, err)
@@ -699,6 +706,67 @@ func TestCreate_GivenThePlaceCantBeMade_ThenTheAnswerUsesTheLookupsElevationAndL
 	}
 	if !reflect.DeepEqual(read.Elevations, want) {
 		t.Errorf("after linking = %+v, want %+v", read.Elevations, want)
+	}
+}
+
+func TestSetAlerts_GivenOneArea_ThenOnlyItsChangesAreStored(t *testing.T) {
+	svc, store, _ := newService()
+	ctx := context.Background()
+	mine, _ := svc.Create(ctx, "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39.1, Longitude: -107.6})
+	other, _ := svc.Create(ctx, "uid-1", areas.NewArea{Name: "Pass", Latitude: 37.9, Longitude: -107.7})
+	on, level := true, 4
+	got, err := svc.SetAlerts(ctx, "uid-1", mine.ID, alerts.Changes{alerts.Danger: {Email: &on, Phone: &on, Level: &level}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := alerts.Changes{alerts.Danger: {Email: &on}}
+	if !reflect.DeepEqual(got.Alerts, want) || !reflect.DeepEqual(store.Users["uid-1"][mine.ID].Alerts, want) {
+		t.Errorf("alerts = %+v, want only the change %+v", got.Alerts, want)
+	}
+	if len(got.Elevations) != 1 {
+		t.Errorf("elevations = %+v, want the place's own", got.Elevations)
+	}
+	if a := store.Users["uid-1"][other.ID]; len(a.Alerts) != 0 {
+		t.Errorf("the other area changed: %+v", a.Alerts)
+	}
+	for uid, id := range map[string]string{"uid-2": mine.ID, "uid-1": "not-an-area-id"} {
+		if _, err := svc.SetAlerts(ctx, uid, id, nil); !errors.Is(err, areas.ErrNotFound) {
+			t.Errorf("%s as %s: err = %v, want ErrNotFound", id, uid, err)
+		}
+	}
+}
+
+func TestSetAllAlerts_GivenSeveralAreas_ThenAllChangeAndComeOldestFirst(t *testing.T) {
+	svc, store, _ := newService()
+	ctx := context.Background()
+	for _, name := range []string{"first", "second", "third"} {
+		if _, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: name, Latitude: 39.1, Longitude: -107.6}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	off, level := false, 9
+	list, err := svc.SetAllAlerts(ctx, "uid-1", alerts.Changes{alerts.Daily: {Email: &off}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, a := range list {
+		names = append(names, a.Name)
+		if a.Alerts.Choices()[alerts.Daily].Email || len(a.Elevations) != 1 {
+			t.Errorf("area = %+v", a)
+		}
+	}
+	if strings.Join(names, ",") != "first,second,third" {
+		t.Errorf("names = %v", names)
+	}
+
+	if _, err := svc.SetAllAlerts(ctx, "uid-1", alerts.Changes{alerts.Danger: {Level: &level}}); !errors.Is(err, alerts.ErrInvalidLevel) {
+		t.Errorf("err = %v, want ErrInvalidLevel", err)
+	}
+	for id, a := range store.Users["uid-1"] {
+		if a.Alerts.Choices()[alerts.Daily].Email {
+			t.Errorf("%s changed by a refused request: %+v", id, a.Alerts)
+		}
 	}
 }
 

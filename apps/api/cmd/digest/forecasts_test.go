@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -151,7 +152,8 @@ func TestForecastsForGivenNoStoredSummaryOrAFailingStoreThenNoSummary(t *testing
 
 func TestForecastsForAddsTheStoredVideoSummaryForThePointsCounty(t *testing.T) {
 	published := summarytest.ContractNow.Add(-20 * time.Hour)
-	shown := &videosummary.Shown{Text: "Invented snow.", Video: videoforecast.Video{ID: "aaaaaaaaaa1", PublishedAt: published}}
+	shown := &videosummary.Shown{Content: videosummary.Content{Takeaway: "Invented snow.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}},
+		Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder."}, Video: videoforecast.Video{ID: "aaaaaaaaaa1", PublishedAt: published}}
 	for name, tc := range map[string]struct {
 		shown *videosummary.Shown
 		err   error
@@ -174,8 +176,11 @@ func TestForecastsForAddsTheStoredVideoSummaryForThePointsCounty(t *testing.T) {
 			if err != nil || asked.County != "San Juan County" || (fc.Video != nil) != tc.want {
 				t.Fatalf("video %+v, asked %+v, %v", fc.Video, asked, err)
 			}
-			if tc.want && (fc.Video.Text != "Invented snow." || fc.Video.URL != "https://www.youtube.com/watch?v=aaaaaaaaaa1") {
-				t.Errorf("video = %+v", fc.Video)
+			want := &digest.Video{Takeaway: "Invented snow.", Storms: []digest.VideoStorm{{When: "Jan 1", What: "One."}}, Amounts: "An inch.",
+				DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder.",
+				URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1", PublishedAt: published, TimeZone: redMountainBundle().TimeZone}
+			if tc.want && !reflect.DeepEqual(fc.Video, want) {
+				t.Errorf("video = %+v, want %+v", fc.Video, want)
 			}
 		})
 	}

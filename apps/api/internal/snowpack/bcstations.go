@@ -34,6 +34,9 @@ const (
 // province keeps in winter, like SNOTEL's fixed station offsets.
 var bcDayZone = time.FixedZone("UTC-8", -8*3600)
 
+// BCDayZone is the fixed offset British Columbia's readings are dated in, for the adapter.
+func BCDayZone() *time.Location { return bcDayZone }
+
 // bcArea is British Columbia's extent plus more than NearbyMaxDistanceMiles. A point outside it never asks
 // the British Columbia source, so a US point makes no call there.
 var bcArea = struct{ minLat, maxLat, minLon, maxLon float64 }{47.9, 60.5, -139.6, -113.5}

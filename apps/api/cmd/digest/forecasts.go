@@ -241,7 +241,15 @@ func (f *forecasts) videoFor(ctx context.Context, point *types.ForecastPoint, zo
 	if shown == nil {
 		return nil
 	}
-	return &digest.Video{Text: shown.Text, URL: videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt, TimeZone: zone}
+	out := &digest.Video{
+		Takeaway: shown.Takeaway, Amounts: shown.Amounts, DependsOn: shown.DependsOn, Changed: shown.Changed,
+		WindAndTemperature: shown.WindAndTemperature,
+		URL:                videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt, TimeZone: zone,
+	}
+	for _, s := range shown.Storms {
+		out.Storms = append(out.Storms, digest.VideoStorm{When: s.When, What: s.What})
+	}
+	return out
 }
 
 // avalancheNotes are the sentences shown instead of a danger rating, by the bundle's missing reason.

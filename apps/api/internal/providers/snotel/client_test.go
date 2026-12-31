@@ -216,3 +216,24 @@ func TestGetDailyData_ReadsARecordedLiveAnswer(t *testing.T) {
 		}
 	}
 }
+
+// TestGetDailyData_AsksForTheDaysHighAndLow uses the recorded live answer's depth and water, with high and low
+// temperatures made up in the same shape: the build sandbox can't reach AWDB to record them (MEDI-682).
+func TestGetDailyData_AsksForTheDaysHighAndLow(t *testing.T) {
+	var query, path string
+	c := newTestClient(t, serveFile(t, "data_red_mountain_history.json", &query, &path))
+	data, err := c.GetDailyData("713:CO:SNTL", []string{SnowDepthElement, WaterEquivalentElement, AirTempMaxElement, AirTempMinElement},
+		"2026-12-19", "2026-12-28")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(query, "elements=SNWD%2CWTEQ%2CTMAX%2CTMIN") {
+		t.Errorf("query = %s", query)
+	}
+	if len(data) != 1 || len(data[0].Data) != 4 {
+		t.Fatalf("data = %+v", data)
+	}
+	if high := data[0].Data[2]; high.StationElement.ElementCode != "TMAX" || *high.Values[0].Value != 28.4 || high.Values[7].Value != nil {
+		t.Errorf("highs = %+v, want 28.4 first and a null on the eighth day", high)
+	}
+}
