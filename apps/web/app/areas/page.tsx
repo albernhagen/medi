@@ -9,17 +9,17 @@
 // /areas-table.
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { isOwner } from "../invites/load";
+import { isOwner } from "../admin/load";
 import { StreamedDailyLimitNotice } from "./area-glance";
 import { AreasMapLoading, AreasMapSlot } from "./areas-map-slot";
-import { AreasView, InvitesLink } from "./areas-view";
+import { AdminLink, AreasView } from "./areas-view";
 import { areaGlances, avalancheZones, withAreas } from "./load";
 
 export const metadata: Metadata = { title: "Areas | Medi" };
 
 /** Streams in after the list, so asking who the owner is never holds the page up. */
-async function OwnerInvitesLink() {
-  return (await isOwner()) ? <InvitesLink /> : null;
+async function OwnerAdminLink() {
+  return (await isOwner()) ? <AdminLink /> : null;
 }
 
 export default async function AreasPage() {
@@ -44,7 +44,7 @@ export default async function AreasPage() {
       }
       footer={
         <Suspense fallback={null}>
-          <OwnerInvitesLink />
+          <OwnerAdminLink />
         </Suspense>
       }
     />
