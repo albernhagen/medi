@@ -94,7 +94,7 @@ type Forecast struct {
 }
 
 // Video is the stored summary of Chris Tomer's newest "Mountain Weather Update" video for one area. An
-// empty field but Takeaway is not shown.
+// empty field is not shown, and neither is the section when all are empty.
 type Video struct {
 	Takeaway           string
 	Storms             []VideoStorm
@@ -340,7 +340,7 @@ type snowView struct{ Average, Likely string }
 
 // videoView is the video section, every string final.
 type videoView struct {
-	Takeaway string
+	Takeaway string // empty when only lines are shown
 	Lines    []videoLine
 	Note     string // "Summarized by AI from his video of Wed Dec 30."
 	URL      string // empty for a bad link
@@ -561,11 +561,14 @@ func areaOf(ar AreaForecast) areaView {
 	if s := clean(r.Summary); s != "" {
 		v.Summary, v.SummaryNote = s, summaryNote
 	}
-	if vid := r.Video; vid != nil && clean(vid.Takeaway) != "" {
-		v.Video = &videoView{
-			Takeaway: clean(vid.Takeaway), Lines: videoLines(*vid),
-			Note: "Summarized by AI from his video of " + vid.PublishedAt.In(location(vid.TimeZone)).Format("Mon Jan 2") + ".",
-			URL:  httpURL(vid.URL),
+	if vid := r.Video; vid != nil {
+		takeaway, lines := clean(vid.Takeaway), videoLines(*vid)
+		if takeaway != "" || len(lines) > 0 {
+			v.Video = &videoView{
+				Takeaway: takeaway, Lines: lines,
+				Note: "Summarized by AI from his video of " + vid.PublishedAt.In(location(vid.TimeZone)).Format("Mon Jan 2") + ".",
+				URL:  httpURL(vid.URL),
+			}
 		}
 	}
 	loc := location(av.TimeZone)
@@ -1039,7 +1042,9 @@ Summary
 {{- with .Video}}
 
 What Chris Tomer says
+{{- if .Takeaway}}
 {{.Takeaway}}
+{{- end}}
 {{- range .Lines}}
 
 {{.Label}}
@@ -1207,7 +1212,9 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 {{- end}}
 {{- with .Video}}
 <h3 style="margin:16px 0 8px;font-size:18px">What Chris Tomer says</h3>
+{{- if .Takeaway}}
 <p style="margin:0;font-weight:600">{{.Takeaway}}</p>
+{{- end}}
 {{- range .Lines}}
 <p style="margin:8px 0 0"><strong style="font-weight:700">{{.Label}}</strong>{{range .Items}}<br>{{.}}{{end}}</p>
 {{- end}}

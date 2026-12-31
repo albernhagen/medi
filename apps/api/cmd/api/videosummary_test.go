@@ -66,6 +66,7 @@ func TestGetAreaVideoSummary(t *testing.T) {
 			}
 		})
 	}
+	noTakeaway := &stubVideoSummaries{shown: &videosummary.Shown{Content: videosummary.Content{Changed: "Slower."}, Video: shown.Video}}
 	bare := &stubVideoSummaries{shown: &videosummary.Shown{Content: videosummary.Content{Takeaway: "Invented snow."}, Video: shown.Video}}
 	for name, tc := range map[string]struct {
 		svc  *stubVideoSummaries
@@ -73,6 +74,7 @@ func TestGetAreaVideoSummary(t *testing.T) {
 	}{
 		"every line":      {&stubVideoSummaries{shown: shown}, `"summary":"Invented snow.","storms":[{"when":"Jan 1","what":"One."}],"amounts":"An inch.","dependsOn":"The track.","changed":"Slower.","windAndTemperature":"Colder."}`},
 		"only a takeaway": {bare, `"summary":"Invented snow."}`},
+		"no takeaway":     {noTakeaway, `"publishedAt":"2026-12-30T16:00:00Z"},"changed":"Slower."}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app, id := newGlanceTestApp(t, &stubLocationService{fp: point}, &stubTodayService{}, &stubAvalancheService{})

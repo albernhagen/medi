@@ -45,6 +45,12 @@ describe("getAreaVideoSummary (GET /areas/{id}/video-summary)", () => {
     expect(await answer).toEqual({ ok: true, video: { summary, ...none, video } });
   });
 
+  it("GivenNoTakeaway_WhenAsked_ThenTheLinesAlone", async () => {
+    const { answer } = ask({ areaId: "a1", changed: lines.changed, video });
+    const kept = { summary: "", ...none, changed: lines.changed, video };
+    expect(await answer).toEqual({ ok: true, video: kept });
+  });
+
   it("GivenOddLines_WhenAsked_ThenOnlyThoseAreLeftOut", async () => {
     const odd = { storms: [{ when: "Jan 2" }], amounts: 8, dependsOn: "x".repeat(2_001) };
     const { answer } = ask({ summary, ...lines, ...odd, video });
@@ -59,6 +65,7 @@ describe("getAreaVideoSummary (GET /areas/{id}/video-summary)", () => {
   it.each([
     ["a script link", { summary, video: { ...video, url: "javascript:alert(1)" } }, 200],
     ["no text", { summary: "", video }, 200],
+    ["a takeaway that is no text", { summary: 8, ...lines, video }, 200],
     ["a bad time", { summary, video: { ...video, publishedAt: "soon" } }, 200],
     ["another shape", { summary }, 200],
     ["an error", { code: "areas_unavailable" }, 503],
@@ -125,6 +132,12 @@ describe("the section and its line in Sources", () => {
       "How much",
       "What changed",
     ]);
+  });
+
+  it("GivenNoTakeaway_WhenShown_ThenTheLinesRightAfterTheNote", () => {
+    const markup = html({ summary: "", changed: "Slower." });
+    expect(markup).toContain('</a></p><dl class="video-lines">');
+    expect(labels(markup)).toEqual(["What changed"]);
   });
 
   it("GivenAPhone_WhenShown_ThenEachLabelSitsAboveItsTextAndLongWordsWrap", () => {

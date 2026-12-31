@@ -100,37 +100,79 @@ const (
 	fenceClose = "</source_data>"
 )
 
+// askAgain is added to SystemPrompt when the takeaway of a first answer failed a check. It names the rule in
+// Medi's words, and never holds the refused text or anything from the transcript.
+const askAgain = `
+
+Your first answer for this area can't be used, because its takeaway failed Medi's check: %s. Answer again, with every field. An amount or a quoted phrase that is not in the transcript must be left out, never replaced by another.`
+
+// firstAnswer starts each rule that only the first of two answers broke.
+const firstAnswer = "first answer: "
+
 // Writer asks Claude for one summary and checks the answer.
 type Writer struct {
 	claude summary.Summarizer
 	logger *slog.Logger
 }
 
-// NewWriter returns a Writer. The logger gets the reason for each dropped field, with nothing from the
-// transcript.
+// NewWriter returns a Writer. The logger gets each place's outcome and the rules its answers failed, with
+// nothing from the transcript or an answer.
 func NewWriter(claude summary.Summarizer, logger *slog.Logger) *Writer {
 	return &Writer{claude: claude, logger: logger}
 }
 
-// Write returns the summary of t for p, or the zero Content when the video says nothing for it. A line
-// that fails a check is left out and logged. The error is the Summarizer's, ErrTooLong or ErrBadAnswer.
-func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place) (Content, error) {
+// Write returns the summary of t for p, or the zero Content when the video says nothing for it. A line that
+// fails a check is left out. When the takeaway fails, it asks once more; when that gives no takeaway either,
+// it returns the lines that passed, of the second answer or else of the first, and only with none of those an
+// error. failed is each rule an answer broke, fit for the log. The error is the Summarizer's, ErrTooLong or
+// ErrBadAnswer.
+func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place) (out Content, failed []string, err error) {
 	req, err := NewRequest(t, p)
 	if err != nil {
-		return Content{}, err
+		return Content{}, []string{err.Error()}, err
 	}
+	first, failed, err := w.ask(ctx, req, t.Text)
+	var refused *takeawayError
+	if !errors.As(err, &refused) {
+		return first, failed, err
+	}
+	for i := range failed {
+		failed[i] = firstAnswer + failed[i]
+	}
+	req.System += fmt.Sprintf(askAgain, refused.rule)
+	second, again, err := w.ask(ctx, req, t.Text)
+	if err == nil && second.empty() {
+		err = fmt.Errorf("%w: not covered, after a first answer that was", ErrBadAnswer)
+		again = append(again, err.Error())
+	}
+	failed = append(failed, again...)
+	switch {
+	case err == nil || !second.empty():
+		return second, failed, nil
+	case !first.empty():
+		return first, failed, nil
+	}
+	return Content{}, failed, err
+}
+
+// ask makes one request and checks its answer. After a takeawayError the Content holds the lines that passed.
+func (w *Writer) ask(ctx context.Context, req summary.Request, transcript string) (out Content, failed []string, err error) {
 	res, err := w.claude.Summarize(ctx, req)
 	if err != nil {
-		return Content{}, err
+		return Content{}, []string{err.Error()}, err
 	}
-	out, dropped, err := parse(res.Text, t.Text)
-	if err != nil {
-		return Content{}, err
+	out, dropped, err := parse(res.Text, transcript)
+	var refused *takeawayError
+	switch {
+	case errors.As(err, &refused):
+		failed = append(failed, "takeaway: "+refused.rule.Error())
+	case err != nil:
+		failed = append(failed, err.Error())
 	}
 	for _, d := range dropped {
-		w.logger.Warn("video summary: a line failed a check and was left out", "video", t.Video.ID, "field", d.field, "reason", d.reason)
+		failed = append(failed, d.field+": "+d.reason.Error())
 	}
-	return out, nil
+	return out, failed, err
 }
 
 // NewRequest builds the request. The place and the transcript go in the user message as JSON, whose
@@ -158,43 +200,57 @@ func NewRequest(t videoforecast.Transcript, p Place) (summary.Request, error) {
 	}, nil
 }
 
-// drop is an optional field left out of the answer, and why. The reason is fit for the log.
+// drop is a line left out of the answer, and why. The reason is fit for the log.
 type drop struct {
 	field  string
 	reason error
 }
 
-// parse checks Claude's answer against the transcript it was given. A bad takeaway fails the answer; any
-// other bad field is only dropped.
+// takeawayError is an answer whose takeaway failed a check. The rule is fixed text.
+type takeawayError struct{ rule error }
+
+func (e *takeawayError) Error() string { return fmt.Sprintf("%v: takeaway: %v", ErrBadAnswer, e.rule) }
+
+func (e *takeawayError) Unwrap() error { return ErrBadAnswer }
+
+// parse checks Claude's answer against the transcript it was given. A bad field is dropped. For a bad
+// takeaway the error is a takeawayError, and the Content holds the lines that passed.
 func parse(answer, transcript string) (Content, []drop, error) {
 	answer = strings.TrimSpace(answer)
 	answer = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(answer, "```json"), "```"), "```"))
 	var in struct {
-		Covered  *bool   `json:"covered"`
-		Takeaway *string `json:"takeaway"`
-		// The optional fields are read one at a time, so a wrong type costs only its own field.
+		Covered *bool `json:"covered"`
+		// The other fields are read one at a time, so a wrong type costs only its own field.
+		Takeaway           json.RawMessage `json:"takeaway"`
 		Storms             json.RawMessage `json:"storms"`
 		Amounts            json.RawMessage `json:"amounts"`
 		DependsOn          json.RawMessage `json:"dependsOn"`
 		Changed            json.RawMessage `json:"changed"`
 		WindAndTemperature json.RawMessage `json:"windAndTemperature"`
 	}
-	if err := json.Unmarshal([]byte(answer), &in); err != nil || in.Covered == nil || (*in.Covered && in.Takeaway == nil) {
+	if err := json.Unmarshal([]byte(answer), &in); err != nil || in.Covered == nil {
 		return Content{}, nil, fmt.Errorf("%w: not the JSON asked for", ErrBadAnswer)
 	}
 	if !*in.Covered {
 		return Content{}, nil, nil
 	}
 	transcript = timestamp.ReplaceAllString(transcript, " ")
-	var out Content
-	var err error
-	switch out.Takeaway, err = check(*in.Takeaway, transcript, maxTakeawayWords); {
-	case err != nil:
-		return Content{}, nil, fmt.Errorf("%w: takeaway: %w", ErrBadAnswer, err)
-	case out.Takeaway == "":
-		return Content{}, nil, fmt.Errorf("%w: covered, with no takeaway", ErrBadAnswer)
+	read := func(raw json.RawMessage, words int) (string, error) {
+		var text string
+		if err := decode(raw, &text); err != nil {
+			return "", err
+		}
+		return check(text, transcript, words)
 	}
+	var out Content
 	var dropped []drop
+	var err, refused error
+	switch out.Takeaway, err = read(in.Takeaway, maxTakeawayWords); {
+	case err != nil:
+		refused = &takeawayError{err}
+	case out.Takeaway == "":
+		refused = &takeawayError{errors.New("no words")}
+	}
 	if out.Storms, err = storms(in.Storms, transcript); err != nil {
 		dropped = append(dropped, drop{"storms", err})
 	}
@@ -209,19 +265,14 @@ func parse(answer, transcript string) (Content, []drop, error) {
 		{"changed", in.Changed, maxChangedWords, &out.Changed},
 		{"windAndTemperature", in.WindAndTemperature, maxWindWords, &out.WindAndTemperature},
 	} {
-		var text string
-		err := decode(f.raw, &text)
-		if err == nil {
-			*f.to, err = check(text, transcript, f.words)
-		}
-		if err != nil {
+		if *f.to, err = read(f.raw, f.words); err != nil {
 			dropped = append(dropped, drop{f.name, err})
 		}
 	}
-	return out, dropped, nil
+	return out, dropped, refused
 }
 
-// decode reads one optional field; a missing or null one is empty.
+// decode reads one field; a missing or null one is empty.
 func decode(raw json.RawMessage, to any) error {
 	if len(raw) == 0 {
 		return nil
@@ -257,8 +308,8 @@ func storms(raw json.RawMessage, transcript string) ([]Storm, error) {
 	return out, nil
 }
 
-// check returns the text as it may be shown, at most words long, or why it can't be. The error holds none
-// of the text but an amount that isn't in the transcript.
+// check returns the text as it may be shown, at most words long, or why it can't be. The error is fit for the
+// log and for askAgain: it names the rule and holds none of the text.
 func check(text, transcript string, words int) (string, error) {
 	text = strings.Join(strings.Fields(printable(text)), " ")
 	if strings.ContainsAny(text, "<>*#`") || strings.Contains(text, "://") || strings.Contains(strings.ToLower(text), "www.") {
@@ -268,8 +319,8 @@ func check(text, transcript string, words int) (string, error) {
 	if short == "" && text != "" {
 		return "", fmt.Errorf("a first sentence over %d words", words)
 	}
-	if n := unspoken(short, transcript); n != "" {
-		return "", fmt.Errorf("the amount %q is not in the transcript", n)
+	if unspoken(short, transcript) != "" {
+		return "", errors.New("an amount that is not in the transcript")
 	}
 	if misquoted(short, transcript) {
 		return "", errors.New("a quoted phrase that is not in the transcript")

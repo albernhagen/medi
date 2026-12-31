@@ -1,10 +1,10 @@
 # What Chris Tomer says for an area
 
-MEDI-408 and MEDI-667, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md) and [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md). Security: [tomer-video-summary.md](../security/tomer-video-summary.md). The transcript it starts from: [video-forecast-transcript.md](video-forecast-transcript.md).
+MEDI-408, MEDI-667 and MEDI-772, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md) and [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md). Security: [tomer-video-summary.md](../security/tomer-video-summary.md). The transcript it starts from: [video-forecast-transcript.md](video-forecast-transcript.md).
 
 ## Product
 
-For a saved area, the forecast page has a third short block after the avalanche center's and the weather office's words: "What Chris Tomer says". It says what his newest "Mountain Weather Update" video means for the area, so a reader can tell in ten seconds what he expects there, when, how sure he is and what it depends on. It opens with one takeaway, then has a labelled line for each thing he talks about, in this order. A line he gives nothing for is left out.
+For a saved area, the forecast page has a third short block after the avalanche center's and the weather office's words: "What Chris Tomer says". It says what his newest "Mountain Weather Update" video means for the area, so a reader can tell in ten seconds what he expects there, when, how sure he is and what it depends on. It opens with one takeaway, then has a labelled line for each thing he talks about, in this order. A line he gives nothing for is left out. The takeaway is left out too when Medi could not check it but another line passed.
 
 | Label                | What it holds                                                                                                                   | At most        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------- |
@@ -22,7 +22,10 @@ The block is left out, and the rest of the page and email stay as they are, when
 - the video says nothing about the area's state or a region that holds it;
 - the newest video is over 48 hours old;
 - the point isn't a saved area, or its state can't be looked up;
-- the day's Claude requests are used up, Claude fails, or no Claude key is set.
+- the day's Claude requests are used up, Claude fails, or no Claude key is set;
+- no line of Claude's answers passed the checks, in two tries.
+
+The page and the email never say that he said nothing about an area: they can't tell these reasons apart.
 
 The video usually comes out in the morning, after the 5:30 AM email. So the email carries the day before's video, with its date.
 
@@ -44,8 +47,14 @@ It doesn't check these, so only the prompt guards them: a number he did say but 
 
 The transcript's timestamps don't count as spoken numbers. A field over its limit loses whole sentences from its end, so the prompt asks for a few words fewer than the limit.
 
-- A line that fails is left out, and the log says which one and why, with no transcript text. One bad storm drops the whole Storms line, because a list with a storm missing would look complete.
-- A takeaway that fails means nothing is stored. After two such answers for one video, the county isn't asked again.
+A line that fails is left out. One bad storm drops the whole Storms line, because a list with a storm missing would look complete.
+
+Two steps keep one bad sentence from costing a county its block:
+
+- **A takeaway that fails is asked for once more, in the same run.** The second request adds one sentence of Medi's own to the instructions, with the rule that was broken, such as "an amount that is not in the transcript". It never holds the refused words. If that takeaway fails too, or the request does, the lines that passed are stored without a takeaway: the second answer's, or else the first's.
+- **"Not covered" is doubted when the same video has a summary for another county in the state.** That answer counts as a failed try, also when the other county got its summary later in the same run, and the next run asks again.
+
+A county with nothing to show after two tries isn't asked again for that video. So one county costs at most 4 of the day's 15 requests, besides the Claude client's own retry when a request fails.
 
 A full answer is about 500 tokens, well under the 3,072 a Claude request may write.
 
@@ -54,6 +63,20 @@ A full answer is about 500 tokens, well under the 3,072 a Claude request may wri
 Each stored summary has a format number (`CurrentFormat` in `apps/api/internal/videosummary/videosummary.go`, now 2). A summary with another number, or none, counts as not written: the page and the email show nothing for it, and the next job run or page view writes it again, once, inside the daily limits. Raise the number when the fields or their meaning change. The mark that a video is covered holds the number too, so it can't hide old summaries.
 
 A video summary counts in the shared 40 Claude requests a day and in its own limit of 15.
+
+## Why a county has no block
+
+The job logs one line, "video summary: a county is done", for each county it gets to, with `video`, `county`, `state`, `outcome` and, in `failed`, each rule an answer broke. It holds no transcript or summary text and no saved point. The API logs the same line when an opened page writes a summary.
+
+| `outcome`                                                       | Meaning                                                                                                         |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `written`                                                       | Stored whole. A rule after "first answer:" was broken only by the answer that was asked again.                  |
+| `written, fields dropped`                                       | Stored without the fields in `failed`; without a takeaway when that is one of them.                             |
+| `refused`                                                       | Nothing could be used, or "not covered" was doubted. The next run asks again, up to two tries.                  |
+| `not covered`                                                   | Claude says the video doesn't cover the area's state or region, and no other county in the state has a summary. |
+| `written before`, `not covered before` and `given up on before` | Nothing was asked: this is what an earlier run or an opened page stored.                                        |
+
+A county with no line was not reached. Its point could not be looked up, or its lookup named no state: the log gives the number of those and the reason, and the next run looks them up again. Or the run stopped first, which the last line of the run says. When the video and the saved areas haven't changed since every county was done, the run ends with `unchanged=true` and no county lines: look at the earlier runs.
 
 ## Settings
 
