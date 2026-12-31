@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,6 +102,50 @@ func TestFetch_GivesEveryModelsDaysAndEveryEnsembles(t *testing.T) {
 			}
 			if gusts := id != weather.EnsembleGEM && id != weather.EnsembleECMWFAI && id != weather.EnsembleGFSAI; gusts != (len(day.GustChance) == 2) {
 				t.Errorf("%s %s gust chances = %v", id, date, day.GustChance)
+			}
+		}
+	}
+}
+
+// One request asks for all five ensembles, so an answer can hold some and lack others.
+func TestFetch_AnAnswerWithoutEveryEnsembleNamesTheMissingOnes(t *testing.T) {
+	forecast := &fakeForecast{resp: fixture[openmeteo.ForecastAPIResponse](t, "openmeteo_forecast_response.json")}
+	answer := func(drop func(column string) bool) *fakeEnsemble {
+		resp := fixture[openmeteo.EnsembleAPIResponse](t, "openmeteo_ensemble_response.json")
+		for key, column := range fixture[openmeteo.EnsembleAPIResponse](t, "openmeteo_ensemble_without_gusts_response.json").Hourly.Columns {
+			resp.Hourly.Columns[key] = column
+		}
+		for key, column := range resp.Hourly.Columns {
+			if drop(key) {
+				resp.Hourly.Columns[key] = make([]*float64, len(column))
+			}
+		}
+		return &fakeEnsemble{resp: resp}
+	}
+	for name, tc := range map[string]struct {
+		drop    func(column string) bool
+		missing []string
+	}{
+		"one model null": {func(c string) bool { return strings.HasSuffix(c, openmeteo.EnsembleKeyGEM) }, []string{weather.EnsembleGEM}},
+		"only GFS": {func(c string) bool { return !strings.HasSuffix(c, openmeteo.EnsembleKeyGFS) },
+			[]string{weather.EnsembleECMWF, weather.EnsembleGEM, weather.EnsembleECMWFAI, weather.EnsembleGFSAI}},
+		"GFS gusts only": {func(c string) bool {
+			return strings.HasSuffix(c, openmeteo.EnsembleKeyGFS) && !strings.HasPrefix(c, openmeteo.EnsembleWindGusts)
+		}, []string{weather.EnsembleGFS}},
+	} {
+		got, err := New(forecast, answer(tc.drop)).Fetch(benchmark.Site{TimeZone: "America/Denver"})
+		if err == nil || errors.Is(err, benchmark.ErrDailyLimit) || !strings.HasSuffix(err.Error(), "for "+strings.Join(tc.missing, ", ")) {
+			t.Errorf("%s: err = %v, want one naming %v", name, err, tc.missing)
+		}
+		if len(got.Models) == 0 {
+			t.Errorf("%s: the forecast is gone", name)
+		}
+		if _, ok := got.Ensembles[weather.EnsembleAll]; ok {
+			t.Errorf("%s: All is there, mixing only some ensembles", name)
+		}
+		for _, m := range weather.EnsembleModels {
+			if !strings.Contains(strings.Join(tc.missing, " ")+" ", m.ID+" ") && len(got.Ensembles[m.ID]) == 0 {
+				t.Errorf("%s: %s arrived but is not in the answer", name, m.ID)
 			}
 		}
 	}

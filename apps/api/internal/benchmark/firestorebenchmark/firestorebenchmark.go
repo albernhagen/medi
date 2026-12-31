@@ -41,10 +41,10 @@ func DocumentID(siteID, issueDate string) string {
 	return fmt.Sprintf("benchmark_%s_%s", siteID, issueDate)
 }
 
-// State reads whether the record is there, and its complete field.
+// State reads whether the record is there, its complete field, and whether it has any ensemble.
 func (s *Store) State(ctx context.Context, siteID, issueDate string) (benchmark.State, error) {
 	id := DocumentID(siteID, issueDate)
-	docs, err := s.client.GetDocuments(ctx, Collection, []string{id}, "complete")
+	docs, err := s.client.GetDocuments(ctx, Collection, []string{id}, "complete", "ensembleFetchedAt")
 	if err != nil {
 		return benchmark.StateNone, err
 	}
@@ -56,12 +56,16 @@ func (s *Store) State(ctx context.Context, siteID, issueDate string) (benchmark.
 		Complete struct {
 			Boolean *bool `json:"booleanValue"`
 		} `json:"complete"`
+		EnsembleFetchedAt json.RawMessage `json:"ensembleFetchedAt"`
 	}
 	if err := json.Unmarshal(raw, &fields); err != nil || fields.Complete.Boolean == nil {
 		return benchmark.StateNone, fmt.Errorf("firestorebenchmark: %s could not be read", id)
 	}
 	if *fields.Complete.Boolean {
 		return benchmark.StateComplete, nil
+	}
+	if fields.EnsembleFetchedAt == nil {
+		return benchmark.StateForecastOnly, nil
 	}
 	return benchmark.StatePartial, nil
 }
@@ -126,7 +130,7 @@ func (s *Store) fields(r benchmark.Record) map[string]any {
 		"percentiles": numbers(r.Percentiles),
 		"models":      mapValue(models),
 	}
-	if r.Complete {
+	if len(r.Ensembles) > 0 {
 		out["ensembleFetchedAt"] = timestamp(r.EnsembleFetchedAt)
 	}
 	return out

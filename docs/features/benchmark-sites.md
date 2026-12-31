@@ -35,11 +35,11 @@ It needs `MEDI_APP_USERAGENT`, and calls the real Open-Meteo. For each site it:
 
 1. Looks for today's record, by the site's local date. A complete one means there is nothing to do.
 2. Gets the 15-day forecast, then all five ensembles in one request. A saved answer under 3 hours old (6 for the ensembles), from the same local day, is used instead of a call.
-3. Stores the record. If only the ensembles failed, it stores the forecast with `complete: false`, and a later run that day tries again.
+3. Stores the record. If any of the five ensembles is missing, it stores what arrived with `complete: false` and logs which are missing. A later run that day tries again. For the first 6 hours that run reuses the saved answer, so an ensemble missing from the answer itself stays missing until then. A record with some ensembles is replaced only by a complete one.
 
 Before each call it adds the call's weighted cost to the day's total in Firestore: 9 for a forecast, 60 for the ensembles, 276 for four sites. The cap is 450 a UTC day (`openMeteoCap` in `cmd/benchmark/main.go`). No call is made when the total can't be read or written. After the first call that would pass the cap, none is made until the next UTC day.
 
-Exit codes: 0 when every site has today's complete record. 1 when a site failed or lacks its ensembles; the log names it. 2 for a bad setting.
+Exit codes: 0 when every site has today's complete record. 1 when a site failed or lacks an ensemble; the log names it. 2 for a bad setting.
 
 Nothing runs it in prod yet. The API's image has it as `/app/benchmark`.
 
@@ -47,18 +47,18 @@ Nothing runs it in prod yet. The API's image has it as `/app/benchmark`.
 
 `forecastRecords/benchmark_{site id}_{issue date}`, such as `benchmark_alta_2026-12-30`. It has no `expiresAt` and nothing deletes it.
 
-| Field                                          | Meaning                                                                                |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `site`, `siteName`, `latitude`, `longitude`    | The site as configured that day                                                        |
-| `stations`                                     | Its stations, each a `network` and an `id`, the main one first                         |
-| `issueDate`, `timeZone`                        | The local date of the fetch, which is day 0, and the zone it is in                     |
-| `fetchedAt`, `ensembleFetchedAt`, `recordedAt` | When Medi got each answer, and when it stored the record                               |
-| `elevationM`                                   | The elevation the forecast was for                                                     |
-| `complete`                                     | False when the ensembles are missing                                                   |
-| `percentiles`                                  | What each percentile list holds, in order: 10, 25, 50, 75, 90                          |
-| `models.{model}`, such as `GfsSeamless`        | `waterIn`, `snowIn` and `snowRatio` by days ahead, `"0"` to `"14"`                     |
-| `models.{ensemble}`, such as `GfsEnsemble`     | `waterPercentilesIn` and `snowPercentilesIn` by days ahead; `snowChance`, `gustChance` |
-| `models.All`                                   | The same for all ensembles together, each weighted equally, as on the forecast page    |
+| Field                                          | Meaning                                                                                                         |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `site`, `siteName`, `latitude`, `longitude`    | The site as configured that day                                                                                 |
+| `stations`                                     | Its stations, each a `network` and an `id`, the main one first                                                  |
+| `issueDate`, `timeZone`                        | The local date of the fetch, which is day 0, and the zone it is in                                              |
+| `fetchedAt`, `ensembleFetchedAt`, `recordedAt` | When Medi got each answer (the second is absent with no ensemble), and when it stored the record                |
+| `elevationM`                                   | The elevation the forecast was for                                                                              |
+| `complete`                                     | False when any of the five ensembles is missing                                                                 |
+| `percentiles`                                  | What each percentile list holds, in order: 10, 25, 50, 75, 90                                                   |
+| `models.{model}`, such as `GfsSeamless`        | `waterIn`, `snowIn` and `snowRatio` by days ahead, `"0"` to `"14"`                                              |
+| `models.{ensemble}`, such as `GfsEnsemble`     | `waterPercentilesIn` and `snowPercentilesIn` by days ahead; `snowChance`, `gustChance`                          |
+| `models.All`                                   | The same for all ensembles together, each weighted equally, as on the forecast page. Absent when one is missing |
 
 - Water and snow are inches for the day, with the forecast page's snow method. `snowRatio` is the day's snow over the part of the water that fell as snow. A day with under 0.01 inches of snow water has none.
 - `snowChance` holds, by days ahead, the share of members (0 to 1) with at least 1, 6 and 12 inches of snow that day. `gustChance` holds the same for a highest gust of 30 and 50 mph; only the GFS and ECMWF ensembles send gusts.

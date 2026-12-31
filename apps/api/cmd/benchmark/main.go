@@ -10,7 +10,7 @@
 // the real one, for a Cloud Run job (`/app/benchmark -project <id>`): Google's Firestore with the service
 // account's token from the metadata server; it refuses an emulator setting. It needs MEDI_APP_USERAGENT.
 //
-// Exit codes: 0 when every place has today's whole record; 1 when a place failed or lacks its ensemble, or
+// Exit codes: 0 when every place has today's whole record; 1 when a place failed or lacks an ensemble, or
 // the run stopped early; 2 for a bad setting.
 package main
 
@@ -115,7 +115,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, p 
 	if err != nil {
 		logger.Error("benchmark forecasts: the run stopped early", "error", err)
 	}
-	fmt.Fprintf(stdout, "Benchmark forecasts: %d sites, %d written, %d already recorded, %d without the ensemble, %d failed.\n",
+	fmt.Fprintf(stdout, "Benchmark forecasts: %d sites, %d written, %d already recorded, %d without all ensembles, %d failed.\n",
 		report.Sites, report.Written, report.Kept, report.Partial, report.Failed)
 	if err != nil || report.Partial > 0 || report.Failed > 0 {
 		return 1

@@ -21,7 +21,7 @@ The ticket asks to write to the scoring store of MEDI-336 (nightly scoring of sa
 - **One forecast call and one ensemble call per site,** both for 15 days, to reach 14 days ahead. The pages' two ensemble requests ([ADR-0130](0130-five-ensembles-in-two-requests-for-14-days.md)) would be cheaper (48.4 against 59.5 weighted calls) but are two fetches. The conditions call is left out.
 - **Saved answers are shared as in [ADR-0115](0115-open-meteo-answers-and-daily-count-in-firestore.md).** A saved answer under 3 hours old (6 for the ensemble) and from the same local day is used instead of a call. The key includes the number of days, so the pages' 14-day answers are not reused; they have no day 14.
 - **Its own daily total,** `benchmarkOpenMeteoCalls/{date}`, capped at 450 weighted calls. A run of 4 sites counts 276. With the API's 8,000 and the digest's 1,500 that is 9,950 of the free tier's 10,000. When the total can't be read or written, no call is made. The first refused call fills the total to the cap, so nothing smaller slips through later that day.
-- **A site is recorded once a day.** With today's complete record in place, a run fetches and writes nothing for the site. A record without its ensemble is marked `complete: false`, and a later run that day tries again and replaces it.
+- **A site is recorded once a day.** With today's complete record in place, a run fetches and writes nothing for the site. A record that lacks any of the five ensembles keeps those that arrived, is marked `complete: false`, and has no `All` (the ensembles combined), which would mix fewer ensembles than on other days. A later run that day tries again. It replaces the record with a complete one, or a record with no ensemble by one with some.
 
 ## Consequences
 

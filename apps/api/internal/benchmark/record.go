@@ -16,8 +16,9 @@ var ErrDailyLimit = errors.New("the day's open-meteo calls are used up")
 
 // Forecasts fetches a site's forecasts.
 type Forecasts interface {
-	// Fetch makes at most one forecast call and one ensemble call. When only the ensemble failed it returns
-	// both the forecast and the error. An error for the daily cap wraps ErrDailyLimit.
+	// Fetch makes at most one forecast call and one ensemble call. When the ensemble call failed, or its answer
+	// lacks some of the ensembles, it returns the error with what did arrive. An error for the daily cap wraps
+	// ErrDailyLimit.
 	Fetch(site Site) (Fetched, error)
 }
 
@@ -32,9 +33,10 @@ type Store interface {
 // State is what the store holds for one site and issue date.
 type State int
 
-// A partial record has the forecast but no ensemble.
+// A forecast-only record has no ensemble, and a partial one lacks some of them.
 const (
 	StateNone State = iota
+	StateForecastOnly
 	StatePartial
 	StateComplete
 )
@@ -47,7 +49,7 @@ type Fetched struct {
 	EnsembleFetchedAt time.Time
 	// ElevationMeters is the elevation the answer was for.
 	ElevationMeters float64
-	// Models is keyed by Medi's model ID. Ensembles, by its ensemble ID, is empty when the ensemble failed.
+	// Models is keyed by Medi's model ID. Ensembles, by its ensemble ID, holds the ones that arrived.
 	Models    map[string]map[string]ModelDay
 	Ensembles map[string]map[string]EnsembleDay
 	// Percentiles are what every percentile list below holds, in order.
@@ -76,7 +78,7 @@ type Record struct {
 	FetchedAt         time.Time
 	EnsembleFetchedAt time.Time
 	ElevationMeters   float64
-	// Complete is false when the ensemble is missing; a later run that day tries again.
+	// Complete is false when any ensemble is missing; a later run that day tries again.
 	Complete    bool
 	Percentiles []float64
 	Models      map[string]map[int]ModelDay
@@ -86,7 +88,8 @@ type Record struct {
 // Report counts what one run did with the sites.
 type Report struct {
 	Sites int
-	// Written is how many complete records were stored, and Partial how many without the ensemble.
+	// Written is how many complete records were stored, and Partial how many that lack some or all
+	// ensembles.
 	Written, Partial int
 	// Kept is how many sites already had today's complete record.
 	Kept int
@@ -108,7 +111,7 @@ func NewRecorder(forecasts Forecasts, store Store, logger *slog.Logger, now func
 }
 
 // Run stores one record per site for today, the site's local date. A site that already has today's complete
-// record is left alone, with no fetch. One whose record lacks the ensemble is fetched again. A site that
+// record is left alone, with no fetch. One whose record lacks an ensemble is fetched again. A site that
 // fails is logged and the run goes on, but after ErrDailyLimit nothing more is fetched. The error is non-nil
 // only when ctx ended.
 func (r *Recorder) Run(ctx context.Context, sites []Site) (Report, error) {
@@ -151,11 +154,11 @@ func (r *Recorder) Run(ctx context.Context, sites []Site) (Report, error) {
 			report.Failed++
 			continue
 		}
-		record, err := newRecord(site, zone, today, fetched)
+		record, err := newRecord(site, zone, today, fetched, fetchErr == nil)
 		switch {
 		case err != nil:
-		case !record.Complete && state == StatePartial:
-			err = errors.New("still no ensemble, so the stored record was kept")
+		case !record.Complete && (state == StatePartial || state == StateForecastOnly && len(record.Ensembles) == 0):
+			err = errors.New("ensembles are still missing, so the stored record was kept")
 		default:
 			err = r.store.Put(ctx, record)
 		}
@@ -173,8 +176,9 @@ func (r *Recorder) Run(ctx context.Context, sites []Site) (Report, error) {
 }
 
 // newRecord sorts the fetched days by days ahead of today. A forecast from another date is refused: its days
-// ahead would be wrong for today's record. An ensemble from another date counts as missing.
-func newRecord(site Site, zone *time.Location, today string, f Fetched) (Record, error) {
+// ahead would be wrong for today's record. An ensemble from another date counts as missing. whole says the fetch
+// got everything it asked for.
+func newRecord(site Site, zone *time.Location, today string, f Fetched, whole bool) (Record, error) {
 	if issued := f.FetchedAt.In(zone).Format(time.DateOnly); issued != today {
 		return Record{}, fmt.Errorf("the forecast is from %s, not %s", issued, today)
 	}
@@ -192,8 +196,8 @@ func newRecord(site Site, zone *time.Location, today string, f Fetched) (Record,
 	if r.Ensembles, err = byDaysAhead(today, f.Ensembles); err != nil {
 		return Record{}, err
 	}
-	if r.Complete = len(r.Ensembles) > 0; r.Complete {
-		r.EnsembleFetchedAt = f.EnsembleFetchedAt
+	if len(r.Ensembles) > 0 {
+		r.EnsembleFetchedAt, r.Complete = f.EnsembleFetchedAt, whole
 	}
 	return r, nil
 }

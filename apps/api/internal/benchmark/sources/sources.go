@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"medi/internal/benchmark"
@@ -45,7 +46,8 @@ func New(forecast weather.ForecastProvider, ensemble weather.EnsembleProvider) *
 }
 
 // Fetch gets the forecast, then the ensemble. Without a forecast it does not ask for the ensemble: its snow
-// needs the forecast's snow ratios.
+// needs the forecast's snow ratios. An answer that lacks some ensembles gives the others and an error that names
+// the missing ones.
 func (o *OpenMeteo) Fetch(site benchmark.Site) (benchmark.Fetched, error) {
 	forecast, err := o.forecast.GetForecast(site.Latitude, site.Longitude, site.ElevationMeters, ForecastDays, site.TimeZone)
 	if err != nil {
@@ -62,7 +64,27 @@ func (o *OpenMeteo) Fetch(site benchmark.Site) (benchmark.Fetched, error) {
 		return out, wrap("ensemble", err)
 	}
 	out.EnsembleFetchedAt, out.Ensembles = ensemble.FetchedAt, ensembles(daily)
+	if missing := missingEnsembles(out.Ensembles); len(missing) > 0 {
+		// All mixes only the ensembles that arrived, so it can't be compared with other days' records.
+		delete(out.Ensembles, weather.EnsembleAll)
+		return out, fmt.Errorf("ensemble: the answer has no daily water and snow for %s", strings.Join(missing, ", "))
+	}
 	return out, nil
+}
+
+// missingEnsembles lists the ensembles with no day that has both water and snow.
+func missingEnsembles(got map[string]map[string]benchmark.EnsembleDay) []string {
+	var missing []string
+	for _, m := range weather.EnsembleModels {
+		arrived := false
+		for _, day := range got[m.ID] {
+			arrived = arrived || len(day.WaterIn) > 0 && len(day.SnowIn) > 0
+		}
+		if !arrived {
+			missing = append(missing, m.ID)
+		}
+	}
+	return missing
 }
 
 // wrap names the call that failed, and tells the daily cap apart from other failures.

@@ -99,12 +99,16 @@ func TestState(t *testing.T) {
 		fails  bool
 	}{
 		"none":     {200, `[{"missing":` + name + `}]`, benchmark.StateNone, false},
-		"partial":  {200, `[{"found":{"name":` + name + `,"fields":{"complete":{"booleanValue":false}}}}]`, benchmark.StatePartial, false},
+		"forecast": {200, `[{"found":{"name":` + name + `,"fields":{"complete":{"booleanValue":false}}}}]`, benchmark.StateForecastOnly, false},
+		"partial":  {200, `[{"found":{"name":` + name + `,"fields":{"complete":{"booleanValue":false},"ensembleFetchedAt":{"timestampValue":"2026-12-30T14:00:00Z"}}}}]`, benchmark.StatePartial, false},
 		"complete": {200, `[{"found":{"name":` + name + `,"fields":{"complete":{"booleanValue":true}}}}]`, benchmark.StateComplete, false},
 		"no field": {200, `[{"found":{"name":` + name + `}}]`, benchmark.StateNone, true},
 		"refused":  {503, ``, benchmark.StateNone, true},
 	} {
-		s := newStore(t, func(w http.ResponseWriter, _ *http.Request) {
+		s := newStore(t, func(w http.ResponseWriter, r *http.Request) {
+			if raw, _ := io.ReadAll(r.Body); !strings.Contains(string(raw), `"ensembleFetchedAt"`) {
+				t.Errorf("%s: asked %s, want ensembleFetchedAt read too", label, raw)
+			}
 			w.WriteHeader(tc.status)
 			_, _ = w.Write([]byte(tc.answer))
 		})

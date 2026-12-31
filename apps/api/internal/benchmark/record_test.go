@@ -92,9 +92,9 @@ func TestRun_StoresDaysByDaysAheadOfTheSitesLocalDate(t *testing.T) {
 }
 
 func TestRun_ASiteIsFetchedOnlyWithoutACompleteRecord(t *testing.T) {
-	store := &fakeStore{states: map[string]State{"done 2027-03-06": StateComplete, "part 2027-03-06": StatePartial, "old 2027-03-05": StateComplete}}
-	report, forecasts := record(t, store, func(Site) (Fetched, error) { return whole(), nil }, "done", "part", "old")
-	if !reflect.DeepEqual(forecasts.asked, []string{"part", "old"}) || report != (Report{Sites: 3, Written: 2, Kept: 1}) {
+	store := &fakeStore{states: map[string]State{"done 2027-03-06": StateComplete, "part 2027-03-06": StatePartial, "forecast 2027-03-06": StateForecastOnly, "old 2027-03-05": StateComplete}}
+	report, forecasts := record(t, store, func(Site) (Fetched, error) { return whole(), nil }, "done", "part", "forecast", "old")
+	if !reflect.DeepEqual(forecasts.asked, []string{"part", "forecast", "old"}) || report != (Report{Sites: 4, Written: 3, Kept: 1}) {
 		t.Errorf("asked %v, report %+v", forecasts.asked, report)
 	}
 }
@@ -111,7 +111,7 @@ func TestRun_AMissingEnsemble(t *testing.T) {
 		return f, nil
 	}
 	for name, answer := range map[string]func(Site) (Fetched, error){"failed": noEnsemble, "from yesterday": yesterdays} {
-		store := &fakeStore{states: map[string]State{"part 2027-03-06": StatePartial}}
+		store := &fakeStore{states: map[string]State{"part 2027-03-06": StateForecastOnly}}
 		report, _ := record(t, store, answer, "new", "part")
 		// The new site keeps its forecast; the partial record is not replaced by a later partial one.
 		if report != (Report{Sites: 2, Partial: 1, Failed: 1}) || len(store.records) != 1 {
@@ -119,6 +119,21 @@ func TestRun_AMissingEnsemble(t *testing.T) {
 		}
 		if r := store.records[0]; r.Site.ID != "new" || r.Complete || len(r.Models) != 1 || len(r.Ensembles) != 0 {
 			t.Errorf("%s: record %+v", name, r)
+		}
+	}
+}
+
+func TestRun_SomeEnsemblesMissing(t *testing.T) {
+	some := func(Site) (Fetched, error) { return whole(), errors.New("ensemble: no GemEnsemble") }
+	store := &fakeStore{states: map[string]State{"forecast 2027-03-06": StateForecastOnly, "part 2027-03-06": StatePartial}}
+	report, forecasts := record(t, store, some, "new", "forecast", "part")
+	// What arrived is stored, also over a record with no ensemble, but not over one that has some.
+	if report != (Report{Sites: 3, Partial: 2, Failed: 1}) || len(forecasts.asked) != 3 || len(store.records) != 2 {
+		t.Fatalf("report %+v, asked %v, %d records", report, forecasts.asked, len(store.records))
+	}
+	for i, id := range []string{"new", "forecast"} {
+		if r := store.records[i]; r.Site.ID != id || r.Complete || len(r.Ensembles) != 1 || !r.EnsembleFetchedAt.Equal(now) {
+			t.Errorf("record %d = %+v, want %s incomplete with its one ensemble", i, r, id)
 		}
 	}
 }
