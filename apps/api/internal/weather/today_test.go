@@ -102,7 +102,7 @@ func TestGetToday_GivenNothingInThePagesCache_ThenTheGlancesForecastIsAddedUpPer
 	// GEM 2.4, ECMWF 1.2, AIFS 2.4 (average 2.0) of Open-Meteo's 7:1 snow; GFS is partial and NBM has nothing. With no
 	// temperature every hour's ratio is 12 (ADR-0109).
 	k := DefaultSnowRatio / OpenMeteoSnowRatio
-	if today.Snow == nil || !near(today.Snow.Low, 1.2*k) || !near(today.Snow.Middle, 2.0*k) || !near(today.Snow.High, 2.4*k) {
+	if today.Snow == nil || !near(today.Snow.Low, 1.2*k) || !near(today.Snow.Average, 2.0*k) || !near(today.Snow.High, 2.4*k) {
 		t.Errorf("snow = %+v, want %v, %v, %v", today.Snow, 1.2*k, 2.0*k, 2.4*k)
 	}
 	// GEM 30 and ECMWF 40; AIFS has no gusts, GFS is partial, tomorrow's 90 doesn't count.
@@ -174,7 +174,7 @@ func TestToday_NoSnowAndModelsDisagree_FollowTheForecastPagesRules(t *testing.T)
 		{2, 3.5, false, false},   // not more than twice
 	} {
 		t.Run(fmt.Sprint(tc.low, "-", tc.high), func(t *testing.T) {
-			today := Today{Snow: &ModelSpread{Low: tc.low, Middle: tc.low, High: tc.high}}
+			today := Today{Snow: &SnowRange{Low: tc.low, High: tc.high}}
 			if today.NoSnow() != tc.noSnow || today.ModelsDisagree() != tc.disagree {
 				t.Errorf("noSnow = %v, disagree = %v", today.NoSnow(), today.ModelsDisagree())
 			}
@@ -215,8 +215,8 @@ func TestGetToday_GivenTheSameSampleData_ThenTheAreaListAndTheForecastPageGiveTh
 			page = append(page, p.Inches)
 		}
 	}
-	want := ModelSpread{Low: minFloat(page), Middle: mean(page), High: maxFloat(page)}
-	if today.Snow == nil || !near(today.Snow.Low, want.Low) || !near(today.Snow.Middle, want.Middle) || !near(today.Snow.High, want.High) {
+	want := SnowRange{Low: minFloat(page), Average: mean(page), High: maxFloat(page)}
+	if today.Snow == nil || !near(today.Snow.Low, want.Low) || !near(today.Snow.Average, want.Average) || !near(today.Snow.High, want.High) {
 		t.Errorf("area list snow = %+v, forecast page = %+v", today.Snow, want)
 	}
 	// The cold block uses NBM's 1.5 / 0.09 ratio, so the totals are not Open-Meteo's 7:1.
@@ -487,5 +487,32 @@ func TestDayHours_GivenTheDaysTheClocksChange_ThenTheDaysOwnLength(t *testing.T)
 		if got := dayHours(midnight); got != want {
 			t.Errorf("%s has %d hours, want %d", date, got, want)
 		}
+	}
+}
+
+func TestNewSnowRange_GivenTheModelsTotals_ThenTheAverageTheLikelyRangeAndTheSplit(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		totals []float64
+		want   SnowRange
+	}{
+		{"one model", []float64{3}, SnowRange{Low: 3, High: 3, Average: 3, LikelyLow: 3, LikelyHigh: 3, Models: 1}},
+		{"3 models give the lowest and highest", []float64{6, 2, 4}, SnowRange{Low: 2, High: 6, Average: 4, LikelyLow: 2, LikelyHigh: 6, Split: true, Models: 3}},
+		{"4 models give the percentiles", []float64{8, 1, 4, 3}, SnowRange{Low: 1, High: 8, Average: 4, LikelyLow: 2.5, LikelyHigh: 5, Split: true, Models: 4}},
+		{"5 models, on the ranks", []float64{5, 1, 4, 2, 3}, SnowRange{Low: 1, High: 5, Average: 3, LikelyLow: 2, LikelyHigh: 4, Split: true, Models: 5}},
+		{"twice and 4 inches exactly", []float64{4, 8}, SnowRange{Low: 4, High: 8, Average: 6, LikelyLow: 4, LikelyHigh: 8, Split: true, Models: 2}},
+		{"twice but under 4 inches apart", []float64{3, 6.5}, SnowRange{Low: 3, High: 6.5, Average: 4.75, LikelyLow: 3, LikelyHigh: 6.5, Models: 2}},
+		{"4 inches apart but under twice", []float64{5, 9}, SnowRange{Low: 5, High: 9, Average: 7, LikelyLow: 5, LikelyHigh: 9, Models: 2}},
+		{"one model has none", []float64{0, 4}, SnowRange{Low: 0, High: 4, Average: 2, LikelyLow: 0, LikelyHigh: 4, Split: true, Models: 2}},
+		{"no snow at all", []float64{0, 0, 0, 0}, SnowRange{Models: 4}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := newSnowRange(tc.totals); got == nil || *got != tc.want {
+				t.Errorf("range = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+	if got := newSnowRange(nil); got != nil {
+		t.Errorf("no models: %+v, want nil", got)
 	}
 }
