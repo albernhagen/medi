@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { SESSION_COOKIE } from "../app/sign-in/session";
 import { keepInside } from "./outside-hosts";
+import { scrollToMap } from "./scroll-to-map";
 
 /** One flat folder with a fixed path, beside Playwright's own test-results/. Neither is committed. */
 const SCREENSHOTS = join(import.meta.dirname, "..", "e2e-screenshots");
@@ -50,7 +51,9 @@ async function settle(page: Page, maps: number) {
   await expect.soft(frames).toHaveCount(maps);
   for (const frame of await frames.all()) {
     // The forecast page's map starts only when it is near the screen.
-    await frame.scrollIntoViewIfNeeded();
+    const shown = await scrollToMap(frame);
+    expect.soft(shown, "the map shows on the page").toBe(true);
+    if (!shown) continue;
     await expect.soft(frame, "the map loads").toHaveAttribute("data-base", "ready");
   }
   await page.evaluate(async () => {
@@ -95,5 +98,20 @@ for (const screen of SCREENS) {
 
     expect.soft(refused, "requests to outside services").toEqual([]);
     expect.soft(errors, "errors in the browser's console").toEqual([]);
+  });
+}
+
+for (const [name, html] of [
+  ["AMapHiddenByStyles", '<div class="map-frame" style="display: none">Map</div>'],
+  // React keeps a streamed part in a hidden element until it puts it in its place.
+  ["AMapInAPartNeverShown", '<div hidden><div class="map-frame">Map</div></div>'],
+] as const) {
+  test(`Given${name}_WhenScrolledTo_ThenItGivesUpInTimeForTheScreenshot`, async ({ page }) => {
+    test.setTimeout(20_000);
+    await page.setContent(html);
+    const frame = page.locator(".map-frame");
+    await expect(frame).toHaveCount(1);
+    expect(await scrollToMap(frame)).toBe(false);
+    expect((await page.screenshot({ fullPage: true })).length).toBeGreaterThan(0);
   });
 }

@@ -31,7 +31,9 @@ export default defineConfig({
   workers: 4,
   retries: 0,
   reporter: "list",
-  timeout: 60_000,
+  // Longer than every wait in screens.spec.ts together (four of 20 s and one of 5 s), so a screen that
+  // fails them all still gets its screenshot.
+  timeout: 150_000,
   expect: { timeout: 20_000 },
   use: {
     baseURL: WEB_URL,

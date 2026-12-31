@@ -20,7 +20,7 @@ The check fails when a screen:
 - lacks its `h1`, or never finishes loading a part of the page;
 - scrolls sideways;
 - logs an error in the browser's console;
-- has a map that doesn't load (the plain map in its place doesn't count);
+- has a map that is hidden or doesn't load (the plain map in its place doesn't count);
 - asks for anything from an outside service.
 
 How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.

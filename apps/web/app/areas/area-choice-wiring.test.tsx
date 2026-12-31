@@ -7,8 +7,9 @@ import { AreasMap } from "./areas-map-view";
 import { AreasView } from "./areas-view";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
 
-// Runs the effects and presses that tie the map's pins to the table's rows (MEDI-322). The repo has
-// no browser test tool, so React mounts the real page view on the stand-in for the DOM in fake-dom.ts.
+// Runs the effects and presses that tie the map's pins to the table's rows (MEDI-322). The
+// browser tests press nothing, so React mounts the real page view on the stand-in for the DOM in
+// fake-dom.ts.
 // The base map is replaced by a recorder; its own test is base-map-drawing.test.ts.
 
 const base = vi.hoisted(() => ({

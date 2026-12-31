@@ -1,5 +1,6 @@
-// For tests only: a small stand-in for the browser's DOM, with a React root on it. The repo has no
-// browser test tool, and presses on the maps, tables and Save buttons need React's effects and events.
+// For tests only: a small stand-in for the browser's DOM, with a React root on it. The
+// browser tests (docs/features/browser-tests.md) press nothing, and presses on the maps, tables and
+// Save buttons need React's effects and events.
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { vi } from "vitest";
