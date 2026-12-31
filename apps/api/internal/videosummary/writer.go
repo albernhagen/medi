@@ -503,6 +503,10 @@ func fractionWords(text string) string {
 // warmth starts a word that makes "a degree of" an amount: "a degree of warming", not "of confidence".
 var warmth = regexp.MustCompile(`^(?:warm|cool|cold|heat|temperature|chang|differ|rise|drop)`)
 
+// sureness is the words that make "a degree of" no amount, whatever follows: in "a degree of confidence,
+// colder Sunday" the temperature word belongs to the next part of the sentence.
+var sureness = map[string]bool{"confidence": true, "certainty": true, "uncertainty": true}
+
 // maxBetween is how many words may stand between an amount and its unit: "eighteen more fresh inches".
 const maxBetween = 3
 
@@ -556,7 +560,8 @@ func unitAmounts(text string) (numbers map[int]bool, loose map[string]string) {
 		}
 		for i, word := range words {
 			unit, ok := amountUnits[word]
-			if !ok || word == "degree" && at(i+1) == "of" && !warmth.MatchString(at(i+2)) && !warmth.MatchString(at(i+3)) {
+			if !ok || word == "degree" && at(i+1) == "of" &&
+				(sureness[at(i+2)] || !warmth.MatchString(at(i+2)) && !warmth.MatchString(at(i+3))) {
 				continue
 			}
 			single := word != "feet" && !strings.HasSuffix(word, "s")
