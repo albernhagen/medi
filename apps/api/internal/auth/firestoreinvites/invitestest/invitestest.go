@@ -89,13 +89,19 @@ func (s *Server) document(name, email string) *firestorepb.Document {
 	return &firestorepb.Document{Name: name, CreateTime: now, UpdateTime: now, Fields: fields}
 }
 
-// Commit answers a delete or an update of an invite that must exist as if it didn't, and changes nothing.
+// Commit refuses every write and changes nothing: one that must make the invite as if it was already there,
+// and any other as if it wasn't.
 func (s *Server) Commit(ctx context.Context, req *firestorepb.CommitRequest) (*firestorepb.CommitResponse, error) {
 	if err := s.check(ctx); err != nil {
 		return nil, err
 	}
 	if s.OnCommit != nil {
 		s.OnCommit(req)
+	}
+	for _, w := range req.GetWrites() {
+		if exists, ok := w.GetCurrentDocument().GetConditionType().(*firestorepb.Precondition_Exists); ok && !exists.Exists {
+			return nil, status.Error(codes.AlreadyExists, "Document already exists")
+		}
 	}
 	return nil, status.Error(codes.NotFound, "No document to update")
 }

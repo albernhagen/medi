@@ -199,7 +199,7 @@ func TestServiceMe_GivenAnEmailRemoved_ThenRefusedWithin60Seconds(t *testing.T) 
 	if _, err := svc.Me(context.Background(), token); err != nil {
 		t.Fatal(err)
 	}
-	delete(list.Emails, "friend@example.com")
+	list.Remove("friend@example.com")
 
 	clock = now.Add(auth.InviteCacheTTL - time.Second)
 	if _, err := svc.Me(context.Background(), token); err != nil {
@@ -224,7 +224,7 @@ func TestServiceMe_GivenANo_ThenAsksOnceIn5SecondsAndANewInviteWorksAfterThat(t 
 	if list.Calls != 1 {
 		t.Errorf("lookups = %d for 20 requests, want 1", list.Calls)
 	}
-	list.Emails["friend@example.com"] = true
+	list.Add("friend@example.com")
 	clock = now.Add(auth.NotInvitedCacheTTL)
 	if _, err := svc.Me(context.Background(), token); err != nil {
 		t.Errorf("after the invite: err = %v, want the user", err)
@@ -391,6 +391,31 @@ func TestServiceMe_GivenASlowWrite_ThenNobodyWaitsForItAndAHangUpDoesntStopIt(t 
 		synctest.Wait()
 		if got := list.Marks(); len(got) != 1 {
 			t.Errorf("writes = %v, want one", got)
+		}
+	})
+}
+
+func TestServiceMe_GivenAPersonRemovedDuringTheWrite_ThenTheyStayRemovedAndNoDayIsKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logs := &bytes.Buffer{}
+		list := slowMarks{authtest.NewInvites("friend@example.com"), make(chan struct{})}
+		svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return now }, slog.New(slog.NewTextHandler(logs, nil)))
+		ctx := context.Background()
+		if _, err := svc.Me(ctx, authtest.Unsigned(authtest.Claims("friend@example.com", now))); err != nil {
+			t.Fatal(err)
+		}
+		list.Remove("friend@example.com")
+		close(list.gate)
+		synctest.Wait()
+		if got, ok, err := list.Find(ctx, "friend@example.com"); err != nil || ok {
+			t.Errorf("after the write: %+v, %v, %v, want no entry", got, ok, err)
+		}
+		if text := logs.String(); !strings.Contains(text, "no such invite") || strings.Contains(text, "@") {
+			t.Errorf("log = %q, want the failure without the person", text)
+		}
+		list.Add("friend@example.com")
+		if got, ok, err := list.Find(ctx, "friend@example.com"); err != nil || !ok || got.LastUsedOn != "" {
+			t.Errorf("invited again: %+v, %v, %v, want no day", got, ok, err)
 		}
 	})
 }

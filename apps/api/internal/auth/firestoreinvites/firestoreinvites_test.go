@@ -272,6 +272,30 @@ func TestMarkUsed_GivenGooglesClient_ThenTheWriteAsksForAnExistingDocumentAndOne
 	}
 }
 
+// Through Google's client: adding someone already invited asks Firestore to refuse an existing document, so
+// the day they last used Medi stays, and the refusal is no error.
+func TestAdd_GivenGooglesClientAndSomeoneInvited_ThenTheWriteAsksForNoDocumentAndNoError(t *testing.T) {
+	var writes []*firestorepb.Write
+	host := invitestest.Start(t, &invitestest.Server{
+		Invited:  func() []string { return []string{friend} },
+		OnCommit: func(req *firestorepb.CommitRequest) { writes = append(writes, req.GetWrites()...) },
+	}, http.NotFoundHandler())
+	store, err := New(Options{ProjectID: "demo-medi", EmulatorHost: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Add(context.Background(), friend); err != nil {
+		t.Errorf("Add: err = %v, want nil", err)
+	}
+	if len(writes) != 1 {
+		t.Fatalf("writes = %v, want one", writes)
+	}
+	condition, ok := writes[0].GetCurrentDocument().GetConditionType().(*firestorepb.Precondition_Exists)
+	if !ok || condition.Exists {
+		t.Errorf("condition = %v, want that no document exists", writes[0].GetCurrentDocument())
+	}
+}
+
 func TestList_GivenMoreThanTheMost_ThenAnError(t *testing.T) {
 	f, store := newFake()
 	for i := range MaxListed {
