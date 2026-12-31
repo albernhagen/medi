@@ -230,7 +230,7 @@ func TestTheAreasMapReportsSearchAndDiscussionAnswer(t *testing.T) {
 	if err != nil || len(reports.Reports) != 2 {
 		t.Errorf("public reports %+v, %v", reports, err)
 	}
-	discussion, err := avalanche.NewRegionalDiscussionService(quiet, userAgent).GetRegionalDiscussion(37.8986, -107.7123)
+	discussion, err := avalanche.NewRegionalDiscussionService(quiet, userAgent, noSavedDiscussions{}).GetRegionalDiscussion(37.8986, -107.7123)
 	if err != nil || discussion.Expired || !strings.Contains(discussion.Content, "Made-up") {
 		t.Errorf("regional discussion %+v, %v", discussion, err)
 	}
@@ -243,6 +243,15 @@ func TestTheAreasMapReportsSearchAndDiscussionAnswer(t *testing.T) {
 	if near, err := search.Near(39.7982, -105.7770, 12, 20); err != nil || len(near) != 2 || near[1].Name != "Loveland Pass" {
 		t.Errorf("near Berthoud Pass: %+v, %v", near, err)
 	}
+}
+
+// noSavedDiscussions keeps no copy of a Regional Discussion.
+type noSavedDiscussions struct{}
+
+func (noSavedDiscussions) Save(context.Context, []avalanche.SavedDiscussion) error { return nil }
+
+func (noSavedDiscussions) Get(context.Context, string, string) (avalanche.SavedDiscussion, bool, error) {
+	return avalanche.SavedDiscussion{}, false, nil
 }
 
 func TestGivenUSGSFailing_ThenOpenMeteosElevationStandsIn(t *testing.T) {
