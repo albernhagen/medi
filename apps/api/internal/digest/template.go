@@ -93,15 +93,24 @@ type Forecast struct {
 	Warning bool
 }
 
-// Video is the stored summary of Chris Tomer's newest "Mountain Weather Update" video for one area.
+// Video is the stored summary of Chris Tomer's newest "Mountain Weather Update" video for one area. An
+// empty field but Takeaway is not shown.
 type Video struct {
-	Text string
+	Takeaway           string
+	Storms             []VideoStorm
+	Amounts            string
+	DependsOn          string
+	Changed            string
+	WindAndTemperature string
 	// URL is the video on YouTube.
 	URL         string
 	PublishedAt time.Time
 	// TimeZone is the area's IANA zone, for the video's date.
 	TimeZone string
 }
+
+// VideoStorm is one storm he names: its dates and what he says of it.
+type VideoStorm struct{ When, What string }
 
 // Outlook is the area glance's snow over the next 24 hours, 3 days and 7 days, from the current hour,
 // with its notes (MEDI-293, MEDI-638). A nil span is missing and shows a dash.
@@ -331,9 +340,40 @@ type snowView struct{ Average, Likely string }
 
 // videoView is the video section, every string final.
 type videoView struct {
-	Text string
-	Note string // "Summarized by AI from his video of Wed Dec 30."
-	URL  string // empty for a bad link
+	Takeaway string
+	Lines    []videoLine
+	Note     string // "Summarized by AI from his video of Wed Dec 30."
+	URL      string // empty for a bad link
+}
+
+// videoLine is a label with its text, one line per storm under "Storms".
+type videoLine struct {
+	Label string
+	Items []string
+}
+
+// videoLines are the labelled lines with content, with the forecast page's labels in its order
+// (apps/web/app/forecast/video-summary.ts).
+func videoLines(v Video) []videoLine {
+	var storms []string
+	for _, s := range v.Storms {
+		storms = append(storms, clean(s.When)+": "+clean(s.What))
+	}
+	var out []videoLine
+	if len(storms) > 0 {
+		out = append(out, videoLine{"Storms", storms})
+	}
+	for _, l := range []struct{ label, text string }{
+		{"How much", v.Amounts},
+		{"How sure he is", v.DependsOn},
+		{"What changed", v.Changed},
+		{"Wind and temperature", v.WindAndTemperature},
+	} {
+		if text := clean(l.text); text != "" {
+			out = append(out, videoLine{l.label, []string{text}})
+		}
+	}
+	return out
 }
 
 // areaView is one area's short block, with Chris Tomer's summary (Video) after Summary.
@@ -521,9 +561,9 @@ func areaOf(ar AreaForecast) areaView {
 	if s := clean(r.Summary); s != "" {
 		v.Summary, v.SummaryNote = s, summaryNote
 	}
-	if vid := r.Video; vid != nil && clean(vid.Text) != "" {
+	if vid := r.Video; vid != nil && clean(vid.Takeaway) != "" {
 		v.Video = &videoView{
-			Text: clean(vid.Text),
+			Takeaway: clean(vid.Takeaway), Lines: videoLines(*vid),
 			Note: "Summarized by AI from his video of " + vid.PublishedAt.In(location(vid.TimeZone)).Format("Mon Jan 2") + ".",
 			URL:  httpURL(vid.URL),
 		}
@@ -999,7 +1039,15 @@ Summary
 {{- with .Video}}
 
 What Chris Tomer says
-{{.Text}}
+{{.Takeaway}}
+{{- range .Lines}}
+
+{{.Label}}
+{{- range .Items}}
+{{.}}
+{{- end}}
+{{- end}}
+
 {{.Note}}
 {{- if .URL}}
 Watch it on YouTube
@@ -1159,8 +1207,11 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 {{- end}}
 {{- with .Video}}
 <h3 style="margin:16px 0 8px;font-size:18px">What Chris Tomer says</h3>
-<p style="margin:0">{{.Text}}</p>
-<p style="margin:4px 0 0;font-size:14px;color:#55575C">{{.Note}}{{if .URL}} <a href="{{.URL}}" style="color:#1747B5">Watch it on YouTube</a>{{end}}</p>
+<p style="margin:0;font-weight:600">{{.Takeaway}}</p>
+{{- range .Lines}}
+<p style="margin:8px 0 0"><strong style="font-weight:700">{{.Label}}</strong>{{range .Items}}<br>{{.}}{{end}}</p>
+{{- end}}
+<p style="margin:8px 0 0;font-size:14px;color:#55575C">{{.Note}}{{if .URL}} <a href="{{.URL}}" style="color:#1747B5">Watch it on YouTube</a>{{end}}</p>
 {{- end}}
 <h3 style="margin:16px 0 8px;font-size:18px">Weather</h3>
 {{- if .Weather}}

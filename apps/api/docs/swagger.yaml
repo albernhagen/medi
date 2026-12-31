@@ -597,16 +597,44 @@ definitions:
         example: https://www.youtube.com/watch?v=abcdefghijk
         type: string
     type: object
+  main.AreaVideoStorm:
+    properties:
+      what:
+        example: The storm he is watching for Colorado.
+        type: string
+      when:
+        example: Jan 9 to 10
+        type: string
+    type: object
   main.AreaVideoSummaryResponse:
     properties:
+      amounts:
+        description: Amounts are the ones he says, each with its place and period.
+        example: No amount for the Elk Mountains. The Front Range could see 5 to 9
+          inches by Jan 10.
+        type: string
       areaId:
         example: q3Xk9TzP2mLwR8sVb1Yc
         type: string
+      changed:
+        description: Changed is what he says moved since his last video.
+        example: The Jan 9 storm is slower than the day before.
+        type: string
+      dependsOn:
+        description: DependsOn is how sure he is and what has to happen first.
+        example: Not sure. The snow only comes if the storm tracks south.
+        type: string
+      storms:
+        description: Storms are at most 4, in date order.
+        items:
+          $ref: '#/definitions/main.AreaVideoStorm'
+        type: array
       summary:
-        description: Summary is plain text of at most 120 words; left out when there
-          is nothing to show.
-        example: Light snow is likely in the San Juans on Jan 2 to Jan 4, if the low
-          forms.
+        description: |-
+          Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is
+          nothing to show. The fields below are the lines after it, each left out when the video says nothing
+          for it.
+        example: The next storm is Jan 9 to 10, and he doubts the forecast for it.
         type: string
       video:
         allOf:
@@ -614,6 +642,9 @@ definitions:
         description: Video is the video the summary comes from; null when there is
           nothing to show.
         x-nullable: true
+      windAndTemperature:
+        example: Colder behind the storm on Jan 11.
+        type: string
     type: object
   main.AreasResponse:
     properties:
@@ -3400,14 +3431,15 @@ paths:
       - areas
   /areas/{id}/video-summary:
     get:
-      description: 'For one of the signed-in user''s areas: a short AI summary of
-        what the newest "Mountain Weather Update" video says for the area''s part
-        of its state, its state and the storms that reach it, with the video''s title,
-        date and YouTube link. Areas in one county share it. It is its own call because
-        Claude can take several seconds for a new area. Video is null when there is
-        nothing to show: no video in the last 48 hours, one that says nothing about
-        the area''s state, a used-up daily cap, a failure, or no Claude key. Another
-        user''s area answers 404, like a missing one.'
+      description: 'For one of the signed-in user''s areas: an AI summary of what
+        the newest "Mountain Weather Update" video says for the area''s part of its
+        state, its state and the storms that reach it: a takeaway, then short lines
+        for the storms, how much, how sure he is, what changed, and wind and temperature,
+        with the video''s title, date and YouTube link. Areas in one county share
+        it. It is its own call because Claude can take several seconds for a new area.
+        Video is null when there is nothing to show: no video in the last 48 hours,
+        one that says nothing about the area''s state, a used-up daily cap, a failure,
+        or no Claude key. Another user''s area answers 404, like a missing one.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header

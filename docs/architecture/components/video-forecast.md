@@ -4,7 +4,7 @@ Chris Tomer's forecast video, its transcript and the summary per county.
 
 ## Transcript
 
-`apps/api/cmd/videoforecast` stores a transcript of Chris Tomer's newest "Mountain Weather Update" video, then writes a short summary of it for each county with a saved area.
+`apps/api/cmd/videoforecast` stores a transcript of Chris Tomer's newest "Mountain Weather Update" video, then writes a summary of it (a takeaway and a few labelled lines) for each county with a saved area.
 
 The `internal/videoforecast` domain package finds the newest matching upload through its `Uploads` port (`internal/providers/youtube`, the YouTube Data API with an API key, never youtube.com), stops when `videoTranscripts/{videoId}` is already stored, counts one request in `geminiCalls/{YYYY-MM-DD}` (at most 3 a UTC day), and asks its `Transcriber` port (`internal/providers/gemini`, `generateContent` with the public video address) for the transcript. Only a finished, non-empty answer is stored, through `internal/videoforecast/firestorevideos`.
 
@@ -12,4 +12,4 @@ Like the digest, a `demo-` project uses the Firestore emulator and any other pro
 
 ## Summaries
 
-`internal/videosummary` asks Claude for each county's summary through the same `Summarizer` port and daily cap as the area summary, and keeps it in `videoSummaries`. The API serves it at `GET /areas/{id}/video-summary` and writes a missing one; the digest only reads it ([ADR-0189](../adr/0189-video-summaries-per-county.md), [feature](../../features/tomer-video-summary.md)).
+`internal/videosummary` asks Claude for each county's summary through the same `Summarizer` port and daily cap as the area summary, and keeps it in `videoSummaries`. The API serves it at `GET /areas/{id}/video-summary` and writes a missing one; the digest only reads it. Each field of the answer is checked on its own, and a summary stored in an older format is written again ([ADR-0189](../adr/0189-video-summaries-per-county.md), [ADR-0273](../adr/0273-video-summary-as-labelled-lines.md), [feature](../../features/tomer-video-summary.md)).

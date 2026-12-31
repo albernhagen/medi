@@ -560,7 +560,7 @@
         },
         "/areas/{id}/video-summary": {
             "get": {
-                "description": "For one of the signed-in user's areas: a short AI summary of what the newest \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: an AI summary of what the newest \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, and wind and temperature, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
@@ -2739,17 +2739,52 @@
                 }
             }
         },
+        "main.AreaVideoStorm": {
+            "type": "object",
+            "properties": {
+                "what": {
+                    "type": "string",
+                    "example": "The storm he is watching for Colorado."
+                },
+                "when": {
+                    "type": "string",
+                    "example": "Jan 9 to 10"
+                }
+            }
+        },
         "main.AreaVideoSummaryResponse": {
             "type": "object",
             "properties": {
+                "amounts": {
+                    "description": "Amounts are the ones he says, each with its place and period.",
+                    "type": "string",
+                    "example": "No amount for the Elk Mountains. The Front Range could see 5 to 9 inches by Jan 10."
+                },
                 "areaId": {
                     "type": "string",
                     "example": "q3Xk9TzP2mLwR8sVb1Yc"
                 },
-                "summary": {
-                    "description": "Summary is plain text of at most 120 words; left out when there is nothing to show.",
+                "changed": {
+                    "description": "Changed is what he says moved since his last video.",
                     "type": "string",
-                    "example": "Light snow is likely in the San Juans on Jan 2 to Jan 4, if the low forms."
+                    "example": "The Jan 9 storm is slower than the day before."
+                },
+                "dependsOn": {
+                    "description": "DependsOn is how sure he is and what has to happen first.",
+                    "type": "string",
+                    "example": "Not sure. The snow only comes if the storm tracks south."
+                },
+                "storms": {
+                    "description": "Storms are at most 4, in date order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaVideoStorm"
+                    }
+                },
+                "summary": {
+                    "description": "Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is\nnothing to show. The fields below are the lines after it, each left out when the video says nothing\nfor it.",
+                    "type": "string",
+                    "example": "The next storm is Jan 9 to 10, and he doubts the forecast for it."
                 },
                 "video": {
                     "description": "Video is the video the summary comes from; null when there is nothing to show.",
@@ -2759,6 +2794,10 @@
                         }
                     ],
                     "x-nullable": true
+                },
+                "windAndTemperature": {
+                    "type": "string",
+                    "example": "Colder behind the storm on Jan 11."
                 }
             }
         },
