@@ -6,8 +6,9 @@
 //
 // It reads the same settings as the API: MEDI_APP_USERAGENT and MEDI_ANTHROPIC_APIKEY are required,
 // and -model overrides MEDI_ANTHROPIC_MODEL. Each run calls the weather and avalanche sources once, looks
-// up the location twice (the point, then the rounded point for its mountain region) and sends one Claude
-// request (two with the adapter's retry). A run needs no Firestore, so it doesn't count against the API's daily cap: runCounter allows the two requests and no more.
+// up the point's location, then the county of the rounded point for its mountain region, and sends one
+// Claude request (two with the adapter's retry). A run needs no Firestore, so it doesn't count against the
+// API's daily cap: runCounter allows the two requests and no more.
 package main
 
 import (

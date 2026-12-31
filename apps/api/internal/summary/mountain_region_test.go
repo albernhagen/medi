@@ -3,9 +3,14 @@ package summary
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
 
+	"medi/internal/location"
+	"medi/internal/providers/openstreetmap"
+	"medi/internal/providers/usgs"
 	"medi/internal/types"
 	"medi/internal/weather"
 )
@@ -17,12 +22,12 @@ type countyLookup struct {
 	asked                  []types.Coords
 }
 
-func (l *countyLookup) GetForecastPoint(latitude, longitude float64) (*types.ForecastPoint, error) {
+func (l *countyLookup) GetLocationInfo(latitude, longitude float64) (types.LocationInfo, error) {
 	l.asked = append(l.asked, types.Coords{Latitude: latitude, Longitude: longitude})
 	if l.err != nil {
-		return nil, l.err
+		return types.LocationInfo{}, l.err
 	}
-	return &types.ForecastPoint{Location: types.LocationInfo{County: l.county, State: l.state, CountryCode: l.country}}, nil
+	return types.LocationInfo{County: l.county, State: l.state, CountryCode: l.country}, nil
 }
 
 func ouray() *countyLookup {
@@ -105,6 +110,35 @@ func TestBuild_GivenNoKnownRegion_ThenTheSummaryIsBuiltWithoutIt(t *testing.T) {
 				t.Errorf("discussion %+v, key %q, hash %q: the rest of the bundle should be there", b.Discussion, b.ShareKey, b.Hash)
 			}
 		})
+	}
+}
+
+type downElevation struct{ calls int }
+
+func (e *downElevation) GetElevationPoint(_, _ float64) (*usgs.ElevationPointAPIResponse, error) {
+	e.calls++
+	return nil, errors.New("usgs is down")
+}
+
+type ourayPlace struct{}
+
+func (ourayPlace) Lookup(_, _ float64) (*openstreetmap.LookupAPIResponse, error) {
+	resp := &openstreetmap.LookupAPIResponse{}
+	resp.Address.County, resp.Address.State, resp.Address.CountryCode = "Ouray County", "Colorado", "us"
+	return resp, nil
+}
+
+func TestBuild_GivenElevationFails_ThenTheBundleStillHasTheRegionAndElevationIsNotAsked(t *testing.T) {
+	elevation := &downElevation{}
+	lookup := location.NewLocationServiceWithProviders(slog.New(slog.NewTextHandler(io.Discard, nil)), elevation, nil, ourayPlace{}, nil)
+
+	b := build(t, Sources{Locations: lookup}, redMountainPass, usNow)
+
+	if b.MountainRegion == nil || b.MountainRegion.Name != "San Juans" {
+		t.Errorf("MountainRegion = %+v, want the San Juans", b.MountainRegion)
+	}
+	if elevation.calls != 0 {
+		t.Errorf("elevation was asked %d times, want 0", elevation.calls)
 	}
 }
 

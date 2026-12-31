@@ -50,9 +50,10 @@ type ObservationSource interface {
 	GetPublicReports(latitude, longitude float64) (*avalanche.PublicReports, error)
 }
 
-// LocationSource says which county and state a point is in. location.Service satisfies it, with its cache.
+// LocationSource says which county and state a point is in, without asking for its elevation.
+// location.Service satisfies it, with its cache.
 type LocationSource interface {
-	GetForecastPoint(latitude, longitude float64) (*types.ForecastPoint, error)
+	GetLocationInfo(latitude, longitude float64) (types.LocationInfo, error)
 }
 
 // Sources are the ports the builder reads. A nil source is treated as missing.
@@ -191,11 +192,11 @@ func (b *Builder) mountainRegion(lat, lon float64) *region.Region {
 	if b.sources.Locations == nil {
 		return nil
 	}
-	p, err := b.sources.Locations.GetForecastPoint(lat, lon)
-	if err != nil || p == nil {
+	at, err := b.sources.Locations.GetLocationInfo(lat, lon)
+	if err != nil {
 		return nil
 	}
-	in, _, ok := region.Of(p.Location.County, p.Location.State, p.Location.CountryCode)
+	in, _, ok := region.Of(at.County, at.State, at.CountryCode)
 	if !ok {
 		return nil
 	}

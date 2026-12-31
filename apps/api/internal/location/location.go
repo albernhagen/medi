@@ -42,6 +42,9 @@ var (
 type Service interface {
 	// GetForecastPoint retrieves comprehensive location data for a given coordinate
 	GetForecastPoint(latitude, longitude float64) (*types.ForecastPoint, error)
+	// GetLocationInfo retrieves only the place a coordinate is in: it asks for no elevation and no time
+	// zone, so it works when those can't be had.
+	GetLocationInfo(latitude, longitude float64) (types.LocationInfo, error)
 }
 
 // ElevationProvider defines the interface for elevation data providers
@@ -155,14 +158,7 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 	// even if the caller has given up.
 	go func() {
 		defer close(locationDone)
-		locationResp, locationErr = s.places.Load(key, now,
-			func() (*openstreetmap.LookupAPIResponse, error) {
-				return s.locationProvider.Lookup(roundedLat, roundedLon)
-			},
-			placeTTL)
-		if locationErr != nil {
-			locationErr = fmt.Errorf("failed to get location: %w", locationErr)
-		}
+		locationResp, locationErr = s.loadPlace(key, now, roundedLat, roundedLon)
 	}()
 
 	// Get elevation data
@@ -259,6 +255,40 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 	)
 
 	return forecastPoint, nil
+}
+
+// GetLocationInfo looks up the place alone, sharing GetForecastPoint's cache of places.
+func (s *locationService) GetLocationInfo(latitude, longitude float64) (types.LocationInfo, error) {
+	if err := validateCoordinates(latitude, longitude); err != nil {
+		return types.LocationInfo{}, err
+	}
+	roundedLat, roundedLon := roundCoordinate(latitude), roundCoordinate(longitude)
+	resp, err := s.loadPlace(fmt.Sprintf("%.5f,%.5f", roundedLat, roundedLon), s.now(), roundedLat, roundedLon)
+	if err != nil {
+		s.logger.Error("location provider error",
+			"latitude", latitude,
+			"longitude", longitude,
+			"error", err,
+		)
+		return types.LocationInfo{}, err
+	}
+	if resp != nil && !isCovered(resp.Address.CountryCode) {
+		return types.LocationInfo{}, ErrNotCovered
+	}
+	return s.translateLocationInfo(resp)
+}
+
+// loadPlace returns the place at the rounded point, from the cache or the provider.
+func (s *locationService) loadPlace(key string, now time.Time, lat, lon float64) (*openstreetmap.LookupAPIResponse, error) {
+	resp, err := s.places.Load(key, now,
+		func() (*openstreetmap.LookupAPIResponse, error) {
+			return s.locationProvider.Lookup(lat, lon)
+		},
+		placeTTL)
+	if err != nil {
+		err = fmt.Errorf("failed to get location: %w", err)
+	}
+	return resp, err
 }
 
 // fetchElevation asks USGS for the point's elevation. When USGS fails, it waits for the place: outside the

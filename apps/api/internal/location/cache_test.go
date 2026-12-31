@@ -172,6 +172,52 @@ func TestCache_PlaceWithoutACountryIsAskedAgainAfterAMinute(t *testing.T) {
 	}
 }
 
+func TestGetLocationInfo_AsksOnlyForThePlaceAndSharesItsCache(t *testing.T) {
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	elev, place := &countingElevation{err: errors.New("usgs down")}, &countingPlace{country: "us"}
+	svc := newCachedService(elev, place, &now)
+
+	for range 2 {
+		got, err := svc.GetLocationInfo(39.1911, -106.8175)
+		if err != nil || got.Name != "Aspen" || got.CountryCode != "us" {
+			t.Fatalf("GetLocationInfo = %+v, %v", got, err)
+		}
+	}
+	if elev.calls.Load() != 0 || place.calls.Load() != 1 {
+		t.Errorf("elevation calls %d, place calls %d, want 0 and 1", elev.calls.Load(), place.calls.Load())
+	}
+	// The full lookup of the same point reuses the place.
+	elev.setErr(nil)
+	if _, err := svc.GetForecastPoint(39.1911, -106.8175); err != nil {
+		t.Fatal(err)
+	}
+	if place.calls.Load() != 1 {
+		t.Errorf("place calls %d, want 1", place.calls.Load())
+	}
+}
+
+func TestGetLocationInfo_Errors(t *testing.T) {
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	svc := newCachedService(&countingElevation{}, &countingPlace{country: "mx"}, &now)
+
+	if _, err := svc.GetLocationInfo(19.4, -99.1); !errors.Is(err, ErrNotCovered) {
+		t.Errorf("outside the US and Canada: err = %v, want ErrNotCovered", err)
+	}
+	if _, err := svc.GetLocationInfo(91, 0); !errors.Is(err, ErrInvalidLatitude) {
+		t.Errorf("latitude 91: err = %v, want ErrInvalidLatitude", err)
+	}
+	down := newCachedService(&countingElevation{}, failingPlace{}, &now)
+	if _, err := down.GetLocationInfo(39.1911, -106.8175); err == nil {
+		t.Error("a failed place lookup: want an error")
+	}
+}
+
+type failingPlace struct{}
+
+func (failingPlace) Lookup(_, _ float64) (*openstreetmap.LookupAPIResponse, error) {
+	return nil, errors.New("nominatim down")
+}
+
 func TestCache_FullCacheDropsAnOldEntry(t *testing.T) {
 	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
 	elev, place := &countingElevation{}, &countingPlace{country: "us"}

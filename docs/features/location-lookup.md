@@ -4,6 +4,8 @@ The API's `GET /location/forecast-point` returns the place name, elevation and t
 
 The web app's rules for a typed point are in `apps/web/lib/coordinates.ts`: plain decimal degrees, latitude -90 to 90 and longitude -180 to 180. Anything else gets a message under its field and the API is not called.
 
+The AI summary asks for the place alone (`GetLocationInfo`), to find the area's [mountain region](mountain-regions.md). It calls only OpenStreetMap, shares the place cache below, and returns `ErrNotCovered` outside the US and Canada.
+
 ## Coverage
 
 A source can answer three ways: data, not covered here, or failed. The API's `location` service calls USGS (elevation) and OpenStreetMap (place and country code) in parallel. When both answers are in, it checks the country code first: only `us` and `ca` are covered, so a point elsewhere returns `ErrNotCovered` even if USGS failed (outside North America USGS fails with a 500 or a "Call failed" body, not a clean "no data"). The handler answers `ErrNotCovered` with HTTP 404 and `{"error": "...", "code": "not_covered"}`, which a client can tell apart from a 500. When USGS fails for a US or Canadian point, the service uses Open-Meteo's elevation model instead ([elevation fallback](elevation-fallback.md), MEDI-132); only when that fails too is it a 500, and the forecast page says it couldn't load. Later Canada tickets reuse this three-way result.

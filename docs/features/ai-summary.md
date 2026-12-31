@@ -54,7 +54,7 @@ go run ./cmd/summarize -lat 37.8989 -lon -107.7128                        # MEDI
 go run ./cmd/summarize -lat 37.8989 -lon -107.7128 -model claude-sonnet-5-5
 ```
 
-It prints the model, the point, whether the avalanche forecast is current, the input and output token counts, then the summary, ride, avoid, watch, gaps and any suggestion the safety check dropped with its reason. An answer that fails the check prints the token counts and the reason on stderr, and exits 1. Each run calls the weather and avalanche sources once, looks up the location twice (the point, then the rounded point for its mountain region) and sends one Claude request (two if the first fails and is retried). It doesn't read Firestore, so its summary has no past days.
+It prints the model, the point, whether the avalanche forecast is current, the input and output token counts, then the summary, ride, avoid, watch, gaps and any suggestion the safety check dropped with its reason. An answer that fails the check prints the token counts and the reason on stderr, and exits 1. Each run calls the weather and avalanche sources once, looks up the point's location, then the county of the rounded point for its mountain region, and sends one Claude request (two if the first fails and is retried). It doesn't read Firestore, so its summary has no past days.
 
 ## Architecture
 
