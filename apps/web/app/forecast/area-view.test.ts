@@ -237,6 +237,28 @@ describe("the list of sections", () => {
   });
 });
 
+describe("the docs that name the views and the request limit (MEDI-757)", () => {
+  const repo = join(__dirname, "../../../..");
+  const read = (path: string) => readFileSync(join(repo, path), "utf8");
+
+  it("GivenTheApisDefaultLimit_ThenTheConstraintsAndFeatureListSayTheSame", () => {
+    const config = read("apps/api/internal/config/config.go");
+    const limit = /defaultRateLimitPerMinute = (\d+)/.exec(config)![1];
+    expect(read("docs/architecture/constraints.md")).toContain(
+      `\`MEDI_RATELIMIT_PERMINUTE\` (${limit}) requests a minute`,
+    );
+    expect(read("docs/product/features.md")).toContain(`${limit} API requests a minute`);
+  });
+
+  it.each([
+    "docs/architecture/components/weather-forecast.md",
+    "docs/features/live-forecast.md",
+    "docs/features/day-strip.md",
+  ])("Given_%s_ThenItDoesNotNameTheOldWeatherView", (path) => {
+    expect(read(path)).not.toMatch(/\b(?:in|to|such as) Weather\b/);
+  });
+});
+
 describe("one pinned bar at a time", () => {
   const bar = { mark: -100, height: 48, stick: 0, row: null };
 

@@ -28,7 +28,7 @@ With `elevationFeet`, both routes work the answer out at another elevation from 
 
 `GET /weather/town-forecast` is the Canadian counterpart of `GET /weather/discussion`: for a point whose offline time zone is Canadian, it returns Environment Canada's nearest town forecast and the alerts whose area holds the point, each with its own status and cache, plus a link to Avalanche Canada's Mountain Weather Forecast ([ADR-0053](../adr/0053-environment-canada-town-forecast.md), [feature](../../features/town-forecast.md)).
 
-For a Canadian point, `/forecast` calls `GET /weather/town-forecast` once the forecast is in and streams the alerts into its Overview and the town forecast into the discussion's place in Weather. It also asks when a failed forecast leaves the country unknown and NWS doesn't cover the point, so a warning still shows ([feature](../../features/town-forecast-page.md)).
+For a Canadian point, `/forecast` calls `GET /weather/town-forecast` once the forecast is in, in every view, because the answer says if there is a Discussion tab ([ADR-0315](../adr/0315-forecasters-have-their-own-area-page-tabs.md)). It streams the alerts into Overview and Avalanche, and shows the town forecast in Discussion, where a US point has the NWS discussion. It also asks when a failed forecast leaves the country unknown and NWS doesn't cover the point, so a warning still shows ([feature](../../features/town-forecast-page.md)).
 
 ## US weather warnings
 

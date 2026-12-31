@@ -6,7 +6,7 @@
 
 - Open a forecast from the header's place search ([place search](place-search.md)), an area on the Areas page, or a link. The point stays in the address, so the page works without JavaScript. Try `/forecast?latitude=39.11539&longitude=-107.65840` (Grand Mesa). There is no latitude and longitude form since MEDI-311.
 - `/forecast` without a point, which is where the Forecast navigation link goes, opens a forecast (MEDI-645):
-  1. The last forecast opened on this device: its point, saved area and chosen elevation. The view, such as Weather, isn't kept, and a place that isn't saved is headed by the name the location lookup gives it, not the one search used.
+  1. The last forecast opened on this device: its point, saved area and chosen elevation. The view, such as Charts, isn't kept, and a place that isn't saved is headed by the name the location lookup gives it, not the one search used.
   2. With none remembered, or when its saved area has been deleted, the first saved area by name.
   3. With neither, "Find a place", which points to the header's search and Use my location.
 

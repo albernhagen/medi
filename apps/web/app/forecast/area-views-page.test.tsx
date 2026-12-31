@@ -221,7 +221,7 @@ describe("today's danger beside the Avalanche link", () => {
     avalanche = () => new Promise<Response>(() => {});
     const html = await open({}, async (page) => renderToStaticMarkup(page));
     expect(nav(html)).toMatch(
-      /Avalanche<\/span>(<!--.*?-->)*<span class="area-nav-danger"><\/span>/,
+      /Avalanche<\/span>(?:<!--[^<>]*-->)*<span class="area-nav-danger"><\/span>/,
     );
   });
 
