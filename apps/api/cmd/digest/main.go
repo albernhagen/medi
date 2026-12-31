@@ -451,11 +451,12 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		USAlerts:     usAlertSvc,
 		Observations: avalanche.NewReportsService(s.logger, cfg.App.UserAgent, tzSvc),
 	}, time.Now)
+	atHeights := heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}
 	return &forecasts{
 		locate:    location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
 		build:     builder.Build,
-		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
-		heights:   heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}.hold,
+		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return atHeights.glance(p, todaySvc) },
+		heights:   atHeights.hold,
 		avalanche: avalancheSvc.GetForecast,
 		video:     videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
 		store:     store,

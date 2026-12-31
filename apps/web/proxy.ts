@@ -1,6 +1,7 @@
 // Entry point: Next.js runs this before every route (MEDI-413, ADR-0143). A request without a
-// session cookie goes to sign-in, so a new page is private unless session.ts opens it. It only
-// looks for the cookie: the API checks the token itself on every call (ADR-0062).
+// session cookie goes to sign-in (from "/", to the public page, ADR-0243), so a new page is private
+// unless session.ts opens it. It only looks for the cookie: the API checks the token itself on every
+// call (ADR-0062).
 // First it renews a session that has ended or is about to, with the refresh cookie (ADR-0223).
 // Every answer also carries the content security policy with a fresh nonce (MEDI-321, ADR-0169).
 import { NextResponse, type NextRequest } from "next/server";
@@ -12,7 +13,13 @@ import {
   renewedSession,
   sessionCookies,
 } from "./lib/session-renewal";
-import { readsSession, SESSION_COOKIE, signInMode, signInRedirect } from "./app/sign-in/session";
+import {
+  PUBLIC_PAGE,
+  readsSession,
+  SESSION_COOKIE,
+  signInMode,
+  signInRedirect,
+} from "./app/sign-in/session";
 
 const CSP = "content-security-policy";
 
@@ -79,6 +86,8 @@ function route(request: NextRequest, nonce: string, policy: string): NextRespons
   const headers = new Headers(request.headers);
   headers.set(CSP, policy);
   headers.set(NONCE_HEADER, nonce);
+  // The public page is the same for everyone (ADR-0243), so no cookie reaches it or its layout.
+  if (request.nextUrl.pathname === PUBLIC_PAGE) headers.delete("cookie");
   const next = () => NextResponse.next({ request: { headers } });
 
   // A form's server action checks the session itself and answers in its own format, which a

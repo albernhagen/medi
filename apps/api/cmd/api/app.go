@@ -9,6 +9,7 @@ import (
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
+	"medi/internal/avalanche/firestorediscussions"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoreopenmeteo"
@@ -116,6 +117,9 @@ type App struct {
 	// regionalDiscussionService reads CAIC's Regional Discussion for GET /avalanche/discussion
 	// (MEDI-84, ADR-0068). Nil when caicReaders is empty, so nothing can ask CAIC.
 	regionalDiscussionService avalanche.RegionalDiscussionService
+	// discussionHistory holds past Regional Discussions (MEDI-677, ADR-0257). Read it only through
+	// savedDiscussion, which checks the account. Nil when caicReaders is empty.
+	discussionHistory avalanche.DiscussionStore
 	// caicReaders is MEDI_CAIC_OWNEREMAIL, normalised: the accounts that see the full text
 	// (ADR-0144). Empty means nobody. Never log it.
 	caicReaders []string
@@ -394,7 +398,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 
 	if readers := cfg.CAIC.Readers(); len(readers) > 0 {
 		app.caicReaders = readers
-		app.regionalDiscussionService = avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent)
+		app.discussionHistory = firestorediscussions.New(fsClient)
+		app.regionalDiscussionService = avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent, app.discussionHistory)
 	}
 
 	// The summary: Claude's client counts its calls in Firestore, and one stored summary is kept per

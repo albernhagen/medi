@@ -10,9 +10,23 @@ Watch it under Actions, [Deploy](https://github.com/albernhagen/medi/actions/wor
 2. Read the plan, then merge the PR. The **Terraform plan** run's summary shows the counts and the resources that would change, compared with the last apply. A PR that also changes a workflow can't be planned there.
 3. GitHub emails you that [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml) waits for you. The run's summary shows the plan against what is live. Press **Review deployments**, then **Approve and deploy**, or **Reject**. If a deploy is running, the apply waits for that one: usually under 25 minutes, 80 at most. Later deploys wait for the apply, 25 minutes at most. The step "Wait for a running deploy" shows which one it waits for.
 
-It applies only what you approved. If something changed in between, it stops and says so: run the workflow again. A plan that destroys something you didn't expect, or changes a Cloud Run service or job: reject it.
+A plan that destroys something you didn't expect, or changes a Cloud Run service or job: reject it.
 
-An open approval holds back later applies, so reject one you don't want. A run from before a newer infrastructure change refuses to apply: approve the newest run instead. Why it works this way: [ADR-0124](../architecture/adr/0124-apply-terraform-from-github-after-andys-approval.md), [ADR-0112](../architecture/adr/0112-show-the-terraform-plan-on-prs.md), [ADR-0255](../architecture/adr/0255-approve-a-terraform-plan-on-infra-prs.md).
+An open approval holds back later applies, so reject one you don't want. Why it works this way: [ADR-0124](../architecture/adr/0124-apply-terraform-from-github-after-andys-approval.md), [ADR-0280](../architecture/adr/0280-an-approved-apply-survives-merges-that-keep-its-plan.md), [ADR-0112](../architecture/adr/0112-show-the-terraform-plan-on-prs.md), [ADR-0255](../architecture/adr/0255-approve-a-terraform-plan-on-infra-prs.md).
+
+### When you have to approve again
+
+The approved run applies the newest `main`, and only if that gives the plan you approved. Merges that leave the plan the same don't cost your approval: app changes, comments, tidied code. A deploy doesn't either.
+
+You have to approve again when:
+
+- **A newer merge changes the plan,** even by one value.
+- **Something was changed in Google Cloud, or in the `TFVARS` secret,** and that changes the plan.
+- **The plan holds something Terraform can't show before it applies,** such as a setting made from a new resource's ID, and any infrastructure file changed since, comments in `firestore.rules` aside.
+
+The run then stops, applies nothing and says so. Approve the newest [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml) run. If none is waiting, start one with **Run workflow**. Don't run the old one again: it can't apply anything but the plan it first showed.
+
+If every run is refused though nothing changed, the `TFVARS` secrets of the environments `plan` and `apply` differ. Paste the same text into both.
 
 ### Set up the plan approval (once)
 

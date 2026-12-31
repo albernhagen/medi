@@ -4,7 +4,7 @@ rules_version = '2';
 // database: they call Firestore with a service account (or, locally, the emulator's admin token),
 // which these rules don't apply to. Every other client, from a browser or a phone, is refused.
 // docs/architecture/data.md lists the collections. Don't list them here: this comment never needs
-// an edit, and any edit to this file throws away an approved Terraform apply.
+// an edit.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{document=**} {

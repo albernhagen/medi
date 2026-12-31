@@ -90,12 +90,12 @@ const bandCells = (html: string) => {
 const sliderMax = (html: string) => Number(/class="stake-slider"[^>]*max="(\d+)"/.exec(html)![1]);
 const sliderValue = (html: string) =>
   Number(/class="stake-slider"[^>]*value="(\d+)"/.exec(html)![1]);
-/** The chart drawings: every svg with gridlines. */
+/** The chart drawings: every svg with gridlines, but the Light strip (light-page.test.tsx). */
 const charts = (html: string) =>
   html
     .split("<svg")
     .slice(1)
-    .filter((svg) => svg.includes('class="grid'));
+    .filter((svg) => svg.includes('class="grid') && !svg.includes('class="light-strip"'));
 
 describe("hour by hour: the range of days", () => {
   it("GivenFourteenDaysOfData_WhenEachRangeIsChosen_ThenTheChartsDayBandAndSliderFollowIt", () => {

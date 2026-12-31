@@ -7,6 +7,7 @@ import { SnowField, type ProbabilityPanel } from "./charts";
 import { DayStrip } from "./day-strip-view";
 import type { ApiForecast, HourlyForecast, Value } from "./forecast";
 import { ForecastScreen, probabilityPanel } from "./forecast-screen";
+import { LIGHTS } from "./light";
 import { addDays } from "./long-range";
 import { sampleForecast, sampleProbabilities } from "./sample";
 import { buildForecastView } from "./view";
@@ -292,6 +293,8 @@ function changing(hourly: HourlyForecast): HourlyForecast {
 
 describe("the readings as the stake moves (MEDI-620)", () => {
   const hourly = changing(view.hourly);
+  const lights = [...LIGHTS, "night", null] as const;
+  const light = { hours: hourly.times.map((_, i) => lights[i % lights.length]!), days: [] };
   const holes = (panel: ProbabilityPanel): ProbabilityPanel => {
     if (panel.status !== "ready") return panel;
     const cut = <T,>(bands: (T | null)[]) => bands.map((b, i) => (i % 12 === 1 ? null : b));
@@ -313,6 +316,7 @@ describe("the readings as the stake moves (MEDI-620)", () => {
         startAsPhone={phone}
         startDays={14}
         startClosed={[]}
+        light={light}
         probabilities={panel}
         startChoices={choices}
         elevation={view.elevation}
