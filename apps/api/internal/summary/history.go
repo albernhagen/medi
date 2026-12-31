@@ -14,9 +14,11 @@ const (
 	// MinTrendDays is how many of them must have data before the summary may speak of a trend.
 	MinTrendDays = 3
 
-	// TrendAvailable and TrendNone are the values of HistorySection's trends.
+	// TrendAvailable, TrendNone and TrendNoCurrent are the values of HistorySection's trends.
 	TrendAvailable = "available"
 	TrendNone      = "no trend is available: fewer than 3 of the days have data"
+	// TrendNoCurrent is for danger only: without a rating now, past levels have nothing to be compared with.
+	TrendNoCurrent = "no trend is available: there is no current danger rating, so past danger and problems are left out"
 )
 
 // HistorySource is what Medi stored about a point for past days, YYYY-MM-DD on the point's calendar, both
@@ -53,7 +55,7 @@ type PastAvalanche struct {
 type HistorySection struct {
 	Missing string `json:"missing,omitempty"`
 	// AvalancheTrend is about danger and problems, StationTrend about snow and temperature. Each is
-	// TrendAvailable or TrendNone.
+	// TrendAvailable or TrendNone; AvalancheTrend can also be TrendNoCurrent.
 	AvalancheTrend string `json:"avalancheTrend"`
 	StationTrend   string `json:"stationTrend"`
 	Station        string `json:"station,omitempty"`
@@ -66,7 +68,8 @@ type HistorySection struct {
 // HistoryDay is one past day. A nil value is missing, never 0.
 type HistoryDay struct {
 	Date string `json:"date"`
-	// Danger is null when no stored forecast rates the day, never Low.
+	// Danger is null when no stored forecast rates the day, never Low. Danger and Problems are null on every
+	// day with TrendNoCurrent.
 	Danger *HistoryDanger `json:"danger"`
 	// Problems is null when no forecast is stored, and empty when the forecast listed none.
 	Problems []string `json:"problems"`
@@ -113,7 +116,27 @@ func (b *Builder) history(lat, lon float64, bundle *Bundle) HistorySection {
 	if err != nil {
 		return empty(missingReason(err))
 	}
+	if !ratesDay(bundle.Avalanche, before, bundle.Days, b.now(), bundle.TimeZone) {
+		return withoutDanger(mapHistory(h, dates, before, nil))
+	}
 	return mapHistory(h, dates, before, bundle.Avalanche.Problems)
+}
+
+// withoutDanger leaves the past danger and problems out, so an old level can't stand in for a missing one.
+func withoutDanger(s HistorySection) HistorySection {
+	s.AvalancheTrend = TrendNoCurrent
+	for i := range s.Days {
+		s.Days[i].Danger, s.Days[i].Problems = nil, nil
+	}
+	return s
+}
+
+// ratesDay is whether the avalanche forecast is in force at now and rates a band on day. Unlike CurrentDanger
+// it takes an evening forecast's rating for tomorrow, when day is tomorrow.
+func ratesDay(av AvalancheSection, day string, days []string, now time.Time, zone string) bool {
+	return inForce(av, now) && slices.ContainsFunc(av.DangerRatings, func(d DangerDay) bool {
+		return max(d.Upper.Level, d.Middle.Level, d.Lower.Level) > 0 && ratingDay(av, d, days, now, zone) == day
+	})
 }
 
 // forecastDay is the day the current avalanche forecast is for: today, or tomorrow for one a center issued this
@@ -122,16 +145,26 @@ func forecastDay(av AvalancheSection, days []string, now time.Time, zone string)
 	if len(av.DangerRatings) == 0 {
 		return days[0]
 	}
-	first := av.DangerRatings[0]
-	if first.Date == "" && av.PublishedAt != nil && av.ExpiresAt != nil {
-		if word, ok := avalanche.UndatedDay(first.ValidDay, *av.PublishedAt, *av.ExpiresAt, now, zone); ok && word == "tomorrow" {
-			return days[1]
-		}
-	}
-	if first.Date == days[1] {
+	if ratingDay(av, av.DangerRatings[0], days, now, zone) == days[1] {
 		return days[1]
 	}
 	return days[0]
+}
+
+// ratingDay is the date a rating is for. It is empty for an undated one that is for neither today nor tomorrow,
+// or whose day can't be worked out.
+func ratingDay(av AvalancheSection, d DangerDay, days []string, now time.Time, zone string) string {
+	if d.Date != "" || av.PublishedAt == nil || av.ExpiresAt == nil {
+		return d.Date
+	}
+	word, _ := avalanche.UndatedDay(d.ValidDay, *av.PublishedAt, *av.ExpiresAt, now, zone)
+	switch word {
+	case "current":
+		return days[0]
+	case "tomorrow":
+		return days[1]
+	}
+	return ""
 }
 
 // daysBefore is the n days before day, oldest first.

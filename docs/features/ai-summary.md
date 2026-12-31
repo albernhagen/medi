@@ -16,7 +16,7 @@ For one point, the summary has:
 
 When the weather models and the forecaster's discussion disagree on snow or wind, the summary gives both numbers, such as "models 1.5 to 4 in, discussion 4 to 8 in". A model that sends no gusts is missing data, never a calm day.
 
-It can also say what changed over the last 7 days, such as "third day at Considerable" or "first new snow in 5 days" (MEDI-688, [ADR-0308](../architecture/adr/0308-history-in-the-summary-input.md)). The prompt allows the past days for that only: today's danger comes from the current forecast, and a level from a past day is not named unless today's forecast gives it too. With fewer than 3 stored days the input says that no trend is available, and the prompt forbids claiming one. Past days never change the suggestions.
+It can also say what changed over the last 7 days, such as "third day at Considerable" or "first new snow in 5 days" (MEDI-688, [ADR-0308](../architecture/adr/0308-history-in-the-summary-input.md)). The prompt allows the past days for that only: today's danger comes from the current forecast, and a level from a past day is not named unless today's forecast gives it too. With fewer than 3 stored days, or for danger with no current rating, the input says that no trend is available, and the prompt forbids claiming one. Past days never change the suggestions.
 
 The avalanche center's ratings and problems decide the suggestions, in code:
 

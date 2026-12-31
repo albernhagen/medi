@@ -47,7 +47,7 @@ func usDay(n int) string { return fmt.Sprintf("2026-02-%02d", 20-n) }
 // forecastWith is a US forecast in force at usNow that lists the problems.
 func forecastWith(problems ...string) fixedAvalanche {
 	f := &avalanche.AvalancheForecast{
-		PublishedTime: usNow.Add(-12 * time.Hour), ExpiresTime: usNow.Add(12 * time.Hour),
+		Kind: avalanche.KindForecast, PublishedTime: usNow.Add(-12 * time.Hour), ExpiresTime: usNow.Add(12 * time.Hour),
 		DangerRatings: []avalanche.DangerRating{{ValidDay: "current", Upper: 3, Middle: 3, Lower: 2}},
 	}
 	for _, name := range problems {
@@ -126,6 +126,62 @@ func TestBuild_GivenFewerThan3DaysOfHistory_ThenItSaysNoTrendIsAvailable(t *test
 	}
 	if !strings.Contains(TrendNone, "no trend is available") {
 		t.Errorf("TrendNone = %q", TrendNone)
+	}
+}
+
+// Without a rating now, "danger is down from Considerable" would be a guess from old levels.
+func TestBuild_GivenNoCurrentDangerRating_ThenTheHistoryLeavesOutPastDangerAndProblems(t *testing.T) {
+	var days []PastDay
+	for n := range HistoryDays {
+		d := pastDay(usDay(n+1), avalanche.DangerConsiderable, "Wind Slab")
+		d.NewSnowIn = inches(4)
+		days = append(days, d)
+	}
+	changed := func(change func(*avalanche.AvalancheForecast)) AvalancheSource {
+		s := forecastWith("Wind Slab")
+		change(s.f)
+		return s
+	}
+	rating := func(r avalanche.DangerRating) AvalancheSource {
+		return changed(func(f *avalanche.AvalancheForecast) { f.DangerRatings = []avalanche.DangerRating{r} })
+	}
+	for name, tc := range map[string]struct {
+		source AvalancheSource
+		rated  bool
+	}{
+		"no source":            {nil, false},
+		"the read failed":      {failingAvalanche{errors.New("avalanche.org answered 503")}, false},
+		"no forecast":          {failingAvalanche{avalanche.ErrNoForecast}, false},
+		"off-season":           {failingAvalanche{avalanche.ErrOffSeason}, false},
+		"expired":              {changed(func(f *avalanche.AvalancheForecast) { f.Expired, f.DangerRatings = true, nil }), false},
+		"past its expiry time": {changed(func(f *avalanche.AvalancheForecast) { f.ExpiresTime = usNow }), false},
+		"a summary":            {changed(func(f *avalanche.AvalancheForecast) { f.Kind = avalanche.KindSummary }), false},
+		"link only":            {changed(func(f *avalanche.AvalancheForecast) { f.LinkOnly = true }), false},
+		"no ratings":           {changed(func(f *avalanche.AvalancheForecast) { f.DangerRatings = nil }), false},
+		"no band rated":        {rating(avalanche.DangerRating{ValidDay: "current"}), false},
+		"rated for a past day": {rating(avalanche.DangerRating{Date: usDay(1), ValidDay: "current", Upper: 3}), false},
+		"rated for later":      {rating(avalanche.DangerRating{ValidDay: "later", Upper: 3}), false},
+		"rated for today":      {forecastWith("Wind Slab"), true},
+		"one band rated today": {rating(avalanche.DangerRating{Date: usDay(0), ValidDay: "current", Lower: 1}), true},
+		"rated for tomorrow":   {rating(avalanche.DangerRating{Date: "2026-02-21", ValidDay: "tomorrow", Upper: 3}), true},
+	} {
+		h := build(t, Sources{Avalanche: tc.source, History: &stubHistory{days: days}}, aspen, usNow).History
+		if h.StationTrend != TrendAvailable || len(h.Days) != HistoryDays || h.Days[0].NewSnowIn == nil {
+			t.Errorf("%s: the station's days should stay: %+v", name, h)
+		}
+		trend, runs := TrendNoCurrent, 0
+		if tc.rated {
+			trend, runs = TrendAvailable, 1
+		}
+		if h.AvalancheTrend != trend || h.ProblemRuns == nil || len(h.ProblemRuns) != runs {
+			t.Errorf("%s: trend %q with %d problem runs, want %q with %d", name, h.AvalancheTrend, len(h.ProblemRuns), trend, runs)
+		}
+		if d := h.Days[1]; (d.Danger != nil) != tc.rated || (d.Problems != nil) != tc.rated {
+			t.Errorf("%s: %s has danger %+v and problems %v", name, d.Date, d.Danger, d.Problems)
+		}
+	}
+	if !strings.HasPrefix(TrendNoCurrent, "no trend is available") {
+		t.Errorf("TrendNoCurrent = %q, want the words the prompt looks for", TrendNoCurrent)
 	}
 }
 

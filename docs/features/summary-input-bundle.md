@@ -22,6 +22,7 @@ The `history` section comes from what Medi stored and from the nearest snow stat
 - `station`: the station's name. Its distance is left out, as two areas that share a summary would differ in it.
 - `problemRuns`: for each current problem, `firstListed` (the first of these days that lists it, or the current forecast's day) and `daysInARow`, which counts the current forecast as day 1. A day with no stored forecast ends the run and sets `mayBeLonger`. So does the start of the 7 days.
 - `avalancheTrend` (danger and problems) and `stationTrend` (snow and temperature): `available`, or "no trend is available: fewer than 3 of the days have data". A day counts for the first when its forecast rates a band, for the second when the station has any of the four values. Without an avalanche trend, `problemRuns` is empty.
+- With no current danger rating (the avalanche forecast failed, is missing, expired or off-season, or rates no band for its day), `avalancheTrend` says "no trend is available: there is no current danger rating, so past danger and problems are left out". Then `danger` and `problems` are null on all 7 days. The station's values and `stationTrend` stay.
 
 The days end yesterday, or today when the center has already issued tomorrow's forecast, as Colorado does at 16:30. Today's station values are then those so far.
 
