@@ -56,6 +56,7 @@ import {
   type ZonesResult,
 } from "./areas-map";
 import { keepBaseMap } from "./base-map";
+import { onPhone } from "./phone-view";
 import { useAddPlaceSheet, type SaveAreaFields } from "./save-area-form";
 import { BASE_MAP_UNAVAILABLE, TERRAIN_ATTRIBUTION_URL, type ZoneMapPin } from "./map-style";
 
@@ -333,6 +334,7 @@ export function ZoneMap({
   centreOn = null,
   lazy = false,
   onPin,
+  pinCard,
   savedAs,
   lookup,
   save,
@@ -343,7 +345,7 @@ export function ZoneMap({
   heading: ReactNode;
   /** What is on the map, for its name: "your areas and avalanche zones". */
   shows: string;
-  help: string;
+  help: ReactNode;
   /** What a screen reader hears when it changes, such as which area is marked. */
   status?: string | null;
   pins: readonly ZoneMapPin[];
@@ -356,6 +358,12 @@ export function ZoneMap({
   lazy?: boolean;
   /** A press on a pin with no `facts`. */
   onPin: (id: string) => void;
+  /**
+   * The caller's card for its chosen pin, under the map while no place's card is. With it, a press
+   * on a caller's pin or a new `centreOn` on a phone closes a place's card, so one card shows
+   * (MEDI-649).
+   */
+  pinCard?: ReactNode;
   /** The name of the user's area at a point, or null, for the card's Save. */
   savedAs?: (point: Coordinates) => string | null;
   lookup: Lookup;
@@ -406,7 +414,10 @@ export function ZoneMap({
   function press(pinId: string) {
     const pin = pins.find((p) => p.id === pinId);
     if (!pin?.does) return;
-    if (!pin.facts) return onPin(pin.id);
+    if (!pin.facts) {
+      if (pinCard !== undefined && onPhone()) close();
+      return onPin(pin.id);
+    }
     const { latitude, longitude, facts } = pin;
     setPicked({ point: { latitude, longitude }, seq: ++seq.current });
     setCard({ status: "done", result: { ok: true, place: facts } });
@@ -426,6 +437,8 @@ export function ZoneMap({
   }, [keeper, pins, zones]);
   useEffect(() => {
     if (!centreOn) return;
+    // A phone shows one card: an area chosen off the map takes a clicked place's card's place.
+    if (pinCard !== undefined && onPhone()) close();
     keeper.centre(centreOn);
     setView((before) => ({ ...before, ...project(centreOn) }));
   }, [keeper, centreOn]);
@@ -664,7 +677,9 @@ export function ZoneMap({
           savedAs={savedAs?.(picked.point) ?? null}
           onClose={close}
         />
-      ) : null}
+      ) : (
+        pinCard
+      )}
       <ZonesNote zones={zones} />
     </section>
   );

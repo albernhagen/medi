@@ -99,9 +99,11 @@ export class FakeNode {
   get options(): FakeNode[] {
     return this.all((n) => n.nodeName === "option");
   }
-  /** The first match under this one, for the one selector the page asks for: a tag that is open. */
+  /** The first match under this one, for the selectors the page asks for: a tag, or a tag that is open. */
   querySelector(selector: string): FakeNode | null {
-    return this.all((n) => n.open && `${n.nodeName}[open]` === selector)[0] ?? null;
+    const match = (n: FakeNode) =>
+      n.nodeName === selector || (n.open && `${n.nodeName}[open]` === selector);
+    return this.all(match)[0] ?? null;
   }
   /** React looks for a radio button's group in its form. */
   querySelectorAll(): FakeNode[] {
