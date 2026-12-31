@@ -4,6 +4,15 @@ Covers the measured water step of the `digest` command (MEDI-344, [ADR-0148](../
 
 ## Entry points
 
+In short:
+
+- **Entry point:** Measured SNOTEL water (`digest` command, `measuredWater`, ADR-0148)
+- **Who can reach it:** Same as the `digest` command ([daily-digest.md](daily-digest.md))
+- **Authn/authz:** Same as the `digest` command ([daily-digest.md](daily-digest.md))
+- **Note:** After the emails, once a day: calls USDA SNOTEL (`wcc.sc.egov.usda.gov`) over HTTPS without a key, at most `-awdb-cap` (default 10) calls a run, triplets checked before sending, 2 MB body cap; writes `measuredWater` and `measuredWaterRuns`, which `firestore.rules` deny to clients (R-MEDI-344)
+
+In detail:
+
 | Entry point                                    | Who can reach it                  | Authn/authz                                                              | Note                                                                                                                   |
 | ---------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | Outbound calls to `wcc.sc.egov.usda.gov`       | Only the digest process           | HTTPS, no credentials                                                    | 15-second timeout, 8 MB station list cap, 2 MB batch cap, redirects off HTTPS refused; at most `-awdb-cap` calls a run |

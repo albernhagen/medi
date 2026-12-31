@@ -4,6 +4,15 @@ Covers the `firebase-emulators` and `mailpit` services in `compose.yaml`, `fireb
 
 ## Entry points
 
+In short:
+
+- **Entry point:** Local emulators and Mailpit (ADR-0034)
+- **Who can reach it:** Processes on the dev machine or CI runner (127.0.0.1 ports)
+- **Authn/authz:** None; `demo-medi` project needs no credentials
+- **Note:** Community emulator image pinned by digest (R-MEDI-19)
+
+In detail:
+
 | Entry point                           | Who can reach it              | Authn/authz | Note                                                               |
 | ------------------------------------- | ----------------------------- | ----------- | ------------------------------------------------------------------ |
 | Emulator UI, hub and logs (4000-4500) | Processes on the host machine | None        | Bound to 127.0.0.1; reads and changes all emulator data            |

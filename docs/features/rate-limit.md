@@ -1,6 +1,6 @@
 # Per-user rate limit
 
-The API answers at most 120 requests a minute per signed-in user, however many API instances run, up to `MEDI_RATELIMIT_MAXINSTANCES` (1 by default, as prod runs one). This stops one account from running up Claude or Open-Meteo use before more people are invited (R3, R-MEDI-95 in the threat model).
+The API answers at most 120 requests a minute per signed-in user, however many API instances run, up to `MEDI_RATELIMIT_MAXINSTANCES` (1 by default, as prod runs one). This stops one account from running up Claude or Open-Meteo use before more people are invited (R3 in [go-api.md](../security/go-api.md), R-MEDI-95 in [signed-in-api.md](../security/signed-in-api.md)).
 
 ## Product
 

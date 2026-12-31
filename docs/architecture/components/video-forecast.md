@@ -1,0 +1,15 @@
+# Video forecast
+
+Chris Tomer's forecast video, its transcript and the summary per county.
+
+## Transcript
+
+`apps/api/cmd/videoforecast` stores a transcript of Chris Tomer's newest "Mountain Weather Update" video, then writes a short summary of it for each county with a saved area.
+
+The `internal/videoforecast` domain package finds the newest matching upload through its `Uploads` port (`internal/providers/youtube`, the YouTube Data API with an API key, never youtube.com), stops when `videoTranscripts/{videoId}` is already stored, counts one request in `geminiCalls/{YYYY-MM-DD}` (at most 3 a UTC day), and asks its `Transcriber` port (`internal/providers/gemini`, `generateContent` with the public video address) for the transcript. Only a finished, non-empty answer is stored, through `internal/videoforecast/firestorevideos`.
+
+Like the digest, a `demo-` project uses the Firestore emulator and any other project Google's Firestore with the job's token; without `MEDI_GEMINI_APIKEY` it is off ([ADR-0146](../adr/0146-video-transcripts-from-gemini.md), [feature](../../features/video-forecast-transcript.md)).
+
+## Summaries
+
+`internal/videosummary` asks Claude for each county's summary through the same `Summarizer` port and daily cap as the area summary, and keeps it in `videoSummaries`. The API serves it at `GET /areas/{id}/video-summary` and writes a missing one; the digest only reads it ([ADR-0189](../adr/0189-video-summaries-per-county.md), [feature](../../features/tomer-video-summary.md)).

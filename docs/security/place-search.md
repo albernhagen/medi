@@ -4,6 +4,15 @@ Covers `GET /places/search` in the Go API (MEDI-283, ADR-0114): `apps/api/cmd/ap
 
 ## Entry points
 
+In short:
+
+- **Entry point:** Place search (`GET /places/search`, ADR-0114)
+- **Who can reach it:** Same as the Go API ([go-api.md](go-api.md))
+- **Authn/authz:** Same as the Go API ([go-api.md](go-api.md))
+- **Note:** Calls Photon (`photon.komoot.io`) over HTTPS without a key with what the user typed; 24-hour cache per query, 3-second timeout and body cap but no daily cap (R-MEDI-283)
+
+In detail:
+
 | Entry point                          | Who can reach it         | Authn/authz                                                           | Note                                                                                             |
 | ------------------------------------ | ------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `GET /places/search`                 | Signed-in, invited users | Firebase ID token for an invited email, the one middleware (ADR-0062) | Free text in, 2 to 80 characters; at most one outbound call per new normalised query in 24 hours |

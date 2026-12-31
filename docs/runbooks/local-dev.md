@@ -59,4 +59,4 @@ To rebuild images from scratch: `docker compose build --no-cache`. To free disk:
 
 ## Security notes
 
-The emulators and every API route but `GET /me` have no authentication, and in compose `GET /me` accepts the emulator's unsigned tokens, which anyone can make. Compose binds them to 127.0.0.1; keep it that way and never publish these ports on a shared network ([docs/security/threat-model.md](../security/threat-model.md)).
+The emulators and every API route but `GET /me` have no authentication, and in compose `GET /me` accepts the emulator's unsigned tokens, which anyone can make. Compose binds them to 127.0.0.1; keep it that way and never publish these ports on a shared network ([docs/security/containers.md](../security/containers.md)).

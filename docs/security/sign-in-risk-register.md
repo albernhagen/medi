@@ -4,12 +4,12 @@ Traces each risk on the sign-in flow, the invite list and the areas API to the t
 
 ## Entry points covered
 
-| Entry point                                                                          | Where it is listed                                                                                                   |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Sign-in page and the sign-in and sign-out server actions (`/sign-in`)                | Threat model, web portal row; [sign-in.md](sign-in.md)                                                               |
-| `GET /me` and the sign-in middleware on every API route                              | Threat model, Go API row; [sign-in.md](sign-in.md), [signed-in-api.md](signed-in-api.md)                             |
-| Invite list (`invites` collection, `invite` command, Firestore rules)                | Threat model, Go API and credentials rows; [invites.md](invites.md)                                                  |
-| Areas endpoints (`GET`, `POST`, `PATCH`, `DELETE` on `/areas`) and the `/areas` page | Threat model, web portal and Go API rows; [saved-areas.md](saved-areas.md), [areas-dashboard.md](areas-dashboard.md) |
+| Entry point                                                                          | Where it is listed                                                                                                                 |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in page and the sign-in and sign-out server actions (`/sign-in`)                | [web-portal.md](web-portal.md), [sign-in.md](sign-in.md)                                                                           |
+| `GET /me` and the sign-in middleware on every API route                              | [go-api.md](go-api.md), [sign-in.md](sign-in.md), [signed-in-api.md](signed-in-api.md)                                             |
+| Invite list (`invites` collection, `invite` command, Firestore rules)                | [go-api.md](go-api.md), credentials in the [threat model](threat-model.md), [invites.md](invites.md)                               |
+| Areas endpoints (`GET`, `POST`, `PATCH`, `DELETE` on `/areas`) and the `/areas` page | [web-portal.md](web-portal.md), [go-api.md](go-api.md), [saved-areas.md](saved-areas.md), [areas-dashboard.md](areas-dashboard.md) |
 
 ## Risk to test or control
 

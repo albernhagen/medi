@@ -4,6 +4,15 @@ Covers the British Columbia part of `GET /snow/stations` (MEDI-354, ADR-0174), i
 
 ## Entry points
 
+In short:
+
+- **Entry point:** British Columbia snow stations (`GET /snow/stations`, `GET /snow/season`, forecast scores and the digest job's measured water; ADR-0174, ADR-0176, ADR-0178, ADR-0187)
+- **Who can reach it:** Same as the Go API ([go-api.md](go-api.md))
+- **Authn/authz:** Same as the Go API ([go-api.md](go-api.md))
+- **Note:** For a point near British Columbia only: calls `www.env.gov.bc.ca` (4 CSV files, each at most once an hour, 8 MB cap; for snowpack against normal, `SWDaily.csv` at most once an hour with a 1 MB cap and `SW_DailyArchive.csv` at most once a day with a 20 MB cap, read as streams, MEDI-474; for benchmark scoring, not called yet, `PC_Archive.csv` at most once a day with a 256 MB cap and a 3-minute timeout, MEDI-366, ADR-0215) and `openmaps.gov.bc.ca` (station list, at most once a day, 1 MB cap) over HTTPS without a key, at most 300 calls a UTC day per process across both hosts; data under the Open Government Licence - British Columbia, credited in every answer; 20-second timeout, redirects off HTTPS refused, every value checked as untrusted; the digest job reads the same hosts through its own client under the same caps (R-MEDI-354, R-MEDI-366-2, R-MEDI-371, R-MEDI-373; R-MEDI-474 in `snowpack-normals.md`)
+
+In detail:
+
 | Entry point                            | Who can reach it     | Authn/authz           | Note                                                                                                                                         |
 | -------------------------------------- | -------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Outbound calls to `www.env.gov.bc.ca`  | Only the API process | HTTPS, no credentials | `SW.csv`, `SD.csv`, `PC.csv`, `TA.csv`: each at most once an hour, 8 MB body cap, 20-second timeout                                          |

@@ -4,6 +4,15 @@ Covers `GET /snow/depth` in the Go API (MEDI-191): `apps/api/cmd/api/snowdepth.g
 
 ## Entry points
 
+In short:
+
+- **Entry point:** Measured snow depth (`GET /snow/depth`, ADR-0077)
+- **Who can reach it:** Same as the Go API ([go-api.md](go-api.md))
+- **Authn/authz:** Same as the Go API ([go-api.md](go-api.md))
+- **Note:** Calls USDA SNOTEL (`wcc.sc.egov.usda.gov`) over HTTPS without a key; size caps and a cache but no daily cap (R-MEDI-191)
+
+In detail:
+
 | Entry point                              | Who can reach it         | Authn/authz                                                           | Note                                                                                           |
 | ---------------------------------------- | ------------------------ | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `GET /snow/depth`                        | Signed-in, invited users | Firebase ID token for an invited email, the one middleware (ADR-0062) | Two numbers in; at most 4 outbound calls when nothing is cached (the station list, 3 stations) |
