@@ -107,6 +107,12 @@ From the repo root, covering every pnpm workspace package:
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
+Browser tests, which open the main screens in Chromium and save screenshots ([docs/features/browser-tests.md](docs/features/browser-tests.md)):
+
+```sh
+pnpm --filter web e2e
+```
+
 API tests:
 
 ```sh

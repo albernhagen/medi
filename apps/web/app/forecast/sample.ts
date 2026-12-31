@@ -6,7 +6,7 @@
 import type { ApiDailyModel, ApiForecast, ApiHourlyModel, Value } from "./forecast";
 import { toHourly } from "./forecast";
 import type { ApiProbabilities, ApiProbabilityModel, ApiSpread } from "./probabilities";
-import sampleJson from "./sample-forecast.json";
+import sampleJson from "./sample-forecast.json" with { type: "json" };
 
 /** avalanche.org's forecast for Grand Mesa, trimmed: the source of `sampleAvalancheBody()`. */
 export interface AvalancheSample {

@@ -49,6 +49,8 @@ export default defineConfig({
         "**/.next/**",
         "**/next-env.d.ts",
         "**/next.config.ts",
+        "**/playwright.config.ts",
+        "**/e2e/**",
       ],
       reporter: ["text-summary", "json-summary", "json"],
       thresholds: { lines: 80, statements: 80, functions: 80, branches: 70 },
@@ -59,7 +61,14 @@ export default defineConfig({
         test: {
           name: "unit",
           isolate: false,
-          exclude: ["**/node_modules/**", "**/dist/**", "**/.next/**", ...swapsModules],
+          // Playwright runs apps/web/e2e/*.spec.ts, not vitest (docs/features/browser-tests.md).
+          exclude: [
+            "**/node_modules/**",
+            "**/dist/**",
+            "**/.next/**",
+            "apps/web/e2e/*.spec.ts",
+            ...swapsModules,
+          ],
         },
       },
       // An empty include list would fall back to every test file, so the isolated project exists
