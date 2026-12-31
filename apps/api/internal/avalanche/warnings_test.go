@@ -107,12 +107,18 @@ func TestZoneNotices_GivenItsOwnExpiry_ThenItEndsThenAndCanOutlastTheForecast(t 
 	if !got.Expired || len(got.Notices) != 1 {
 		t.Errorf("before the warning ends: expired=%v notices=%+v, want an expired forecast and one warning", got.Expired, got.Notices)
 	}
+	if g := Glance(got, nil); g.Status != GlanceExpired || !g.Warning {
+		t.Errorf("before the warning ends: glance = %+v, want expired with a warning", g)
+	}
 	clock.t = ends
 	if got, err = svc.GetForecast(aspenLat, aspenLon); err != nil {
 		t.Fatal(err)
 	}
 	if len(got.Notices) != 0 {
 		t.Errorf("once the warning ends: notices = %+v, want none", got.Notices)
+	}
+	if g := Glance(got, nil); g.Status != GlanceExpired || g.Warning {
+		t.Errorf("once the warning ends: glance = %+v, want expired with no warning", g)
 	}
 }
 

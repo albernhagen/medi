@@ -2,6 +2,7 @@ package digest
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -131,6 +132,47 @@ func TestComposeShowsAWarningFromAnEnvironmentCanadaAlert(t *testing.T) {
 	statement := compose(t, AreaForecast{Area{Name: "Whistler"}, Forecast{Alerts: []Alert{{Type: "statement", Name: "special weather statement"}}}})
 	if rows := tableRows(t, statement.HTML); strings.Contains(rows[1][0], "Warning") {
 		t.Fatalf("a statement shows as a warning: %q", rows)
+	}
+}
+
+// The email never quotes a notice, so its block says what is in effect and links to the center, also
+// when there is no current rating (MEDI-165).
+func TestComposeGivenAnAvalancheNoticeThenTheRowAndTheBlockNameItWithTheCentersLink(t *testing.T) {
+	const url = "https://avalanche.state.co.us/"
+	for _, c := range []struct {
+		name, mark string
+		warning    bool
+	}{
+		{"Avalanche warning", "Warning", true},
+		{"Avalanche watch", "Avalanche watch", false},
+		{"Special avalanche bulletin", "Special avalanche bulletin", false},
+	} {
+		for _, note := range []string{"", "The center publishes this forecast on its own page."} {
+			fc := quietForecast()
+			fc.Warning, fc.Avalanche.Notices, fc.Avalanche.Note = c.warning, []string{c.name}, note
+			msg := compose(t, AreaForecast{vail, fc})
+			after := note
+			if note == "" {
+				after = "2 Moderate, above treeline"
+			}
+			if rows := tableRows(t, msg.HTML); !strings.HasSuffix(rows[1][0], " "+c.mark) {
+				t.Errorf("row %q, want the mark %q", rows[1][0], c.mark)
+			}
+			html, hrefs := visibleText(t, msg.HTML)
+			for part, text := range map[string]string{"text": msg.Body, "html": html} {
+				inOrder(t, part, text, "Avalanche danger today",
+					c.name+" in effect. Read it on the center's page, linked below.", after, "Full forecast at CAIC")
+			}
+			if !slices.Contains(hrefs, url) || !strings.Contains(msg.Body, url) {
+				t.Errorf("%s: a part has no link to the center", c.name)
+			}
+		}
+	}
+	// With no link to give, the line doesn't promise one.
+	fc := quietForecast()
+	fc.Avalanche.Notices, fc.Avalanche.URL = []string{"Avalanche watch"}, ""
+	if msg := compose(t, AreaForecast{vail, fc}); !strings.Contains(msg.Body, "Avalanche watch in effect. Read it on the center's page.") {
+		t.Errorf("want the watch with no link promised:\n%s", msg.Body)
 	}
 }
 

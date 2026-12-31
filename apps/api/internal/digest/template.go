@@ -167,6 +167,9 @@ type Avalanche struct {
 	// Note is one sentence when there is no current rating, such as "No avalanche forecast is
 	// published now." A Note hides the danger bands.
 	Note string
+	// Notices names each avalanche warning, watch and special bulletin in effect, a warning first, such as
+	// "Avalanche watch". The email names them and links to the center; it never quotes their text.
+	Notices []string
 	// Bands are today's ratings, top band first.
 	Bands []Band
 	// KeyMessages is the center's bottom line, already reduced to plain text by the sanitizer.
@@ -304,7 +307,7 @@ type rowView struct {
 	Snow24h, Snow3d, Snow7d string
 	// Gust is the peak gust in mph with its direction, such as "45 WNW", or "–".
 	Gust string
-	// Warning is "Warning" when one is in effect, else empty.
+	// Warning is "Warning" when one is in effect, else the name of a watch or special bulletin, else empty.
 	Warning string
 }
 
@@ -326,6 +329,7 @@ type areaView struct {
 	Problems    []string
 	Place       string
 	Failed      string
+	Notices     []string // "Avalanche watch in effect. Read it on the center's page, linked below."
 	Note        string
 	Bands       []bandView
 	Quote       []string
@@ -434,10 +438,10 @@ func render(to string, sorted []AreaForecast, maxBlocks int) (Message, error) {
 }
 
 // isQuiet is the quiet-area rule (MEDI-472): the forecast was read and is out, no warning or alert
-// (nor an alert read that failed), danger at most quietDanger in every band or no rating, and under
+// (an avalanche watch or special bulletin counts as one, and so does an alert read that failed), danger at most quietDanger in every band or no rating, and under
 // quietSnowIn of snow at the top of the model range for the next 3 days. Missing snow is not quiet.
 func isQuiet(r Forecast) bool {
-	if r.Failed || r.NotOut || r.Warning || len(r.Alerts) > 0 || clean(r.AlertsNote) != "" {
+	if r.Failed || r.NotOut || r.Warning || len(r.Avalanche.Notices) > 0 || len(r.Alerts) > 0 || clean(r.AlertsNote) != "" {
 		return false
 	}
 	if clean(r.Avalanche.Note) == "" {
@@ -489,6 +493,13 @@ func areaOf(ar AreaForecast) areaView {
 		if c := clean(av.Center); c != "" {
 			v.LinkText = "Full forecast at " + c
 		}
+	}
+	for _, n := range av.Notices {
+		line := clean(n) + " in effect. Read it on the center's page"
+		if v.URL != "" {
+			line += ", linked below"
+		}
+		v.Notices = append(v.Notices, line+".")
 	}
 	if s := clean(r.Summary); s != "" {
 		v.Summary, v.SummaryNote = s, summaryNote
@@ -603,8 +614,11 @@ func rowOf(ar AreaForecast, area areaView) rowView {
 	for _, a := range fc.Alerts {
 		warning = warning || strings.EqualFold(strings.TrimSpace(a.Type), "warning")
 	}
-	if warning {
+	switch {
+	case warning:
 		r.Warning = "Warning"
+	case len(fc.Avalanche.Notices) > 0:
+		r.Warning = clean(fc.Avalanche.Notices[0])
 	}
 	return r
 }
@@ -920,6 +934,9 @@ Danger today {{.Danger.Rating}}. Snow 24 h {{straight .Snow24h}}, 3 days {{strai
 {{.Failed}}
 {{else}}
 Avalanche danger today
+{{- range .Notices}}
+{{.}}
+{{- end}}
 {{- if .Note}}
 {{.Note}}
 {{- end}}
@@ -1086,6 +1103,9 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 <p style="margin:16px 0 0">{{.Failed}}</p>
 {{- else}}
 <h3 style="margin:16px 0 8px;font-size:18px">Avalanche danger today</h3>
+{{- range .Notices}}
+<p style="margin:0 0 8px;font-weight:700">{{.}}</p>
+{{- end}}
 {{- if .Note}}
 <p style="margin:0;color:#55575C">{{.Note}}</p>
 {{- end}}

@@ -353,6 +353,7 @@ func twentyFiveAtTheirLimits(canada bool) []AreaForecast {
 		fc := longForecast()
 		fc.Outlook = outlook(float64(i))
 		fc.Warning = true
+		fc.Avalanche.Notices = []string{"Avalanche warning", "Avalanche watch", "Special avalanche bulletin"}
 		fc.WeatherSource, fc.WeatherURL = "NWS forecast", "https://forecast.weather.gov/MapClick.php?lat=37.8989&lon=-107.7128"
 		for range 6 {
 			fc.Avalanche.Problems = append(fc.Avalanche.Problems, Problem{Name: "Persistent Slab", Likelihood: "Very likely", SizeMin: f(1.5), SizeMax: f(3.5)})

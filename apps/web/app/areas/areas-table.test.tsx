@@ -306,7 +306,10 @@ describe("AreasTable", () => {
     expect(credit).toContain('href="https://catalogue.data.gov.bc.ca/"');
   });
 
-  it("GivenAnUnratedForecast_WhenRendered_ThenTheDangerCellSaysSoWithNoDangerColour", async () => {
+  it.each([
+    [true, "Avalanche warning"],
+    [false, null],
+  ])("GivenAnExpiredForecast_WhenItsWarningIs_%s_ThenTheRowSays_%s", async (warning, words) => {
     const expired = {
       ...glance.avalanche,
       status: "expired" as const,
@@ -317,10 +320,11 @@ describe("AreasTable", () => {
     const html = await streamed(
       <AreasTable
         areas={[area("a1", "Mesa Lakes")]}
-        glances={{ a1: ok({ ...glance, avalanche: { ...expired, warning: false } }) }}
+        glances={{ a1: ok({ ...glance, avalanche: { ...expired, warning } }) }}
         fetchedAt={FETCHED}
       />,
     );
+    expect(html.match(/<strong class="glance-warning">([^<]*)/)?.[1] ?? null).toBe(words);
     expect(plain(html)).toContain("No new avalanche forecast since Mon, Dec 28.");
     expect(plain(html)).not.toMatch(/expired/i);
     expect(html).not.toContain("danger-swatch-");

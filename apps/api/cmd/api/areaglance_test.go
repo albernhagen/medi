@@ -213,6 +213,16 @@ func TestGetAreaGlance_GivenAWarningNotice_ThenTheJSONSaysSo(t *testing.T) {
 	}
 }
 
+func TestGetAreaGlance_GivenAWarningThatOutlastsItsForecast_ThenExpiredWithTheWarning(t *testing.T) {
+	f := sampleAvalanche()
+	f.Expired = true
+	f.Notices = []avalanche.Notice{{Kind: avalanche.NoticeWarning}}
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()}, &stubAvalancheService{forecast: f})
+	if _, body := getGlance(t, app, id, "uid-1"); body.Avalanche.Status != "expired" || !body.Avalanche.Warning || body.Avalanche.Level != nil {
+		t.Errorf("avalanche = %+v, want expired with a warning and no level", body.Avalanche)
+	}
+}
+
 func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t *testing.T) {
 	f := sampleAvalanche()
 	f.Center.Id = "avalanche-canada"
