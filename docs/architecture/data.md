@@ -13,7 +13,7 @@
 - `stationSnowWater/{network}_{stationId}_{date}`, such as `AB_05BB803_2026-12-30`: the water standing in the snow at one Alberta station on one day (`waterMm`), when the station read it (`readAt`, dated in Mountain Standard Time) and when Medi saved it (`recordedAt`). The digest job writes it, because the province publishes only 5 days; `GET /snow/season` reads a season by document ID. It is the only copy and never expires. `measuredWater` is separate: it holds daily gains (ADR-0204).
 - `waterFactors/{point}`: one saved point's water factor per weather model (measured water over forecast water, 0.8 to 2.0), its station and period. Worked out from the nightly forecast scores and replaced each run; removed when the point no longer qualifies, but never because the scores list is empty (ADR-0209). When the list has locations but none has fresh scores, a point's factors are kept for at most 30 days after its last scored day (ADR-0208).
 
-**Firebase Auth** holds user accounts (its emulator today). The web server keeps the Firebase ID token in an HttpOnly cookie (`medi_session`, at most an hour).
+**Firebase Auth** holds user accounts (its emulator today). The web server keeps no session itself: the browser holds the Firebase ID token (`medi_session`, at most an hour) and Firebase's refresh token (`medi_refresh`, 30 days after last use), both in HttpOnly cookies ([ADR-0223](adr/0223-session-renewal-with-a-refresh-cookie.md)).
 
 **In-memory state in the API** (lost on restart):
 

@@ -51,10 +51,11 @@ const OPEN = [
 ];
 
 describe("proxy", () => {
-  it("GivenNoSession_WhenAnyRouteIsOpened_ThenOnlyTheOpenListAnswers", () => {
+  it("GivenNoSession_WhenAnyRouteIsOpened_ThenOnlyTheOpenListAnswers", async () => {
     const all = routes();
     expect(all).toEqual(expect.arrayContaining(["/", "/areas", "/forecast", "/search", ...OPEN]));
-    const open = all.filter((path) => !visit(path).headers.has("location"));
+    const open: string[] = [];
+    for (const path of all) if (!(await visit(path)).headers.has("location")) open.push(path);
     expect(open.sort()).toEqual(OPEN);
   });
 
@@ -71,29 +72,29 @@ describe("proxy", () => {
     "/app-icons/icon-192.png/other",
     "/apple-icon/other",
     "/manifest.json",
-  ])("GivenNoSession_When%sIsOpened_ThenGoesToSignIn", (path) => {
-    const response = visit(path);
+  ])("GivenNoSession_When%sIsOpened_ThenGoesToSignIn", async (path) => {
+    const response = await visit(path);
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(`${ORIGIN}/sign-in`);
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("GivenNoSession_WhenAForecastOrAreasIsOpened_ThenSignInKnowsWhereToGoBack", () => {
+  it("GivenNoSession_WhenAForecastOrAreasIsOpened_ThenSignInKnowsWhereToGoBack", async () => {
     for (const path of ["/forecast?latitude=39.1&longitude=-107.6", "/areas"]) {
-      const location = new URL(visit(path).headers.get("location")!);
+      const location = new URL((await visit(path)).headers.get("location")!);
       expect(location.pathname).toBe("/sign-in");
       expect(location.searchParams.get("next")).toBe(path);
     }
   });
 
-  it("GivenASession_WhenAPageIsOpened_ThenLetsItThrough", () => {
+  it("GivenASession_WhenAPageIsOpened_ThenLetsItThrough", async () => {
     for (const path of ["/", "/areas", "/forecast?latitude=1&longitude=2"]) {
-      expect(visit(path, { session: "token-1" }).headers.has("location")).toBe(false);
+      expect((await visit(path, { session: "token-1" })).headers.has("location")).toBe(false);
     }
   });
 
-  it("GivenNoSession_WhenAServerActionIsSent_ThenTheActionAnswers", () => {
-    expect(visit("/areas", { action: true }).headers.has("location")).toBe(false);
+  it("GivenNoSession_WhenAServerActionIsSent_ThenTheActionAnswers", async () => {
+    expect((await visit("/areas", { action: true })).headers.has("location")).toBe(false);
   });
 
   it("GivenTheMatcher_WhenPathsAreCompared_ThenOnlyBuiltFilesSkipTheCheck", () => {
@@ -139,9 +140,9 @@ describe("content security policy", () => {
 
   it.each(PAGES)(
     "GivenProduction_WhenTheResponseForThe$nameIsBuilt_ThenItEnforcesOnlyMediAndItsHosts",
-    (page) => {
+    async (page) => {
       vi.stubEnv("NODE_ENV", "production");
-      const response = visit(page.path, page);
+      const response = await visit(page.path, page);
       expect(response.headers.has("content-security-policy-report-only")).toBe(false);
       const policy = directives(response.headers.get("content-security-policy")!);
       expect(policy.get("default-src")).toEqual(["'self'"]);
@@ -165,8 +166,8 @@ describe("content security policy", () => {
     },
   );
 
-  it("GivenAPage_WhenServed_ThenNextJsAndTheLayoutGetTheSameNonceAsTheBrowser", () => {
-    const response = visit("/areas", { session: "token-1" });
+  it("GivenAPage_WhenServed_ThenNextJsAndTheLayoutGetTheSameNonceAsTheBrowser", async () => {
+    const response = await visit("/areas", { session: "token-1" });
     const policy = response.headers.get("content-security-policy")!;
     const nonce = /'nonce-([^']+)'/.exec(policy)![1];
     // NextResponse.next passes changed request headers on under this prefix.
@@ -174,21 +175,22 @@ describe("content security policy", () => {
     expect(response.headers.get("x-middleware-request-content-security-policy")).toBe(policy);
   });
 
-  it("GivenTwoRequests_WhenServed_ThenEachGetsItsOwnNonce", () => {
-    const nonces = [1, 2].map(
-      () =>
-        visit("/sign-in")
-          .headers.get("content-security-policy")!
-          .match(/'nonce-[^']+'/)![0],
-    );
+  it("GivenTwoRequests_WhenServed_ThenEachGetsItsOwnNonce", async () => {
+    const nonce = async () =>
+      (await visit("/sign-in")).headers.get("content-security-policy")!.match(/'nonce-[^']+'/)![0];
+    const nonces = [await nonce(), await nonce()];
     expect(nonces[0]).not.toBe(nonces[1]);
   });
 
-  it("GivenNextDev_WhenThePolicyIsBuilt_ThenOnlyDevelopmentAllowsEval", () => {
+  it("GivenNextDev_WhenThePolicyIsBuilt_ThenOnlyDevelopmentAllowsEval", async () => {
     vi.stubEnv("NODE_ENV", "development");
-    expect(visit("/sign-in").headers.get("content-security-policy")).toContain("'unsafe-eval'");
+    expect((await visit("/sign-in")).headers.get("content-security-policy")).toContain(
+      "'unsafe-eval'",
+    );
     vi.stubEnv("NODE_ENV", "production");
-    expect(visit("/sign-in").headers.get("content-security-policy")).not.toContain("unsafe-eval");
+    expect((await visit("/sign-in")).headers.get("content-security-policy")).not.toContain(
+      "unsafe-eval",
+    );
     expect(contentSecurityPolicy("abc", { dev: false })).not.toContain("unsafe-eval");
   });
 });

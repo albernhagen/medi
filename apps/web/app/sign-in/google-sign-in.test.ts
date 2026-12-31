@@ -18,6 +18,7 @@ const NOW = 1_800_000_000;
 const CLIENT_ID = "client-123.apps.googleusercontent.com";
 const SECRET = "client-secret-value";
 const CODE = "auth-code-value";
+const REFRESH = "refresh-token-value";
 const EMAIL = "friend@example.com";
 const BACK = "/forecast?latitude=39.1&longitude=-107.6";
 
@@ -51,6 +52,12 @@ function googleToken(claims: Record<string, unknown>): string {
 const firebaseToken = (inSeconds = 3600) =>
   `${part({ alg: "RS256" })}.${part({ exp: NOW + inSeconds, email: EMAIL })}.sig`;
 
+/** What Firebase's signInWithIdp gives for that token. */
+const firebaseTokens = (inSeconds = 3600) => ({
+  idToken: firebaseToken(inSeconds),
+  refreshToken: REFRESH,
+});
+
 const sha256Hex = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** A counter "random" source, so each flow value differs and the test is repeatable. */
@@ -79,7 +86,7 @@ function deps(me: MeAnswer, overrides: Partial<GoogleCallbackDeps> = {}) {
     },
     signInWithIdp: async (_token, nonce) => {
       calls.push(`idp ${nonce}`);
-      return firebaseToken();
+      return firebaseTokens();
     },
     getMe: async () => me,
     nowSeconds: NOW,
@@ -131,7 +138,10 @@ describe("finishGoogleSignIn", () => {
   it("GivenAValidCodeAndAnInvitedAccount_WhenFinishing_ThenKeepsTheTokenAndGoesBack", async () => {
     const { d, calls } = deps(invited);
     const result = await finishGoogleSignIn(input({}, { next: BACK }), d);
-    expect(result).toEqual({ session: { token: firebaseToken(), maxAge: 3600 }, location: BACK });
+    expect(result).toEqual({
+      session: { token: firebaseToken(), maxAge: 3600, refreshToken: REFRESH },
+      location: BACK,
+    });
     expect(calls).toEqual([`exchange ${CODE} verifier-value`, `idp ${RAW_NONCE}`]);
   });
 
@@ -189,7 +199,7 @@ describe("finishGoogleSignIn", () => {
     const cases = [
       deps(invited, { signInWithIdp: async () => null }).d,
       deps({ kind: "unavailable" }).d,
-      deps(invited, { signInWithIdp: async () => firebaseToken(-5) }).d,
+      deps(invited, { signInWithIdp: async () => firebaseTokens(-5) }).d,
     ];
     for (const d of cases) {
       expect(await finishGoogleSignIn(input(), d)).toEqual({
@@ -216,7 +226,15 @@ describe("finishGoogleSignIn", () => {
     }
     expect(all.length).toBeGreaterThan(0);
     for (const line of all) {
-      for (const secret of [CODE, SECRET, EMAIL, RAW_NONCE, "state-value", "verifier-value"]) {
+      for (const secret of [
+        CODE,
+        SECRET,
+        EMAIL,
+        RAW_NONCE,
+        REFRESH,
+        "state-value",
+        "verifier-value",
+      ]) {
         expect(line).not.toContain(secret);
       }
     }
@@ -316,7 +334,7 @@ describe("Google sign-in routes", () => {
         return Response.json({ id_token: googleToken({ nonce: sha256Hex("non"), exp: 4e9 }) });
       }
       if (url.startsWith("https://identitytoolkit.googleapis.com/")) {
-        return Response.json({ idToken: firebaseToken(1e9) });
+        return Response.json({ idToken: firebaseToken(1e9), refreshToken: REFRESH });
       }
       return Response.json(me.body, { status: me.status });
     });
@@ -328,18 +346,22 @@ describe("Google sign-in routes", () => {
     const response = await callbackRoute(request);
     const cookies = response.headers.getSetCookie();
     const session = cookies.find((c) => c.startsWith("medi_session="))!;
+    const refresh = cookies.find((c) => c.startsWith("medi_refresh="))!;
     const flow = cookies.filter((c) => c.startsWith("medi_oauth_"));
-    return { response, session, flow, seen };
+    return { response, session, refresh, flow, seen };
   }
 
   it("GivenAnInvitedAccount_WhenGoogleReturns_ThenSetsASecureSessionAndGoesBack", async () => {
-    const { response, session, flow, seen } = await callback({
+    const { response, session, refresh, flow, seen } = await callback({
       status: 200,
       body: { uid: "u1", email: EMAIL },
     });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe(`https://medi.example${BACK}`);
     expect(session).toMatch(/^medi_session=[^;]+\.sig; Path=\/; .*Secure; HttpOnly; SameSite=lax/i);
+    expect(refresh).toMatch(
+      /^medi_refresh=refresh-token-value; Path=\/; .*Max-Age=2595600; Secure; HttpOnly; SameSite=lax/i,
+    );
     expect(flow).toHaveLength(4);
     for (const cookie of flow) expect(cookie).toMatch(/=; Path=\/sign-in; .*Max-Age=0/);
     expect(seen).toEqual([
@@ -350,7 +372,7 @@ describe("Google sign-in routes", () => {
   });
 
   it("GivenAnAccountNotOnTheList_WhenGoogleReturns_ThenClearsTheSessionAndSaysNotInvited", async () => {
-    const { response, session, flow } = await callback({
+    const { response, session, refresh, flow } = await callback({
       status: 403,
       body: { code: "not_invited" },
     });
@@ -358,11 +380,12 @@ describe("Google sign-in routes", () => {
       `https://medi.example/sign-in?status=not-invited&next=${encodeURIComponent(BACK)}`,
     );
     expect(session).toMatch(/^medi_session=; .*Max-Age=0/);
+    expect(refresh).toMatch(/^medi_refresh=; .*Max-Age=0/);
     expect(flow).toHaveLength(4);
   });
 
   it("GivenTheUserCancelled_WhenGoogleReturns_ThenClearsEverythingAndOffersARetry", async () => {
-    const { response, session, flow, seen } = await callback(
+    const { response, session, refresh, flow, seen } = await callback(
       { status: 200, body: { email: EMAIL } },
       "error=access_denied&state=st",
     );
@@ -370,6 +393,7 @@ describe("Google sign-in routes", () => {
       `https://medi.example/sign-in?status=google-failed&next=${encodeURIComponent(BACK)}`,
     );
     expect(session).toMatch(/^medi_session=; .*Max-Age=0/);
+    expect(refresh).toMatch(/^medi_refresh=; .*Max-Age=0/);
     expect(flow).toHaveLength(4);
     expect(seen).toEqual([]);
   });

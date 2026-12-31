@@ -1,19 +1,68 @@
 // Entry point: Next.js runs this before every route (MEDI-413, ADR-0143). A request without a
 // session cookie goes to sign-in, so a new page is private unless session.ts opens it. It only
 // looks for the cookie: the API checks the token itself on every call (ADR-0062).
+// First it renews a session that has ended or is about to, with the refresh cookie (ADR-0223).
 // Every answer also carries the content security policy with a fresh nonce (MEDI-321, ADR-0169).
 import { NextResponse, type NextRequest } from "next/server";
 import { contentSecurityPolicy, NONCE_HEADER, newNonce } from "./lib/content-security-policy";
-import { SESSION_COOKIE, signInRedirect } from "./app/sign-in/session";
+import { renewFirebaseTokens } from "./lib/auth-client";
+import {
+  REFRESH_COOKIE,
+  renewalBudget,
+  renewedSession,
+  sessionCookies,
+} from "./lib/session-renewal";
+import { readsSession, SESSION_COOKIE, signInMode, signInRedirect } from "./app/sign-in/session";
 
 const CSP = "content-security-policy";
 
-export function proxy(request: NextRequest): NextResponse {
+const logRenewal = (message: string) => console.error(`[session] ${message}`);
+
+/** One count for the whole process, so made-up cookies can't cause unlimited calls (ADR-0223). */
+const mayRenew = renewalBudget(logRenewal);
+
+export async function proxy(request: NextRequest): Promise<NextResponse> {
   const nonce = newNonce((bytes) => crypto.getRandomValues(bytes));
   const policy = contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === "development" });
+  const changed = await renew(request);
+  // The page or action behind this request must see the new cookies too, not the browser's old ones.
+  for (const { name, value } of changed) {
+    if (value) request.cookies.set(name, value);
+    else request.cookies.delete(name);
+  }
   const response = route(request, nonce, policy);
+  for (const { name, value, options } of changed) response.cookies.set(name, value, options);
   response.headers.set(CSP, policy);
   return response;
+}
+
+/** The session cookies to change before this request goes on: renewed, cleared, or none. */
+async function renew(request: NextRequest): Promise<ReturnType<typeof sessionCookies>> {
+  if (!readsSession(request.method, request.nextUrl.pathname)) return [];
+  const mode = signInMode(process.env);
+  if (mode.kind === "none") return [];
+  const server =
+    mode.kind === "emulator"
+      ? { emulatorHost: mode.emulatorHost }
+      : { firebaseApiKey: mode.settings.firebaseApiKey };
+  const session = await renewedSession(
+    {
+      session: request.cookies.get(SESSION_COOKIE)?.value,
+      refresh: request.cookies.get(REFRESH_COOKIE)?.value,
+    },
+    {
+      renew: (refreshToken) =>
+        renewFirebaseTokens(refreshToken, {
+          server,
+          fetch: (url, init) => fetch(url, init),
+          log: logRenewal,
+        }),
+      mayRenew,
+      nowSeconds: Date.now() / 1000,
+    },
+  );
+  // Only a local server uses the emulator, and only there is a cookie not Secure.
+  return session === undefined ? [] : sessionCookies(session, mode.kind === "emulator");
 }
 
 function route(request: NextRequest, nonce: string, policy: string): NextResponse {
@@ -25,7 +74,7 @@ function route(request: NextRequest, nonce: string, policy: string): NextRespons
   const next = () => NextResponse.next({ request: { headers } });
 
   // A form's server action checks the session itself and answers in its own format, which a
-  // redirect from here would break when a session ends while a page is open.
+  // redirect from here would break when a session can't be renewed while a page is open.
   if (request.method === "POST" && request.headers.has("next-action")) return next();
 
   const { pathname, search } = request.nextUrl;

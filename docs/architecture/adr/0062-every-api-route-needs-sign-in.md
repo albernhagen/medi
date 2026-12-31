@@ -1,6 +1,6 @@
 ---
 title: Every API route but the health checks needs a valid Firebase sign-in, checked by one middleware
-status: proposed; its return-path rule superseded by ADR-0070, its open home page by ADR-0143
+status: proposed; its return-path rule superseded by ADR-0070, its open home page by ADR-0143; its one-hour session replaced by ADR-0223
 date: 2026-12-25
 ---
 
