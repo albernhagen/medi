@@ -1,11 +1,12 @@
 // Entry point: GET /sign-in/callback, where Google sends the browser back (MEDI-202, ADR-0095).
-// Checks the flow, trades the code for a Firebase ID token, keeps it in the medi_session cookie
-// only for an invited user, and always clears the flow cookies. Answers 404 unless the server
+// Checks the flow, trades the code for Firebase's tokens, keeps them in the session cookies only
+// for an invited user, and always clears the flow cookies. Answers 404 unless the server
 // signs in with real Google. Logs hold fixed sentences and HTTP statuses only.
 import { NextResponse, type NextRequest } from "next/server";
 import { exchangeGoogleCode, getMe, signInWithGoogleIdToken } from "../../../lib/auth-client";
+import { sessionCookies } from "../../../lib/session-renewal";
 import { finishGoogleSignIn, FLOW_COOKIES, flowCookieOptions, redirectUri } from "../google-flow";
-import { SESSION_COOKIE, sessionCookieOptions, signInMode } from "../session";
+import { signInMode } from "../session";
 
 export const dynamic = "force-dynamic";
 
@@ -66,14 +67,8 @@ export async function GET(request: NextRequest): Promise<Response> {
   for (const name of Object.values(FLOW_COOKIES)) {
     response.cookies.set(name, "", flowCookieOptions(0));
   }
-  if (result.session) {
-    response.cookies.set(
-      SESSION_COOKIE,
-      result.session.token,
-      sessionCookieOptions(result.session.maxAge, false),
-    );
-  } else {
-    response.cookies.set(SESSION_COOKIE, "", sessionCookieOptions(0, false));
+  for (const cookie of sessionCookies(result.session, false)) {
+    response.cookies.set(cookie.name, cookie.value, cookie.options);
   }
   return response;
 }
