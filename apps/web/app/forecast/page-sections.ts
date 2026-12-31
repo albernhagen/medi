@@ -23,21 +23,22 @@ export interface PageSection {
   alsoIn?: readonly AreaView[];
 }
 
-/** Every section of the page, in page order. */
+/** Every section of the page, in each view's own order. */
 export const PAGE_SECTIONS = [
-  { id: "alerts", view: "overview" },
-  // Overview's danger part becomes a short summary in a follow-up ticket.
-  { id: "avalanche", view: "avalanche", alsoIn: ["overview"] },
   { id: "snow", view: "overview" },
   { id: "days", view: "overview" },
-  { id: "avalanche-text", view: "avalanche" },
-  { id: "discussion", view: "weather" },
-  { id: "video-summary", view: "weather" },
   { id: "hourly", view: "weather" },
   { id: "by-model", view: "weather" },
+  { id: "discussion", view: "weather" },
+  { id: "video-summary", view: "weather" },
+  // Overview has only each warning's name and how long it runs, with a link here (MEDI-707).
+  { id: "alerts", view: "avalanche" },
+  // On Overview this is the short summary in overview-view.tsx.
+  { id: "avalanche", view: "avalanche", alsoIn: ["overview"] },
+  { id: "avalanche-text", view: "avalanche" },
+  { id: "season-snowpack", view: "snowpack" },
   { id: "nearby", view: "snowpack" },
   { id: "nearby-map", view: "snowpack" },
-  { id: "season-snowpack", view: "snowpack" },
   { id: "forecast-accuracy", view: "history" },
 ] as const satisfies readonly PageSection[];
 

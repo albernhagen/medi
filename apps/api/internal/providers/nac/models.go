@@ -180,3 +180,40 @@ type ForecastResponse struct {
 		Config interface{} `json:"config"`
 	} `json:"forecast_zone"`
 }
+
+// Product is one published product as the product list (/v2/public/products) and the product by its ID
+// (/v2/public/product/{id}) give it. It holds only the fields the avalanche history saves. Only the
+// answer by ID has ForecastAvalancheProblems.
+type Product struct {
+	Id              int       `json:"id"`
+	ProductType     string    `json:"product_type"`
+	Status          string    `json:"status"`
+	PublishedTime   time.Time `json:"published_time"`
+	StartDate       time.Time `json:"start_date"`
+	EndDate         time.Time `json:"end_date"`
+	ExpiresTime     time.Time `json:"expires_time"`
+	BottomLine      string    `json:"bottom_line"`
+	DangerRating    int       `json:"danger_rating"`
+	AvalancheCenter struct {
+		Name string `json:"name"`
+	} `json:"avalanche_center"`
+	Danger []struct {
+		Lower    int    `json:"lower"`
+		Upper    int    `json:"upper"`
+		Middle   int    `json:"middle"`
+		ValidDay string `json:"valid_day"`
+	} `json:"danger"`
+	ForecastZone []struct {
+		Id   int    `json:"id"`
+		Name string `json:"name"`
+		Url  string `json:"url"`
+	} `json:"forecast_zone"`
+	ForecastAvalancheProblems []struct {
+		AvalancheProblemId int      `json:"avalanche_problem_id"`
+		Rank               int      `json:"rank"`
+		Likelihood         string   `json:"likelihood"`
+		Location           []string `json:"location"`
+		Size               []string `json:"size"`
+		Name               string   `json:"name"`
+	} `json:"forecast_avalanche_problems"`
+}

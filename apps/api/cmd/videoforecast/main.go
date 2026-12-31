@@ -283,7 +283,7 @@ func build(s settings, cfg *config.Config, e endpoints) (tasks, error) {
 	if claude.Configured() {
 		saved := &savedPlaces{areas: firestoreareas.New(client), lookup: openstreetmap.NewClient(s.logger, cfg.App.UserAgent).Lookup,
 			pause: lookupPause, logger: s.logger}
-		service := videosummary.NewService(videos, firestorevideosummaries.New(client), videosummary.NewWriter(claude), time.Now)
+		service := videosummary.NewService(videos, firestorevideosummaries.New(client), videosummary.NewWriter(claude, s.logger), time.Now)
 		work.summaries = func(ctx context.Context) (videosummary.Report, error) {
 			return service.Cover(ctx, saved)
 		}

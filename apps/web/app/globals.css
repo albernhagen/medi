@@ -724,22 +724,6 @@ button:disabled {
   text-wrap: balance;
 }
 
-/* The "Right now" line (MEDI-299): one paragraph between two 1 px rules. It wraps at any width. */
-.forecast .right-now {
-  border-top: 1px solid var(--rule);
-  border-bottom: 1px solid var(--rule);
-  margin: 0;
-  overflow-wrap: anywhere;
-  padding: var(--space-4) 0;
-}
-
-/* The season's percent of normal (MEDI-476), under the "Right now" line and closed by its own rule. */
-.forecast .snowpack-line {
-  border-bottom: 1px solid var(--rule);
-  overflow-wrap: anywhere;
-  padding: var(--space-3) 0;
-}
-
 .forecast h2 {
   font-size: var(--text-h2);
   font-weight: 750;
@@ -902,25 +886,23 @@ button:disabled {
   border-radius: var(--radius);
 }
 
+/* Lines only: since MEDI-294 every model's key and readings draw a line sample, not a swatch.
+   No background: these classes also sit on each line's name (SVG text, filled below), where a
+   contrast scan would read it as the colour behind the name (MEDI-708).
+   RRFS is white and dotted; the AI models take the colour of the model they learn from, dashed.
+   A model Medi doesn't know is drawn in quiet text. */
 .model-nbm {
   stroke: var(--model-nbm);
-  background: var(--model-nbm);
 }
 .model-ecmwf {
   stroke: var(--model-ecmwf);
-  background: var(--model-ecmwf);
 }
 .model-gem {
   stroke: var(--model-gem);
-  background: var(--model-gem);
 }
 .model-gfs {
   stroke: var(--model-gfs);
-  background: var(--model-gfs);
 }
-/* Lines only: since MEDI-294 every model's key and readings draw a line sample, not a swatch.
-   RRFS is white and dotted; the AI models take the colour of the model they learn from, dashed.
-   A model Medi doesn't know is drawn in quiet text. */
 .model-icon {
   stroke: var(--model-icon);
 }
@@ -1455,10 +1437,9 @@ button:disabled {
   content: attr(data-text);
 }
 
-/* The 14-day strip (MEDI-298): on the ground, above a 1 px rule, before the forecasters' words.
-   Each day has the shared button outline (design.md, Components), not a raised card, and its first
-   button is stretched over all of it: 7 across above 1000 px, 5 to 1000 px, 3 to 700 px and 2 at
-   480 px and narrower. */
+/* The 14-day strip (MEDI-298): on the ground, above a 1 px rule. Each day has the shared button
+   outline (design.md, Components), not a raised card, and its link is stretched over all of it: 7
+   across above 1000 px, 5 to 1000 px, and one row a day at 700 px and narrower (overview.css). */
 .forecast-days:has(.day-strip) {
   padding-bottom: var(--space-14);
 }
@@ -1494,16 +1475,11 @@ button:disabled {
   gap: var(--space-1);
 }
 
-/* The button that moves the stake: its ::after covers the card, so a press anywhere on it counts
-   but on the snow type word, which sits above. */
+/* The link to the day's hours: its ::after covers the card, so a press anywhere on it counts but on
+   the snow type word, which sits above. */
 .day-card-press {
-  width: 100%;
-  min-height: 0;
-  padding: 0;
-  background: transparent;
   color: inherit;
-  font-weight: 400;
-  text-align: left;
+  text-decoration: none;
   overflow-wrap: anywhere;
 }
 
@@ -1524,7 +1500,7 @@ button:disabled {
 }
 
 /* The stake's day: a 2 px border in the link colour, padding 1 px less so nothing moves. */
-.day-card:has(> [aria-pressed="true"]) {
+.day-card:has(> [aria-current="true"]) {
   border: 2px solid var(--link);
   padding: calc(var(--space-3) - 1px);
 }
@@ -2174,7 +2150,7 @@ button:disabled {
   line-height: 1.15;
 }
 
-.danger-band {
+.danger-band-name {
   font-size: var(--text-sm);
 }
 
@@ -2836,6 +2812,36 @@ button:disabled {
   border-top: 1px solid var(--rule);
 }
 
+/* What Chris Tomer says (MEDI-667): the takeaway, then a label beside its text, laid out like the
+   weather office's sections but closer together, so it reads in one look. */
+.video-takeaway {
+  font-size: var(--text-label);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.video-lines {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.video-lines > div {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 70ch);
+  gap: var(--space-1) var(--space-6);
+}
+
+.video-lines dt {
+  font-weight: 700;
+}
+
+.video-lines dd {
+  grid-column: 2;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .discussion-part .note::first-letter {
   text-transform: uppercase;
 }
@@ -3050,6 +3056,14 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .video-lines > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .video-lines dd {
+    grid-column: 1;
+  }
+
   /* One problem a row, so its rose and the center's notes on it fit a 360 px screen. */
   .problem-list {
     grid-template-columns: minmax(0, 1fr);
@@ -3082,14 +3096,6 @@ button:disabled {
     font-size: var(--text-reading);
   }
 
-  .day-card-snow {
-    font-size: var(--text-md);
-  }
-
-  .day-cards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   /* Two readings a row and always two rows, so the chart stays put as the date moves. */
   .season-reading dl {
     display: grid;
@@ -3106,13 +3112,6 @@ button:disabled {
   /* Twelve month names don't fit a phone, so every other one shows. */
   .season-months span:nth-child(even) {
     display: none;
-  }
-}
-
-/* A phone held upright, 360 px included: two cards across in 328 px. */
-@media (max-width: 480px) {
-  .day-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -3593,7 +3592,8 @@ main.areas {
   margin-top: var(--space-6);
 }
 
-.areas-groups button {
+.areas-groups button,
+.areas-view-switch button {
   padding: 0 var(--space-4);
   border: 1px solid var(--rule);
   border-radius: 0;
@@ -3602,19 +3602,23 @@ main.areas {
   font-weight: 600;
 }
 
-.areas-groups button:first-child {
+.areas-groups button:first-child,
+.areas-view-switch button:first-child {
   border-radius: var(--radius) 0 0 var(--radius);
 }
 
-.areas-groups button + button {
+.areas-groups button + button,
+.areas-view-switch button + button {
   border-left: none;
 }
 
-.areas-groups button:last-child {
+.areas-groups button:last-child,
+.areas-view-switch button:last-child {
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 
-.areas-groups button[aria-pressed="true"] {
+.areas-groups button[aria-pressed="true"],
+.areas-view-switch button[aria-pressed="true"] {
   border-color: var(--link);
   background: var(--link);
   color: var(--on-link);
@@ -4397,11 +4401,9 @@ main.areas {
   overflow-wrap: anywhere;
 }
 
-/* A saved area's AI summary under the summary sentence (MEDI-186): plain text above a 1 px rule,
-   no card and no warning colours (design.md). */
-.forecast .ai-summary {
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--rule);
+/* A saved area's AI suggestions in the Avalanche view (MEDI-186): plain text above a 1 px rule, no
+   card and no warning colours (design.md). */
+.ai-summary > * {
   max-width: 70ch;
 }
 

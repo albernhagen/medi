@@ -1,6 +1,7 @@
 name: Terraform plan
 
-# Shows what an infra PR would change, against the last apply (ADR-0112). Never applies: Andy does.
+# Shows what an infra PR would change, against the last apply (ADR-0112). Never applies. A PR that
+# changes infra/ waits for Andy first, in the environment `plan-approval` (ADR-0255).
 # The repo is public, so only counts and resource names are printed, never a value.
 on:
   pull_request:
@@ -10,6 +11,11 @@ on:
       - "infra/modules/**"
       - "firestore.rules"
   workflow_dispatch:
+
+# One run per PR: a new commit cancels the older one, which may still be waiting for Andy.
+concurrency:
+  group: terraform-plan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions: {}
 
@@ -31,6 +37,7 @@ jobs:
        github.event.pull_request.head.repo.full_name == github.repository)
     outputs:
       plan: ${{ steps.files.outputs.plan }}
+      infra: ${{ steps.files.outputs.infra }}
     steps:
       - id: files
         env:
@@ -44,12 +51,35 @@ jobs:
               echo "plan=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
+            if grep -q '^infra/' <<<"$files"; then
+              echo "infra=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
           echo "plan=true" >> "$GITHUB_OUTPUT"
 
-  plan:
+  # Andy's approval of this run. Andy Intelligence refuses the plan job on a PR that changes infra/
+  # without it. No secrets, no cloud sign-in: it only waits.
+  plan-approval:
     needs: scope
-    if: needs.scope.outputs.plan == 'true'
+    if: >-
+      github.event_name == 'pull_request' &&
+      needs.scope.outputs.plan == 'true' &&
+      needs.scope.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: plan-approval
+    permissions: {}
+    steps:
+      - run: echo "The plan-approval environment let this run through."
+
+  # Waits for plan-approval, so `plan` is never asked for before it: GitHub takes one answer per run.
+  # A skipped approval means none is needed (a run by hand, or no change under infra/).
+  plan:
+    needs: [scope, plan-approval]
+    if: >-
+      !cancelled() &&
+      needs.scope.outputs.plan == 'true' &&
+      (needs.plan-approval.result == 'success' || needs.plan-approval.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: plan

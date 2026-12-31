@@ -62,6 +62,12 @@ type table struct {
 	recent map[string][]snowpack.Reading
 	// daily is each station's last reading of each UTC day, oldest first.
 	daily map[string][]dailyValue
+	// localDays is each station's readings of each day in snowpack.BCDayZone, by date (MEDI-682). It is
+	// empty for Precipitation, which no history reads.
+	localDays map[string]map[string]localDay
+	// firstFullDay is the first day in snowpack.BCDayZone the file covers from midnight on; empty when it has
+	// no row.
+	firstFullDay string
 	// columns is every station the file has a column for, whether or not it has a value.
 	columns map[string]bool
 	// firstDate and lastDate are the oldest and newest UTC days with a row, not after fetchedAt's day. Both
@@ -74,6 +80,36 @@ type dailyValue struct {
 	date  string
 	value float64
 	at    time.Time
+}
+
+// localDay is one station's readings of one day: the last one, the lowest and highest, and how many.
+type localDay struct {
+	last, low, high float64
+	lastAt          time.Time
+	count           int
+}
+
+// add takes in one reading.
+func (d localDay) add(at time.Time, v float64) localDay {
+	if d.count == 0 {
+		return localDay{last: v, low: v, high: v, lastAt: at, count: 1}
+	}
+	if !at.Before(d.lastAt) {
+		d.last, d.lastAt = v, at
+	}
+	d.low, d.high = min(d.low, v), max(d.high, v)
+	d.count++
+	return d
+}
+
+// firstFullDay is the first day in snowpack.BCDayZone that starts at or after at.
+func firstFullDay(at time.Time) string {
+	local := at.In(snowpack.BCDayZone())
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location())
+	if midnight.Before(at) {
+		midnight = midnight.AddDate(0, 0, 1)
+	}
+	return midnight.Format(dateLayout)
 }
 
 // parseReadings reads one wide CSV file: a DATE(UTC) column, then one column per station headed
@@ -111,6 +147,8 @@ func parseReadings(body []byte, f File, fetchedAt time.Time) (*table, error) {
 	cutoff := fetchedAt.Add(-keepBefore)
 	recent := map[string][]snowpack.Reading{}
 	daily := map[string]map[string]dailyValue{}
+	localDays := map[string]map[string]localDay{}
+	var firstAt time.Time
 	today, firstDate, lastDate := fetchedAt.UTC().Format(dateLayout), "", ""
 	for rows := 0; ; rows++ {
 		record, err := r.Read()
@@ -135,6 +173,10 @@ func parseReadings(body []byte, f File, fetchedAt time.Time) (*table, error) {
 			}
 			lastDate = max(lastDate, date)
 		}
+		if firstAt.IsZero() || at.Before(firstAt) {
+			firstAt = at
+		}
+		localDate := at.In(snowpack.BCDayZone()).Format(dateLayout)
 		for i := 1; i < len(record) && i < len(ids); i++ {
 			if ids[i] == "" {
 				continue
@@ -158,11 +200,21 @@ func parseReadings(body []byte, f File, fetchedAt time.Time) (*table, error) {
 			if old, ok := daily[id][date]; !ok || !at.Before(old.at) {
 				daily[id][date] = dailyValue{date: date, value: v, at: at}
 			}
+			if f == Precipitation {
+				continue
+			}
+			if localDays[id] == nil {
+				localDays[id] = map[string]localDay{}
+			}
+			localDays[id][localDate] = localDays[id][localDate].add(at, v)
 		}
 	}
 
-	t := &table{recent: recent, daily: map[string][]dailyValue{}, columns: seen,
+	t := &table{recent: recent, daily: map[string][]dailyValue{}, localDays: localDays, columns: seen,
 		firstDate: firstDate, lastDate: lastDate, fetchedAt: fetchedAt}
+	if !firstAt.IsZero() {
+		t.firstFullDay = firstFullDay(firstAt)
+	}
 	for id := range recent {
 		sort.SliceStable(recent[id], func(i, j int) bool { return recent[id][i].Time.Before(recent[id][j].Time) })
 	}

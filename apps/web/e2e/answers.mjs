@@ -1,0 +1,165 @@
+// What the browser tests' stand-in API answers, apart from its server (stand-in-api.mjs) so
+// answers.test.mjs can put every answer through the web app's own API client. It knows two places:
+// Red Mountain Pass in Colorado and Rogers Pass in British Columbia, one file each in fixtures/.
+// Their dates move to today when served. The bigger answers come from the Go API's test data.
+import { readFileSync } from "node:fs";
+import { URL } from "node:url";
+import { BC_PARTS, sampleSeasonBody, sampleSeasonDays } from "../app/forecast/season-sample.ts";
+import { addDays, forecastAnswer, probabilitiesAnswer, todayIn } from "./recorded-weather.mjs";
+
+const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+const testData = (path) => readJson(`../../api/internal/${path}`);
+
+const PLACES = ["red-mountain-pass", "rogers-pass"].map((id) => readJson(`fixtures/${id}.json`));
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const INSTANT = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
+const daysFrom = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+/**
+ * A recorded answer as if it had been recorded now. An instant ("…Z") moves by the time since the
+ * recording, so what was current then is current now at any hour; a bare date moves by whole days.
+ */
+export function movedToNow(value, { recordedAt, timeZone }, now) {
+  const days = daysFrom(todayIn(timeZone, new Date(recordedAt)), todayIn(timeZone, now));
+  const later = now.getTime() - Date.parse(recordedAt);
+  const move = (item) => {
+    if (typeof item === "string") {
+      if (DAY.test(item)) return addDays(item, days);
+      return INSTANT.test(item) ? new Date(Date.parse(item) + later).toISOString() : item;
+    }
+    if (Array.isArray(item)) return item.map(move);
+    if (item === null || typeof item !== "object") return item;
+    return Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, move(inner)]));
+  };
+  return move(value);
+}
+
+/** GET /snow/season: the unit tests' made-up season, read up to today. */
+function seasonAnswer({ timeZone, point }, now) {
+  const date = todayIn(timeZone, now);
+  const [year, month] = date.split("-").map(Number);
+  const season = month >= 10 ? year + 1 : year;
+  const through = daysFrom(`${season - 1}-10-01`, date);
+  const days = sampleSeasonDays(season, through);
+  const normalInches = days[through].normalInches;
+  const waterInches = days[through].waterInches ?? normalInches;
+  const usualPeak = { waterInches: 25, month: 4, day: 25 };
+  return sampleSeasonBody({
+    season,
+    seasonLabel: `${season - 1}-${String(season % 100).padStart(2, "0")}`,
+    days,
+    summary: {
+      date,
+      waterInches,
+      normalInches,
+      percentOfNormal: normalInches >= 1 ? Math.round((100 * waterInches) / normalInches) : null,
+      percentReason: normalInches >= 1 ? null : "too_early",
+      usualPeak,
+      percentOfPeak: Math.round((100 * waterInches) / usualPeak.waterInches),
+    },
+    ...(point.countryCode === "ca" ? BC_PARTS : {}),
+  });
+}
+
+/** GET /weather/discussion: a real one from the Grand Junction office, issued 3 hours ago. */
+function discussionAnswer(now) {
+  const { productText } = testData("weather/testdata/nws_afd_response.json");
+  return {
+    officeId: "GJT",
+    productName: "Area Forecast Discussion",
+    issuedAt: new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString(),
+    text: productText,
+    url: "https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD",
+  };
+}
+
+const RATINGS = ["low", "moderate", "considerable", "high", "extreme"];
+
+/** Built once: the recordings are over a megabyte. */
+let zones;
+
+/** GET /avalanche/zones: both countries' recorded zones, each with its recorded danger. */
+function zonesAnswer() {
+  if (zones) return zones;
+  const feature = (id, geometry, properties) => ({
+    type: "Feature",
+    id: String(id),
+    geometry: {
+      type: "MultiPolygon",
+      coordinates: geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates,
+    },
+    properties,
+  });
+  const us = testData("avalanche/testdata/nac_map_layer_response.json").features.map((zone) => {
+    const { name, center, danger_level: level } = zone.properties;
+    return feature(zone.id, zone.geometry, {
+      zone: name,
+      center,
+      danger: level >= 1 && level <= 5 ? level : null,
+    });
+  });
+  const products = testData("avalanche/testdata/avcan_products_response.json");
+  const ca = testData("avalanche/testdata/avcan_areas_response.json").features.map((area) => {
+    const product = products.find((item) => item.area.id === area.id);
+    const today = Object.values(product?.report.dangerRatings[0]?.ratings ?? {});
+    const levels = today.map(({ rating }) => RATINGS.indexOf(rating.value) + 1);
+    return feature(area.id, area.geometry, {
+      zone: product?.report.title ?? "",
+      center: "Avalanche Canada",
+      danger: Math.max(0, ...levels) || null,
+    });
+  });
+  zones = {
+    type: "FeatureCollection",
+    features: [...us, ...ca],
+    sources: [
+      { name: "avalanche.org", url: "https://avalanche.org/", status: "ok" },
+      { name: "Avalanche Canada", url: "https://avalanche.ca/", status: "ok" },
+    ],
+  };
+  return zones;
+}
+
+/** The routes that answer the same for every place, by path. */
+const COMMON = {
+  "/me": () => ({ uid: "browser-test", email: "friend@example.com" }),
+  "/areas": () => ({ areas: PLACES.map((place) => place.area) }),
+  "/avalanche/zones": () => zonesAnswer(),
+};
+
+/** The routes worked out for one place; its fixture file holds the others. */
+const FOR_PLACE = {
+  "/weather/forecast": (place, now) => forecastAnswer(place.point, now),
+  "/weather/probabilities": (place, now) => probabilitiesAnswer(forecastAnswer(place.point, now)),
+  "/weather/discussion": (place, now) =>
+    place.point.countryCode === "us" ? discussionAnswer(now) : undefined,
+  "/snow/season": (place, now) => seasonAnswer(place, now),
+};
+
+/** The place a request is about, by its area id or its point, and the route it asks for. */
+function placeAndRoute(path, query) {
+  const [, id, part] = /^\/areas\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
+  if (id) return { place: PLACES.find(({ area }) => area.id === id), route: `/areas/${part}` };
+  const place = PLACES.find(
+    ({ area }) =>
+      String(area.latitude) === query.get("latitude") &&
+      String(area.longitude) === query.get("longitude"),
+  );
+  return { place, route: path };
+}
+
+/** The status and body for one GET. Like the real API, every route but /health needs a token. */
+export function answerFor({ path, query, token }, now = new Date()) {
+  if (path === "/health") return { status: 200, body: { status: "ok" } };
+  if (!token) return { status: 401, body: { error: "sign in first", code: "unauthenticated" } };
+  if (Object.hasOwn(COMMON, path)) return { status: 200, body: COMMON[path]() };
+  const { place, route } = placeAndRoute(path, query);
+  const body =
+    place &&
+    (Object.hasOwn(FOR_PLACE, route)
+      ? FOR_PLACE[route](place, now)
+      : movedToNow(place.answers[route], place, now));
+  if (body === undefined) return { status: 404, body: { error: "no answer", code: "no_answer" } };
+  return { status: 200, body };
+}

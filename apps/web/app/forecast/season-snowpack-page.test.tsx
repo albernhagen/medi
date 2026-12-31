@@ -77,7 +77,7 @@ const section = (page: string) => {
 };
 
 describe("ForecastPage's season snowpack", () => {
-  it("GivenAStationWithANormal_ThenTheLineNearTheTopLinksToTheSection", async () => {
+  it("GivenAStationWithANormal_ThenOverviewsLastLineLinksToTheSection", async () => {
     const { page, text, urls } = await render({
       season: () => reply(sampleSeasonBody()),
       view: "overview",
@@ -88,7 +88,11 @@ describe("ForecastPage's season snowpack", () => {
     );
     // The section itself is in the Snowpack view (MEDI-706).
     expect(section(page)).toBe("");
-    expect(text).toContain("Snowpack is 124% of normal at Red Mountain Pass, 0.5 miles away.");
+    expect(page.indexOf(">Snowpack is 124% of normal</a>")).toBeGreaterThan(
+      page.indexOf('id="days"'),
+    );
+    // The station's name and distance are in the Snowpack view too (MEDI-707).
+    expect(text).not.toContain("Red Mountain Pass, 0.5 miles away");
   });
 
   it("GivenASeason_ThenTheSectionSaysTheFiguresTheStationTheNormalAndThatItIsWater", async () => {
@@ -104,8 +108,12 @@ describe("ForecastPage's season snowpack", () => {
     expect(words).toContain("These figures are the water held in the snow, not its depth.");
     expect(words).toContain("Water is smaller than depth because an inch of water makes about");
     expect(section(page)).toContain('href="https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"');
-    // After the nearby stations and places, before the sources.
-    expect(page.indexOf('id="nearby"')).toBeLessThan(page.indexOf('id="season-snowpack"'));
+    // Before the nearby stations and places (MEDI-707).
+    expect(page.indexOf('id="season-snowpack"')).toBeLessThan(page.indexOf('id="nearby"'));
+    // What the figures mean is closed; the station they are from is in view.
+    expect(section(page)).toMatch(
+      /<details class="how-to-read"><summary>How to read this<\/summary><div class="how-to-read-body"><p>Normal is the 1991 to 2020 median\.[^]*<\/p><\/div><\/details>[^]*Red Mountain Pass SNOTEL/,
+    );
   });
 
   it("GivenACanadianPoint_ThenTheSectionShowsAndSourcesCreditTheProvince", async () => {

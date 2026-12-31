@@ -184,6 +184,7 @@ func TestRunRefusesABadSettingForARealProjectAndNeverPrintsItsValue(t *testing.T
 		"auth emulator":      {prod, realEnv(map[string]string{"FIREBASE_AUTH_EMULATOR_HOST": "10.0.0.9:9099"}), "FIREBASE_AUTH_EMULATOR_HOST", "10.0.0.9"},
 		"smtp flag":          {[]string{"-project", "medi-prod", "-smtp", "127.0.0.1:1025"}, realEnv(nil), "-smtp", ""},
 		"from flag":          {[]string{"-project", "medi-prod", "-from", "x@example.com"}, realEnv(nil), "-from", ""},
+		"avalanche samples":  {[]string{"-project", "medi-prod", "-avalanche-samples"}, realEnv(nil), "-avalanche-samples", ""},
 		"no project id":      {prod, realEnv(map[string]string{"MEDI_AUTH_PROJECTID": ""}), "set MEDI_AUTH_PROJECTID", ""},
 		"other project id":   {prod, realEnv(map[string]string{"MEDI_AUTH_PROJECTID": "medi-other"}), "MEDI_AUTH_PROJECTID is not the same", "medi-other"},
 		"no resend key":      {prod, realEnv(map[string]string{"MEDI_RESEND_APIKEY": ""}), "set MEDI_RESEND_APIKEY", ""},

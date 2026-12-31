@@ -5,8 +5,8 @@ import { AreasTable } from "./areas-table";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
 import type { ApiGlance, ApiSnowRange } from "./glance";
 
-// Presses the table's "more elevations", sort and column buttons (MEDI-637). The repo has no browser
-// test tool, so React mounts the real table on the stand-in for the DOM in fake-dom.ts.
+// Presses the table's "more elevations", sort and column buttons (MEDI-637). The browser tests press
+// nothing, so React mounts the real table on the stand-in for the DOM in fake-dom.ts.
 
 const area = (id: string, name: string): ApiArea => ({
   id,

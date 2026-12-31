@@ -8,12 +8,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"medi/internal/alerts"
 	"medi/internal/areas"
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/firestorerest"
@@ -36,6 +38,8 @@ type fakeFirestore struct {
 	rollback int
 	badReads int    // reads with the transaction in the URL
 	query    string // when set, every query answers 200 with it
+	// beforeCommit, when set, runs once before the next commit, as another request would.
+	beforeCommit func()
 }
 
 func newFake(t *testing.T) (*fakeFirestore, *firestoreareas.Store) {
@@ -74,9 +78,9 @@ func (f *fakeFirestore) runQuery(w http.ResponseWriter, r *http.Request, userDoc
 	}
 	prefix := userDoc + "/" + body.StructuredQuery.From[0].CollectionID + "/"
 	entries := []map[string]any{}
-	for name := range f.docs {
+	for name, fields := range f.docs {
 		if strings.HasPrefix(name, prefix) && len(entries) < body.StructuredQuery.Limit {
-			entries = append(entries, map[string]any{"document": map[string]any{"name": name}})
+			entries = append(entries, map[string]any{"document": map[string]any{"name": name, "fields": fields}})
 			reads[name] = f.versions[name]
 		}
 	}
@@ -139,19 +143,10 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var body struct {
-			Fields map[string]json.RawMessage `json:"fields"`
+			Fields json.RawMessage `json:"fields"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		var fields map[string]json.RawMessage
-		_ = json.Unmarshal(existing, &fields)
-		for _, field := range mask {
-			if set, ok := body.Fields[field]; ok {
-				fields[field] = set
-			} else {
-				delete(fields, field)
-			}
-		}
-		raw, _ := json.Marshal(fields)
+		raw := mergeFields(existing, body.Fields, mask)
 		f.docs[root+name] = raw
 		f.versions[root+name]++
 		_ = json.NewEncoder(w).Encode(map[string]any{"name": root + name, "fields": json.RawMessage(raw)})
@@ -177,6 +172,9 @@ func (f *fakeFirestore) action(w http.ResponseWriter, r *http.Request, action st
 				Name   string          `json:"name"`
 				Fields json.RawMessage `json:"fields"`
 			} `json:"update"`
+			UpdateMask *struct {
+				FieldPaths []string `json:"fieldPaths"`
+			} `json:"updateMask"`
 			CurrentDocument *struct {
 				Exists bool `json:"exists"`
 			} `json:"currentDocument"`
@@ -210,6 +208,11 @@ func (f *fakeFirestore) action(w http.ResponseWriter, r *http.Request, action st
 		delete(f.txs, body.Transaction)
 		_, _ = w.Write([]byte(`{}`))
 	case "commit":
+		if f.beforeCommit != nil {
+			change := f.beforeCommit
+			f.beforeCommit = nil
+			change()
+		}
 		reads, ok := f.txs[body.Transaction]
 		if !ok {
 			w.WriteHeader(http.StatusBadRequest)
@@ -228,21 +231,41 @@ func (f *fakeFirestore) action(w http.ResponseWriter, r *http.Request, action st
 			}
 		}
 		for _, wr := range body.Writes {
-			if wr.CurrentDocument != nil && !wr.CurrentDocument.Exists {
-				if _, ok := f.docs[wr.Update.Name]; ok {
+			if wr.CurrentDocument != nil {
+				if _, ok := f.docs[wr.Update.Name]; ok != wr.CurrentDocument.Exists {
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
 			}
 		}
 		for _, wr := range body.Writes {
-			f.docs[wr.Update.Name] = wr.Update.Fields
+			fields := wr.Update.Fields
+			if wr.UpdateMask != nil {
+				fields = mergeFields(f.docs[wr.Update.Name], fields, wr.UpdateMask.FieldPaths)
+			}
+			f.docs[wr.Update.Name] = fields
 			f.versions[wr.Update.Name]++
 		}
 		_, _ = w.Write([]byte(`{}`))
 	default:
 		w.WriteHeader(http.StatusBadRequest)
 	}
+}
+
+// mergeFields is a masked update: the named fields come from set, the others stay.
+func mergeFields(existing, set json.RawMessage, mask []string) json.RawMessage {
+	fields, changed := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	_ = json.Unmarshal(existing, &fields)
+	_ = json.Unmarshal(set, &changed)
+	for _, field := range mask {
+		if v, ok := changed[field]; ok {
+			fields[field] = v
+		} else {
+			delete(fields, field)
+		}
+	}
+	raw, _ := json.Marshal(fields)
+	return raw
 }
 
 func lastSegment(name string) string {
@@ -527,6 +550,192 @@ func TestSetElevations_GivenAnArea_ThenOnlyTheElevationsChange(t *testing.T) {
 	}
 	if _, err := store.SetElevations(ctx, "uid-2", created.ID, list, false); !errors.Is(err, areas.ErrNotFound) {
 		t.Errorf("another user's set: %v", err)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestSetAlerts_GivenAnArea_ThenOnlyTheChangesAreStoredOnItsDocument(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	created, _ := store.Create(ctx, "uid-1", newArea("Mesa", 0), areas.MaxAreas)
+	if created.Alerts != nil {
+		t.Fatalf("alerts at create = %+v", created.Alerts)
+	}
+	changes := alerts.Changes{
+		alerts.Daily:  {Email: ptr(false)},
+		alerts.Danger: {Email: ptr(true), Level: ptr(3)},
+		alerts.Snow:   {Phone: ptr(true), Inches: ptr(12)},
+	}
+	got, err := store.SetAlerts(ctx, "uid-1", created.ID, changes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := created
+	want.Alerts = changes
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if read, err := store.Get(ctx, "uid-1", created.ID); err != nil || !reflect.DeepEqual(read, want) {
+		t.Errorf("read back %+v, %v; want %+v", read, err, want)
+	}
+	var fields struct {
+		AlertChoices json.RawMessage `json:"alertChoices"`
+	}
+	_ = json.Unmarshal(f.docs[root+"users/uid-1/areas/"+created.ID], &fields)
+	const stored = `{"mapValue":{"fields":{` +
+		`"daily":{"mapValue":{"fields":{"email":{"booleanValue":false}}}},` +
+		`"danger":{"mapValue":{"fields":{"email":{"booleanValue":true},"level":{"integerValue":"3"}}}},` +
+		`"snow":{"mapValue":{"fields":{"inches":{"integerValue":"12"},"phone":{"booleanValue":true}}}}}}}`
+	if string(fields.AlertChoices) != stored {
+		t.Errorf("stored %s, want %s", fields.AlertChoices, stored)
+	}
+
+	if got, err := store.SetAlerts(ctx, "uid-1", created.ID, alerts.Changes{}); err != nil || len(got.Alerts) != 0 {
+		t.Errorf("set back to the defaults: %+v, %v", got.Alerts, err)
+	}
+	for _, id := range []string{created.ID, "AAAAAAAAAAAAAAAAAAAA"} {
+		if _, err := store.SetAlerts(ctx, "uid-2", id, changes); !errors.Is(err, areas.ErrNotFound) {
+			t.Errorf("another user's or a missing area: %v", err)
+		}
+	}
+	if err := store.Delete(ctx, "uid-1", created.ID); err != nil {
+		t.Fatal(err)
+	}
+	for name := range f.docs {
+		if strings.Contains(name, created.ID) {
+			t.Errorf("%s is left after the delete", name)
+		}
+	}
+}
+
+// The list of what Medi stores must say that an area's document also holds the person's alert choices.
+func TestDataDoc_GivenTheAreaDocument_ThenItsLineListsTheAlertChoices(t *testing.T) {
+	raw, err := os.ReadFile("../../../../../docs/architecture/data.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if !strings.HasPrefix(line, "- `users/{uid}/areas/{areaId}`") {
+			continue
+		}
+		for _, want := range []string{"`alertChoices`", "ADR-0250"} {
+			if !strings.Contains(line, want) {
+				t.Errorf("the area document's line does not name %s", want)
+			}
+		}
+		return
+	}
+	t.Error("no line for the area document")
+}
+
+func TestCreate_GivenAlerts_ThenTheyAreReadBack(t *testing.T) {
+	_, store := newFake(t)
+	a := newArea("Mesa", 0)
+	a.Alerts = alerts.Changes{alerts.WeatherWarning: {Email: ptr(true)}}
+	created, err := store.Create(context.Background(), "uid-1", a, areas.MaxAreas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Get(context.Background(), "uid-1", created.ID); err != nil || !reflect.DeepEqual(got, created) {
+		t.Errorf("got %+v, %v; want %+v", got, err, created)
+	}
+}
+
+func TestGet_GivenAlertChoicesOfTheWrongKind_ThenTheyReadAsNotChanged(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	created, _ := store.Create(ctx, "uid-1", newArea("Mesa", 0), areas.MaxAreas)
+	name := root + "users/uid-1/areas/" + created.ID
+	for _, stored := range []string{
+		`{"stringValue":"all"}`,
+		`{"mapValue":{}}`,
+		`{"mapValue":{"fields":{"daily":{"booleanValue":false},"danger":{"mapValue":{"fields":{"level":{"stringValue":"5"},"phone":{"integerValue":"0"}}}},"snow":{"mapValue":{"fields":{"inches":{"doubleValue":2.5}}}}}}}`,
+	} {
+		f.docs[name] = mergeFields(f.docs[name], json.RawMessage(`{"alertChoices":`+stored+`}`), []string{"alertChoices"})
+		got, err := store.Get(ctx, "uid-1", created.ID)
+		if err != nil || !reflect.DeepEqual(got.Alerts.Choices(), alerts.Changes(nil).Choices()) {
+			t.Errorf("%s: %+v, %v; want the defaults", stored, got.Alerts, err)
+		}
+	}
+}
+
+func TestSetAllAlerts_GivenEveryAreaTheUserMaySave_ThenEachChangesAndNobodyElses(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	want := map[string]areas.Area{}
+	changes := alerts.Changes{alerts.NewForecast: {Phone: ptr(true)}}
+	for i := range areas.MaxAreas {
+		a, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint(i), 0), areas.MaxAreas)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Alerts = changes
+		want[a.ID] = a
+	}
+	theirs, _ := store.Create(ctx, "uid-2", newArea("Theirs", 0), areas.MaxAreas)
+
+	changed, err := store.SetAllAlerts(ctx, "uid-1", changes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := store.List(ctx, "uid-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, list := range map[string][]areas.Area{"answer": changed, "read back": read} {
+		if len(list) != len(want) {
+			t.Errorf("%s: %d areas, want %d", name, len(list), len(want))
+		}
+		for _, a := range list {
+			if !reflect.DeepEqual(a, want[a.ID]) {
+				t.Errorf("%s: %+v, want %+v", name, a, want[a.ID])
+			}
+		}
+	}
+	if got, _ := store.Get(ctx, "uid-2", theirs.ID); !reflect.DeepEqual(got, theirs) {
+		t.Errorf("another user's area = %+v, want %+v", got, theirs)
+	}
+	if f.badReads != 0 {
+		t.Errorf("%d reads had the transaction in the URL, which the emulator never answers", f.badReads)
+	}
+	if list, err := store.SetAllAlerts(ctx, "uid-3", changes); err != nil || len(list) != 0 {
+		t.Errorf("a user with no areas: %+v, %v", list, err)
+	}
+}
+
+func TestSetAllAlerts_GivenAnAreaDeletedMeanwhile_ThenItIsNotMadeAgain(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	kept, _ := store.Create(ctx, "uid-1", newArea("Kept", 0), areas.MaxAreas)
+	deleted, _ := store.Create(ctx, "uid-1", newArea("Deleted", 0), areas.MaxAreas)
+	f.beforeCommit = func() {
+		name := root + "users/uid-1/areas/" + deleted.ID
+		delete(f.docs, name)
+		f.versions[name]++
+	}
+	list, err := store.SetAllAlerts(ctx, "uid-1", alerts.Changes{alerts.Daily: {Email: ptr(false)}})
+	if err != nil || len(list) != 1 || list[0].ID != kept.ID {
+		t.Errorf("list = %+v, %v; want only %s", list, err, kept.ID)
+	}
+	if _, err := store.Get(ctx, "uid-1", deleted.ID); !errors.Is(err, areas.ErrNotFound) {
+		t.Errorf("the deleted area: %v, want ErrNotFound", err)
+	}
+}
+
+func TestSetAllAlerts_GivenAnAreaThatCantBeReadOrABadUser_ThenAnErrorAndNothingChanges(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	created, _ := store.Create(ctx, "uid-1", newArea("Mesa", 0), areas.MaxAreas)
+	f.docs[root+"users/uid-1/areas/AAAAAAAAAAAAAAAAAAAA"] = json.RawMessage(`{}`)
+	if _, err := store.SetAllAlerts(ctx, "uid-1", alerts.Changes{alerts.Daily: {Email: ptr(false)}}); err == nil {
+		t.Error("want an error")
+	}
+	if got, _ := store.Get(ctx, "uid-1", created.ID); got.Alerts != nil {
+		t.Errorf("alerts = %+v, want none", got.Alerts)
+	}
+	if _, err := store.SetAllAlerts(ctx, "a/b", nil); !errors.Is(err, areas.ErrInvalidUser) {
+		t.Errorf("bad user: %v", err)
 	}
 }
 

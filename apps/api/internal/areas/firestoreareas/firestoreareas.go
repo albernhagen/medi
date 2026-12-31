@@ -1,9 +1,10 @@
 // Package firestoreareas is the adapter for areas.Store (MEDI-96, ADR-0067, ADR-0069): each area is the
 // Firestore document users/{uid}/areas/{areaId}, holding name, latitude, longitude, placeName,
 // createdAt and, from MEDI-347, placeId (the shared place, ADR-0135) and elevationFeet, and from MEDI-348
-// elevations (an array of maps with label and feet), and from MEDI-652 defaultElevationFeet when the user
-// chose a default other than the place's own elevation. It calls Firestore's REST API through
-// internal/firestorerest.
+// elevations (an array of maps with label and feet), from MEDI-652 defaultElevationFeet when the user
+// chose a default other than the place's own elevation, and from MEDI-582 alertChoices (a map from alert
+// type to a map with the email, phone, level and inches the user changed, ADR-0250). It calls Firestore's
+// REST API through internal/firestorerest.
 //
 // Create counts the user's areas and writes the new one in one transaction. The transaction also
 // reads and writes the user's document (users/{uid}, field areasChangedAt), so two creates at
@@ -21,8 +22,10 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
+	"medi/internal/alerts"
 	"medi/internal/areas"
 	"medi/internal/firestorerest"
 )
@@ -66,6 +69,7 @@ func randomID() (string, error) {
 
 type value struct {
 	StringValue    *string  `json:"stringValue,omitempty"`
+	BooleanValue   *bool    `json:"booleanValue,omitempty"`
 	DoubleValue    *float64 `json:"doubleValue,omitempty"`
 	IntegerValue   *string  `json:"integerValue,omitempty"`
 	TimestampValue *string  `json:"timestampValue,omitempty"`
@@ -113,6 +117,52 @@ func (v value) elevations() []areas.Elevation {
 	return out
 }
 
+// alertsField is the area document's field for the user's alert changes.
+const alertsField = "alertChoices"
+
+// alertsValue is the alert changes as a Firestore map of maps, holding only what was changed.
+func alertsValue(changes alerts.Changes) value {
+	types := make(map[string]value, len(changes))
+	for t, c := range changes {
+		set := map[string]value{}
+		if c.Email != nil {
+			set["email"] = value{BooleanValue: c.Email}
+		}
+		if c.Phone != nil {
+			set["phone"] = value{BooleanValue: c.Phone}
+		}
+		if c.Level != nil {
+			set["level"] = integerValue(*c.Level)
+		}
+		if c.Inches != nil {
+			set["inches"] = integerValue(*c.Inches)
+		}
+		types[string(t)] = value{MapValue: &mapping{Fields: set}}
+	}
+	return value{MapValue: &mapping{Fields: types}}
+}
+
+// alerts reads the alert changes; a value of the wrong kind reads as not changed.
+func (v value) alerts() alerts.Changes {
+	if v.MapValue == nil || len(v.MapValue.Fields) == 0 {
+		return nil
+	}
+	out := make(alerts.Changes, len(v.MapValue.Fields))
+	for t, item := range v.MapValue.Fields {
+		if item.MapValue == nil {
+			continue
+		}
+		set := item.MapValue.Fields
+		out[alerts.Type(t)] = alerts.Change{
+			Email:  set["email"].BooleanValue,
+			Phone:  set["phone"].BooleanValue,
+			Level:  set["level"].integer(),
+			Inches: set["inches"].integer(),
+		}
+	}
+	return out
+}
+
 type document struct {
 	Name   string           `json:"name"`
 	Fields map[string]value `json:"fields"`
@@ -120,6 +170,10 @@ type document struct {
 
 func stringValue(s string) value  { return value{StringValue: &s} }
 func doubleValue(f float64) value { return value{DoubleValue: &f} }
+func integerValue(i int) value {
+	s := strconv.Itoa(i)
+	return value{IntegerValue: &s}
+}
 func timestampValue(t time.Time) value {
 	s := t.UTC().Format(time.RFC3339Nano)
 	return value{TimestampValue: &s}
@@ -135,6 +189,18 @@ func (v value) number() (float64, bool) {
 		return f, err == nil
 	}
 	return 0, false
+}
+
+// integer is a whole number, or nil for any other value.
+func (v value) integer() *int {
+	if v.IntegerValue == nil {
+		return nil
+	}
+	i, err := strconv.Atoi(*v.IntegerValue)
+	if err != nil {
+		return nil
+	}
+	return &i
 }
 
 func fields(a areas.Area) map[string]value {
@@ -154,6 +220,9 @@ func fields(a areas.Area) map[string]value {
 	}
 	if a.DefaultElevationFeet != nil {
 		f["defaultElevationFeet"] = doubleValue(*a.DefaultElevationFeet)
+	}
+	if len(a.Alerts) > 0 {
+		f[alertsField] = alertsValue(a.Alerts)
 	}
 	return f
 }
@@ -188,6 +257,8 @@ func toArea(d document) (areas.Area, error) {
 	if feet, ok := d.Fields["defaultElevationFeet"].number(); ok {
 		a.DefaultElevationFeet = &feet
 	}
+	// Areas saved before MEDI-582, or whose alerts were never changed, have none.
+	a.Alerts = d.Fields[alertsField].alerts()
 	return a, nil
 }
 
@@ -398,16 +469,21 @@ func (s *Store) readUser(ctx context.Context, userID, transaction string) error 
 
 // countAreas counts the user's areas in the transaction, stopping at max.
 func (s *Store) countAreas(ctx context.Context, userID, transaction string, max int) (int, error) {
-	body, err := s.readInTransaction(ctx, s.client.URL(UsersCollection, userID)+":runQuery", map[string]any{
-		"structuredQuery": map[string]any{
-			"from":   []map[string]any{{"collectionId": AreasCollection}},
-			"select": map[string]any{"fields": []map[string]any{{"fieldPath": "__name__"}}},
-			"limit":  max,
-		},
-		"transaction": transaction,
+	docs, err := s.queryAreas(ctx, userID, transaction, map[string]any{
+		"select": map[string]any{"fields": []map[string]any{{"fieldPath": "__name__"}}},
+		"limit":  max,
 	})
+	return len(docs), err
+}
+
+// queryAreas reads the user's area documents in the transaction. query holds what the caller adds to the
+// structured query, such as its limit.
+func (s *Store) queryAreas(ctx context.Context, userID, transaction string, query map[string]any) ([]document, error) {
+	query["from"] = []map[string]any{{"collectionId": AreasCollection}}
+	body, err := s.readInTransaction(ctx, s.client.URL(UsersCollection, userID)+":runQuery",
+		map[string]any{"structuredQuery": query, "transaction": transaction})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	// One entry per document, and at least one without a document that only carries the read time.
 	var entries []struct {
@@ -415,21 +491,21 @@ func (s *Store) countAreas(ctx context.Context, userID, transaction string, max 
 		Error    json.RawMessage `json:"error"`
 	}
 	if err := json.Unmarshal(body, &entries); err != nil {
-		return 0, fmt.Errorf("firestore query answer is not JSON: %w", err)
+		return nil, fmt.Errorf("firestore query answer is not JSON: %w", err)
 	}
 	if len(entries) == 0 {
-		return 0, errors.New("firestore query answer is empty")
+		return nil, errors.New("firestore query answer is empty")
 	}
-	count := 0
+	var docs []document
 	for _, e := range entries {
 		if e.Error != nil {
-			return 0, errors.New("firestore query answer holds an error")
+			return nil, errors.New("firestore query answer holds an error")
 		}
 		if e.Document != nil {
-			count++
+			docs = append(docs, *e.Document)
 		}
 	}
-	return count, nil
+	return docs, nil
 }
 
 // readInTransaction makes a read whose transaction is in the JSON body. The GET forms take it in
@@ -479,6 +555,55 @@ func (s *Store) SetElevations(ctx context.Context, userID, areaID string, elevat
 		remove = []string{"defaultElevationFeet"}
 	}
 	return s.patch(ctx, userID, areaID, map[string]value{"elevations": elevationsValue(elevations)}, remove...)
+}
+
+// SetAlerts replaces the area's alert changes. The area must exist, so a missing one is ErrNotFound.
+func (s *Store) SetAlerts(ctx context.Context, userID, areaID string, changes alerts.Changes) (areas.Area, error) {
+	if err := checkIDs(userID, areaID); err != nil {
+		return areas.Area{}, err
+	}
+	return s.patch(ctx, userID, areaID, map[string]value{alertsField: alertsValue(changes)})
+}
+
+// SetAllAlerts replaces the alert changes of every area the user has, in one transaction, so all of them
+// change or none does, and an area deleted meanwhile is not made again.
+func (s *Store) SetAllAlerts(ctx context.Context, userID string, changes alerts.Changes) ([]areas.Area, error) {
+	if err := checkIDs(userID); err != nil {
+		return nil, err
+	}
+	var list []areas.Area
+	err := s.client.RunInTransaction(ctx, func(tx firestorerest.Tx) ([]firestorerest.Write, error) {
+		docs, err := s.queryAreas(ctx, userID, tx.ID, map[string]any{"limit": listPageSize + 1})
+		if err != nil {
+			return nil, err
+		}
+		if len(docs) > listPageSize {
+			return nil, fmt.Errorf("more than %d areas: refusing to change them", listPageSize)
+		}
+		list = make([]areas.Area, 0, len(docs))
+		writes := make([]firestorerest.Write, 0, len(docs))
+		for _, d := range docs {
+			a, err := toArea(d)
+			if err != nil {
+				return nil, err
+			}
+			a.Alerts = changes
+			list = append(list, a)
+			writes = append(writes, firestorerest.Write{
+				"update": map[string]any{
+					"name":   s.client.Name(UsersCollection, userID, AreasCollection, a.ID),
+					"fields": map[string]value{alertsField: alertsValue(changes)},
+				},
+				"updateMask":      map[string]any{"fieldPaths": []string{alertsField}},
+				"currentDocument": map[string]any{"exists": true},
+			})
+		}
+		return writes, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
 }
 
 // SetDefaultElevation sets the area's defaultElevationFeet, or removes the field for nil. The area must

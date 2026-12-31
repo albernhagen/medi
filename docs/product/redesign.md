@@ -42,7 +42,7 @@ Top to bottom:
 
 1. Heading, the fetch time and the count of areas.
 2. One sentence naming where the most snow falls this week and any avalanche warning.
-3. The map and the comparison table, side by side above 1000 px, map first below that.
+3. The map and the comparison table, side by side above 1000 px, map first from 701 to 1000 px. On a phone, one at a time behind a List and Map switch, List first (MEDI-649).
 
 **Map.** Avalanche zones shaded by today's highest danger, with the five-level key under it. A pin for each saved area, labelled with its name and 7-day snow. Choosing a pin marks its row, and choosing a row marks its pin. A click elsewhere drops a pin that shows the name, elevation and zone, with Open and Save (see [Adding a place](#adding-a-place)).
 

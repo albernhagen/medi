@@ -1,0 +1,38 @@
+[
+  {
+    "avalanche_center": {
+      "name": "Colorado Avalanche Information Center"
+    },
+    "danger_rating": 2,
+    "id": 186689,
+    "start_date": "2026-12-06T23:30:00+00:00",
+    "end_date": "2026-12-07T23:30:00+00:00",
+    "published_time": "2026-12-06T23:30:00+00:00",
+    "expires_time": "2026-12-07T23:30:00+00:00",
+    "status": "published",
+    "product_type": "forecast",
+    "bottom_line": "<p>…</p>",
+    "danger_level_text": "moderate",
+    "forecast_zone": [
+      {
+        "name": "Battlement Mesa",
+        "id": 2720,
+        "zone_id": "468B78D0-198E-4FA4-A2CD-09F436CBA5EE"
+      }
+    ],
+    "danger": [
+      {
+        "lower": 1,
+        "upper": 2,
+        "middle": 2,
+        "valid_day": "current"
+      },
+      {
+        "lower": 1,
+        "upper": 2,
+        "middle": 2,
+        "valid_day": "tomorrow"
+      }
+    ]
+  }
+]

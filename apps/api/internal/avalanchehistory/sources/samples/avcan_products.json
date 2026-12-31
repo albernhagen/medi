@@ -1,0 +1,1547 @@
+[
+  {
+    "id": "4464334b-791f-45e9-aef0-b17a74368874_2b27cc579bf40b0d3360a5ffe527102213d07f32526775c4e2f0af58e02f8d3d",
+    "slug": "4464334b-791f-45e9-aef0-b17a74368874_2b27cc579bf40b0d3360a5ffe527102213d07f32526775c4e2f0af58e02f8d3d",
+    "url": "https://avalanche.ca/forecasts/4464334b-791f-45e9-aef0-b17a74368874_2b27cc579bf40b0d3360a5ffe527102213d07f32526775c4e2f0af58e02f8d3d",
+    "type": "avalancheforecast",
+    "area": {
+      "id": "2b27cc579bf40b0d3360a5ffe527102213d07f32526775c4e2f0af58e02f8d3d",
+      "name": "2b27cc579bf40b0d3360a5ffe527102213d07f32526775c4e2f0af58e02f8d3d",
+      "bbox": null
+    },
+    "report": {
+      "id": "4464334b-791f-45e9-aef0-b17a74368874_2b27cc579bf40b0d3360a5ffe527102213d07f32526775c4e2f0af58e02f8d3d",
+      "forecaster": "Avalanche Canada",
+      "dateIssued": "2026-11-25T19:30:00.000Z",
+      "validUntil": "2027-01-29T19:30:00.000Z",
+      "timezone": "America/St_Johns",
+      "title": "Corner Brook-Gros Morne-Northern Peninsula",
+      "highlights": "<p>Factor avalanches into your trip plan and carry avalanche safety gear. Learn about <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://avalanche.ca/early-season-conditions\">early season conditions</a>. Avalanche forecasts begin January 29</p>",
+      "confidence": {
+        "rating": {
+          "value": "noRating",
+          "display": "No Rating"
+        }
+      },
+      "summaries": [],
+      "dangerRatings": [
+        {
+          "date": {
+            "value": "2026-11-26T19:30:00Z",
+            "display": "Thursday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            }
+          }
+        },
+        {
+          "date": {
+            "value": "2026-11-27T19:30:00Z",
+            "display": "Friday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            }
+          }
+        },
+        {
+          "date": {
+            "value": "2026-11-28T19:30:00Z",
+            "display": "Saturday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            }
+          }
+        }
+      ],
+      "problems": [],
+      "terrainAndTravelAdvice": [],
+      "message": null,
+      "season": null,
+      "comment": null,
+      "isFullTranslation": false
+    },
+    "version": 1,
+    "owner": {
+      "value": "avalanche-canada",
+      "display": "Avalanche Canada",
+      "isExternal": false,
+      "url": "https://avalanche.ca/en"
+    },
+    "media": {
+      "images": []
+    }
+  },
+  {
+    "id": "1314deb9-5c12-4c95-81b9-650af26250c2_ff27f89a78600ce8622e02e807bc89b31d7f1876832b9dc0ceab5b43cab072e5",
+    "slug": "1314deb9-5c12-4c95-81b9-650af26250c2_ff27f89a78600ce8622e02e807bc89b31d7f1876832b9dc0ceab5b43cab072e5",
+    "url": "https://avalanche.ca/forecasts/1314deb9-5c12-4c95-81b9-650af26250c2_ff27f89a78600ce8622e02e807bc89b31d7f1876832b9dc0ceab5b43cab072e5",
+    "type": "avalancheforecast",
+    "area": {
+      "id": "ff27f89a78600ce8622e02e807bc89b31d7f1876832b9dc0ceab5b43cab072e5",
+      "name": "ff27f89a78600ce8622e02e807bc89b31d7f1876832b9dc0ceab5b43cab072e5",
+      "bbox": null
+    },
+    "report": {
+      "id": "1314deb9-5c12-4c95-81b9-650af26250c2_ff27f89a78600ce8622e02e807bc89b31d7f1876832b9dc0ceab5b43cab072e5",
+      "forecaster": "Avalanche Canada",
+      "dateIssued": "2026-12-09T23:00:00.000Z",
+      "validUntil": "2027-03-01T23:00:00.000Z",
+      "timezone": "America/Vancouver",
+      "title": "Haines Pass",
+      "highlights": "<p>Avalanche Canada will resume forecasting for Haines Pass on March 1, 2026. Until then, check the <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://alaskasnow.org/haines-forecast/#/chilkat-pass/\">Haines Avalanche Center f</a>or information.</p>",
+      "confidence": {
+        "rating": {
+          "value": "noRating",
+          "display": "No Rating"
+        }
+      },
+      "summaries": [
+        {
+          "type": {
+            "value": "weather-summary",
+            "display": "Weather Summary"
+          },
+          "content": " <p>More details can be found in the <a href =\"https://www.avalanche.ca/weather/forecast\">Mountain Weather Forecast</a>.</p>"
+        }
+      ],
+      "dangerRatings": [
+        {
+          "date": {
+            "value": "2026-12-10T23:00:00Z",
+            "display": "Thursday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "norating",
+                "display": "No Rating"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "norating",
+                "display": "No Rating"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "norating",
+                "display": "No Rating"
+              }
+            }
+          }
+        },
+        {
+          "date": {
+            "value": "2026-12-11T23:00:00Z",
+            "display": "Friday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "norating",
+                "display": "No Rating"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "norating",
+                "display": "No Rating"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "norating",
+                "display": "No Rating"
+              }
+            }
+          }
+        },
+        {
+          "date": {
+            "value": "2026-12-12T23:00:00Z",
+            "display": "Saturday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "norating",
+                "display": "No Rating"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "norating",
+                "display": "No Rating"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "norating",
+                "display": "No Rating"
+              }
+            }
+          }
+        }
+      ],
+      "problems": [],
+      "terrainAndTravelAdvice": [],
+      "message": null,
+      "season": null,
+      "comment": null,
+      "isFullTranslation": false
+    },
+    "version": 1,
+    "owner": {
+      "value": "avalanche-canada",
+      "display": "Avalanche Canada",
+      "isExternal": false,
+      "url": "https://avalanche.ca/en"
+    },
+    "media": {
+      "images": []
+    }
+  },
+  {
+    "id": "8081c6b0-df48-4cff-82ea-6ff2c6ad0f36_d15dff296f550c29a26e3203191d60ed0a36eeda9361320a324047b0850d77ea",
+    "slug": "8081c6b0-df48-4cff-82ea-6ff2c6ad0f36_d15dff296f550c29a26e3203191d60ed0a36eeda9361320a324047b0850d77ea",
+    "url": "https://avalanche.ca/forecasts/8081c6b0-df48-4cff-82ea-6ff2c6ad0f36_d15dff296f550c29a26e3203191d60ed0a36eeda9361320a324047b0850d77ea",
+    "type": "avalancheforecast",
+    "area": {
+      "id": "d15dff296f550c29a26e3203191d60ed0a36eeda9361320a324047b0850d77ea",
+      "name": "d15dff296f550c29a26e3203191d60ed0a36eeda9361320a324047b0850d77ea",
+      "bbox": null
+    },
+    "report": {
+      "id": "8081c6b0-df48-4cff-82ea-6ff2c6ad0f36_d15dff296f550c29a26e3203191d60ed0a36eeda9361320a324047b0850d77ea",
+      "forecaster": "Kananaskis",
+      "dateIssued": "2026-12-27T19:45:27.500Z",
+      "validUntil": "2026-12-29T23:30:00.000Z",
+      "timezone": "America/Edmonton",
+      "title": "Bow Valley-Highwood Pass-North 40-Spray - KLakes",
+      "highlights": "<p>The<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://can01.safelinks.protection.outlook.com/?url=https%3A%2F%2Favalanche.ca%2Fspaw&amp;data=05%7C02%7CDarren.Vonk%40gov.ab.ca%7Cc655e82c881543f88ebf08df651cbd15%7C2bb51c06af9b42c58bf53c3b7b10850b%7C0%7C0%7C639340846247635752%7CUnknown%7CTWFpbGZsb3d8eyJFbXB0eU1hcGkiOnRydWUsIlYiOiIwLjAuMDAwMCIsIlAiOiJXaW4zMiIsIkFOIjoiTWFpbCIsIldUIjoyfQ%3D%3D%7C0%7C%7C%7C&amp;sdata=axmLSQ59X%2B6u4RKUfFsCSMUNdYjMulsv0CSgvhuiOQ4%3D&amp;reserved=0\"> </a>SPAW has been extended due to ongoing large full depth avalanches throughout the interior and Rockies ranges. Click <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://can01.safelinks.protection.outlook.com/?url=https%3A%2F%2Favalanche.ca%2Fspaw&amp;data=05%7C02%7CDarren.Vonk%40gov.ab.ca%7Cc655e82c881543f88ebf08df651cbd15%7C2bb51c06af9b42c58bf53c3b7b10850b%7C0%7C0%7C639340846247635752%7CUnknown%7CTWFpbGZsb3d8eyJFbXB0eU1hcGkiOnRydWUsIlYiOiIwLjAuMDAwMCIsIlAiOiJXaW4zMiIsIkFOIjoiTWFpbCIsIldUIjoyfQ%3D%3D%7C0%7C%7C%7C&amp;sdata=axmLSQ59X%2B6u4RKUfFsCSMUNdYjMulsv0CSgvhuiOQ4%3D&amp;reserved=0\">here</a> for more details</p><p></p><p></p>",
+      "confidence": {
+        "rating": {
+          "value": "high",
+          "display": "High"
+        }
+      },
+      "summaries": [
+        {
+          "type": {
+            "value": "avalanche-summary",
+            "display": "Avalanche Summary"
+          },
+          "content": " <p>No new observed or reported today.</p>"
+        },
+        {
+          "type": {
+            "value": "snowpack-summary",
+            "display": "Snowpack Summary"
+          },
+          "content": " <p>Forecasters travelled in to high treeline, low alpine today up to 2350m. In the trees the snow remained unaffected by the wind but the structure was still poor. Once in open TL / lower alpine snow was heavily wind affected and or scoured. Test results in a wind loaded spot showed several sudden planar shears in laminated wind slabs.</p><p></p>"
+        },
+        {
+          "type": {
+            "value": "weather-summary",
+            "display": "Weather Summary"
+          },
+          "content": " <p>Tuesday:</p><p>Cloudy with sunny periods</p><p>No precip, day time high of -4 with 40km/h SW winds</p><p>Freezing levels to rise to 1700m</p> <p>More details can be found in the <a href =\"https://www.avalanche.ca/weather/forecast\">Mountain Weather Forecast</a>.</p>"
+        }
+      ],
+      "dangerRatings": [
+        {
+          "date": {
+            "value": "2026-12-28T19:45:27Z",
+            "display": "Monday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "considerable",
+                "display": "3 - Considerable"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "moderate",
+                "display": "2 - Moderate"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "low",
+                "display": "1 - Low"
+              }
+            }
+          }
+        },
+        {
+          "date": {
+            "value": "2026-12-29T19:45:27Z",
+            "display": "Tuesday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "considerable",
+                "display": "3 - Considerable"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "moderate",
+                "display": "2 - Moderate"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "low",
+                "display": "1 - Low"
+              }
+            }
+          }
+        },
+        {
+          "date": {
+            "value": "2026-12-30T19:45:27Z",
+            "display": "Wednesday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "considerable",
+                "display": "3 - Considerable"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "moderate",
+                "display": "2 - Moderate"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "low",
+                "display": "1 - Low"
+              }
+            }
+          }
+        }
+      ],
+      "problems": [
+        {
+          "type": {
+            "value": "deeppersistentslab",
+            "display": "Deep Persistent Slab"
+          },
+          "comment": "<p>If this layer fails, the entire snowpack will fail with it. Be aware for large avalanches and potentially wide propagations. Be patient and respectful of this weak layer.</p>",
+          "factors": [
+            {
+              "type": {
+                "value": "elevation",
+                "display": "What Elevation?"
+              },
+              "graphic": {
+                "id": "elevation-0-1-1_en",
+                "url": "https://assets.avalanche.ca/images/Elevation/Elevation-0-1-1_EN.png",
+                "alt": " Treeline, Alpine"
+              }
+            },
+            {
+              "type": {
+                "value": "aspect",
+                "display": "Which Slopes?"
+              },
+              "graphic": {
+                "id": "aspect-1-1-1-1-1-1-1-1_en",
+                "url": "https://assets.avalanche.ca/images/Compass/compass-1-1-1-1-1-1-1-1_EN.png",
+                "alt": " North, Northeast, East, Southeast, south, Southwest, West, Northwest"
+              }
+            },
+            {
+              "type": {
+                "value": "likelihood",
+                "display": "Chances of Avalanches?"
+              },
+              "graphic": {
+                "id": "likelihood-likely_possible_en",
+                "url": "https://assets.avalanche.ca/images/Likelihood/Likelihood-4_EN.png",
+                "alt": " Possible - Likely"
+              }
+            },
+            {
+              "type": {
+                "value": "size",
+                "display": "Expected Size?"
+              },
+              "graphic": {
+                "id": "size-2-5_en",
+                "url": "https://assets.avalanche.ca/images/size/Size-2-5_EN.png",
+                "alt": " Small - Large"
+              }
+            }
+          ],
+          "data": {
+            "elevations": [
+              {
+                "value": "tln",
+                "display": "Treeline"
+              },
+              {
+                "value": "alp",
+                "display": "Alpine"
+              }
+            ],
+            "aspects": [
+              {
+                "value": "w",
+                "display": "West"
+              },
+              {
+                "value": "nw",
+                "display": "Northwest"
+              },
+              {
+                "value": "n",
+                "display": "North"
+              },
+              {
+                "value": "ne",
+                "display": "Northeast"
+              },
+              {
+                "value": "e",
+                "display": "East"
+              },
+              {
+                "value": "se",
+                "display": "Southeast"
+              },
+              {
+                "value": "s",
+                "display": "s"
+              },
+              {
+                "value": "sw",
+                "display": "Southwest"
+              }
+            ],
+            "aspectElevations": [
+              "n_tln",
+              "ne_tln",
+              "e_tln",
+              "se_tln",
+              "s_tln",
+              "sw_tln",
+              "w_tln",
+              "nw_tln",
+              "nw_alp",
+              "n_alp",
+              "ne_alp",
+              "e_alp",
+              "se_alp",
+              "s_alp",
+              "sw_alp",
+              "w_alp"
+            ],
+            "likelihood": {
+              "value": "likely_possible",
+              "display": "likely_possible"
+            },
+            "expectedSize": {
+              "min": "1.5",
+              "max": "3.0"
+            }
+          }
+        },
+        {
+          "type": {
+            "value": "windslab",
+            "display": "Wind Slab"
+          },
+          "comment": "<p>These were found in exposed alpine terrain today. Moderate sudden planar results</p>",
+          "factors": [
+            {
+              "type": {
+                "value": "elevation",
+                "display": "What Elevation?"
+              },
+              "graphic": {
+                "id": "elevation-0-1-1_en",
+                "url": "https://assets.avalanche.ca/images/Elevation/Elevation-0-1-1_EN.png",
+                "alt": " Treeline, Alpine"
+              }
+            },
+            {
+              "type": {
+                "value": "aspect",
+                "display": "Which Slopes?"
+              },
+              "graphic": {
+                "id": "aspect-1-1-1-1-1-1-1-1_en",
+                "url": "https://assets.avalanche.ca/images/Compass/compass-1-1-1-1-1-1-1-1_EN.png",
+                "alt": " North, Northeast, East, Southeast, south, Southwest, West, Northwest"
+              }
+            },
+            {
+              "type": {
+                "value": "likelihood",
+                "display": "Chances of Avalanches?"
+              },
+              "graphic": {
+                "id": "likelihood-possible_en",
+                "url": "https://assets.avalanche.ca/images/Likelihood/Likelihood-3_EN.png",
+                "alt": " Possible"
+              }
+            },
+            {
+              "type": {
+                "value": "size",
+                "display": "Expected Size?"
+              },
+              "graphic": {
+                "id": "size-1-3_en",
+                "url": "https://assets.avalanche.ca/images/size/Size-1-3_EN.png",
+                "alt": " Small - Large"
+              }
+            }
+          ],
+          "data": {
+            "elevations": [
+              {
+                "value": "alp",
+                "display": "Alpine"
+              },
+              {
+                "value": "tln",
+                "display": "Treeline"
+              }
+            ],
+            "aspects": [
+              {
+                "value": "n",
+                "display": "North"
+              },
+              {
+                "value": "nw",
+                "display": "Northwest"
+              },
+              {
+                "value": "se",
+                "display": "Southeast"
+              },
+              {
+                "value": "e",
+                "display": "East"
+              },
+              {
+                "value": "ne",
+                "display": "Northeast"
+              },
+              {
+                "value": "s",
+                "display": "s"
+              },
+              {
+                "value": "sw",
+                "display": "Southwest"
+              },
+              {
+                "value": "w",
+                "display": "West"
+              }
+            ],
+            "aspectElevations": [
+              "se_alp",
+              "e_alp",
+              "ne_alp",
+              "s_alp",
+              "ne_tln",
+              "e_tln",
+              "se_tln",
+              "sw_alp",
+              "w_alp",
+              "w_tln",
+              "s_tln",
+              "sw_tln",
+              "n_tln",
+              "n_alp",
+              "nw_tln",
+              "nw_alp"
+            ],
+            "likelihood": {
+              "value": "possible",
+              "display": "possible"
+            },
+            "expectedSize": {
+              "min": "1.0",
+              "max": "2.0"
+            }
+          }
+        }
+      ],
+      "terrainAndTravelAdvice": [
+        "Be aware of the possibility for full depth avalanches due to deeply buried weak layers.",
+        "Watch for newly formed and reactive wind slabs as you transition into wind-affected terrain."
+      ],
+      "message": null,
+      "season": null,
+      "comment": null,
+      "isFullTranslation": false
+    },
+    "version": 1,
+    "owner": {
+      "value": "kananaskis",
+      "display": "Kananaskis",
+      "isExternal": false,
+      "url": "https://avalanche.ca/en/forecasts/kananaskis"
+    },
+    "notifications": [
+      {
+        "type": "spaw",
+        "content": "<a href=\"https://avalanche.ca/spaw\">SPAW In Effect</a>"
+      },
+      {
+        "type": "info",
+        "content": "<p>Areas of Kananaskis Country are intermittently closed for avalanche control using EXPLOSIVES. Closures will be indicated in headline below.</p>"
+      }
+    ],
+    "media": {
+      "images": []
+    }
+  },
+  {
+    "id": "dfa8d5bb-39b4-4c79-93f2-8a0f339efc76_03eb3e06c31ffda095ce133e8c6974197efdccd29c7723d078ef27742ff6a762",
+    "slug": "dfa8d5bb-39b4-4c79-93f2-8a0f339efc76_03eb3e06c31ffda095ce133e8c6974197efdccd29c7723d078ef27742ff6a762",
+    "url": "https://avalanche.ca/forecasts/dfa8d5bb-39b4-4c79-93f2-8a0f339efc76_03eb3e06c31ffda095ce133e8c6974197efdccd29c7723d078ef27742ff6a762",
+    "type": "avalancheforecast",
+    "area": {
+      "id": "03eb3e06c31ffda095ce133e8c6974197efdccd29c7723d078ef27742ff6a762",
+      "name": "03eb3e06c31ffda095ce133e8c6974197efdccd29c7723d078ef27742ff6a762",
+      "bbox": null
+    },
+    "report": {
+      "id": "dfa8d5bb-39b4-4c79-93f2-8a0f339efc76_03eb3e06c31ffda095ce133e8c6974197efdccd29c7723d078ef27742ff6a762",
+      "forecaster": "Avalanche Québec",
+      "dateIssued": "2026-12-29T13:30:19.800Z",
+      "validUntil": "2026-12-30T23:00:00.000Z",
+      "timezone": "America/New_York",
+      "title": "Chic-Chocs",
+      "highlights": "<p>Although the danger rating is Low in the alpine for Tuesday and Wednesday, avalanches could be possible in areas where snow accumulates, particularly in alpine gullies. Numerous exposed ground hazards and challenging travel conditions also increase the risks in the mountains.</p>",
+      "confidence": {
+        "rating": {
+          "value": "moderate",
+          "display": "Moderate"
+        },
+        "statements": [
+          "We are uncertain about forecast precipitation amounts."
+        ]
+      },
+      "summaries": [
+        {
+          "type": {
+            "value": "avalanche-summary",
+            "display": "Avalanche Summary"
+          },
+          "content": " <p>No new avalanches were observed or reported.</p><p>If you head into the backcountry, thanks for sharing your observations on the<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://avalanche.ca/fr/mountain-information-network/submit\">&nbsp;</a><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://avalanche.ca/mountain-information-network/submit\">Mountain Information Network</a>&nbsp;(MIN).</p>"
+        },
+        {
+          "type": {
+            "value": "snowpack-summary",
+            "display": "Snowpack Summary"
+          },
+          "content": " <p>Significant melting of the snowpack occurred over the Christmas period, leaving many rock surfaces exposed. The snowpack remains slightly deeper in alpine gullies on north- and east-facing slopes. The snowfall expected on Tuesday and Wednesday will accumulate on a melt-freeze crust that is present at all elevations.</p><p>The snowpack is approximately 25 cm deep at 600 m elevation. At and below treeline, snow cover generally remains insufficient for avalanches to be triggered.</p><p></p>"
+        },
+        {
+          "type": {
+            "value": "weather-summary",
+            "display": "Weather Summary"
+          },
+          "content": " <p>As long as we are still in early-season conditions with minimal snow depth, we encourage you to consult the recommended public weather resources for planning a mountain outing, available <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://avalanchequebec.ca/previsions-meteo-publiques/\">here</a>, as well as the <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://avalanchequebec.ca/prevision-meteo-alpine/\">Alpine weather forecast.</a></p>"
+        }
+      ],
+      "dangerRatings": [
+        {
+          "date": {
+            "value": "2026-12-30T13:30:19Z",
+            "display": "Wednesday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "low",
+                "display": "1 - Low"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            }
+          }
+        },
+        {
+          "date": {
+            "value": "2026-12-31T13:30:19Z",
+            "display": "Thursday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "low",
+                "display": "1 - Low"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            }
+          }
+        },
+        {
+          "date": {
+            "value": "2027-01-01T13:30:19Z",
+            "display": "Friday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "moderate",
+                "display": "2 - Moderate"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "earlyseason",
+                "display": "Early Season"
+              }
+            }
+          }
+        }
+      ],
+      "problems": [
+        {
+          "type": {
+            "value": "windslab",
+            "display": "Wind Slab"
+          },
+          "comment": "<p>Depending on the amount of snow received on Tuesday and Wednesday, wind slabs may form in the upper sections of alpine couloirs. These slabs will lie on a melt-freeze crust, which could promote the triggering of small avalanches under the weight of backcountry users.</p><p>The wind direction will shift from southerly on Tuesday to northerly on Wednesday. This change in wind direction will redistribute snow from one aspect to another.</p>",
+          "factors": [
+            {
+              "type": {
+                "value": "elevation",
+                "display": "What Elevation?"
+              },
+              "graphic": {
+                "id": "elevation-0-0-1_en",
+                "url": "https://assets.avalanche.ca/images/Elevation/Elevation-0-0-1_EN.png",
+                "alt": " Alpine"
+              }
+            },
+            {
+              "type": {
+                "value": "aspect",
+                "display": "Which Slopes?"
+              },
+              "graphic": {
+                "id": "aspect-1-1-1-1-1-1-1-1_en",
+                "url": "https://assets.avalanche.ca/images/Compass/compass-1-1-1-1-1-1-1-1_EN.png",
+                "alt": " North, Northeast, East, Southeast, south, Southwest, West, Northwest"
+              }
+            },
+            {
+              "type": {
+                "value": "likelihood",
+                "display": "Chances of Avalanches?"
+              },
+              "graphic": {
+                "id": "likelihood-possible_unlikely_en",
+                "url": "https://assets.avalanche.ca/images/Likelihood/Likelihood-2_EN.png",
+                "alt": " Unlikely - Possible"
+              }
+            },
+            {
+              "type": {
+                "value": "size",
+                "display": "Expected Size?"
+              },
+              "graphic": {
+                "id": "size-1-3_en",
+                "url": "https://assets.avalanche.ca/images/size/Size-1-3_EN.png",
+                "alt": " Small - Large"
+              }
+            }
+          ],
+          "data": {
+            "elevations": [
+              {
+                "value": "alp",
+                "display": "Alpine"
+              }
+            ],
+            "aspects": [
+              {
+                "value": "nw",
+                "display": "Northwest"
+              },
+              {
+                "value": "w",
+                "display": "West"
+              },
+              {
+                "value": "sw",
+                "display": "Southwest"
+              },
+              {
+                "value": "se",
+                "display": "Southeast"
+              },
+              {
+                "value": "s",
+                "display": "s"
+              },
+              {
+                "value": "ne",
+                "display": "Northeast"
+              },
+              {
+                "value": "e",
+                "display": "East"
+              },
+              {
+                "value": "n",
+                "display": "North"
+              }
+            ],
+            "aspectElevations": [
+              "ne_alp",
+              "e_alp",
+              "n_alp",
+              "nw_alp",
+              "w_alp",
+              "sw_alp",
+              "se_alp",
+              "s_alp"
+            ],
+            "likelihood": {
+              "value": "possible_unlikely",
+              "display": "possible_unlikely"
+            },
+            "expectedSize": {
+              "min": "1.0",
+              "max": "2.0"
+            }
+          }
+        }
+      ],
+      "terrainAndTravelAdvice": [
+        "Watch for newly formed and reactive wind slabs as you transition into wind-affected terrain.",
+        "Recent wind has varied in direction, so watch for wind slabs on all aspects.",
+        "Although avalanche danger is Low, early-season hazards are a real threat (buried rocks, logs, etc.)."
+      ],
+      "message": null,
+      "season": null,
+      "comment": null,
+      "isFullTranslation": true
+    },
+    "version": 1,
+    "owner": {
+      "value": "avalanche-quebec",
+      "display": "Avalanche Québec",
+      "isExternal": false,
+      "url": "https://avalanchequebec.ca"
+    },
+    "media": {
+      "images": []
+    }
+  },
+  {
+    "id": "0d739ad5-a9d1-481c-95fc-ff5c03bfdf0e_b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a",
+    "slug": "0d739ad5-a9d1-481c-95fc-ff5c03bfdf0e_b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a",
+    "url": "https://avalanche.ca/forecasts/0d739ad5-a9d1-481c-95fc-ff5c03bfdf0e_b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a",
+    "type": "avalancheforecast",
+    "area": {
+      "id": "b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a",
+      "name": "b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a",
+      "bbox": null
+    },
+    "report": {
+      "id": "0d739ad5-a9d1-481c-95fc-ff5c03bfdf0e_b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a",
+      "forecaster": "Parks Canada",
+      "dateIssued": "2026-12-28T23:00:00Z",
+      "validUntil": "2026-12-29T23:00:00Z",
+      "timezone": "America/Vancouver",
+      "title": "Glacier",
+      "highlights": "<p>Ridge-top winds have been forming fresh slabs in exposed areas today.</p><p>The persistent layers may be getting buried deeper, but continue to exercise diligence with conservative decision-making in this tricky snowpack.</p>",
+      "confidence": {
+        "rating": {
+          "value": "noRating",
+          "display": "No Rating"
+        }
+      },
+      "summaries": [
+        {
+          "type": {
+            "value": "avalanche-summary",
+            "display": "Avalanche Summary"
+          },
+          "content": " <p>A few large wind-triggered natural avalanches have occurred in the highway corridor the past 2 days, from steep, north-facing terrain.</p><p>A natural avalanche cycle was observed on Christmas Day. These avalanches were slab avalanches size 2-3. Some paths are still holding back though, notably the Frequent Flyer path up the Connaught Creek drainage.</p><p>On Thursday, avalanche control at the west end of the park produced results up to size 4, failing on the deep persistent layers.</p><p></p>"
+        },
+        {
+          "type": {
+            "value": "snowpack-summary",
+            "display": "Snowpack Summary"
+          },
+          "content": " <p>Moderate SE'ly winds are redistributing the light fluffy surface snow into a wind slab in lee features.</p><p>The Dec 6th surface hoar (up to 10mm) is now down 100-150cm.</p><p>The mid-pack is generally settled, but a combo of weak facets &amp; surface hoar at the snowpack's base remain reactive. Large avalanches have been failing in this layer recently.</p>"
+        },
+        {
+          "type": {
+            "value": "weather-summary",
+            "display": "Weather Summary"
+          },
+          "content": " <p>High pressure from the south will deflect moisture from Pacific storms. Expect rising freezing levels and gusty winds</p><p><strong>Tonight</strong>: Cloudy, no precip. Alp low -5°C. Light ridge wind gusting to 50km/h. Freezing level (FZL) 900m</p><p><strong>Tues:</strong> Mixed skies. Alp high -3°C. Winds light gusting to 55km/h. FZL 1500m</p><p><strong>Wed</strong>: Mixed skies. Alp high -4°C. Winds light gusting to 35km/h. FZL 1400m</p><p><strong>Thurs:</strong> Isolated flurries. High -4°C. FZL 1100m</p> <p>More details can be found in the <a href =\"https://www.avalanche.ca/weather/forecast\">Mountain Weather Forecast</a>.</p>"
+        }
+      ],
+      "dangerRatings": [
+        {
+          "date": {
+            "value": "2026-12-29T23:00:00Z",
+            "display": "Tuesday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "considerable",
+                "display": "3 - Considerable"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "considerable",
+                "display": "3 - Considerable"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "moderate",
+                "display": "2 - Moderate"
+              }
+            }
+          }
+        },
+        {
+          "date": {
+            "value": "2026-12-30T23:00:00Z",
+            "display": "Wednesday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "considerable",
+                "display": "3 - Considerable"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "moderate",
+                "display": "2 - Moderate"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "moderate",
+                "display": "2 - Moderate"
+              }
+            }
+          }
+        },
+        {
+          "date": {
+            "value": "2026-12-31T23:00:00Z",
+            "display": "Thursday"
+          },
+          "ratings": {
+            "alp": {
+              "display": "Alpine",
+              "rating": {
+                "value": "considerable",
+                "display": "3 - Considerable"
+              }
+            },
+            "tln": {
+              "display": "Treeline",
+              "rating": {
+                "value": "moderate",
+                "display": "2 - Moderate"
+              }
+            },
+            "btl": {
+              "display": "Below Treeline",
+              "rating": {
+                "value": "moderate",
+                "display": "2 - Moderate"
+              }
+            }
+          }
+        }
+      ],
+      "problems": [
+        {
+          "type": {
+            "value": "windslab",
+            "display": "Wind Slab"
+          },
+          "comment": "<p>Wind and new snow have created fresh slabs near ridge-crests. If triggered, these slab avalanches have the potential to step down to the persistent weak layers, especially on smooth open slopes.</p>",
+          "factors": [
+            {
+              "type": {
+                "value": "elevation",
+                "display": "What Elevation?"
+              },
+              "graphic": {
+                "id": "elevation-0-1-1_en",
+                "url": "https://assets.avalanche.ca/images/Elevation/Elevation-0-1-1_EN.png",
+                "alt": " Treeline, Alpine"
+              }
+            },
+            {
+              "type": {
+                "value": "aspect",
+                "display": "Which Slopes?"
+              },
+              "graphic": {
+                "id": "aspect-1-1-1-1-1-1-1-1_en",
+                "url": "https://assets.avalanche.ca/images/Compass/compass-1-1-1-1-1-1-1-1_EN.png",
+                "alt": " North, Northeast, East, Southeast, south, Southwest, West, Northwest"
+              }
+            },
+            {
+              "type": {
+                "value": "likelihood",
+                "display": "Chances of Avalanches?"
+              },
+              "graphic": {
+                "id": "likelihood-likely_en",
+                "url": "https://assets.avalanche.ca/images/Likelihood/Likelihood-5_EN.png",
+                "alt": " Likely"
+              }
+            },
+            {
+              "type": {
+                "value": "size",
+                "display": "Expected Size?"
+              },
+              "graphic": {
+                "id": "size-1-4_en",
+                "url": "https://assets.avalanche.ca/images/size/Size-1-4_EN.png",
+                "alt": " Small - Large"
+              }
+            }
+          ],
+          "data": {
+            "elevations": [
+              {
+                "value": "alp",
+                "display": "Alpine"
+              },
+              {
+                "value": "tln",
+                "display": "Treeline"
+              }
+            ],
+            "aspects": [
+              {
+                "value": "nw",
+                "display": "Northwest"
+              },
+              {
+                "value": "w",
+                "display": "West"
+              },
+              {
+                "value": "sw",
+                "display": "Southwest"
+              },
+              {
+                "value": "s",
+                "display": "s"
+              },
+              {
+                "value": "se",
+                "display": "Southeast"
+              },
+              {
+                "value": "e",
+                "display": "East"
+              },
+              {
+                "value": "ne",
+                "display": "Northeast"
+              },
+              {
+                "value": "n",
+                "display": "North"
+              }
+            ],
+            "aspectElevations": [
+              "nw_alp",
+              "w_alp",
+              "sw_alp",
+              "s_alp",
+              "se_alp",
+              "e_alp",
+              "ne_alp",
+              "n_alp",
+              "nw_tln",
+              "n_tln",
+              "ne_tln",
+              "e_tln",
+              "se_tln",
+              "s_tln",
+              "sw_tln",
+              "w_tln"
+            ],
+            "likelihood": {
+              "value": "likely",
+              "display": "likely"
+            },
+            "expectedSize": {
+              "min": "1.0",
+              "max": "2.5"
+            }
+          }
+        },
+        {
+          "type": {
+            "value": "deeppersistentslab",
+            "display": "Deep Persistent Slab"
+          },
+          "comment": "<p>Sugary facets make up the base of our snowpack and have been the weak link in large avalanches over the last week. These facets are within range of human triggering in thin spots or could be triggered by the storm slab or other PWL problems. This problem is not going away anytime soon.</p>",
+          "factors": [
+            {
+              "type": {
+                "value": "elevation",
+                "display": "What Elevation?"
+              },
+              "graphic": {
+                "id": "elevation-0-1-1_en",
+                "url": "https://assets.avalanche.ca/images/Elevation/Elevation-0-1-1_EN.png",
+                "alt": " Treeline, Alpine"
+              }
+            },
+            {
+              "type": {
+                "value": "aspect",
+                "display": "Which Slopes?"
+              },
+              "graphic": {
+                "id": "aspect-1-1-1-1-1-1-1-1_en",
+                "url": "https://assets.avalanche.ca/images/Compass/compass-1-1-1-1-1-1-1-1_EN.png",
+                "alt": " North, Northeast, East, Southeast, south, Southwest, West, Northwest"
+              }
+            },
+            {
+              "type": {
+                "value": "likelihood",
+                "display": "Chances of Avalanches?"
+              },
+              "graphic": {
+                "id": "likelihood-possible_en",
+                "url": "https://assets.avalanche.ca/images/Likelihood/Likelihood-3_EN.png",
+                "alt": " Possible"
+              }
+            },
+            {
+              "type": {
+                "value": "size",
+                "display": "Expected Size?"
+              },
+              "graphic": {
+                "id": "size-3-7_en",
+                "url": "https://assets.avalanche.ca/images/size/Size-3-7_EN.png",
+                "alt": " Large - Very large"
+              }
+            }
+          ],
+          "data": {
+            "elevations": [
+              {
+                "value": "alp",
+                "display": "Alpine"
+              },
+              {
+                "value": "tln",
+                "display": "Treeline"
+              }
+            ],
+            "aspects": [
+              {
+                "value": "nw",
+                "display": "Northwest"
+              },
+              {
+                "value": "s",
+                "display": "s"
+              },
+              {
+                "value": "se",
+                "display": "Southeast"
+              },
+              {
+                "value": "e",
+                "display": "East"
+              },
+              {
+                "value": "ne",
+                "display": "Northeast"
+              },
+              {
+                "value": "n",
+                "display": "North"
+              },
+              {
+                "value": "w",
+                "display": "West"
+              },
+              {
+                "value": "sw",
+                "display": "Southwest"
+              }
+            ],
+            "aspectElevations": [
+              "w_tln",
+              "sw_tln",
+              "sw_alp",
+              "nw_alp",
+              "w_alp",
+              "s_alp",
+              "s_tln",
+              "se_tln",
+              "se_alp",
+              "e_alp",
+              "e_tln",
+              "ne_tln",
+              "ne_alp",
+              "n_alp",
+              "n_tln",
+              "nw_tln"
+            ],
+            "likelihood": {
+              "value": "possible",
+              "display": "possible"
+            },
+            "expectedSize": {
+              "min": "2.0",
+              "max": "4.0"
+            }
+          }
+        },
+        {
+          "type": {
+            "value": "persistentslab",
+            "display": "Persistent Slab"
+          },
+          "comment": "<p>100-150cms of recent snow sits on a buried weak layer of surface hoar. This layer is slowly gaining strength, but may still be triggerable by a skier/boarder on open convex slopes.</p>",
+          "factors": [
+            {
+              "type": {
+                "value": "elevation",
+                "display": "What Elevation?"
+              },
+              "graphic": {
+                "id": "elevation-1-1-1_en",
+                "url": "https://assets.avalanche.ca/images/Elevation/Elevation-1-1-1_EN.png",
+                "alt": " belowTreeline, Treeline, Alpine"
+              }
+            },
+            {
+              "type": {
+                "value": "aspect",
+                "display": "Which Slopes?"
+              },
+              "graphic": {
+                "id": "aspect-1-1-1-1-1-1-1-1_en",
+                "url": "https://assets.avalanche.ca/images/Compass/compass-1-1-1-1-1-1-1-1_EN.png",
+                "alt": " North, Northeast, East, Southeast, south, Southwest, West, Northwest"
+              }
+            },
+            {
+              "type": {
+                "value": "likelihood",
+                "display": "Chances of Avalanches?"
+              },
+              "graphic": {
+                "id": "likelihood-possible_en",
+                "url": "https://assets.avalanche.ca/images/Likelihood/Likelihood-3_EN.png",
+                "alt": " Possible"
+              }
+            },
+            {
+              "type": {
+                "value": "size",
+                "display": "Expected Size?"
+              },
+              "graphic": {
+                "id": "size-3-6_en",
+                "url": "https://assets.avalanche.ca/images/size/Size-3-6_EN.png",
+                "alt": " Large - Very large"
+              }
+            }
+          ],
+          "data": {
+            "elevations": [
+              {
+                "value": "btl",
+                "display": "Below Treeline"
+              },
+              {
+                "value": "tln",
+                "display": "Treeline"
+              },
+              {
+                "value": "alp",
+                "display": "Alpine"
+              }
+            ],
+            "aspects": [
+              {
+                "value": "se",
+                "display": "Southeast"
+              },
+              {
+                "value": "s",
+                "display": "s"
+              },
+              {
+                "value": "sw",
+                "display": "Southwest"
+              },
+              {
+                "value": "w",
+                "display": "West"
+              },
+              {
+                "value": "nw",
+                "display": "Northwest"
+              },
+              {
+                "value": "n",
+                "display": "North"
+              },
+              {
+                "value": "ne",
+                "display": "Northeast"
+              },
+              {
+                "value": "e",
+                "display": "East"
+              }
+            ],
+            "aspectElevations": [
+              "n_btl",
+              "n_tln",
+              "n_alp",
+              "ne_btl",
+              "ne_tln",
+              "ne_alp",
+              "e_btl",
+              "e_tln",
+              "e_alp",
+              "se_btl",
+              "se_tln",
+              "se_alp",
+              "s_btl",
+              "s_tln",
+              "s_alp",
+              "sw_btl",
+              "sw_tln",
+              "sw_alp",
+              "w_btl",
+              "w_tln",
+              "w_alp",
+              "nw_btl",
+              "nw_tln",
+              "nw_alp"
+            ],
+            "likelihood": {
+              "value": "possible",
+              "display": "possible"
+            },
+            "expectedSize": {
+              "min": "2.0",
+              "max": "3.5"
+            }
+          }
+        }
+      ],
+      "terrainAndTravelAdvice": [
+        "Watch for newly formed and reactive wind slabs as you transition into wind-affected terrain.",
+        "Be mindful that deep instabilities are still present in the snowpack."
+      ],
+      "message": null,
+      "season": null,
+      "comment": null,
+      "isFullTranslation": true
+    },
+    "version": 1,
+    "owner": {
+      "value": "parks-glacier",
+      "display": "Parks Canada",
+      "isExternal": false,
+      "url": "Parks Canada"
+    },
+    "notifications": [
+      {
+        "type": "spaw",
+        "content": "<a href=\"https://avalanche.ca/spaw\">SPAW In Effect</a>"
+      },
+      {
+        "type": "info",
+        "content": "<p>Large areas of Glacier National Park are CLOSED for highway avalanche control using EXPLOSIVES. All areas require Winter Permits. Real-time area status is <strong>only</strong> posted <a href=\"https://www.pc.gc.ca/apps/Rogers-Pass\">here</a>.</p>"
+      }
+    ],
+    "media": {
+      "images": [
+        {
+          "id": "cc6d99dd-3720-5574-ab64-a40a6b20309e",
+          "url": "http://res.cloudinary.com/forecasts/image/upload/v1797978665/prod/parks/glacier/tklhaplikiplrz3dxy62.jpg",
+          "width": 5000,
+          "height": 2813,
+          "credit": "",
+          "caption": "<p>Deep persistent slab on the Youngs peak headwall. This occurred on Friday or Saturday (Dec. 18th-19th) during the storm.</p>",
+          "tag": "avalanche",
+          "isArchived": false,
+          "altText": "",
+          "dateTaken": "2026-12-20T20:34:29Z"
+        },
+        {
+          "id": "1f7b5e12-abfd-502e-be26-80d2241ed68e",
+          "url": "http://res.cloudinary.com/forecasts/image/upload/v1797978787/prod/parks/glacier/y8go8pppkyi5krnvaulj.jpg",
+          "width": 4032,
+          "height": 2268,
+          "credit": "",
+          "caption": "<p>Deep persistent slab on the Vaux glacier. This likely occurred on Friday or Saturday (Dec. 18th-19th).</p>",
+          "tag": "avalanche",
+          "isArchived": false,
+          "altText": "",
+          "dateTaken": "2026-12-22T16:48:06Z"
+        }
+      ]
+    }
+  }
+]
