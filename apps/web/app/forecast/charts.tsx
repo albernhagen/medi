@@ -5,11 +5,14 @@
 // model at the chosen hour. Chance bands from the ensembles sit behind the model lines on the snow
 // total and gust rows, and each layer can be switched off (MEDI-91, MEDI-300). The rules live in
 // stake.ts, hourly-charts.ts, probabilities.ts, chart-geometry.ts and lib/chart-choices.ts; this
-// file draws. MEDI-303 added snowfall per 6 hours, feels-like, freezing level, gusts by model and sky.
+// file draws. The chosen time and its pin are in pinned-time.ts (MEDI-622). MEDI-303 added snowfall
+// per 6 hours, feels-like, freezing level, gusts by model and sky.
 
 import {
+  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -54,6 +57,7 @@ import {
   type ProbabilityView,
 } from "./probabilities";
 import { LineSample, ModelKey } from "./model-key";
+import { nextTime, onMarker, type ChosenTime, type TimeEvent } from "./pinned-time";
 import { usePlotPointer } from "./plot-pointer";
 import { useStakeLink } from "./stake-link";
 import {
@@ -90,6 +94,7 @@ import {
 } from "./hour-by-hour";
 import {
   CARD_WIDTH,
+  EDGE_ROOM,
   cardBox,
   dayCells,
   dayDate,
@@ -100,13 +105,9 @@ import {
   hourAt,
   hourLabelParts,
   hourWords,
-  FREEZING_LABEL_WIDTH,
-  FREEZING_LEFT_X,
   LABEL_INSET,
   LONGEST,
   SOLID_NOTES,
-  SCALE_LABEL_WIDTH,
-  labelSide,
   midnightHours,
   solidLabelRight,
   stakeHourOn,
@@ -116,6 +117,7 @@ import {
   snowTicks,
   snowTop,
   xAt,
+  type EdgeRoom,
   type ModelReading,
 } from "./stake";
 import {
@@ -155,9 +157,9 @@ function storage(): Storage | null {
   }
 }
 
-function usePlotSize(startAsPhone: boolean) {
+function usePlotSize(startAsPhone: boolean, startWidth: number) {
   const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(PHONE_PLOT_WIDTH);
+  const [width, setWidth] = useState(startWidth);
   const [phone, setPhone] = useState(startAsPhone);
   useEffect(() => {
     const element = ref.current;
@@ -187,8 +189,8 @@ interface Frame {
   hour: number;
   /** The hour the reader's clock is in, or null when it is outside the forecast. */
   now: number | null;
-  /** Whether the stake's readout box is drawn over the charts (not on phones). */
-  card: boolean;
+  /** Whether the time is pinned: the stake's line is solid then, dashed while it follows. */
+  pinned: boolean;
   /** Night, from each sunset to the next sunrise, as [from, to] in hours (MEDI-301). */
   nights: [number, number][];
 }
@@ -251,9 +253,9 @@ function Grid({
 }
 
 /**
- * Tick values above their gridlines, drawn over the data. The unit is on the top one only. A chart
- * of snow, water or depth passes `length` and no unit: its ticks are inches and go through the
- * unit formatter, number and unit together.
+ * Tick values above their gridlines, drawn over the data and the stake, on one edge at every hour
+ * (MEDI-622). The unit is on the top one only. A chart of snow, water or depth passes `length` and
+ * no unit: its ticks are inches and go through the unit formatter, number and unit together.
  */
 function TickLabels({
   frame,
@@ -261,7 +263,7 @@ function TickLabels({
   ticks,
   unit = "",
   length,
-  side: preferred = "right",
+  side = "right",
   format,
 }: {
   frame: Frame;
@@ -273,13 +275,6 @@ function TickLabels({
   /** The number's text, for a scale such as feet that needs a thousands comma. */
   format?: (t: number) => string;
 }) {
-  const side = labelSide(
-    frame.x(frame.hour),
-    frame.width,
-    SCALE_LABEL_WIDTH,
-    preferred,
-    frame.card,
-  );
   return (
     <g>
       {ticks.map((t, i) => (
@@ -324,7 +319,15 @@ function NowLine({ frame, top, bottom }: { frame: Frame; top: number; bottom: nu
 
 function StakeLine({ frame, top, bottom }: { frame: Frame; top: number; bottom: number }) {
   const x = frame.x(frame.hour);
-  return <line className="stake-line" x1={x} x2={x} y1={top} y2={bottom} />;
+  return (
+    <line
+      className={frame.pinned ? "stake-line pinned" : "stake-line"}
+      x1={x}
+      x2={x}
+      y1={top}
+      y2={bottom}
+    />
+  );
 }
 
 function Dots({
@@ -441,25 +444,8 @@ function LineLabels({
   );
 }
 
-/**
- * The baselines of the scale labels `TickLabels` draws at the right edge, so line names keep clear
- * of them. None when the labels are on the left, as they are while the stake's card is in the way.
- */
-function rightTickBaselines(
-  frame: Frame,
-  y: (v: number) => number,
-  ticks: number[],
-  preferred: "left" | "right" = "right",
-): number[] {
-  const side = labelSide(
-    frame.x(frame.hour),
-    frame.width,
-    SCALE_LABEL_WIDTH,
-    preferred,
-    frame.card,
-  );
-  return side === "left" ? [] : ticks.map((t) => y(t) - 5);
-}
+/** The baselines of the scale labels `TickLabels` draws at the right edge: line names keep clear. */
+const tickBaselines = (y: (v: number) => number, ticks: number[]) => ticks.map((t) => y(t) - 5);
 
 const lowsOf = (spreads: (Spread | null)[]) => spreads.map((s) => s?.low ?? null);
 const highsOf = (spreads: (Spread | null)[]) => spreads.map((s) => s?.high ?? null);
@@ -521,11 +507,10 @@ function SnowChart({
   const lows = lowsOf(hourly.snowTotal);
   const modelLines = hourly.models.map((model) => ({ model, values: model.snowTotal }));
   const solidHeights = lows.map((v) => (v === null ? null : bottom - y(v)));
-  const stakeX = frame.x(frame.hour);
   const note = SOLID_NOTES.slice(phone ? 1 : 0)
     .map(({ text, width }) => ({
       text,
-      right: solidLabelRight(xs, solidHeights, width, 28, stakeX),
+      right: solidLabelRight(xs, solidHeights, width, 28),
     }))
     .find((n) => n.right !== null) as { text: string; right: number } | undefined;
   return (
@@ -540,35 +525,34 @@ function SnowChart({
           />
           {/* The lowest model as a thin line (MEDI-303): every model has at least this much. */}
           <path className="floor" d={linePath(xs.map((x, i) => [x, scaled(lows, y)[i]!]))} />
-          {note ? (
-            <text className="solid-label" x={note.right} y={bottom - 12} textAnchor="end">
-              {note.text}
-            </text>
-          ) : null}
           <path
             className="middle"
             d={linePath(hourly.snowTotal.map((s, i) => [xs[i]!, s ? y(s.middle) : null]))}
           />
         </>
       ) : null}
-      {lines ? (
-        <>
-          <ModelLines frame={frame} y={y} lines={modelLines} />
-          <LineLabels
-            frame={frame}
-            y={y}
-            lines={modelLines}
-            top={top}
-            bottom={bottom}
-            blocked={rightTickBaselines(frame, y, ticks)}
-          />
-        </>
-      ) : null}
-      <TickLabels frame={frame} y={y} ticks={ticks} length="snow" />
+      {lines ? <ModelLines frame={frame} y={y} lines={modelLines} /> : null}
       <StakeLine frame={frame} top={phone ? 0 : -16} bottom={top} />
       <Pole frame={frame} y={y} top={domainTop} />
       {lines ? <Dots frame={frame} y={y} lines={modelLines} /> : null}
       {bands && !lines ? <MiddleDot frame={frame} y={y} bands={bands} /> : null}
+      {/* On every chart the labels come last, so the stake and its dots never cover one. */}
+      {lines && !bands && note ? (
+        <text className="solid-label" x={note.right} y={bottom - 12} textAnchor="end">
+          {note.text}
+        </text>
+      ) : null}
+      {lines ? (
+        <LineLabels
+          frame={frame}
+          y={y}
+          lines={modelLines}
+          top={top}
+          bottom={bottom}
+          blocked={tickBaselines(y, ticks)}
+        />
+      ) : null}
+      <TickLabels frame={frame} y={y} ticks={ticks} length="snow" />
     </Svg>
   );
 }
@@ -597,15 +581,6 @@ function TemperatureChart({
     (t) => t % 20 === 0 && Math.abs(t - 32) >= 12,
   );
   const xs = frame.times.map((_, i) => frame.x(i));
-  const freezeLeft =
-    labelSide(
-      frame.x(frame.hour),
-      frame.width,
-      FREEZING_LABEL_WIDTH,
-      "right",
-      frame.card,
-      FREEZING_LEFT_X,
-    ) === "left";
   const lines = hourly.models.map((model) => ({
     model,
     values: model.hours.map((h) => h.temperature),
@@ -629,30 +604,23 @@ function TemperatureChart({
         className="feels-like"
         d={linePath(xs.map((x, i) => [x, scaled(hourly.feelsLike, y)[i]!]))}
       />
-      {showLines ? (
-        <>
-          <ModelLines frame={frame} y={y} lines={lines} />
-          <LineLabels
-            frame={frame}
-            y={y}
-            lines={lines}
-            top={top}
-            bottom={bottom}
-            blocked={freezeLeft ? [] : [y(32) + 16]}
-          />
-        </>
-      ) : null}
-      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit="°F" side="left" />
-      <text
-        className="tick freezing-label"
-        x={freezeLeft ? FREEZING_LEFT_X : frame.width}
-        y={y(32) + 16}
-        textAnchor={freezeLeft ? "start" : "end"}
-      >
-        Freezing, 32°F
-      </text>
+      {showLines ? <ModelLines frame={frame} y={y} lines={lines} /> : null}
       <StakeLine frame={frame} top={0} bottom={height} />
       {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
+      {showLines ? (
+        <LineLabels
+          frame={frame}
+          y={y}
+          lines={lines}
+          top={top}
+          bottom={bottom}
+          blocked={[y(32) + 16]}
+        />
+      ) : null}
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit="°F" side="left" />
+      <text className="tick freezing-label" x={frame.width} y={y(32) + 16} textAnchor="end">
+        Freezing, 32°F
+      </text>
     </Svg>
   );
 }
@@ -688,8 +656,8 @@ function SnowfallChart({ frame, blocks }: { frame: Frame; blocks: SnowBlock[] })
           </g>
         );
       })}
-      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="snow" />
       <StakeLine frame={frame} top={0} bottom={height} />
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="snow" />
     </Svg>
   );
 }
@@ -724,35 +692,24 @@ function FreezingChart({
   );
   const y = linearScale(domain, [bottom, top]);
   const label = elevationLabel(elevation);
-  // "This point, 11,122 ft" at the 14 px label size is about 150 px.
-  const labelWidth = 160;
-  const labelLeft =
-    labelSide(
-      frame.x(frame.hour),
-      frame.width,
-      labelWidth,
-      "right",
-      frame.card,
-      FREEZING_LEFT_X,
-    ) === "left";
   const labelY = y(elevation) > bottom - 20 ? y(elevation) - 6 : y(elevation) + 16;
   const thousands = (t: number) => t.toLocaleString("en-US");
   return (
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
       <line className="freezing" x1={0} x2={frame.width} y1={y(elevation)} y2={y(elevation)} />
+      {showLines ? <ModelLines frame={frame} y={y} lines={lines} /> : null}
+      <StakeLine frame={frame} top={0} bottom={height} />
+      {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
       {showLines ? (
-        <>
-          <ModelLines frame={frame} y={y} lines={lines} />
-          <LineLabels
-            frame={frame}
-            y={y}
-            lines={lines}
-            top={top}
-            bottom={bottom}
-            blocked={labelLeft ? [] : [labelY]}
-          />
-        </>
+        <LineLabels
+          frame={frame}
+          y={y}
+          lines={lines}
+          top={top}
+          bottom={bottom}
+          blocked={[labelY]}
+        />
       ) : null}
       <TickLabels
         frame={frame}
@@ -762,16 +719,9 @@ function FreezingChart({
         side="left"
         format={thousands}
       />
-      <text
-        className="tick freezing-label"
-        x={labelLeft ? FREEZING_LEFT_X : frame.width}
-        y={labelY}
-        textAnchor={labelLeft ? "start" : "end"}
-      >
+      <text className="tick freezing-label" x={frame.width} y={labelY} textAnchor="end">
         {label}
       </text>
-      <StakeLine frame={frame} top={0} bottom={height} />
-      {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
     </Svg>
   );
 }
@@ -841,24 +791,22 @@ function WindChart({
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={arrowRow} bottom={bottom} />
       {bands ? <Bands frame={frame} y={y} bands={bands} /> : null}
-      {showLines ? (
-        <>
-          <ModelLines frame={frame} y={y} lines={lines} />
-          <LineLabels
-            frame={frame}
-            y={y}
-            lines={lines}
-            top={top}
-            bottom={bottom}
-            blocked={rightTickBaselines(frame, y, ticks.slice(-1))}
-          />
-        </>
-      ) : null}
+      {showLines ? <ModelLines frame={frame} y={y} lines={lines} /> : null}
       <path className="line wind" d={linePath(xs.map((x, i) => [x, scaled(hourly.wind, y)[i]!]))} />
       <Arrows frame={frame} direction={hourly.direction} />
-      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" mph" />
       <StakeLine frame={frame} top={0} bottom={height} />
       {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
+      {showLines ? (
+        <LineLabels
+          frame={frame}
+          y={y}
+          lines={lines}
+          top={top}
+          bottom={bottom}
+          blocked={tickBaselines(y, ticks.slice(-1))}
+        />
+      ) : null}
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" mph" />
     </Svg>
   );
 }
@@ -873,10 +821,11 @@ const SKY_GAP = 4;
 function SkyChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) {
   const top = 4;
   const height = top + SKY_LEVELS.length * (SKY_ROW + SKY_GAP);
+  const rowTop = (row: number) => top + row * (SKY_ROW + SKY_GAP);
   return (
     <Svg frame={frame} height={height}>
       {SKY_LEVELS.map((level, row) => {
-        const y = top + row * (SKY_ROW + SKY_GAP);
+        const y = rowTop(row);
         return (
           <g key={level.key}>
             {skyCells(frame.times, hourly[level.key]).map((cell) =>
@@ -894,15 +843,22 @@ function SkyChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) {
                 />
               ),
             )}
-            <text className="tick line-name" x={LABEL_INSET} y={y + SKY_ROW - 4}>
-              {level.name}
-            </text>
           </g>
         );
       })}
       <Midnights frame={frame} top={0} bottom={height} />
       <NowLine frame={frame} top={0} bottom={height} />
       <StakeLine frame={frame} top={0} bottom={height} />
+      {SKY_LEVELS.map((level, row) => (
+        <text
+          key={level.key}
+          className="tick line-name"
+          x={LABEL_INSET}
+          y={rowTop(row) + SKY_ROW - 4}
+        >
+          {level.name}
+        </text>
+      ))}
     </Svg>
   );
 }
@@ -1090,19 +1046,21 @@ function DepthChart({
             )}
           />
           <ModelLines frame={frame} y={y} lines={lines} />
-          <LineLabels
-            frame={frame}
-            y={y}
-            lines={lines}
-            top={top}
-            bottom={bottom}
-            blocked={rightTickBaselines(frame, y, ticks.slice(-1))}
-          />
         </>
       ) : null}
-      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="snow" />
       <StakeLine frame={frame} top={0} bottom={height} />
       {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
+      {showLines ? (
+        <LineLabels
+          frame={frame}
+          y={y}
+          lines={lines}
+          top={top}
+          bottom={bottom}
+          blocked={tickBaselines(y, ticks.slice(-1))}
+        />
+      ) : null}
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="snow" />
     </Svg>
   );
 }
@@ -1236,19 +1194,23 @@ function ModelReadings({ models, unit = "" }: { models: ModelReading[]; unit?: s
 }
 
 /**
- * The values under the stake, beside it. Phones have no room for it over the data: there, the same
- * readings sit right above each chart. Hidden from screen readers, which get those readings too.
+ * The values under the stake, beside it, clear of the labels at the chart's edges (`room`). A chart
+ * too narrow for that has none at any hour, and phones have none: the same readings sit beside or
+ * right above each chart. Hidden from screen readers, which get those readings too.
  */
 export function StakeCard({
   frame,
+  room,
   label,
   children,
 }: {
   frame: Pick<Frame, "width" | "x" | "hour">;
+  room: EdgeRoom;
   label: string;
   children: ReactNode;
 }) {
-  const place = cardBox(frame.x(frame.hour), frame.width);
+  const place = cardBox(frame.x(frame.hour), frame.width, room);
+  if (!place) return null;
   return (
     <div className="stake-card" aria-hidden="true" style={{ ...place, width: CARD_WIDTH }}>
       <p>{label}</p>
@@ -1583,6 +1545,7 @@ export function SnowField({
   start,
   nights: allNights = [],
   startAsPhone = true,
+  startWidth = PHONE_PLOT_WIDTH,
   startDays,
   probabilities,
   startHidden = [],
@@ -1599,6 +1562,8 @@ export function SnowField({
   nights?: [number, number][];
   /** The layout of the first render, before the browser is measured. */
   startAsPhone?: boolean;
+  /** The charts' width in px on the first render. Only tests pass this. */
+  startWidth?: number | undefined;
   /**
    * The range of the first render when the device holds no choice. Without it the range follows
    * the width: 3 days on phones, 7 above. Only tests pass this.
@@ -1632,7 +1597,7 @@ export function SnowField({
    */
   elevation?: number | undefined;
 }) {
-  const { ref, width, phone } = usePlotSize(startAsPhone);
+  const { ref, width, phone } = usePlotSize(startAsPhone, startWidth);
   // The range: the reader's saved choice once the browser has read it, else the width's default
   // (MEDI-301). A pressed day card past the range also sets it, without saving it. Every chart, the day band and the slider take the range's first hours.
   const [savedRange, setSavedRange] = useState<RangeDays | null>(null);
@@ -1646,21 +1611,31 @@ export function SnowField({
     [allHours, dates, span],
   );
   const hours = hourly.times.length;
-  const [picked, setHour] = useState(start);
-  // The data was loaded again: `picked` counts from the old first hour, so it moves to the same
-  // date and hour in the new ones before anything is drawn.
-  const [drawn, setDrawn] = useState({ times: allHours.times, dates });
-  if (drawn.times !== allHours.times) {
-    const last = clampHour(picked, rangeHours(drawn.times, drawn.dates, span));
-    setHour(hourAfterReload(drawn.times[last], allHours.times, start));
-    setDrawn({ times: allHours.times, dates });
+  // The chosen time, pinned or following the pointer (MEDI-622); pinned-time.ts holds the rule.
+  const [time, setTime] = useState<ChosenTime>({ hour: start, pinned: false });
+  const send = useCallback((event: TimeEvent) => setTime((t) => nextTime(t, event)), []);
+  // The data was loaded again: the hour counts from the old first hour, so it moves to the same
+  // date and hour in the new ones before anything is drawn. A pin goes with it, unless that hour is
+  // gone or the forecast is now for another elevation.
+  const [drawn, setDrawn] = useState({ times: allHours.times, dates, elevation });
+  if (drawn.times !== allHours.times || drawn.elevation !== elevation) {
+    const last = drawn.times[clampHour(time.hour, rangeHours(drawn.times, drawn.dates, span))];
+    const next = hourAfterReload(last, allHours.times, start);
+    send({ kind: "move", hour: next });
+    if (allHours.times[next] !== last || drawn.elevation !== elevation) send({ kind: "release" });
+    setDrawn({ times: allHours.times, dates, elevation });
+  } else if (time.pinned && time.hour >= hours) {
+    // A narrower window now shows fewer days, and the pinned hour isn't one of them.
+    send({ kind: "release" });
   }
   // A stake past the range's end sits on its last hour.
-  const hour = clampHour(picked, hours);
+  const hour = clampHour(time.hour, hours);
+  const { pinned } = time;
   const chooseRange = (next: RangeDays) => {
     setSavedRange(next);
     writeRange(storage(), next);
-    setHour((h) => clampHour(h, rangeHours(allHours.times, dates, next)));
+    send({ kind: "release" });
+    send({ kind: "move", hour: clampHour(time.hour, rangeHours(allHours.times, dates, next)) });
   };
   // Which chart groups are closed: snow depth at first, then the reader's saved choice.
   const [closed, setClosed] = useState<ChartId[]>([...startClosed]);
@@ -1688,12 +1663,31 @@ export function SnowField({
         const target = stakeHourOn(times, date);
         if (target !== null) {
           if (shown !== span) setSavedRange(shown);
-          setHour(target);
+          send({ kind: "move", hour: target });
         }
         hoursRef.current?.scrollIntoView({ block: "start" });
       }),
-    [register, allHours.times, dates, span],
+    [register, send, allHours.times, dates, span],
   );
+  // Escape releases the pin from anywhere on the page, unless something else used the key first: a
+  // model's About card closes with it. The window hears it after the page's own handlers.
+  useEffect(() => {
+    if (!pinned) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) send({ kind: "release" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pinned, send]);
+  // Release goes with the pin. If the keyboard was on it, it goes to the slider, not to the page's
+  // top. Before the browser paints: after that, a hidden button has already lost the focus.
+  const sliderRef = useRef<HTMLInputElement>(null);
+  const releaseRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!pinned && releaseRef.current && document.activeElement === releaseRef.current) {
+      sliderRef.current?.focus({ preventScroll: true });
+    }
+  }, [pinned]);
   const [now, setNow] = useState<number | null>(startNow);
   useEffect(() => {
     const tick = () => setNow(Date.now());
@@ -1755,7 +1749,7 @@ export function SnowField({
     times: hourly.times,
     hour,
     now: now === null ? null : nowHour(hourly.times, now),
-    card: !phone,
+    pinned,
     nights: nightsWithin(allNights, hours),
   };
   const read = readingsAt(shown, hour);
@@ -1791,15 +1785,24 @@ export function SnowField({
   const modelsShown = someHidden ? "Models shown" : "All models";
   const box = sliderBox(width, hours, THUMB);
 
-  const moveTo = (e: PointerEvent<HTMLDivElement>) => {
+  const pressAt = (e: PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    setHour(hourAt(e.clientX - rect.left, rect.width, hours));
+    const x = e.clientX - rect.left;
+    const mouse = e.pointerType === "mouse";
+    return {
+      hour: hourAt(x, rect.width, hours),
+      mouse,
+      onMarker: onMarker(x, hour, rect.width, hours, mouse),
+    };
   };
-  const plot = usePlotPointer(moveTo);
+  const plot = usePlotPointer(
+    (e) => send({ kind: "point", ...pressAt(e) }),
+    (e) => send({ kind: "click", ...pressAt(e) }),
+  );
 
-  const card = (values: ReactNode) =>
+  const card = (id: ChartId, values: ReactNode) =>
     phone ? null : (
-      <StakeCard frame={frame} label={read.label}>
+      <StakeCard frame={frame} room={EDGE_ROOM[id]} label={read.label}>
         {values}
       </StakeCard>
     );
@@ -1812,7 +1815,9 @@ export function SnowField({
         <h2 id="field-heading">Hour by hour</h2>
         <RangeChoice days={span} onChoose={chooseRange} />
       </div>
-      <p className="field-quiet">Drag the snow stake to read every chart at that hour.</p>
+      <p className="field-quiet">
+        Drag the snow stake to read every chart at that hour. Click or tap a chart to pin the time.
+      </p>
       <div className="field-board">
         {shading ? <p className="field-quiet">{shading}</p> : null}
         <p className="field-quiet coarse-note">{COARSE_NOTE}</p>
@@ -1839,14 +1844,32 @@ export function SnowField({
                   </label>
                   {/* One line that never wraps, so the pinned block keeps its height as the
                     stake moves (MEDI-423). A narrow column drops the weekday, never the date. */}
-                  <p className="large-reading stake-time">
-                    <span className="stake-weekday">{stakeTime.weekday} </span>
-                    {stakeTime.dateTime}
-                  </p>
+                  <div className="stake-when">
+                    <p className="large-reading stake-time">
+                      <span className="stake-weekday">{stakeTime.weekday} </span>
+                      {stakeTime.dateTime}
+                    </p>
+                    {/* Always laid out and only unseen without a pin, so pinning moves nothing. */}
+                    <div className={pinned ? "stake-pin" : "stake-pin off"}>
+                      <span aria-hidden="true">Pinned</span>
+                      <button
+                        ref={releaseRef}
+                        type="button"
+                        aria-label="Release the pinned time"
+                        onClick={() => send({ kind: "release" })}
+                      >
+                        Release
+                      </button>
+                    </div>
+                    <span className="visually-hidden" role="status">
+                      {pinned ? "Time pinned" : ""}
+                    </span>
+                  </div>
                 </>
               }
             >
               <input
+                ref={sliderRef}
                 id={sliderId}
                 className="stake-slider"
                 type="range"
@@ -1855,7 +1878,11 @@ export function SnowField({
                 step={1}
                 value={hour}
                 aria-valuetext={hourWords(hourly.times[hour] ?? "")}
-                onChange={(e) => setHour(Number(e.currentTarget.value))}
+                aria-describedby={`${sliderId}-pin`}
+                onChange={(e) => send({ kind: "move", hour: Number(e.currentTarget.value) })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.repeat) send({ kind: "toggle", hour });
+                }}
                 style={
                   {
                     marginLeft: box.left,
@@ -1864,6 +1891,9 @@ export function SnowField({
                   } as CSSProperties
                 }
               />
+              <span id={`${sliderId}-pin`} className="visually-hidden">
+                Enter pins or releases the time.
+              </span>
               <DayBand times={hourly.times} short={span === 14} />
             </Row>
             <ModelKey
@@ -1982,6 +2012,7 @@ export function SnowField({
               bandsReady={snowReady}
             />
             {card(
+              "snow",
               <>
                 {linesOn ? <ModelCard models={read.snow.models} /> : null}
                 {bandsOn && words ? (
@@ -2011,6 +2042,7 @@ export function SnowField({
           >
             <SnowfallChart frame={frame} blocks={blocks} />
             {card(
+              "snowfall",
               <>
                 <strong>{read.snowfall.range ?? "—"}</strong>
                 {read.snowfall.water ? <p>{read.snowfall.water}</p> : null}
@@ -2048,6 +2080,7 @@ export function SnowField({
           >
             <TemperatureChart frame={frame} hourly={shown} lines={linesOn} />
             {card(
+              "temperature",
               <>
                 {linesOn ? <ModelCard models={read.temperature.models} unit="°F" /> : null}
                 {read.temperature.feelsLike ? <p>{read.temperature.feelsLike}</p> : null}
@@ -2078,7 +2111,7 @@ export function SnowField({
               <FreezingChart frame={frame} hourly={shown} elevation={elevation} lines={linesOn} />
             )}
             {elevation !== undefined && linesOn && read.freezing.sent
-              ? card(<ModelCard models={read.freezing.models} />)
+              ? card("freezing", <ModelCard models={read.freezing.models} />)
               : null}
           </GroupRow>
 
@@ -2122,6 +2155,7 @@ export function SnowField({
               bandsReady={gustReady}
             />
             {card(
+              "wind",
               <>
                 <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
                 {linesOn && read.wind.gusts.length > 0 ? (
@@ -2155,6 +2189,7 @@ export function SnowField({
           >
             <SkyChart frame={frame} hourly={hourly} />
             {card(
+              "sky",
               <>
                 <strong>{read.sky.word ?? "—"}</strong>
                 {sky ? <p>{sky}</p> : null}
@@ -2177,7 +2212,7 @@ export function SnowField({
               }
             >
               <DepthChart frame={frame} hourly={shown} lines={linesOn} />
-              {linesOn ? card(<ModelCard models={read.depth.models} />) : null}
+              {linesOn ? card("depth", <ModelCard models={read.depth.models} />) : null}
             </GroupRow>
           ) : null}
         </div>

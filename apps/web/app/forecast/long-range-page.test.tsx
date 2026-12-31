@@ -122,6 +122,7 @@ const field = (panel: ProbabilityPanel | undefined, start: number, choices = {})
       start={start}
       nights={view.nights}
       startAsPhone={false}
+      startWidth={936}
       startDays={14}
       probabilities={panel}
       startChoices={choices}

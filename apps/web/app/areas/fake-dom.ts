@@ -134,7 +134,10 @@ export interface FakePage {
   press: (target: FakeNode) => Promise<void>;
   /** Sends a form, as a press on its submit button does. */
   submit: (form: FakeNode) => Promise<void>;
-  /** Any other event, such as "focusin", sent to React and then to the document's own listeners. */
+  /**
+   * Any other event, such as "focusin", sent to React, then to the document's own listeners, then
+   * to the window's, as it bubbles in a browser.
+   */
   send: (type: string, target: FakeNode, fields?: object) => Promise<void>;
   /** An event of the window's own, such as "pageshow" or "online", sent to its listeners. */
   sendWindow: (type: string) => Promise<void>;
@@ -213,6 +216,7 @@ export async function mountOnFakeDom(): Promise<FakePage> {
         }
       }
       for (const { type: on, listener } of document.listeners) if (on === type) listener(event);
+      for (const { type: on, listener } of onWindow) if (on === type) listener(event);
     });
   return {
     container,
