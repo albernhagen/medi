@@ -126,7 +126,7 @@ Andy, 2026-12-29: "i'm curious at the pass but i'm also curious 1500ft up to whe
 
 Andy, 2026-12-29: "Maybe there should be some onboarding for a location to pick nearby points (or ski resorts, also important!) and to also pick/suggest different elevations (maybe up to 3)." Every Save opens one sheet with three steps (MEDI-349). See `docs/features/add-a-place.md`.
 
-1. **The place.** Places already on Medi within 1 mile, the nearest one chosen as "Use this place", then "Save as a new place" with a name field. With none nearby, only the name field.
+1. **The place.** Places already on Medi within 1 mile, the nearest one chosen as "Use this place", then "Save as a new area" with a name field. With none nearby, only the name field.
 2. **Nearby places.** Ski areas, passes and peaks within 10 miles, ski areas first, at most 8, each with a checkbox. Ticked ones are saved as areas too.
 3. **Elevations.** The place's own, fixed, and suggestions such as "1,500 ft above", up to three in total, each with a label and feet to edit.
 

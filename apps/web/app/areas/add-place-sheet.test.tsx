@@ -107,12 +107,12 @@ describe("step 1, the place", () => {
     const labels = all((n) => n.nodeName === "label").map((n) => n.textContent);
     expect(labels).toEqual([
       "Use this placeRed Mountain Pass, pass, 11,018 ft, 0.3 mi away",
-      "Save as a new place",
+      "Save as a new area",
     ]);
     expect(box("Use this place").checked).toBe(true);
     // The name field belongs to the second choice.
-    await page.press(box("Save as a new place"));
-    expect(box("Save as a new place").checked).toBe(true);
+    await page.press(box("Save as a new area"));
+    expect(box("Save as a new area").checked).toBe(true);
     expect(inputs()).toContain("Grand Mesa");
   });
 
@@ -165,7 +165,7 @@ describe("step 1 for a place picked by name (MEDI-488)", () => {
     async (button) => {
       actions.shared.mockResolvedValue({ ok: true, places: [road] });
       await open("Wolf Creek Pass");
-      expect(box("Save as a new place").checked).toBe(true);
+      expect(box("Save as a new area").checked).toBe(true);
       expect(inputs()).toContain("Wolf Creek Pass");
       await press(button);
       await press("Save");
@@ -193,7 +193,7 @@ describe("step 1 for a place picked by name (MEDI-488)", () => {
     server.shared.mockResolvedValue({ ok: true, places: [road] });
     await act(async () => page.root.render(shown));
     await press(button);
-    expect(box("Save as a new place").checked).toBe(true);
+    expect(box("Save as a new area").checked).toBe(true);
     expect(inputs()).toContain("Wolf Creek Pass");
   });
 
@@ -305,7 +305,7 @@ describe("step 3, elevations", () => {
     await toStep3();
     await press("Back");
     await press("Back");
-    await page.press(box("Save as a new place"));
+    await page.press(box("Save as a new area"));
     await press("Next");
     await press("Save");
     expect(actions.add).toHaveBeenCalledWith(
@@ -399,7 +399,7 @@ describe("the forecast page's Save this area", () => {
     await press("Save this area");
     expect(action).not.toHaveBeenCalled();
     expect(server.shared).toHaveBeenCalledExactlyOnceWith(39.2, -107.6);
-    expect(text()).toContain("Add a place, step 1 of 3");
+    expect(text()).toContain("Save an area, step 1 of 3");
     await press("Back");
     expect(all((n) => n.nodeName === "dialog")).toEqual([]);
   });

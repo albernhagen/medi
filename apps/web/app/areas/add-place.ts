@@ -235,7 +235,7 @@ export async function addPlace(
 }
 
 function alreadySavedText(name: string): string {
-  return `You already saved this place as ${name}. Open it from your Areas page, or go back to the first step and save this one as a new place.`;
+  return `You already saved this area as ${name}. Open it from your Areas page, or go back to the first step and save this one as a new area.`;
 }
 
 // --- The sentence for each step whose data didn't load ---
@@ -243,7 +243,7 @@ function alreadySavedText(name: string): string {
 export const SHARED_FAILED =
   "Medi couldn't check for places already saved near here. You can still name this one and save it.";
 export const NEARBY_FAILED =
-  "The nearby places didn't load. You can skip this step and still save this place.";
+  "The nearby places didn't load. You can skip this step and still save this area.";
 export const ELEVATION_FAILED =
   "This place's elevation didn't load. You can skip this step and still save. Add elevations later with Edit elevations on its forecast page.";
 export const ELEVATIONS_NOTE =

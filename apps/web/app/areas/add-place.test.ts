@@ -275,9 +275,7 @@ describe("addPlace", () => {
     const { created, source } = api({ saved: [{ ...area("mine", pass), name: "Our pass" }] });
     const outcome = await addPlace(input({ ...pass, placeId: "p1", nearby: [] }), source);
     expect(outcome).toMatchObject({ status: "failed" });
-    expect(outcome.status === "failed" && outcome.message).toContain(
-      "saved this place as Our pass",
-    );
+    expect(outcome.status === "failed" && outcome.message).toContain("saved this area as Our pass");
     expect(created).toEqual([]);
   });
 

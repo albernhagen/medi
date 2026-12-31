@@ -351,6 +351,12 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - No places, a failed search and the rate limit each show one plain sentence in the list's place, using the shared state message.
 - "Use my location" is a control drawn like the theme switch's buttons: ground colour, 1 px rule border, ink text.
 
+- **First area (MEDI-666):** while a user has no saved areas, the same box sits in the Areas page's body above the map, with a visible label over it and its list under it.
+
+**Save bar (MEDI-666)**
+
+- On a phone, the forecast of a place that isn't saved has a bar fixed just above the bottom navigation: one full-width "Save this area" button with one quiet line under it. The raised colour with a 1 px rule on top, no shadow. It replaces the button under the heading at that width and goes once the area is saved.
+
 **Controls**
 
 - "Read the full forecast", "Read the full discussion" and "Show all reports" are native disclosures (`<details>`), drawn as controls, so they open without JavaScript.

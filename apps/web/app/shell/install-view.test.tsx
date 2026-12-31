@@ -230,7 +230,7 @@ describe("where they show", () => {
     const order = main!.childNodes.map(
       (n) => n.attributes.get("class") ?? n.nodeName.toLowerCase(),
     );
-    expect(order).toEqual(["h1", "data-age", "install-note", "areas-columns"]);
+    expect(order).toEqual(["h1", "data-age", "install-note", "first-area", "div"]);
   });
 
   it("GivenTheShell_WhenGivenAnEntry_ThenPutsItInTheFooterAfterTheThemeSwitch", () => {

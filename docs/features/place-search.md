@@ -37,6 +37,7 @@
 - Above 1000 px they share one line. At 1000 px and narrower the search box takes the header's full width under the name; on a phone (700 px and narrower) the page links stay in the bottom bar. The forecast's area name and time sit on a line of their own under these. Nothing scrolls sideways at 360 px.
 - Typing 2 or more characters lists up to 8 places about 300 ms after the last key, each with its name, kind and region, such as "Red Mountain Pass" and "pass, San Juan County, Colorado, United States".
 - Keyboard: Down and Up move through the places (and open the list again after Escape), Enter opens the highlighted place, or the first with none highlighted, and Escape closes the list. A screen reader hears how many places were found and each highlighted place (the WAI-ARIA combobox pattern).
+- The Areas page shows the same box in its body, labelled "Find a place", while the user has no saved areas ([areas dashboard](areas-dashboard.md), MEDI-666).
 - Choosing a place opens `/forecast?latitude=…&longitude=…&name=…`. The name heads the forecast page and names the area when the place is saved ([name in the link](link-place-name.md)).
 - A pasted latitude and longitude pair, such as "39.11, -107.65" or "39.11 -107.65", opens that point's forecast on Enter.
 - Without JavaScript the box is a form: Enter opens `/search?q=…`, a results page that lists the same places as links. A pair there opens its forecast too.
