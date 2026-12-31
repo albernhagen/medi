@@ -3606,7 +3606,7 @@ main.areas {
 
 /* One day's danger on one line: "Today", the three-band mark, then the number and word. The day
    labels share a width, so today's and tomorrow's ratings line up. The mark and its rating never
-   part; on a narrow cell the rating drops under its day as a whole. */
+   part. A freezing level may drop under its day in a narrow cell; a danger rating never does. */
 .danger-line {
   display: flex;
   flex-wrap: wrap;
@@ -3631,6 +3631,13 @@ main.areas {
 
 .danger-line-words {
   display: block;
+}
+
+/* The danger column is as wide as its longest day and rating, such as "Tomorrow 3 Considerable"
+   (MEDI-614). The center's answer in words still wraps. */
+.areas-table td.col-safety .danger-line:not(.danger-line-words) {
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 /* Numbers stay whole: "10.0–17.9″" and "8,200–10,400 ft" never break, and neither does a column's
@@ -3761,6 +3768,15 @@ main.areas {
 
 .cell-skeleton-short {
   width: 55%;
+}
+
+/* All eight columns show: tighter sides, so the danger column's one-line ratings don't make the
+   table scroll (MEDI-614). */
+@container (min-width: 1041px) {
+  .areas-table th,
+  .areas-table td {
+    padding-inline: var(--space-1);
+  }
 }
 
 @container (max-width: 1040px) {
