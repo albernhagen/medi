@@ -16,9 +16,11 @@ export const INSTALL_EVENT = "medi-install";
 /**
  * Runs in <head> before the page's scripts load, because Android Chrome may offer its install
  * prompt (beforeinstallprompt) before React is there to hear it. It keeps the offer on
- * `window.mediInstall`. On a phone it also stops the browser's own banner, since Medi has a button.
+ * `window.mediInstall`. It also stops the browser's own banner where Medi has a button instead: on a
+ * phone, signed in, and not on /welcome, which hides the footer that holds the button.
  */
-export const INSTALL_SCRIPT = `(function(w){var s=w.mediInstall={prompt:null,installed:false,dismissed:false};function tell(){w.dispatchEvent(new Event(${JSON.stringify(INSTALL_EVENT)}))}w.addEventListener("beforeinstallprompt",function(e){if(w.matchMedia(${JSON.stringify(PHONE_QUERY)}).matches)e.preventDefault();s.prompt=e;s.installed=false;tell()});w.addEventListener("appinstalled",function(){s.prompt=null;s.installed=true;tell()})})(window)`;
+export const installScript = (signedIn: boolean) =>
+  `(function(w){var s=w.mediInstall={prompt:null,installed:false,dismissed:false};function tell(){w.dispatchEvent(new Event(${JSON.stringify(INSTALL_EVENT)}))}w.addEventListener("beforeinstallprompt",function(e){if(${signedIn}&&w.location.pathname!=="/welcome"&&w.matchMedia(${JSON.stringify(PHONE_QUERY)}).matches)e.preventDefault();s.prompt=e;s.installed=false;tell()});w.addEventListener("appinstalled",function(){s.prompt=null;s.installed=true;tell()})})(window)`;
 
 /**
  * - "prompt": a button that opens the browser's own install prompt

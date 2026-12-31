@@ -1,6 +1,6 @@
 "use client";
 // Reads the browser for install.ts and acts on a press (MEDI-648). Everything it remembers is on
-// `window.mediInstall`, which INSTALL_SCRIPT sets up, so it lasts until the page is reloaded; a
+// `window.mediInstall`, which installScript sets up, so it lasts until the page is reloaded; a
 // dismissal is also kept in localStorage.
 import { useSyncExternalStore } from "react";
 import {

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { THEME_SCRIPT } from "../lib/theme";
 import RootLayout, { metadata } from "./layout";
 import Home from "./page";
-import { INSTALL_SCRIPT } from "./shell/install";
+import { installScript } from "./shell/install";
 
 // next/font only works inside the Next.js compiler; outside it the loader is an empty module.
 vi.mock("next/font/local", () => ({
@@ -11,6 +11,9 @@ vi.mock("next/font/local", () => ({
     variable: options.src.includes("semi-condensed") ? "font-semi" : "font-sofia",
   }),
 }));
+
+// The real entry draws nothing on the server, so a stand-in shows where the layout puts it.
+vi.mock("./shell/install-entry", () => ({ InstallEntry: () => <i>install-entry</i> }));
 
 // The layout reads the session cookie to decide whether the header has the search box (MEDI-310).
 // It also reads the nonce proxy.ts sets, for its inline theme script (MEDI-321).
@@ -42,13 +45,14 @@ describe("RootLayout", () => {
     const html = renderToStaticMarkup(await RootLayout({ children: <p>child</p> }));
     expect(html).toMatch(/^<html lang="en" class="font-sofia font-semi"><head><script>/);
     expect(html).toContain(`<script>${THEME_SCRIPT}</script>`);
-    expect(html).toContain(`<script>${INSTALL_SCRIPT}</script></head>`);
+    expect(html).toContain(`<script>${installScript(false)}</script></head>`);
     expect(html).toMatch(/<body><a class="skip-link"[^]*<header class="shell-bar">/);
     // Signed out, no page links: every one would only lead back to sign-in (MEDI-413).
     expect(html).not.toContain("shell-nav");
     // Signed out, there is no Light and Dark switch and no footer bar (MEDI-483).
     expect(html).not.toContain("theme-switch");
     expect(html).not.toContain("shell-foot");
+    expect(html).not.toContain("install-entry");
     expect(html).toMatch(
       /<div id="content" class="shell-content"><p>child<\/p><\/div><\/body><\/html>$/,
     );
@@ -65,7 +69,7 @@ describe("RootLayout", () => {
     const html = renderToStaticMarkup(await RootLayout({ children: <p>child</p> }));
     session.nonce = "";
     expect(html).toContain(`<script nonce="bm9uY2UtMQ==">${THEME_SCRIPT}</script>`);
-    expect(html).toContain(`<script nonce="bm9uY2UtMQ==">${INSTALL_SCRIPT}</script></head>`);
+    expect(html).toContain(`<script nonce="bm9uY2UtMQ==">${installScript(false)}</script></head>`);
   });
 
   it("GivenTheAreaSlot_WhenRendered_ThenPutsItInTheTopBarOnALineAfterTheNavigation", async () => {
@@ -101,5 +105,8 @@ describe("RootLayout", () => {
     expect(html).toMatch(
       /<div id="content" class="shell-content"><p>child<\/p><\/div><footer class="shell-foot"><div class="shell-foot-inner"><div class="theme-switch" role="group" aria-label="Theme">[^]*<\/footer><\/body><\/html>$/,
     );
+    // The install entry follows the switch, and the head script may stop Chrome's banner.
+    expect(html).toContain("<i>install-entry</i></div></footer>");
+    expect(html).toContain(`<script>${installScript(true)}</script></head>`);
   });
 });

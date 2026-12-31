@@ -7,7 +7,7 @@ import { GROUND, THEME_SCRIPT } from "../lib/theme";
 import "./globals.css";
 import { hasSession } from "./search/load";
 import { AppShell, ShellSearch } from "./shell/app-shell";
-import { INSTALL_SCRIPT } from "./shell/install";
+import { installScript } from "./shell/install";
 import { InstallEntry } from "./shell/install-entry";
 import { Nav } from "./shell/nav";
 import { ThemeSwitch } from "./shell/theme-switch";
@@ -81,7 +81,7 @@ export default async function RootLayout({
         <script
           nonce={nonce}
           suppressHydrationWarning
-          dangerouslySetInnerHTML={{ __html: INSTALL_SCRIPT }}
+          dangerouslySetInnerHTML={{ __html: installScript(signedIn) }}
         />
       </head>
       <body>

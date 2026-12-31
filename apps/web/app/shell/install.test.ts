@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   INSTALL_EVENT,
-  INSTALL_SCRIPT,
+  installScript,
   installView,
   PHONE_QUERY,
   type InstallFacts,
@@ -60,18 +60,19 @@ describe("installView", () => {
   });
 });
 
-describe("INSTALL_SCRIPT", () => {
+describe("installScript", () => {
   /** The head script run on a window of its own. */
-  function run(phone: boolean) {
+  function run(phone: boolean, { signedIn = true, pathname = "/areas" } = {}) {
     const target = new EventTarget();
     const window = Object.assign(target, {
       mediInstall: undefined as
         { prompt: unknown; installed: boolean; dismissed: boolean } | undefined,
       matchMedia: (query: string) => ({ matches: phone && query === PHONE_QUERY }),
+      location: { pathname },
     });
     let told = 0;
     target.addEventListener(INSTALL_EVENT, () => told++);
-    new Function("window", INSTALL_SCRIPT)(window);
+    new Function("window", installScript(signedIn))(window);
     const offer = () => {
       const event = new Event("beforeinstallprompt", { cancelable: true });
       window.dispatchEvent(event);
@@ -91,6 +92,16 @@ describe("INSTALL_SCRIPT", () => {
 
   it("GivenAnOfferOnADesktop_WhenItComes_ThenTheBrowsersOwnBannerStays", () => {
     expect(run(false).offer().defaultPrevented).toBe(false);
+  });
+
+  it.each([
+    ["signed out", { signedIn: false, pathname: "/sign-in" }],
+    ["on /welcome, which hides the footer", { pathname: "/welcome" }],
+  ])("Given a phone %s, when the offer comes, then keeps it and the banner stays", (_, where) => {
+    const { window, offer } = run(true, where);
+    const event = offer();
+    expect(event.defaultPrevented).toBe(false);
+    expect(window.mediInstall?.prompt).toBe(event);
   });
 
   it("GivenAnInstall_WhenTheBrowserSaysSo_ThenDropsTheOfferAndANewOfferUndoesIt", () => {

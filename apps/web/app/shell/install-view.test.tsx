@@ -80,7 +80,7 @@ const press = async (within: FakeNode | undefined, text: string) => {
   await page.press(button!);
 };
 
-/** What INSTALL_SCRIPT does when the browser offers its prompt. */
+/** What installScript does when the browser offers its prompt. */
 function offer(outcome: "accepted" | "dismissed", prompt = vi.fn(async () => {})) {
   global.mediInstall = {
     prompt: { prompt, userChoice: Promise.resolve({ outcome }) },
