@@ -21,8 +21,8 @@ The production log named neither the county nor the reason, so which one it was 
 ## Decision
 
 - **One more request in the same run when the takeaway fails.** The system prompt gets one fixed sentence with the name of the broken rule. It never holds the refused text or anything from the transcript.
-- **Then the lines without a takeaway.** If the second answer gives no takeaway, the lines that passed are stored and shown: its own, or else the first answer's. This is final for the video. `text` in `videoSummaries` is then empty beside other lines. The format number stays 2: a stored summary means what it did.
-- **"Not covered" is doubted** when the video has a summary for another county in the same state. It counts as a failed try. The job checks this again at the end of a run, because the other county may come later in the list.
+- **Then the lines without a takeaway.** If the second answer gives no takeaway, the lines that passed are stored and shown: its own, or else the first answer's. This is final for the video. `text` in `videoSummaries` is then empty beside other lines. This decision doesn't raise the format number, which is 3 since MEDI-773: a stored summary means what it did.
+- **"Not covered" is doubted** when the video has a summary for another county in the same state. It counts as a failed try. The job checks this again at the end of a run, because the other county may come later in the list. The county's failed tries from before that answer still count: `failedBefore` in `videoSummaries` keeps them.
 - **Two tries a county and video,** as before. A try is now up to two requests, inside the same daily limits of 15 and 40.
 - **A lookup without a state isn't complete,** so the next run asks again.
 - **The log names each county with its outcome and the broken rules.** A rule is fixed text: the amount that failed is no longer logged, because it is a piece of the answer.

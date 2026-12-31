@@ -153,6 +153,44 @@ func TestNotCovered(t *testing.T) {
 			}
 		})
 	}
+	// A county gets two tries (ADR-0298), so a failed one must still count when a later answer is doubted.
+	type run struct {
+		ouray, mineral string
+		places         []Place
+	}
+	both := []Place{ouray, mineral}
+	for name, runs := range map[string][]run{
+		"in the run that asked": {{refusedAlone, refusedAlone, both}, {notCovered, good, both}},
+		"in a later run":        {{refusedAlone, "", []Place{ouray}}, {notCovered, "", []Place{ouray}}, {good, good, both}},
+	} {
+		t.Run("doubted "+name+" after a failed try: given up on", func(t *testing.T) {
+			svc, c, m, _, now := setup("")
+			asked := 0
+			cover := func(r run) {
+				c.answer = func(q summary.Request) string {
+					if strings.Contains(q.Prompt, "Ouray County") {
+						asked++
+						return r.ouray
+					}
+					return r.mineral
+				}
+				svc = NewService(svc.transcripts, m, svc.writer, func() time.Time { return *now })
+				if _, err := svc.Cover(ctx, &savedAreas{print: "a", places: r.places, incomplete: true}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, r := range runs {
+				cover(r)
+			}
+			if s := m.m[Key("aaaaaaaaaa1", ouray)]; s.Failures != 2 {
+				t.Errorf("stored = %+v, want 2 failures", s)
+			}
+			cover(run{good, good, both})
+			if asked != 3 { // two in the failed try, one not covered
+				t.Errorf("Ouray County was asked about %d times, want 3", asked)
+			}
+		})
+	}
 	t.Run("believed when only another state, an old format or an empty answer is stored", func(t *testing.T) {
 		svc, c, m, _, _ := setup(notCovered)
 		_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: idaho, Content: wanted(), Format: CurrentFormat})

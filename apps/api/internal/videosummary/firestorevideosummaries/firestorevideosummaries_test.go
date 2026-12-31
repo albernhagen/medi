@@ -53,7 +53,7 @@ func TestPutThenGet(t *testing.T) {
 		{Amounts: "Only a line."},
 		{},
 	} {
-		want := videosummary.Summary{VideoID: "aaaaaaaaaa1", Place: place, Content: content, Format: videosummary.CurrentFormat, Failures: i, MadeAt: time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)}
+		want := videosummary.Summary{VideoID: "aaaaaaaaaa1", Place: place, Content: content, Format: videosummary.CurrentFormat, Failures: i, FailedBefore: i + 1, MadeAt: time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)}
 		if err := store.Put(ctx, want); err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +73,7 @@ func TestGetReadsAnOldDocument(t *testing.T) {
 "country":{"stringValue":"US"},"text":{"stringValue":"One invented paragraph."},"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"}}}`)
 	})
 	got, found, err := store.Get(context.Background(), "k")
-	if err != nil || !found || got.Format != 0 || got.Takeaway != "One invented paragraph." || got.Storms != nil {
+	if err != nil || !found || got.Format != 0 || got.FailedBefore != 0 || got.Takeaway != "One invented paragraph." || got.Storms != nil {
 		t.Errorf("Get = %+v, %v, %v", got, found, err)
 	}
 }
@@ -169,7 +169,9 @@ func TestBadAnswersAndKeysAreErrors(t *testing.T) {
 	ctx := context.Background()
 	for name, answer := range map[string]string{"not JSON": "x", "a missing field": `{"fields":{"videoId":{"stringValue":"a"}}}`,
 		"a bad format": `{"fields":{"videoId":{"stringValue":"a"},"county":{"stringValue":""},"state":{"stringValue":"a"},"country":{"stringValue":"a"},"text":{"stringValue":""},` +
-			`"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"},"format":{"integerValue":"x"}}}`} {
+			`"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"},"format":{"integerValue":"x"}}}`,
+		"a bad failedBefore": `{"fields":{"videoId":{"stringValue":"a"},"county":{"stringValue":""},"state":{"stringValue":"a"},"country":{"stringValue":"a"},"text":{"stringValue":""},` +
+			`"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"},"failedBefore":{"integerValue":"-1"}}}`} {
 		store := newStore(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, answer) })
 		if _, _, err := store.Get(ctx, "k"); err == nil {
 			t.Errorf("%s: no error", name)

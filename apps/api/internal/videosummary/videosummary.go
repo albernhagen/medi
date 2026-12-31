@@ -116,6 +116,9 @@ type Summary struct {
 	MadeAt time.Time
 	// Failures counts the tries that gave no usable answer; Content is empty while it isn't 0.
 	Failures int
+	// FailedBefore counts those tries from before this answer, so they still count if the answer is doubted
+	// later.
+	FailedBefore int
 }
 
 // settled is false while another request may still give a summary.
@@ -276,7 +279,7 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 		if !stateHasSummary(all, a.Place) {
 			continue
 		}
-		a.Failures = 1
+		a.Failures, a.FailedBefore = a.FailedBefore+1, 0
 		if err := s.store.Put(ctx, a.Summary); err != nil {
 			return r, fmt.Errorf("count an unusable answer: %w", err)
 		}
@@ -395,6 +398,7 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 		}
 		return Summary{}, false, err
 	}
+	out.FailedBefore = failures
 	if err := s.store.Put(ctx, out); err != nil {
 		s.remember(key, err)
 		return Summary{}, false, fmt.Errorf("store the video summary: %w", err)
