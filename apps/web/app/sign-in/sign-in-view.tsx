@@ -1,6 +1,7 @@
 // The sign-in page's markup, apart from cookies and actions so it renders in unit tests. It uses
 // the shared form, field, button and state-message styles (design.md, Components and States).
 import { LogoPlate } from "../brand/logo";
+import { ReturnField } from "./return-field";
 import {
   DASHBOARD_PATH,
   returnName,
@@ -81,12 +82,12 @@ export function SignInView({
       {shown && !(invalid && mode === "emulator") && <StatusMessage status={shown} />}
       {mode === "google" ? (
         <form action={GOOGLE_START_PATH} method="get" className="lookup">
-          {next && <input type="hidden" name="next" value={next} />}
+          {next && <ReturnField next={next} />}
           <button type="submit">Sign in with Google</button>
         </form>
       ) : mode === "emulator" ? (
         <form action={signIn} className="lookup" noValidate>
-          {next && <input type="hidden" name="next" value={next} />}
+          {next && <ReturnField next={next} />}
           <div className="field">
             <label htmlFor="email">Test Google account</label>
             <input

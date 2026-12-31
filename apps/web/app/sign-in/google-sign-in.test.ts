@@ -321,7 +321,11 @@ describe("Google sign-in routes", () => {
   });
 
   /** Runs the callback with a fake fetch for Google, Firebase and GET /me. */
-  async function callback(me: { status: number; body: unknown }, query = `code=${CODE}&state=st`) {
+  async function callback(
+    me: { status: number; body: unknown },
+    query = `code=${CODE}&state=st`,
+    back = BACK,
+  ) {
     stubEnv({ ...ENV, MEDI_API_URL: "http://api:8080" });
     const seen: string[] = [];
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -340,7 +344,7 @@ describe("Google sign-in routes", () => {
     });
     const request = new NextRequest(`http://evil.example/sign-in/callback?${query}`, {
       headers: {
-        cookie: `${FLOW_COOKIES.state}=st; ${FLOW_COOKIES.nonce}=non; ${FLOW_COOKIES.verifier}=ver; ${FLOW_COOKIES.next}=${encodeURIComponent(BACK)}`,
+        cookie: `${FLOW_COOKIES.state}=st; ${FLOW_COOKIES.nonce}=non; ${FLOW_COOKIES.verifier}=ver; ${FLOW_COOKIES.next}=${encodeURIComponent(back)}`,
       },
     });
     const response = await callbackRoute(request);
@@ -396,5 +400,25 @@ describe("Google sign-in routes", () => {
     expect(refresh).toMatch(/^medi_refresh=; .*Max-Age=0/);
     expect(flow).toHaveLength(4);
     expect(seen).toEqual([]);
+  });
+
+  it("GivenALinkWithASection_WhenSigningInWithGoogle_ThenTheSectionSurvivesEachStep", async () => {
+    const back = `${BACK}#avalanche`;
+    stubEnv(ENV);
+    const start = await startRoute(
+      new NextRequest(`https://medi.example/sign-in/google?next=${encodeURIComponent(back)}`),
+    );
+    expect(start.headers.getSetCookie()).toContainEqual(
+      expect.stringContaining(`${FLOW_COOKIES.next}=${encodeURIComponent(back)};`),
+    );
+
+    const invited = { status: 200, body: { uid: "u1", email: EMAIL } };
+    const done = await callback(invited, undefined, back);
+    expect(done.response.headers.get("location")).toBe(`https://medi.example${back}`);
+
+    const cancelled = await callback(invited, "error=access_denied&state=st", back);
+    expect(cancelled.response.headers.get("location")).toBe(
+      `https://medi.example/sign-in?status=google-failed&next=${encodeURIComponent(back)}`,
+    );
   });
 });
