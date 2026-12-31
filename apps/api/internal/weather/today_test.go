@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/types"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -389,6 +390,42 @@ func TestGetToday_GivenOtherElevations_ThenTheirSnowIsWorkedOutFromTheSameForeca
 	}
 	if *fetcher.resp.Hourly.Temperature2MGemSeamless[0] != 35 {
 		t.Error("the stored answer was changed")
+	}
+}
+
+// Rain at 35°F at 10,000 ft with the freezing level at 11,000 ft: 2,000 ft up it is dry snow, below freezing.
+func TestGetToday_GivenAnotherElevation_ThenEveryValueThatDependsOnHeightIsForIt(t *testing.T) {
+	r := rainAnswer(8)
+	h, n := &r.Hourly, 8*24
+	h.PrecipitationGemSeamless, h.PrecipitationEcmwfIfs = hours(n, 0.02), hours(n, 0.02)
+	h.WindGusts10MGemSeamless, h.WindGusts10MEcmwfIfs = hours(n, 15), hours(n, 20)
+	h.FreezingLevelHeightGemSeamless, h.FreezingLevelHeightEcmwfIfs = hours(n, 11000), hours(n, 11000)
+	own := todayAtTenThousandFeet(t, r)
+	point := todayPoint
+	point.Elevation = types.NewElevationFromFeet(10000)
+	today, err := newTestToday(&fakeForecastCache{fresh: r}, &fakeFetcher{err: errors.New("must not be called")}).GetToday(point, 12000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := today.AtElevation(12000)
+	if up == nil || today.AtElevation(13000) != nil {
+		t.Fatalf("at 12,000 ft = %+v, at 13,000 ft = %+v; want only the one asked for", up, today.AtElevation(13000))
+	}
+	today.AtElevations = nil
+	if !reflect.DeepEqual(today, own) {
+		t.Errorf("asking for another elevation changed the place's own: %+v, was %+v", today, own)
+	}
+	if own.Snow == nil || !own.NoSnow() || own.Thaw == nil || !own.Thaw.Precipitation || own.GoodSnow != nil {
+		t.Fatalf("own = %+v; want rain, a thaw and no good snow", own)
+	}
+	if up.Snow == nil || up.NoSnow() || up.Thaw != nil {
+		t.Errorf("12,000 ft: snow %+v, thaw %+v; want snow today and no thaw", up.Snow, up.Thaw)
+	}
+	if up.GoodSnow == nil || up.GoodSnow.ElevationFt != 12000 || !near(up.GoodSnow.AverageInches, up.Next3d.Average) {
+		t.Errorf("12,000 ft good snow = %+v, 3 days %+v", up.GoodSnow, up.Next3d)
+	}
+	if *up.GustMph != *own.GustMph || !reflect.DeepEqual(up.FreezingToday, own.FreezingToday) || up.Date != own.Date {
+		t.Errorf("12,000 ft = %+v; want the place's own gust, freezing level and day", up)
 	}
 }
 

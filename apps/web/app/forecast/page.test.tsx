@@ -955,7 +955,7 @@ describe("other states", () => {
     expect(out).toContain("No weather model has data for this point right now.");
   });
 
-  it("GivenNoPointInTheAddress_WhenThePageRenders_ThenPointsToTheSearchWithoutCallingTheApi", async () => {
+  it("GivenNoPointInTheAddress_WhenThePageRenders_ThenPointsToTheSearchWithoutAForm", async () => {
     const page = await ForecastPage({ searchParams: Promise.resolve({ latitude: ["", "x"] }) });
     const out = renderToStaticMarkup(page);
     expect(out).toContain("<h1>Forecast</h1>");

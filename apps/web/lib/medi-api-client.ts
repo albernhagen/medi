@@ -1369,6 +1369,7 @@ function glanceElevationsOf(value: unknown): ApiGlanceElevation[] | undefined {
     if (!elevation || !isRecord(item)) return undefined;
     out.push({
       ...elevation,
+      ...(item.default === true ? { default: true } : {}),
       next24h: snowRangeOf(item.next24h),
       next3d: snowRangeOf(item.next3d),
       next7d: snowRangeOf(item.next7d),
@@ -1495,7 +1496,10 @@ export function toApiArea(value: unknown): ApiArea | undefined {
   if (typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt))) return undefined;
   const elevations = areaElevationsOf(value.elevations);
   if (!elevations) return undefined;
-  return { id, name, latitude, longitude, placeName, createdAt, elevations };
+  const area = { id, name, latitude, longitude, placeName, createdAt, elevations };
+  // Missing from an API before MEDI-652, and null for an area with no elevations yet.
+  const defaultElevationFeet = finite(value.defaultElevationFeet);
+  return defaultElevationFeet === undefined ? area : { ...area, defaultElevationFeet };
 }
 
 /**
@@ -2189,6 +2193,8 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
   const precipitationTotal = spreadsOf(hourly.precipitationTotal, hours);
   const gust = spreadsOf(hourly.gust, hours);
   if (!snowTotal || !precipitationTotal || !gust) return undefined;
+  // Bad adjusted bands are dropped on their own, like bad adjusted chances below (MEDI-633).
+  const adjustedSnowTotal = spreadsOf(hourly.adjustedSnowTotal, hours);
   const days: ApiProbabilityModel["daily"] = [];
   for (const [i, day] of daily.entries()) {
     if (!isRecord(day) || day.date !== dates[i]) return undefined;
@@ -2204,7 +2210,12 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
     id: value.id,
     name: value.name,
     members,
-    hourly: { snowTotal, precipitationTotal, gust },
+    hourly: {
+      snowTotal,
+      precipitationTotal,
+      gust,
+      ...(adjustedSnowTotal ? { adjustedSnowTotal } : {}),
+    },
     daily: days,
   };
   // The same limits as the forecast's factors: a bad one is no factor.

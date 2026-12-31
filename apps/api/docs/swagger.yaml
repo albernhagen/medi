@@ -126,6 +126,12 @@ definitions:
     type: object
   main.AreaGlanceElevation:
     properties:
+      default:
+        description: |-
+          Default is true for the one elevation the main values are for: the area's default, or the place's own
+          when none is set or the default is out of range for the point.
+        example: true
+        type: boolean
       feet:
         example: 12500
         type: number
@@ -174,9 +180,9 @@ definitions:
         type: number
       elevations:
         description: |-
-          Elevations are the snow ranges at each elevation the area follows (MEDI-350), the place's own first
-          with the same numbers as weather. The others are worked out from the same stored forecast, with no
-          Open-Meteo call (ADR-0161). Empty when the weather has no numbers or the area's elevations are not known.
+          Elevations are the snow ranges at each elevation the area follows (MEDI-350), the place's own first. The
+          others are worked out from the same stored forecast, with no Open-Meteo call (ADR-0161). Exactly one is
+          marked default, with the same numbers as weather. Empty when the weather has no numbers.
         items:
           $ref: '#/definitions/main.AreaGlanceElevation'
         type: array
@@ -211,9 +217,13 @@ definitions:
         allOf:
         - $ref: '#/definitions/main.AreaGlanceThawNote'
         description: ThawNote is there only when the freezing level is above the area's
-          own elevation in the next 3 days.
+          default elevation in the next 3 days.
       weather:
-        $ref: '#/definitions/main.AreaGlanceWeather'
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceWeather'
+        description: |-
+          Weather, GoodSnow and ThawNote are for the area's default elevation (MEDI-652), the entry of Elevations
+          marked default.
     type: object
   main.AreaGlanceSnow:
     properties:
@@ -424,6 +434,12 @@ definitions:
       createdAt:
         example: "2026-12-26T09:00:00Z"
         type: string
+      defaultElevationFeet:
+        description: |-
+          DefaultElevationFeet is the feet of the one of elevations that the Areas list and the daily email use
+          (MEDI-652): the place's own until the user picks another. Null while elevations is empty.
+        example: 12518
+        type: number
       elevationFeet:
         description: ElevationFeet is the shared place's elevation; 0 until the area
           is linked.
@@ -1599,6 +1615,20 @@ definitions:
     type: object
   main.ProbabilityHourly:
     properties:
+      adjustedPrecipitationTotal:
+        description: AdjustedPrecipitationTotal is precipitationTotal with the same
+          adjustment. Left out with adjustedSnowTotal.
+        items:
+          $ref: '#/definitions/main.ProbabilitySpread'
+        type: array
+      adjustedSnowTotal:
+        description: |-
+          AdjustedSnowTotal is snowTotal with each member's water multiplied by its parent model's station fit
+          factor before the snow is worked out, as the days' adjusted chances are. Left out when no ensemble behind
+          it has a factor.
+        items:
+          $ref: '#/definitions/main.ProbabilitySpread'
+        type: array
       gust:
         description: Gust is the highest gust in the hour, from the models that send
           gusts (GFS and ECMWF) only.
@@ -1715,12 +1745,6 @@ definitions:
         type: string
       title:
         example: Central Mountains
-        type: string
-    type: object
-  main.RenameAreaRequest:
-    properties:
-      name:
-        example: Mesa Lakes north
         type: string
     type: object
   main.SetAreaElevationsRequest:
@@ -2263,6 +2287,19 @@ definitions:
         example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538
         type: string
     type: object
+  main.UpdateAreaRequest:
+    properties:
+      defaultElevationFeet:
+        description: |-
+          DefaultElevationFeet is the feet, to the whole foot, of one of the area's elevations: the one the Areas
+          list and the daily email use (MEDI-652). The place's own goes back to no choice.
+        example: 12518
+        type: number
+      name:
+        description: Name is the area's new name.
+        example: Mesa Lakes north
+        type: string
+    type: object
   main.WeatherAdjustment:
     properties:
       from:
@@ -2729,8 +2766,8 @@ definitions:
         - $ref: '#/definitions/main.WeatherAdjustment'
         description: |-
           Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station
-          fit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the adjusted
-          numbers equal the raw ones.
+          fit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the days'
+          adjusted numbers equal the raw ones and the hours have no adjusted totals.
       combined:
         allOf:
         - $ref: '#/definitions/main.ProbabilityModel'
@@ -3048,9 +3085,12 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Changes the name of one of the signed-in user's areas; nothing
-        else can change, and the shared place keeps its own name. Another user's area
-        answers 404, like a missing one.
+      description: 'Changes one thing about one of the signed-in user''s areas: name,
+        or defaultElevationFeet, the elevation the Areas list and the daily email
+        use (MEDI-652). Send one of the two, not both. The shared place keeps its
+        own name. defaultElevationFeet must be the feet, to the whole foot, of one
+        of the area''s elevations; any other changes nothing. Another user''s area
+        answers 404, like a missing one.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -3062,12 +3102,12 @@ paths:
         name: id
         required: true
         type: string
-      - description: The new name
+      - description: The new name or default elevation
         in: body
         name: area
         required: true
         schema:
-          $ref: '#/definitions/main.RenameAreaRequest'
+          $ref: '#/definitions/main.UpdateAreaRequest'
       produces:
       - application/json
       responses:
@@ -3076,7 +3116,8 @@ paths:
           schema:
             $ref: '#/definitions/main.AreaResponse'
         "400":
-          description: bad body (invalid_request) or name (invalid_name)
+          description: bad body or both fields (invalid_request), bad or no name (invalid_name),
+            or a default that is not one of the area's elevations (not_an_area_elevation)
           schema:
             $ref: '#/definitions/main.ErrorResponse'
         "401":
@@ -3087,11 +3128,16 @@ paths:
           description: no such area for this user (code not_found)
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+        "409":
+          description: a default elevation for an area not linked to its place yet,
+            so its own elevation is unknown (code no_own_elevation)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
         "503":
           description: the saved areas can't be changed (code areas_unavailable)
           schema:
             $ref: '#/definitions/main.ErrorResponse'
-      summary: Rename a saved area
+      summary: Rename a saved area or set its default elevation
       tags:
       - areas
   /areas/{id}/elevations:
@@ -3102,7 +3148,9 @@ paths:
         areas (MEDI-348). The first is always the place''s own: it can be relabelled
         but not removed, and its feet are ignored. Each other must be 0 to 20,500
         ft and within 6,000 ft of the place''s own. When any entry is refused, nothing
-        changes. Another user''s area answers 404, like a missing one.'
+        changes. When the area''s default elevation is not in the new list, the place''s
+        own is the default again. Another user''s area answers 404, like a missing
+        one.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -3262,13 +3310,16 @@ paths:
         call only (null when none is in range, the source failed or it took over 4
         seconds). Each snow period also has the average of its models, the likely
         range (25th to 75th percentile, or the lowest and highest with fewer than
-        4 models) and whether the models are split. The answer has goodSnow, thawNote
-        and rowDanger only when they apply. Each part has its own status, and a value
-        that can''t be worked out is null. The weather comes from the point''s full
-        forecast: the forecast page''s cache, else the forecast saved in Firestore,
-        with no Open-Meteo call; only a forecast not saved in the last 3 hours costs
-        a call, from the glance''s quarter of the daily cap. No chances of snow. Another
-        user''s area answers 404, like a missing one.'
+        4 models) and whether the models are split. The area''s elevations each have
+        their snow ranges, and one is marked default: the snow, goodSnow and thawNote
+        are worked out at that elevation (defaultElevationFeet of the area, else the
+        place''s own). The answer has goodSnow, thawNote and rowDanger only when they
+        apply. Each part has its own status, and a value that can''t be worked out
+        is null. The weather comes from the point''s full forecast: the forecast page''s
+        cache, else the forecast saved in Firestore, with no Open-Meteo call; only
+        a forecast not saved in the last 3 hours costs a call, from the glance''s
+        quarter of the daily cap. No chances of snow. Another user''s area answers
+        404, like a missing one.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -4403,7 +4454,9 @@ paths:
         day also has adjustedSnow and adjustedSnowfall: the same, with each member''s
         water multiplied by its parent model''s factor from the point''s stored station
         fit; they equal the raw ones when there is no factor, and adjustment says
-        why. Hourly percentiles and gusts are not adjusted. The fit is read from storage:
+        why. Where a factor applies, each hour also has the percentiles of the adjusted
+        running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are
+        left out where none does. Gusts are not adjusted. The fit is read from storage:
         it costs no Open-Meteo call.'
       parameters:
       - description: Latitude in decimal degrees

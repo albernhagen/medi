@@ -7,8 +7,8 @@ import (
 )
 
 // The good-snow rule (MEDI-636): when a saved area's next 3 days are worth pointing out. These are starting
-// values, kept together here so they are easy to tune. The freezing level must also stay below the area's
-// own elevation.
+// values, kept together here so they are easy to tune. The freezing level must also stay below the
+// elevation the glance is for.
 const (
 	// goodSnowMinInches is the least average snow over the next 3 days.
 	goodSnowMinInches = 6.0
@@ -33,7 +33,7 @@ type GoodSnowInputs struct {
 	PeakGustMph float64
 	// FreezingLevelFt is the highest hour's freezing level, each hour the middle of the models.
 	FreezingLevelFt float64
-	// ElevationFt is the area's own elevation.
+	// ElevationFt is the elevation the glance is for: the area's own, or another it follows (MEDI-652).
 	ElevationFt float64
 	// LastDay is the weekday the 3 days end on.
 	LastDay time.Weekday
@@ -126,7 +126,7 @@ func freezingLevelAt(columns []modelColumns, i int) (float64, bool) {
 	return median(levels), true
 }
 
-// ThawNote says when the freezing level is above a place's own elevation.
+// ThawNote says when the freezing level is above the elevation the glance is for.
 type ThawNote struct {
 	// At is the hour the note names, in the place's time zone: the day's first with precipitation, else its
 	// first above the place.

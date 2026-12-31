@@ -502,12 +502,30 @@ describe("toApiProbabilities kinds", () => {
     b.adjustment = { status: "adjusted", stationName: "Red Mountain Pass" };
     b.models[0].adjustmentFactor = 1.3;
     b.combined.daily[0].adjustedSnow = [{ atLeast: 6, chance: 55, members: 82 }];
+    b.combined.hourly.adjustedSnowTotal = structuredClone(b.models[0].hourly.snowTotal);
     const parsed = toApiProbabilities(b)!;
     expect(parsed.adjustment).toEqual({ stationName: "Red Mountain Pass" });
     expect(parsed.models[0]!.adjustmentFactor).toBe(1.3);
     expect(parsed.combined.daily[0]!.adjustedSnow).toEqual([
       { atLeast: 6, chance: 55, members: 82 },
     ]);
+    expect(parsed.combined.hourly.adjustedSnowTotal).toEqual(b.models[0].hourly.snowTotal);
+    // An ensemble with no factor is sent without adjusted bands.
+    expect(parsed.models[1]!.hourly).not.toHaveProperty("adjustedSnowTotal");
+  });
+
+  it("GivenBadAdjustedBands_WhenChecked_ThenDropsThemAndKeepsTheRawBands", () => {
+    for (const bad of [
+      "bands",
+      [],
+      probabilitiesBody().combined.hourly.snowTotal.map(() => ({ p10: 2, p25: 1 })),
+    ]) {
+      const b = probabilitiesBody();
+      b.combined.hourly.adjustedSnowTotal = bad;
+      const parsed = toApiProbabilities(b)!;
+      expect(parsed.combined.hourly).not.toHaveProperty("adjustedSnowTotal");
+      expect(parsed.combined.hourly.snowTotal).toEqual(b.combined.hourly.snowTotal);
+    }
   });
 
   it("GivenBadAdjustedFields_WhenChecked_ThenDropsThemAndKeepsTheRawChances", () => {

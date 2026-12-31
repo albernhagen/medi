@@ -311,6 +311,8 @@ function FieldSlot({
 
 /** What the page passes for a forecast: the parts of the view shown, and what every view has. */
 interface Parts {
+  /** Keeps this forecast as the last one opened (MEDI-645). */
+  remember?: ReactNode;
   elevationSwitch?: ReactNode;
   manage?: ReactNode;
   saveArea?: ReactNode;
@@ -333,6 +335,7 @@ export function LiveForecast({
   now,
   nav,
   day,
+  remember,
   elevationSwitch,
   manage,
   saveArea,
@@ -449,6 +452,7 @@ export function LiveForecast({
   // the parts it streams in for other views.
   return (
     <main className="forecast">
+      {remember}
       <div className="forecast-wrap forecast-intro">
         <AreaHead
           name={view.name}
@@ -606,6 +610,7 @@ export function LiveForecast({
  * header: `givenName` is the saved area's name or the link's (see headingName), `manage` a saved
  * area's controls, `saveArea` the button for a place that isn't saved, `elevationSwitch` a saved
  * area's elevations (MEDI-350). `dataAge` is the line with Refresh when there is no forecast.
+ * `remember` draws nothing; it keeps a forecast with data as the last one opened (MEDI-645).
  */
 export function ForecastScreen({
   state,

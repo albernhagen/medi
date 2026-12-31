@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/areas"
 	"medi/internal/avalanche"
 	"medi/internal/location"
 	"medi/internal/providers/openmeteo"
@@ -342,11 +343,10 @@ func TestGetAreaGlance_GivenThreeNearerBritishColumbiaStations_ThenTheSnotelStat
 
 func TestGetAreaGlance_GivenAnAreaWithTwoElevations_ThenEachElevationsSnowFromOneTodayCall(t *testing.T) {
 	today := sampleToday()
-	today.AtElevations = []weather.ElevationSnow{{
-		Feet:    11800,
+	today.AtElevations = []weather.ElevationToday{{Feet: 11800, Today: weather.Today{
 		Next24h: &weather.SnowRange{Low: 2, High: 4, Models: 7}, Next3d: &weather.SnowRange{Low: 5, High: 11, Models: 7},
 		Next7d: &weather.SnowRange{Low: 8, High: 17, Average: 12.4, LikelyLow: 10, LikelyHigh: 14.5, Split: true, Models: 5},
-	}}
+	}}}
 	stub := &stubTodayService{today: today}
 	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, stub, &stubAvalancheService{forecast: sampleAvalanche()})
 	if w := areasRequest(app, http.MethodPut, "/areas/"+id+"/elevations", tokenFor("uid-1"),
@@ -366,6 +366,9 @@ func TestGetAreaGlance_GivenAnAreaWithTwoElevations_ThenEachElevationsSnowFromOn
 	own, ridge := body.Elevations[0], body.Elevations[1]
 	if own.Label != "Lake" || own.Next7d == nil || own.Next7d.High != 14 {
 		t.Errorf("own = %+v, want the glance's own ranges", own)
+	}
+	if !own.Default || ridge.Default || body.Weather.Next7d.High != 14 {
+		t.Errorf("with no default set, own = %+v, ridge = %+v, weather = %+v; want the place's own", own, ridge, body.Weather)
 	}
 	if ridge.Label != "Ridge" || ridge.Feet != 11800 || ridge.Next24h.Low != 2 || ridge.Next7d.High != 17 {
 		t.Errorf("ridge = %+v", ridge)
@@ -611,5 +614,93 @@ func TestGetAreaGlance_GivenAThaw_ThenItsDayAndWhetherPrecipitationFalls(t *test
 	raw = areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
 	if strings.Contains(raw, "thawNote") {
 		t.Errorf("body = %s, want no thawNote", raw)
+	}
+}
+
+// twoElevationToday is sampleToday at 10,318 ft with a thaw, and other values at 11,800 ft: more snow, good
+// snow by Saturday and no thaw.
+func twoElevationToday() *weather.Today {
+	today := sampleToday()
+	today.Thaw = &weather.ThawNote{At: time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC)}
+	today.AtElevations = []weather.ElevationToday{{Feet: 11800, Today: weather.Today{
+		Date: today.Date, TimeZone: today.TimeZone, FetchedAt: today.FetchedAt, GustMph: today.GustMph,
+		Snow:    &weather.SnowRange{Low: 2, High: 5, Average: 3.5, LikelyLow: 3, LikelyHigh: 4, Models: 7},
+		Next24h: &weather.SnowRange{Low: 3, High: 6, Average: 4.5, Models: 7}, Next3d: &weather.SnowRange{Low: 7, High: 12, Average: 9.6, Models: 7},
+		Next7d:   &weather.SnowRange{Low: 8, High: 17, Average: 12.4, LikelyLow: 10, LikelyHigh: 14.5, Models: 5},
+		GoodSnow: &weather.GoodSnowInputs{AverageInches: 9.6, SnowRatio: 14, PeakGustMph: 18, FreezingLevelFt: 11000, ElevationFt: 11800, LastDay: time.Saturday},
+	}}}
+	return today
+}
+
+func TestGetAreaGlance_GivenADefaultElevation_ThenItsValuesAreTheMainOnesAndOnlyItIsMarked(t *testing.T) {
+	stub := &stubTodayService{today: twoElevationToday()}
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, stub, &stubAvalancheService{forecast: goodSnowDays()})
+	if w := areasRequest(app, http.MethodPut, "/areas/"+id+"/elevations", tokenFor("uid-1"),
+		`{"elevations":[{"label":"Lake"},{"label":"Too high","feet":15900},{"label":"Ridge","feet":11800}]}`); w.Code != http.StatusOK {
+		t.Fatalf("set elevations: %d %s", w.Code, w.Body)
+	}
+	for _, c := range []struct {
+		name, body, marked string
+		week, today        float64
+		goodSnow, thaw     bool
+	}{
+		{"none set", "", "Lake", 0, 1.4, false, true},
+		{"the ridge", `{"defaultElevationFeet":11800}`, "Ridge", 12.4, 3.5, true, false},
+		// 15,900 ft fits the area's place at 10,000 ft but the weather has nothing for it.
+		{"out of range", `{"defaultElevationFeet":15900}`, "Lake", 0, 1.4, false, true},
+		{"back to the own", `{"defaultElevationFeet":10000}`, "Lake", 0, 1.4, false, true},
+	} {
+		if c.body != "" {
+			if w := areasRequest(app, http.MethodPatch, "/areas/"+id, tokenFor("uid-1"), c.body); w.Code != http.StatusOK {
+				t.Fatalf("%s: %d %s", c.name, w.Code, w.Body)
+			}
+		}
+		before := stub.calls
+		_, body := getGlance(t, app, id, "uid-1")
+		if stub.calls != before+1 {
+			t.Errorf("%s: %d weather reads, want one", c.name, stub.calls-before)
+		}
+		var marked []string
+		for _, e := range body.Elevations {
+			if e.Default {
+				marked = append(marked, e.Label)
+				if !reflect.DeepEqual(e.Next7d, body.Weather.Next7d) || !reflect.DeepEqual(e.Next24h, body.Weather.Next24h) || !reflect.DeepEqual(e.Next3d, body.Weather.Next3d) {
+					t.Errorf("%s: %+v isn't the main weather %+v", c.name, e, body.Weather)
+				}
+			}
+		}
+		if len(marked) != 1 || marked[0] != c.marked || len(body.Elevations) != 2 {
+			t.Errorf("%s: marked %v of %+v, want %s", c.name, marked, body.Elevations, c.marked)
+		}
+		if body.Weather.Next7d.Average != c.week || body.Weather.Snow.Average != c.today || *body.Weather.GustMph != 34 {
+			t.Errorf("%s: weather = %+v", c.name, body.Weather)
+		}
+		if (body.GoodSnow != nil) != c.goodSnow || (body.ThawNote != nil) != c.thaw {
+			t.Errorf("%s: good snow %+v, thaw %+v", c.name, body.GoodSnow, body.ThawNote)
+		}
+	}
+}
+
+// goodSnowDays is a forecast for the glance's day and the next, below High on every band.
+func goodSnowDays() *avalanche.AvalancheForecast {
+	const low = avalanche.DangerLow
+	f := sampleAvalanche()
+	f.PublishedTime = time.Date(2026, 12, 26, 14, 0, 0, 0, time.UTC)
+	f.ExpiresTime = f.PublishedTime.Add(24 * time.Hour)
+	f.DangerRatings = []avalanche.DangerRating{{ValidDay: "current", Upper: low, Middle: low, Lower: low}, {ValidDay: "tomorrow", Upper: low, Middle: low, Lower: low}}
+	return f
+}
+
+func TestGetAreaGlance_GivenAnAreaNotLinkedToItsPlace_ThenThePointsOwnElevationIsTheDefault(t *testing.T) {
+	app, store, places := newAreasTestAppWithPlaces(t)
+	places.Err = errors.New("places are down")
+	store.Users["uid-1"] = map[string]areas.Area{
+		"A0000000000000000001": {ID: "A0000000000000000001", Name: "Old area", Latitude: 39, Longitude: -107, CreatedAt: meNow},
+	}
+	app.locationService, app.todayService = &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()}
+	app.avalancheService, app.snowDepthService = &stubAvalancheService{forecast: sampleAvalanche()}, &stubSnowDepthService{}
+	_, body := getGlance(t, app, "A0000000000000000001", "uid-1")
+	if len(body.Elevations) != 1 || !body.Elevations[0].Default || body.Elevations[0].Feet != 10318 {
+		t.Errorf("elevations = %+v, want the point's own as the default", body.Elevations)
 	}
 }
