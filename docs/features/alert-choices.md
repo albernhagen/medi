@@ -1,6 +1,6 @@
 # Alert choices
 
-Each person can choose, for each saved area, which alerts they want and whether by email, phone or both (MEDI-582, [ADR-0250](../architecture/adr/0250-alert-choices-on-the-area.md)). This is the stored data and its API. People choose on the [Alerts page](notifications-page.md) (MEDI-585). Nothing sends by the choices yet: the daily email still goes out whatever `daily` says. Security notes: [alert-choices.md](../security/alert-choices.md).
+Each person can choose, for each saved area, which alerts they want and whether by email, phone or both (MEDI-582, [ADR-0250](../architecture/adr/0250-alert-choices-on-the-area.md)). This is the stored data and its API. People choose on the [Alerts page](notifications-page.md) (MEDI-585). The [daily email](daily-digest.md) reads `daily`: an area with its email off is left out (MEDI-586). Nothing reads the other five types yet. Security notes: [alert-choices.md](../security/alert-choices.md).
 
 One in, one out: adds three routes and one field on the area document. Nothing goes, because Medi had no per-area alert settings.
 
@@ -36,6 +36,6 @@ An entry is `{"areaId": "...", "choices": {"daily": {"email": true, "phone": fal
 
 - **Domain** (`apps/api/internal/alerts`): the types, the limits and the `defaults` table, the one place to change them. `Normalise` checks what was asked and keeps only what differs from the defaults. `Changes.Choices()` lays stored changes over the defaults; it ignores a stored type or amount that is no longer allowed.
 - **Areas** (`apps/api/internal/areas`): `Area.Alerts` holds the changes, so every reader of saved areas has them with no extra read: `area.Alerts.Choices()[alerts.Daily].Email`. `Service.SetAlerts` and `SetAllAlerts` set them through two new `Store` methods.
-- **Adapters:** `internal/areas/firestoreareas` keeps the changes in the map `alertChoices` on `users/{uid}/areas/{areaId}`, for example `{"danger": {"email": true, "level": 3}}`. One area is a masked update. All areas is one transaction that reads the user's areas and updates each. An area with no `alertChoices` reads as the defaults. `internal/areas/areastest` has the in-memory version.
+- **Adapters:** `internal/areas/firestoreareas` keeps the changes in the map `alertChoices` on `users/{uid}/areas/{areaId}`, for example `{"danger": {"email": true, "level": 3}}`. One area is a masked update. All areas is one transaction that reads the user's areas and updates each. An area with no `alertChoices` reads as the defaults. So does a value of the wrong kind; for the `daily` email switch it also sets `Area.DailyEmailUnread`, and the daily email then keeps every area. `internal/areas/areastest` has the in-memory version.
 - **Routes:** `apps/api/cmd/api/alerts.go`.
 - **Tests:** `internal/alerts/alerts_test.go`, `internal/areas/areas_test.go`, `internal/areas/firestoreareas/firestoreareas_test.go` and `cmd/api/alerts_test.go`. The emulator test beside the adapter covers one area and all areas ([saved-areas.md](saved-areas.md) has the command).

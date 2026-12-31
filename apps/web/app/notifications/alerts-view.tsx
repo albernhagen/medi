@@ -62,10 +62,10 @@ export function AlertsView({
         <>
           <p>Choose what Medi tells you about each area.</p>
           {/* MEDI-588 replaces the first sentence with the steps to turn on a phone. The second goes
-              when Medi sends by these choices (docs/features/notifications-page.md). */}
+              when Medi sends the other alerts (docs/features/notifications-page.md). */}
           <p className="muted alerts-coming">
-            Phone notifications are coming, and you can choose them now. Until Medi starts using
-            these choices, it sends only the morning summary email, about every saved area.
+            Phone notifications are coming, and you can choose them now. For now, Medi sends only
+            the morning summary email, about the areas that have it on.
           </p>
           <AlertsList areas={list} openArea={openArea} actions={actions} />
         </>

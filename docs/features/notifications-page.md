@@ -13,7 +13,7 @@ One in, one out: adds one screen and one navigation item. Nothing goes, because 
 - **Saving happens on each change.** A line under the area reads "Saving…", then "Saved." or why it didn't save. It stays at the foot of the screen while a long area scrolls, and shows when the area is closed. A failed save puts the page back to the choices that are really saved. When Medi can't read those either, it shows the last ones it knows and says to reload.
 - **"Use these for all my areas"** asks first, then gives every saved area this area's choices. All areas change or none does. It shows only with two areas or more. An area saved later starts with the defaults.
 - **No saved areas:** the page says so and links to the Areas page to add one.
-- **The note at the top** says two things that are true today. Phone notifications are coming: MEDI-588 (turning on a phone) replaces that sentence. And until Medi sends by these choices, only the morning summary email goes out, about every saved area: remove that sentence with the change that makes the emails and alerts follow the choices.
+- **The note at the top** says two things that are true today. Phone notifications are coming: MEDI-588 (turning on a phone) replaces that sentence. And only the morning summary email goes out, about the areas that have it on (MEDI-586): remove that sentence with the change that sends the other alerts.
 - The page never asks for permission to send notifications.
 - It needs JavaScript, and says so without it.
 

@@ -163,6 +163,23 @@ func (v value) alerts() alerts.Changes {
 	return out
 }
 
+// dailyEmailUnread is whether the area has something stored where the daily email's switch goes that is not
+// one, so alerts reads it as not changed.
+func dailyEmailUnread(fields map[string]value) bool {
+	for _, key := range []string{alertsField, string(alerts.Daily)} {
+		v, stored := fields[key]
+		if !stored {
+			return false
+		}
+		if v.MapValue == nil {
+			return true
+		}
+		fields = v.MapValue.Fields
+	}
+	email, stored := fields["email"]
+	return stored && email.BooleanValue == nil
+}
+
 type document struct {
 	Name   string           `json:"name"`
 	Fields map[string]value `json:"fields"`
@@ -259,6 +276,7 @@ func toArea(d document) (areas.Area, error) {
 	}
 	// Areas saved before MEDI-582, or whose alerts were never changed, have none.
 	a.Alerts = d.Fields[alertsField].alerts()
+	a.DailyEmailUnread = dailyEmailUnread(d.Fields)
 	return a, nil
 }
 
@@ -587,7 +605,7 @@ func (s *Store) SetAllAlerts(ctx context.Context, userID string, changes alerts.
 			if err != nil {
 				return nil, err
 			}
-			a.Alerts = changes
+			a.Alerts, a.DailyEmailUnread = changes, false
 			list = append(list, a)
 			writes = append(writes, firestorerest.Write{
 				"update": map[string]any{
