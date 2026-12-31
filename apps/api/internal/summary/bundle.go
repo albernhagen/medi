@@ -1,16 +1,21 @@
 // Package summary gathers what the AI summary reads for one area: the weather models, the avalanche
-// forecast, observations and the forecast discussion, as one bounded bundle (MEDI-180).
+// forecast, observations, the forecast discussion and the mountain region, as one bounded bundle
+// (MEDI-180).
 //
 // The bundle holds nothing about a user or an area's name, so every area that shares a forecast point
 // and avalanche zone can share one summary. It never holds CAIC's Regional Discussion: that text is for
 // a few named accounts only (ADR-0068, ADR-0144), and this package has no port that could fetch it.
 package summary
 
-import "time"
+import (
+	"time"
+
+	"medi/internal/region"
+)
 
 // BundleVersion changes whenever the bundle's shape or limits change, so an old hash never matches a new
 // bundle.
-const BundleVersion = 2
+const BundleVersion = 3
 
 // shareKeyVersion changes only when summaries stored under the old keys must not be read. A new bundle shape
 // alone keeps it, so that it costs no new Claude call for each area at once (ADR-0308).
@@ -74,6 +79,10 @@ type Bundle struct {
 	Hash   string `json:"hash"`
 	Region Region `json:"region"`
 	Point  Point  `json:"point"`
+	// MountainRegion is the mountain region the rounded point is in, from the table in internal/region
+	// (MEDI-776), so the summary can tell which parts of a forecast text are for it. It is Medi's own data,
+	// and left out when the county lookup fails or the county isn't in the table.
+	MountainRegion *region.Region `json:"mountainRegion,omitempty"`
 	// TimeZone is the IANA zone the days are in.
 	TimeZone string `json:"timeZone"`
 	// Days are today and the next 2 days, YYYY-MM-DD.

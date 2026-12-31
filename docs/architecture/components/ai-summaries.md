@@ -4,9 +4,11 @@ How Medi writes, checks, stores and serves the summary of an area's conditions.
 
 ## Input
 
-The `internal/summary` domain package gathers what the AI summary will read for one point into a bounded bundle: each model's snow, gusts and wind for today plus 2 days, the avalanche forecast, observations and the NWS discussion and warnings, or Environment Canada's town forecast and alerts for a Canadian point.
+The `internal/summary` domain package gathers what the AI summary will read for one point into a bounded bundle: each model's snow, gusts and wind for today plus 2 days, the avalanche forecast, observations and the NWS discussion and warnings, or Environment Canada's town forecast and alerts for a Canadian point. It also holds the point's [mountain region](../../features/mountain-regions.md), such as the San Juans, so Claude can tell which parts of a forecast text are for it.
 
 It reads the weather and avalanche services through its own ports, marks free text untrusted and cut, never includes CAIC's Regional Discussion, and gives each bundle a share key (forecast point and avalanche zone) and a content hash ([ADR-0074](../adr/0074-summary-input-bundle.md), [feature](../../features/summary-input-bundle.md)).
+
+The county behind the region comes through the `LocationSource` port, which the location service answers from its cached OpenStreetMap lookup of the rounded point. When the lookup fails, the bundle is built without a region ([ADR-0332](../adr/0332-mountain-region-in-the-summary-input.md)).
 
 The bundle also holds the last 7 days: danger by elevation band, listed problems, and the snow station's new snow, depth, low and high. They come through the `HistorySource` port, which `SummaryDays` in `internal/history` answers from the service behind `GET /history`, for the API and the digest job. Code works out how many days in a row each current problem has been listed, and says when there are too few days for a trend ([ADR-0308](../adr/0308-history-in-the-summary-input.md)).
 
