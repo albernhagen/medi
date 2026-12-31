@@ -185,8 +185,10 @@ describe("the strip's layout", () => {
     expect(line).toContain("position: absolute");
     expect(line).toMatch(/right: 0;\s+left: 0;/);
     expect(line).toContain("background: var(--raised)");
-    // The word sits above the card's own link, with a 44 px target.
+    // The word sits above the card's own link, with a target of at least 44 px both ways (MEDI-650).
     expect(rule("", ".snow-type-word")).toContain("z-index: 1");
-    expect(rule("", ".snow-type-word::before")).toContain("inset: -10px 0");
+    expect(rule("", ".snow-type-word::before")).toContain(
+      "inset: -10px min(0px, (100% - 44px) / 2)",
+    );
   });
 });

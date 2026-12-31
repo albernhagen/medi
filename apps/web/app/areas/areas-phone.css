@@ -66,6 +66,11 @@
     clip: auto;
   }
 
+  /* /areas-table has no map, so nothing to press or reach with Tab (MEDI-650). */
+  :not(.areas-views) > .areas-columns .show-on-map {
+    display: none;
+  }
+
   .areas-views[data-view] .areas-table .col-area .area-name,
   .areas-views[data-view] .areas-table .col-area .area-name + * {
     margin-right: 8.5rem;

@@ -239,6 +239,23 @@ export function isClick(from: { x: number; y: number }, to: { x: number; y: numb
   return Math.hypot(to.x - from.x, to.y - from.y) <= CLICK_SLOP_PX;
 }
 
+/**
+ * How far from a pin's middle a finger may land and still press it, in screen pixels: a 44 px target
+ * (design.md, Accessibility), though the pin is drawn smaller. A mouse has to be on the pin.
+ */
+export const TOUCH_REACH_PX = 22;
+
+/** The pin a finger at `at` presses: the nearest one in reach, or undefined. All in screen pixels. */
+export function touchedPin<Pin extends MapPoint>(
+  pins: readonly Pin[],
+  at: MapPoint,
+): Pin | undefined {
+  return pins
+    .map((pin) => ({ pin, away: Math.hypot(pin.x - at.x, pin.y - at.y) }))
+    .filter(({ away }) => away <= TOUCH_REACH_PX)
+    .sort((a, b) => a.away - b.away)[0]?.pin;
+}
+
 /** A pin's label on the plain map, in screen pixels: its lines are centred under or over the pin. */
 export const LABEL = { size: 13, line: 16, gap: 10, maxChars: 24 } as const;
 /** A little over the average width of a character at LABEL.size. */

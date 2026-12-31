@@ -31,6 +31,8 @@ The check fails when a screen:
 - has a map that is hidden or doesn't load (the plain map in its place doesn't count);
 - asks for anything from an outside service.
 
+`touch-targets.spec.ts` opens the forecast's views at 390 px wide on a touch screen (MEDI-650). The snow type word, the stand-alone links and the "Compare a season" label must each answer 44 px both ways. A tap 20 px beside each marker on the nearby map must select it, on the base map and on the plain map. `/areas-table` must have no hidden "Show on map" button to focus.
+
 `alerts-back.spec.ts` also changes an alert, opens a forecast and presses the browser's Back button: the Alerts page must show the saved change, and the next save must keep it.
 
 `notifications.spec.ts` turns on notifications, hands the real service worker a push, checks that the browser's caches stay empty, and signs out. The sign-up with a push server, the permission and the drawing of the notification are stand-ins.

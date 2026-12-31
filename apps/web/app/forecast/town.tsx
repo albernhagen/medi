@@ -61,7 +61,7 @@ export function TownForecastText({ town, zone }: { town: ApiTown; zone: string }
         A valley forecast for the town, not the forecast for the point. Word for word from
         Environment Canada, in its metric units.{" "}
         <FreshnessLine what="Issued" at={dated("weatherOffice", town.issuedAt, zone)} />.{" "}
-        <a href={town.url} rel="noreferrer">
+        <a className="standalone-link" href={town.url} rel="noreferrer">
           Original forecast
         </a>
       </p>
@@ -216,7 +216,7 @@ export async function LiveAlerts({ result, zone }: { result: Result; zone: strin
     <AlertsFrame>
       <p className="note quiet">
         Word for word from Environment Canada.{" "}
-        <a href={ECCC_HOME_URL} rel="noreferrer">
+        <a className="standalone-link" href={ECCC_HOME_URL} rel="noreferrer">
           weather.gc.ca
         </a>
       </p>

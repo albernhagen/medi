@@ -1,0 +1,155 @@
+// The small controls on a phone (MEDI-650): a finger that lands within 22 px of a control's middle, or
+// of a marker's on the map, reaches it, though it is drawn smaller. It sets its own width and a touch
+// screen, so it runs in the phone project only.
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { SESSION_COOKIE } from "../app/sign-in/session";
+import { BASE_STYLE_URL } from "../app/areas/map-style";
+import { keepInside } from "./outside-hosts";
+
+const US = "/forecast?latitude=37.8989&longitude=-107.7128";
+const CANADA = "/forecast?latitude=51.3012&longitude=-117.5203";
+/** design.md's target, from its middle to its side. */
+const REACH = 22;
+
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+test.beforeEach(async ({ context, baseURL }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "the tests set their own width");
+  await keepInside(context, baseURL!);
+  await context.addCookies([{ name: SESSION_COOKIE, value: "browser-test", url: baseURL! }]);
+});
+
+/** Which sides of a 44 by 44 px box round a control's middle don't reach it, 1 px in for rounding. */
+function missedSides(control: Locator): Promise<string[]> {
+  return control.evaluate((element, reach) => {
+    element.scrollIntoView({ block: "center" });
+    // A link that wraps is pressed on either line; its longer one is measured.
+    const box = [...element.getClientRects()].sort((a, b) => b.width - a.width)[0]!;
+    const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+    const sides = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+    return Object.entries(sides)
+      .filter(([, [dx, dy]]) => {
+        const hit = document.elementFromPoint(x + dx! * (reach - 1), y + dy! * (reach - 1));
+        return !element.contains(hit);
+      })
+      .map(([side]) => side);
+  }, REACH);
+}
+
+/** At least `count` controls show and each answers 44 px both ways, again if a part was still coming in. */
+async function expectTargets(controls: Locator, count = 1) {
+  const shown = controls.filter({ visible: true });
+  await expect(async () => {
+    expect(await shown.count()).toBeGreaterThanOrEqual(count);
+    for (const one of await shown.all()) {
+      expect(await missedSides(one), await one.innerText()).toEqual([]);
+    }
+  }).toPass({ timeout: 10_000 });
+}
+
+const settled = (page: Page) => expect(page.getByText(/^Loading\b/)).toHaveCount(0);
+
+for (const [name, path, control, count] of [
+  ["TheStormsSnowTypeWord", CANADA, ".snow-type-word", 1],
+  ["OverviewLinks", CANADA, ".standalone-link", 3],
+  ["AvalancheLinks", `${US}&view=avalanche`, ".standalone-link", 2],
+  ["CanadianAvalancheLinks", `${CANADA}&view=avalanche`, ".standalone-link", 2],
+  ["VideoLinks", `${US}&view=tomer`, ".standalone-link", 1],
+  ["DiscussionLinks", `${US}&view=discussion`, ".standalone-link", 1],
+  ["TownForecastLinks", `${CANADA}&view=discussion`, ".standalone-link", 1],
+  ["CompareASeason", `${US}&view=snowpack`, ".season-compare label", 1],
+  ["SnowpackLinks", `${CANADA}&view=snowpack`, ".standalone-link", 3],
+] as const) {
+  test(`Given${name}_WhenTouchedNearTheirMiddle_ThenTheTargetIs44PxBothWays`, async ({ page }) => {
+    await page.goto(path);
+    await settled(page);
+    await expectTargets(page.locator(control), count);
+  });
+}
+
+// A phone's day cards leave the word out.
+test("GivenATablet_WhenADayCardsSnowTypeIsTouched_ThenTheTargetIs44PxBothWays", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.goto(US);
+  await settled(page);
+  await expectTargets(page.locator(".day-card .snow-type-word"));
+});
+
+test("GivenTheAreasTableWithNoMap_ThenNoHiddenShowOnMapButtonTakesTheFocus", async ({ page }) => {
+  await page.goto("/areas-table");
+  await expect(page.locator(".areas-table .area-name")).toHaveCount(2);
+  await expect(page.locator(".show-on-map").filter({ visible: true })).toHaveCount(0);
+  // With a map, a phone shows the button on every row.
+  await page.goto("/areas");
+  await expectTargets(page.locator(".show-on-map"), 2);
+});
+
+/**
+ * Where to touch each marker that can be pressed: 20 px from its middle, on a side where no other one
+ * is nearer. The plain map is laid out under the base map with the same first view, so it gives both.
+ */
+function touches(page: Page) {
+  return page.locator("#nearby-map .map-frame").evaluate((frame) => {
+    const markers = [...frame.querySelectorAll('.map-area[role="button"]')].map((marker) => {
+      const box = marker.querySelector(".map-pin")!.getBoundingClientRect();
+      return {
+        name: marker.getAttribute("aria-label")!.split(",")[0]!,
+        station: marker.querySelector("rect") !== null,
+        x: box.left + box.width / 2,
+        y: box.top + box.height / 2,
+      };
+    });
+    const shown = frame.getBoundingClientRect();
+    // The user's other area is far outside the first view.
+    const inFrame = markers.filter(
+      ({ x, y }) => x > shown.left && x < shown.right && y > shown.top && y < shown.bottom,
+    );
+    return inFrame.map((marker) => {
+      const spots = Array.from({ length: 16 }, (_, i) => ({
+        x: marker.x + 20 * Math.cos((i * Math.PI) / 8),
+        y: marker.y + 20 * Math.sin((i * Math.PI) / 8),
+      }));
+      const nearest = (spot: { x: number; y: number }) =>
+        markers.toSorted(
+          (a, b) => Math.hypot(a.x - spot.x, a.y - spot.y) - Math.hypot(b.x - spot.x, b.y - spot.y),
+        )[0];
+      return { ...marker, spot: spots.find((spot) => nearest(spot) === marker)! };
+    });
+  });
+}
+
+for (const map of ["ready", "failed"] as const) {
+  test(`GivenTheNearbyMapIs_${map}_WhenAMarkerIsTouched20PxAway_ThenItIsSelected`, async ({
+    page,
+    context,
+  }) => {
+    // A press on a station scrolls to its row at once.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // Without its style the base map gives up and the plain map stays.
+    if (map === "failed") await context.route(BASE_STYLE_URL, (route) => route.abort());
+    await page.goto(`${US}&view=snowpack`);
+    await settled(page);
+    const frame = page.locator("#nearby-map .map-frame");
+    const show = () => frame.evaluate((box) => box.scrollIntoView({ block: "center" }));
+    await show();
+    await expect(frame).toHaveAttribute("data-base", map);
+    const markers = await touches(page);
+    expect(markers.filter((m) => m.station)).toHaveLength(3);
+    expect(markers.filter((m) => !m.station).length).toBeGreaterThan(0);
+    for (const [i, { name, station }] of markers.entries()) {
+      await show();
+      const { spot } = (await touches(page))[i]!;
+      await page.touchscreen.tap(spot.x, spot.y);
+      if (station) {
+        await expect.soft(page.locator(".station-row:focus"), name).toContainText(name);
+      } else {
+        await expect.soft(page.locator(".map-card-name"), name).toHaveText(name);
+      }
+      await expect.soft(page.locator(".map-card")).toHaveCount(station ? 0 : 1);
+      if (!station) await page.getByRole("button", { name: "Close" }).tap();
+    }
+    // The page scrolled to the row under the finger, which must not press it too.
+    await expect.soft(page.locator('.station-name[aria-expanded="true"]')).toHaveCount(0);
+  });
+}

@@ -6,7 +6,7 @@
 // plain map. Panning and zooming ask the two tile hosts for tiles and never Medi's API; a click
 // hands its point to the caller, which makes the one lookup.
 import type { Coordinates } from "../../lib/coordinates";
-import type { LonLat, MapZone } from "./areas-map";
+import { touchedPin, type LonLat, type MapPoint, type MapZone } from "./areas-map";
 import {
   BASE_STYLE_URL,
   LAYER,
@@ -85,7 +85,8 @@ export function isFatalMapError(event: object): boolean {
 
 /**
  * Draws the base map in `container` and resolves once it has drawn. `onPick` gets the point of a
- * click or tap away from a pin; `onPin` gets the pin's id when a pin or its label is pressed.
+ * click or tap away from a pin; `onPin` gets the pin's id when a pin or its label is pressed, or
+ * when a finger lands near one.
  */
 export async function startBaseMap({
   container,
@@ -159,11 +160,30 @@ export async function startBaseMap({
   map.addImage(STATION_IMAGE, square.image, { pixelRatio: square.pixelRatio });
 
   let shownZones = zones;
+  let shownPins = pins;
+  // Whether the last press was a finger's: not every browser says so on the click itself.
+  let byTouch = false;
+  map.getCanvasContainer().addEventListener("pointerdown", (event) => {
+    byTouch = event.pointerType === "touch";
+  });
+  /** The pin near a finger that landed at `at`, on it or not. */
+  const nearTouch = (at: MapPoint) =>
+    touchedPin(
+      shownPins
+        .filter((pin) => pin.does)
+        .map(({ id, longitude, latitude }) => {
+          const { x, y } = map.project([longitude, latitude]);
+          return { id, x, y };
+        }),
+      at,
+    );
   const setSource = (id: string, data: unknown) => {
     const source = map.getSource(id) as { setData?: (data: unknown) => unknown } | undefined;
     void source?.setData?.(data);
   };
   map.on("click", (event) => {
+    const near = byTouch ? nearTouch(event.point) : undefined;
+    if (near) return onPin(near.id);
     const [pin] = map.queryRenderedFeatures(event.point, {
       layers: PIN_LAYERS,
     });
@@ -185,6 +205,7 @@ export async function startBaseMap({
       // Pins change as each area's snow arrives; the zones, thousands of points, only on a reload.
       if (nextZones !== shownZones) setSource(ZONES_SOURCE, zonesGeoJson(nextZones));
       shownZones = nextZones;
+      shownPins = nextPins;
       setSource(PINS_SOURCE, pinsGeoJson(nextPins));
     },
     centre: ({ latitude, longitude }) => void map.easeTo({ center: [longitude, latitude] }),

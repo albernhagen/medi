@@ -210,7 +210,7 @@ export function StationTable({
                   <span className="visually-hidden">, last 30 days of depth</span>
                 </button>
               ) : (
-                <a href={row.url} rel="noreferrer">
+                <a className="standalone-link" href={row.url} rel="noreferrer">
                   {row.name}
                 </a>
               )}
@@ -259,7 +259,9 @@ export function PlaceList({ rows, save }: { rows: readonly PlaceRow[]; save: Sav
       {rows.map((row) => (
         <li key={`${row.latitude},${row.longitude}`}>
           <div>
-            <a href={pointHref(row, row.name)}>{row.name}</a>
+            <a className="standalone-link" href={pointHref(row, row.name)}>
+              {row.name}
+            </a>
             <p className="note quiet">{row.about}</p>
           </div>
           {row.saved ? (

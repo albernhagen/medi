@@ -15,6 +15,7 @@ import {
   placeLabels,
   pointAt,
   project,
+  touchedPin,
   unitsPerPixel,
   unproject,
   viewAround,
@@ -262,6 +263,22 @@ describe("isClick", () => {
 
   it("GivenAPressThatDrags_WhenItEnds_ThenItIsAPanNotAClick", () => {
     expect(isClick({ x: 0, y: 0 }, { x: 10, y: 0 })).toBe(false);
+  });
+});
+
+describe("touchedPin (MEDI-650)", () => {
+  const a = { id: "a", x: 100, y: 100 };
+  const b = { id: "b", x: 120, y: 100 };
+
+  it.each([
+    ["on its middle", 100, 100, "a"],
+    ["22 px away, a 44 px target's edge", 78, 100, "a"],
+    ["farther than that", 77.9, 100, undefined],
+    ["in reach of both, nearer the first", 109, 100, "a"],
+    ["in reach of both, nearer the second", 111, 100, "b"],
+  ])("GivenAFinger %s_ThenTheNearestPinInReachElseNone", (_name, x, y, id) => {
+    expect(touchedPin([a, b], { x, y })?.id).toBe(id);
+    expect(touchedPin([b, a], { x, y })?.id).toBe(id);
   });
 });
 

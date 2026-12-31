@@ -54,7 +54,7 @@ function WarningLines({
           <strong>{title}</strong>
           {runs ? `, ${runs}.` : "."}{" "}
           {i === lines.length - 1 ? (
-            <ViewLink query={query} view="avalanche" section={section}>
+            <ViewLink className="standalone-link" query={query} view="avalanche" section={section}>
               {lines.length === 1 ? "Read the warning" : "Read the warnings"}
             </ViewLink>
           ) : null}
@@ -187,7 +187,7 @@ function CenterLine({ forecast, zone }: { forecast: ApiAvalancheForecast; zone: 
     <p className="note quiet zone-name">
       {forecast.center.name}
       {name ? ` · ${name}` : null}. <IssuedLine forecast={forecast} zone={zone} />.{" "}
-      <a href={forecast.forecastUrl} rel="noreferrer">
+      <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
         Original forecast
       </a>
     </p>
@@ -307,7 +307,7 @@ export function DangerSummary({
           <p>
             One rating for the whole zone. {forecast.center.name} publishes the full forecast on its
             own site.{" "}
-            <a href={forecast.forecastUrl} rel="noreferrer">
+            <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
               Read the full forecast
             </a>
           </p>

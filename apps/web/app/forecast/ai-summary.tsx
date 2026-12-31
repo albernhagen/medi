@@ -74,7 +74,7 @@ function Label({ shown }: { shown: Extract<SummaryShown, { kind: "summary" }> })
     <>
       {SUGGESTION_LABEL}{" "}
       {url ? (
-        <a href={url} rel="noreferrer">
+        <a className="standalone-link" href={url} rel="noreferrer">
           {text}
         </a>
       ) : (

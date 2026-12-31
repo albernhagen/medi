@@ -87,7 +87,7 @@ export function DiscussionText({ discussion }: { discussion: DiscussionView }) {
       <p className="note quiet">
         The full text, word for word, from National Weather Service {discussion.office}.{" "}
         <FreshnessLine what="Issued" at={discussion.issued} />.{" "}
-        <a href={discussion.url} rel="noreferrer">
+        <a className="standalone-link" href={discussion.url} rel="noreferrer">
           Original discussion
         </a>
       </p>

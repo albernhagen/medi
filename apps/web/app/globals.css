@@ -174,6 +174,16 @@ a {
   color: var(--link);
 }
 
+/* A link that is a line or a sentence of its own, such as "Original forecast" (MEDI-650): on a phone
+   or a touch screen its target is 44 px tall. Padding above and below a link in text moves nothing
+   and shows nothing; it is off while the link has the focus ring, so the ring stays on the words. */
+@media (max-width: 700px), (any-pointer: coarse) {
+  .standalone-link:not(:focus-visible) {
+    position: relative;
+    padding-block: 14px;
+  }
+}
+
 .muted {
   color: var(--color-muted);
 }
@@ -1528,7 +1538,8 @@ button:disabled {
 }
 
 /* The snow type word (MEDI-426): plain text with a dotted underline that says it can be pressed. Its
-   ::before makes the target 44 px tall without making the card taller. */
+   ::before makes the target at least 44 px both ways without making the card taller: a short word's
+   reaches past both its ends. */
 .snow-type {
   display: block;
   width: fit-content;
@@ -1552,7 +1563,7 @@ button:disabled {
 .snow-type-word::before {
   content: "";
   position: absolute;
-  inset: -10px 0;
+  inset: -10px min(0px, (100% - 44px) / 2);
 }
 
 /* The numbers behind the word: a block with no top, so it keeps its place right under the word, and as
@@ -2679,6 +2690,12 @@ button:disabled {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
+}
+
+/* 44 px to press (MEDI-650), in the same place: the margin takes back what the padding adds. */
+.season-compare label {
+  padding-block: 12px 8px;
+  margin-block: -12px -8px;
 }
 
 .season-field :focus-visible {

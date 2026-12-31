@@ -100,7 +100,9 @@ describe("the section and its line in Sources", () => {
     expect(html).toMatch(
       /Summarized by AI from his video\. <span[^>]*>Video from <time dateTime="[^"]+Z">Wed, Dec 30, [\d:]+ [AP]M MST<\/time><\/span>\./,
     );
-    expect(html).toContain(`<a href="${video.url}" rel="noreferrer">Watch it on YouTube</a>`);
+    expect(html).toContain(
+      `<a class="standalone-link" href="${video.url}" rel="noreferrer">Watch it on YouTube</a>`,
+    );
     expect(html).toContain(summary);
     const line = renderToStaticMarkup(<VideoSourceLine {...props} />);
     expect(line).toContain("</a>, Wed, Dec 30, YouTube.");

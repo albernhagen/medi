@@ -57,7 +57,7 @@ function SeasonSnowpack({
       </div>
       <p className="note quiet">
         {view.station}, {view.where}.{" "}
-        <a href={view.url} rel="noreferrer">
+        <a className="standalone-link" href={view.url} rel="noreferrer">
           Station page
         </a>
       </p>
