@@ -14,7 +14,7 @@ One in, one out: adds one screen and one navigation item. Nothing goes, because 
 - **"Use these for all my areas"** asks first, then gives every saved area this area's choices. All areas change or none does. It shows only with two areas or more. An area saved later starts with the defaults.
 - **No saved areas:** the page says so and links to the Areas page to add one.
 - **"This device"** at the top turns on notifications for the phone or computer in use, sends it a test and lists the person's devices (MEDI-588, [phone-notifications.md](phone-notifications.md)). While no device is on, each open area says to turn on notifications on a phone first.
-- **The note above the areas** says what is true today: only the morning summary email goes out, about the areas that have it on (MEDI-586), and alerts on a phone are coming. Remove it with the change that sends the other alerts.
+- **The note above the areas** says what is true today: [avalanche alerts](avalanche-alerts.md) go out only in the morning (MEDI-587), and snow and weather warning alerts are not sent yet. Change it with the ticket that runs the check all day, and remove it with the one that sends the other two.
 - It needs JavaScript, and says so without it.
 
 To check it, run the local stack ([local-dev runbook](../runbooks/local-dev.md)), sign in, save two areas and open Alerts at 360 px and 1280 px wide, in both themes. Change a checkbox, reload, and it is still there. Stop the `api` container and change another: the page says it couldn't confirm the save and puts the checkbox back.

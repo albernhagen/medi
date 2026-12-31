@@ -366,6 +366,68 @@ func (c *Client) Range(ctx context.Context, collection, first, last string, page
 	}
 }
 
+// CreateOnce creates the document, with fields in Firestore's JSON shape, unless its ID exists. It returns
+// whether this call created it. The create is atomic: of several at once exactly one wins, so the document
+// can be a claim (ADR-0090). A loser can get 409 ABORTED (contention) while the winner's create is still
+// going on; it then asks again, at most TransactionAttempts times in all.
+func (c *Client) CreateOnce(ctx context.Context, collection, id string, fields map[string]any) (bool, error) {
+	target := c.URL(collection) + "?documentId=" + url.QueryEscape(id)
+	for attempt := range TransactionAttempts {
+		if err := pause(ctx, attempt); err != nil {
+			return false, err
+		}
+		status, body, err := c.Do(ctx, http.MethodPost, target, map[string]any{"fields": fields})
+		switch {
+		case err != nil:
+			return false, err
+		case status == http.StatusOK:
+			return true, nil
+		case status == http.StatusConflict && !aborted(body):
+			return false, nil
+		case status != http.StatusConflict:
+			return false, &StatusError{Status: status}
+		}
+	}
+	return false, &StatusError{Status: http.StatusConflict}
+}
+
+// aborted reports whether a 409 answer is ABORTED (contention) rather than ALREADY_EXISTS. Only an
+// explicit ABORTED counts: an answer that can't be read is taken as "exists".
+func aborted(body []byte) bool {
+	var answer struct {
+		Error struct {
+			Status string `json:"status"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(body, &answer) == nil && answer.Error.Status == "ABORTED"
+}
+
+// Exists reports whether the document exists.
+func (c *Client) Exists(ctx context.Context, collection, id string) (bool, error) {
+	status, _, err := c.Do(ctx, http.MethodGet, c.URL(collection, id), nil)
+	switch {
+	case err != nil:
+		return false, err
+	case status == http.StatusOK:
+		return true, nil
+	case status == http.StatusNotFound:
+		return false, nil
+	}
+	return false, &StatusError{Status: status}
+}
+
+// Delete deletes the document. A missing one is not an error: Firestore answers 200 for it too.
+func (c *Client) Delete(ctx context.Context, collection, id string) error {
+	status, _, err := c.Do(ctx, http.MethodDelete, c.URL(collection, id), nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return &StatusError{Status: status}
+	}
+	return nil
+}
+
 // Tx is one read-write transaction: pass ID to reads in their JSON
 // body (batchGet, runQuery), and return the writes to commit. The emulator never answers a GET with
 // a transaction in its URL.

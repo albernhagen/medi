@@ -17,7 +17,8 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/digest ./cmd/diges
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/digestcron ./cmd/digestcron \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/videoforecast ./cmd/videoforecast \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/forecastcheck ./cmd/forecastcheck \
- && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/benchmark ./cmd/benchmark
+ && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/benchmark ./cmd/benchmark \
+ && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/alerts ./cmd/alerts
 
 # Distroless static: CA certificates and tzdata, no shell or package manager.
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
@@ -31,6 +32,8 @@ COPY --from=build /out/videoforecast /app/videoforecast
 COPY --from=build /out/forecastcheck /app/forecastcheck
 # The benchmark site command (MEDI-367): the medi-benchmark job runs `/app/benchmark -project <id>`.
 COPY --from=build /out/benchmark /app/benchmark
+# The alert check (MEDI-587): the digest runs it each morning, and a later job runs `/app/alerts -project <id>`.
+COPY --from=build /out/alerts /app/alerts
 COPY config.yaml /app/config.yaml
 # 65532 is the distroless "nonroot" user.
 USER 65532:65532

@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
 	"medi/internal/areas"
+	"medi/internal/auth"
 	"medi/internal/digest"
 	"medi/internal/measuredwater"
 	"medi/internal/providers/snotel"
@@ -88,6 +90,10 @@ func TestNightly_RecordsHowTheDigestEndedLastAndKeepsItsReport(t *testing.T) {
 type stubInvites []string
 
 func (s stubInvites) List(context.Context) ([]string, error) { return s, nil }
+
+func (s stubInvites) Find(_ context.Context, email string) (auth.Invite, bool, error) {
+	return auth.Invite{}, slices.Contains(s, email), nil
+}
 
 type stubAccounts map[string][]string
 

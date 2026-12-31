@@ -289,13 +289,36 @@ func TestNew_GivenBadOptions_ThenAnError(t *testing.T) {
 
 func TestWelcomeKey_GivenTheSameMinute_ThenOneKeyThatIsNeverTheDigests(t *testing.T) {
 	now := time.Date(2026, 12, 27, 14, 0, 10, 0, time.UTC)
-	k := resendmail.WelcomeKey(addr, now)
-	if k != resendmail.WelcomeKey(" Friend@Example.com", now.Add(40*time.Second)) {
+	k := resendmail.WelcomeKey(digest.Message{To: addr}, now)
+	if k != resendmail.WelcomeKey(digest.Message{To: " Friend@Example.com"}, now.Add(40*time.Second)) {
 		t.Error("two sends in one minute got two keys")
 	}
-	if k == resendmail.WelcomeKey(addr, now.Add(time.Minute)) || k == resendmail.WelcomeKey("other@example.com", now) ||
+	if k == resendmail.WelcomeKey(digest.Message{To: addr}, now.Add(time.Minute)) || k == resendmail.WelcomeKey(digest.Message{To: "other@example.com"}, now) ||
 		k == resendmail.IdempotencyKey(addr, digest.Day(now)) || strings.Contains(k, "friend") {
 		t.Errorf("key %q is not its own", k)
+	}
+}
+
+func TestAlertKey_GivenTheSameContentOnOneDay_ThenOneKeyThatIsNeverAnotherEmails(t *testing.T) {
+	now := time.Date(2026, 12, 27, 14, 0, 10, 0, time.UTC)
+	msg := digest.Message{To: addr, Subject: "Medi alert: Alta", Body: "Avalanche danger today 4 High."}
+	k := resendmail.AlertKey(msg, now)
+	if k != resendmail.AlertKey(msg, now.Add(2*time.Hour)) {
+		t.Error("the same alert sent again the same day got another key, so it could arrive twice")
+	}
+	other, person := msg, msg
+	other.Body, person.To = "Avalanche danger today 5 Extreme.", "other@example.com"
+	for name, different := range map[string]string{
+		"other content": resendmail.AlertKey(other, now), "another person": resendmail.AlertKey(person, now),
+		"the next day": resendmail.AlertKey(msg, now.AddDate(0, 0, 1)), "the welcome": resendmail.WelcomeKey(msg, now),
+		"the digest": resendmail.IdempotencyKey(addr, digest.Day(now)),
+	} {
+		if k == different {
+			t.Errorf("%s has the same key", name)
+		}
+	}
+	if strings.Contains(k, "friend") {
+		t.Errorf("key %q holds the address", k)
 	}
 }
 
@@ -312,7 +335,7 @@ func TestSend_GivenItsOwnKey_ThenSendsThatKey(t *testing.T) {
 	if err := m.Send(context.Background(), digest.Message{To: addr, Subject: "s", Body: "b"}); err != nil {
 		t.Fatal(err)
 	}
-	if got != resendmail.WelcomeKey(addr, f.clock) {
+	if got != resendmail.WelcomeKey(digest.Message{To: addr}, f.clock) {
 		t.Errorf("Idempotency-Key = %q", got)
 	}
 }

@@ -3,6 +3,7 @@ package avalanche
 import (
 	"fmt"
 	"medi/internal/providers/nac"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -49,7 +50,7 @@ func (s *avalancheService) zoneNotices(zone *nac.MapLayerFeature) []Notice {
 	}
 	// A line break keeps the two texts apart when neither has tags of its own.
 	texts := nonEmpty(SanitizeHTML(resp.BottomLine), SanitizeHTML(resp.HazardDiscussion))
-	return []Notice{{Kind: kind, Content: strings.Join(texts, "<br><br>")}}
+	return []Notice{{Kind: kind, ID: strconv.Itoa(resp.Id), Content: strings.Join(texts, "<br><br>")}}
 }
 
 // isProduct reports whether resp is a published product of the type asked for. Anything else, such as

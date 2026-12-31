@@ -876,8 +876,8 @@ func TestLikelyThisMorning(t *testing.T) {
 		"no times": {AvalancheForecast{}, false},
 	}
 	for name, c := range cases {
-		if got := likelyThisMorning("2026-12-27", c.newest); got != c.want {
-			t.Errorf("%s: likelyThisMorning = %v, want %v", name, got, c.want)
+		if got := LikelyThisMorning("2026-12-27", c.newest); got != c.want {
+			t.Errorf("%s: LikelyThisMorning = %v, want %v", name, got, c.want)
 		}
 	}
 }

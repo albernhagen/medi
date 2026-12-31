@@ -18,12 +18,14 @@ const waterTimeout = 45 * time.Second
 // maxAWDBCalls is the highest -awdb-cap allows.
 const maxAWDBCalls = 50
 
-// nightly runs the digest, then records the measured SNOTEL water near the saved areas (MEDI-344,
+// nightly runs the digest, then the alert check (MEDI-587), then records the measured SNOTEL water near the saved areas (MEDI-344,
 // ADR-0148), Alberta's snow water (MEDI-496), the water history backfill (MEDI-356) and the avalanche
 // forecasts (MEDI-674), then records how the digest ended (MEDI-609). These steps never change the report or
 // the exit code: their failures are logged only.
 type nightly struct {
 	digest runner
+	// alerts is nil when the step is off. It runs first: people wait for it (MEDI-587).
+	alerts func(ctx context.Context)
 	// water is nil when the step is off.
 	water func(ctx context.Context)
 	// snowWater is nil when the step is off. It runs after the water step (MEDI-496).
@@ -40,6 +42,7 @@ type nightly struct {
 
 func (n nightly) Run(ctx context.Context) (digest.Report, error) {
 	report, err := n.digest.Run(ctx)
+	n.step(ctx, "alerts", n.alerts, alertsTimeout)
 	n.step(ctx, "measured water", n.water, waterTimeout)
 	n.step(ctx, "snow water", n.snowWater, snowWaterTimeout)
 	n.step(ctx, "water history backfill", n.backfill, backfillTimeout)

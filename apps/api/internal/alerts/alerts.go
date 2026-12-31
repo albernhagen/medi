@@ -15,7 +15,7 @@ import (
 type Type string
 
 const (
-	// Daily is the daily email about the area.
+	// Daily is the morning summary: the daily email about the area, or a notification.
 	Daily Type = "daily"
 	// Danger is an avalanche danger rating at or above Choice.Level.
 	Danger Type = "danger"

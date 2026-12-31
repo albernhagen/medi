@@ -1,6 +1,6 @@
 # Alert choices
 
-Each person can choose, for each saved area, which alerts they want and whether by email, phone or both (MEDI-582, [ADR-0250](../architecture/adr/0250-alert-choices-on-the-area.md)). This is the stored data and its API. People choose on the [Alerts page](notifications-page.md) (MEDI-585). The [daily email](daily-digest.md) reads `daily`: an area with its email off is left out (MEDI-586). Nothing reads the other five types yet. Security notes: [alert-choices.md](../security/alert-choices.md).
+Each person can choose, for each saved area, which alerts they want and whether by email, phone or both (MEDI-582, [ADR-0250](../architecture/adr/0250-alert-choices-on-the-area.md)). This is the stored data and its API. People choose on the [Alerts page](notifications-page.md) (MEDI-585). The [daily email](daily-digest.md) reads the email switch of `daily`: an area with it off is left out (MEDI-586). The [alert check](avalanche-alerts.md) reads the phone switch of `daily`, `danger`, `avalancheWarning` and `newForecast` (MEDI-587). Nothing reads `snow` or `weatherWarning` yet. Security notes: [alert-choices.md](../security/alert-choices.md).
 
 One in, one out: adds three routes and one field on the area document. Nothing goes, because Medi had no per-area alert settings.
 
@@ -8,7 +8,7 @@ One in, one out: adds three routes and one field on the area document. Nothing g
 
 | Type               | What it alerts to                                | Email | Phone | Amount                      |
 | ------------------ | ------------------------------------------------ | ----- | ----- | --------------------------- |
-| `daily`            | The daily email about the area                   | on    | off   | none                        |
+| `daily`            | The morning summary of the area                  | on    | off   | none                        |
 | `danger`           | Avalanche danger at or above `level`             | off   | on    | `level` 3 to 5, default 4   |
 | `avalancheWarning` | A warning from the avalanche center              | off   | on    | none                        |
 | `newForecast`      | A newly published avalanche forecast             | off   | off   | none                        |
