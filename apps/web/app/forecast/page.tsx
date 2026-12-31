@@ -16,6 +16,7 @@ import { ForecastScreen } from "./forecast-screen";
 import {
   areaIdInput,
   chosenElevationFor,
+  linkNameInput,
   loadAccuracy,
   loadAreaSummary,
   loadAreaVideoSummary,
@@ -62,8 +63,8 @@ import { headingName, knownZone } from "./view";
 const DESCRIPTION = "Every weather model's snow forecast for a place, from Open-Meteo.";
 
 /**
- * The browser title names what the heading names (MEDI-280): a saved area's own name, or the
- * place. Both calls are shared with the page within the request.
+ * The browser title names what the heading names (MEDI-280): a saved area's own name, the link's
+ * (MEDI-488), or the place. Both calls are shared with the page within the request.
  */
 export async function generateMetadata({
   searchParams,
@@ -76,7 +77,8 @@ export async function generateMetadata({
   const state = await loadForecast(input.latitude, input.longitude, elevation);
   if (state.status !== "ready") return { title: "Forecast | Medi", description: DESCRIPTION };
   const saved = await loadSavedName(input.latitude, input.longitude, areaIdInput(params));
-  return { title: `${headingName(state.forecast.point, saved)} | Medi`, description: DESCRIPTION };
+  const name = headingName(state.forecast.point, saved ?? linkNameInput(params));
+  return { title: `${name} | Medi`, description: DESCRIPTION };
 }
 
 // The point comes from the address (/forecast?latitude=..&longitude=..), so every request renders
@@ -113,9 +115,10 @@ export async function generateMetadata({
 //   weather part shows without it.
 // - How each model's water forecast compared with that station over the last 60 days, under the
 //   snow by model table, also only for a US point (MEDI-346).
-// - The heading: a saved area's own name, when the point is one of the user's areas; else the
-//   place (MEDI-280). The link's area id only picks between two areas at one point. The saved
-//   areas are read alongside the forecast, so the name costs no extra wait in most cases.
+// - The heading: a saved area's own name, when the point is one of the user's areas (MEDI-280); else
+//   the name in the link, which search adds (MEDI-488); else the place. The link's area id only
+//   picks between two areas at one point. The saved areas are read alongside the forecast, so the
+//   name costs no extra wait in most cases.
 // - A saved area's AI summary, under the summary sentence, asked for only once the saved areas say
 //   the point is one and the forecast is ready (MEDI-186). Any other point makes no summary call.
 // - What Chris Tomer's newest video says for a saved area, after the weather office's words, with its
@@ -175,6 +178,8 @@ export default async function ForecastPage({
   const now = new Date();
   const savedName =
     saved && parsed.ok ? savedNameFor(await saved, areaIdInput(params), parsed.coordinates) : null;
+  const linkName = linkNameInput(params);
+  const givenName = savedName ?? linkName;
   // The page's other avalanche text. It sits inside the center's text when there is some; `top`
   // is the same text shown on its own, with its sections headed one level higher (MEDI-290).
   const otherAvalancheText = (top: boolean) => (
@@ -187,7 +192,7 @@ export default async function ForecastPage({
     <ForecastScreen
       state={state}
       now={now}
-      savedName={savedName}
+      givenName={givenName}
       centerFact={avalanche ? <CenterFactSlot result={avalanche} /> : null}
       aiSummary={
         saved && parsed.ok && state.status === "ready" ? (
@@ -207,7 +212,8 @@ export default async function ForecastPage({
             <SaveAreaSlot
               result={saved}
               point={parsed.coordinates}
-              place={headingName(state.forecast.point)}
+              place={headingName(state.forecast.point, linkName)}
+              picked={linkName !== null}
               areaId={areaIdInput(params)}
             />
           </Suspense>
@@ -237,7 +243,7 @@ export default async function ForecastPage({
             point={{
               input,
               coordinates: parsed.coordinates,
-              name: headingName(state.forecast.point, savedName),
+              name: headingName(state.forecast.point, givenName),
               elevationFeet: ownElevation,
               zone,
             }}

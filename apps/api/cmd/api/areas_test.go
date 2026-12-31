@@ -292,7 +292,7 @@ func TestPostAreas_GivenAPlaceID_Then201WithThePlacesNamePointAndElevation(t *te
 	}
 }
 
-func TestPostAreas_GivenNoPlaceID_ThenASharedPlaceIsMadeAndLinked(t *testing.T) {
+func TestPostAreas_GivenNoPlaceID_ThenASharedPlaceNamedByTheLookupIsMadeAndLinked(t *testing.T) {
 	app, _, places := newAreasTestAppWithPlaces(t)
 	w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"name":"Mesa Lakes","kind":"lake","latitude":39.11539,"longitude":-107.6584}`)
 	if w.Code != http.StatusCreated {
@@ -300,7 +300,7 @@ func TestPostAreas_GivenNoPlaceID_ThenASharedPlaceIsMadeAndLinked(t *testing.T) 
 	}
 	a := decodeArea(t, w)
 	p, ok := places.Places[a.PlaceID]
-	if !ok || p.Name != "Mesa Lakes" || p.Kind != "lake" || p.Latitude != 39.11539 || p.Longitude != -107.6584 || p.ElevationFeet != 10000 || a.ElevationFeet != 10000 {
+	if !ok || a.Name != "Mesa Lakes" || p.Name != "Grand Mesa" || p.Kind != "lake" || p.Latitude != 39.11539 || p.Longitude != -107.6584 || p.ElevationFeet != 10000 || a.ElevationFeet != 10000 {
 		t.Errorf("area = %+v, place = %+v", a, p)
 	}
 }

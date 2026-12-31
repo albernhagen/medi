@@ -288,7 +288,7 @@ func TestCreate_GivenAnExistingPlaceID_ThenTheAreaTakesThePlacesNamePointAndElev
 	}
 }
 
-func TestCreate_GivenNoPlaceID_ThenASharedPlaceIsMadeFromTheAreaAndLinked(t *testing.T) {
+func TestCreate_GivenNoPlaceID_ThenTheAreaKeepsItsNameAndTheSharedPlaceTakesTheLookups(t *testing.T) {
 	svc, _, places, _ := newServiceWithPlaces()
 	got, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: " Mesa Lakes ", Kind: "lake", Latitude: 39.1, Longitude: -107.6})
 	if err != nil {
@@ -298,9 +298,9 @@ func TestCreate_GivenNoPlaceID_ThenASharedPlaceIsMadeFromTheAreaAndLinked(t *tes
 	if !ok {
 		t.Fatalf("area %+v points at no place: %+v", got, places.Places)
 	}
-	want := areas.Place{ID: got.PlaceID, Name: "Mesa Lakes", Latitude: 39.1, Longitude: -107.6, ElevationFeet: 10000}
-	if place != want || places.Kinds[place.ID] != "lake" || got.ElevationFeet != 10000 {
-		t.Errorf("place = %+v kind %q, want %+v", place, places.Kinds[place.ID], want)
+	want := areas.Place{ID: got.PlaceID, Name: "Grand Mesa", Latitude: 39.1, Longitude: -107.6, ElevationFeet: 10000}
+	if got.Name != "Mesa Lakes" || place != want || places.Kinds[place.ID] != "lake" || got.ElevationFeet != 10000 {
+		t.Errorf("area = %+v, place = %+v kind %q, want %+v", got, place, places.Kinds[place.ID], want)
 	}
 }
 

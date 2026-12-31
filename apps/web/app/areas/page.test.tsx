@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ForecastArea from "../@area/forecast/page";
 import ForecastPage, { generateMetadata } from "../forecast/page";
 import { sampleForecast } from "../forecast/sample";
+import { placeHref } from "../search/places";
 import {
   addPlaceAction,
   deleteAreaAction,
@@ -643,5 +644,101 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     expect(head).toContain("<h1>Grand Mesa</h1>");
     expect(head).not.toMatch(/role="alert"|didn|couldn/);
     expect(shown.html).toContain("Hour by hour");
+  });
+});
+
+describe("ForecastPage opened from a search result (MEDI-488)", () => {
+  // The fake API's lookup always answers "Grand Mesa, Mesa County, Colorado, United States", which
+  // stands in for the road a pass is looked up as.
+  const point = { latitude: "39.2", longitude: "-107.6" };
+  const wolfCreek = {
+    name: "Wolf Creek Pass",
+    kind: "pass" as const,
+    region: "Mineral County, Colorado, United States",
+    latitude: 39.2,
+    longitude: -107.6,
+  };
+  const picked = Object.fromEntries(new URLSearchParams(placeHref(wolfCreek).split("?")[1]));
+  const opened = async (params: Record<string, string | string[]>) => {
+    const searchParams = Promise.resolve(params);
+    const { prelude } = await prerender(await ForecastPage({ searchParams }));
+    const html = await new Response(prelude).text();
+    const area = await ForecastArea({ searchParams });
+    const { title } = await generateMetadata({ searchParams });
+    return {
+      html,
+      heading: /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1],
+      header: area?.props.area.name as string | undefined,
+      title,
+      posted: Object.fromEntries(
+        [...html.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)"\/>/g)].map((m) => [
+          m[1]!,
+          m[2]!,
+        ]),
+      ),
+    };
+  };
+
+  it("GivenAPickedPass_WhenTheForecastOpens_ThenItsNameIsTheHeadingTitleAndTopBar", async () => {
+    const shown = await opened(picked);
+    expect(shown.heading).toBe("Wolf Creek Pass");
+    expect(shown.title).toBe("Wolf Creek Pass | Medi");
+    expect(shown.header).toBe("Wolf Creek Pass");
+    // The lookup's address stays, once, in the quiet line.
+    expect(
+      plain(shown.html).split("Grand Mesa, Mesa County, Colorado, United States"),
+    ).toHaveLength(2);
+  });
+
+  it("GivenAPickedPass_WhenSaved_ThenTheAreaHasItsNameWithNoRename", async () => {
+    const { posted } = await opened(picked);
+    expect(posted).toEqual({ name: "Wolf Creek Pass", ...point });
+    expect(await saveAreaAction(SAVE_IDLE, form(posted))).toEqual({
+      status: "saved",
+      name: "Wolf Creek Pass",
+    });
+    expect((await opened(point)).heading).toBe("Wolf Creek Pass");
+  });
+
+  it("GivenALink_WhenTheForecastOpens_ThenTheSaveSheetIsToldWhetherItsNameWasPicked", async () => {
+    const pickedFor = async (params: Record<string, string>) => {
+      const page = await ForecastPage({ searchParams: Promise.resolve(params) });
+      return page.props.saveArea.props.children.props.picked as boolean;
+    };
+    expect(await pickedFor(picked)).toBe(true);
+    expect(await pickedFor(point)).toBe(false);
+    expect(await pickedFor({ ...point, name: " " })).toBe(false);
+  });
+
+  it("GivenThePointIsASavedArea_WhenTheLinkHasAnotherName_ThenTheSavedNameWins", async () => {
+    await saveAreaAction(SAVE_IDLE, form({ name: "Our pass", ...point }));
+    const shown = await opened(picked);
+    expect([shown.heading, shown.title, shown.header]).toEqual([
+      "Our pass",
+      "Our pass | Medi",
+      "Our pass",
+    ]);
+  });
+
+  it.each([
+    ["no name", undefined],
+    ["a blank name", "   "],
+    ["a name over 60 characters", "x".repeat(61)],
+    ["a name with a control character", "Wolf\u0007Creek"],
+    ["a name with a line break", "Wolf\nCreek"],
+  ])("GivenTheLinkCarries %s_ThenTheLookupsNameShowsAndIsSaved", async (_name, name) => {
+    const shown = await opened(name === undefined ? point : { ...point, name });
+    expect(shown.heading).toBe("Grand Mesa");
+    expect(shown.title).toBe("Grand Mesa | Medi");
+    expect(shown.header).toBe("Grand Mesa");
+    expect(shown.posted.name).toBe("Grand Mesa");
+  });
+
+  it("GivenMarkupInTheLinksName_WhenTheForecastOpens_ThenItShowsAsPlainText", async () => {
+    const shown = await opened({ ...point, name: "<img src=x onerror=alert(1)>" });
+    expect(shown.heading).toBe("&lt;img src=x onerror=alert(1)&gt;");
+    expect(shown.html).not.toContain("<img src=x");
+    // Next.js escapes the title when it writes the tag; Medi passes it on as text.
+    expect(shown.title).toBe("<img src=x onerror=alert(1)> | Medi");
   });
 });
