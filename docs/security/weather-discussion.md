@@ -24,7 +24,7 @@ The Next.js server calls the route and renders the text into `/forecast` (`apps/
 - The answer is checked before use: an office id of 3 or 4 capital letters, a valid issue time, text of at most 200,000 characters, and a link that must be `https://forecast.weather.gov`. Anything else is shown as "didn't load".
 - The text is rendered only as React text children, never as HTML, so markup in it is escaped. No `dangerouslySetInnerHTML`.
 - One call per page view, with a 15-second timeout, made only when the typed point parses. React's `cache` shares it within a request.
-- A table's sideways-scrolling box has no script; the On this page row (`forecast/on-this-page.tsx`) only checks that the section's element exists.
+- A table's sideways-scrolling box has no script; the sub nav (`forecast/area-nav.tsx`) only looks for the section's element, to scroll to it.
 
 ## Open risks
 

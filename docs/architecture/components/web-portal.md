@@ -22,10 +22,12 @@ The root layout wraps every page in an app shell: a top bar with the search box 
 
 The header's place search, an area on the Areas page or a link opens `/forecast?latitude=…&longitude=…`; the home page goes to `/areas` (MEDI-311, MEDI-413). The Next.js server renders the forecast from the API's `GET /weather/forecast` at `MEDI_API_URL`.
 
-Then, for a point outside Canada, it calls `GET /weather/discussion` and streams the NWS discussion into its own section, so that call never holds up the forecast ([feature](../../features/live-discussion.md)).
+The page is five views of that one address, chosen by its `view` parameter: Overview, Weather, Avalanche, Snowpack and History. One list, `forecast/page-sections.ts`, says which view has each section. The server renders one view and calls the API only for what it shows, plus the avalanche forecast for the danger in the sub nav ([ADR-0262](../adr/0262-area-page-as-five-views-of-one-address.md), [feature](../../features/area-views.md)).
 
-Once the forecast is in, it also calls `GET /weather/probabilities` and streams the answer into the snow field, whose Models and Probability switch turns on when the answer arrives ([feature](../../features/probability-view.md)).
+In Weather, for a point outside Canada, it calls `GET /weather/discussion` and streams the NWS discussion into its own section, so that call never holds up the forecast ([feature](../../features/live-discussion.md)).
+
+Weather also calls `GET /weather/probabilities` once the forecast is in and streams the answer into the snow field, whose Models and Probability switch turns on when the answer arrives ([feature](../../features/probability-view.md)).
 
 A link from search also carries the place's `name`, which heads the page and names a new area unless the point is already saved ([feature](../../features/link-place-name.md)).
 
-The live forecast page draws every model's snow, temperature, water and wind in plain SVG, with a snow stake that reads each model at a chosen hour ([ADR-0041](../adr/0041-forecast-charts-in-plain-svg-with-a-snow-stake.md)).
+The live forecast page draws every model's snow, temperature, water and wind in plain SVG, with a snow stake that reads each model at a chosen hour, which the reader can [pin](../../features/pin-chart-time.md) ([ADR-0041](../adr/0041-forecast-charts-in-plain-svg-with-a-snow-stake.md)).

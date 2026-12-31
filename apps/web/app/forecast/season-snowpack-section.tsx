@@ -13,6 +13,7 @@ import {
 } from "./season-snowpack";
 import { SeasonSnowpackChart } from "./season-snowpack-chart";
 import { SETTLED_WATER_NOTE } from "./snow-math";
+import { ViewLink } from "./view-link";
 
 const HEADING_ID = "season-snowpack-heading";
 
@@ -118,14 +119,22 @@ export function SeasonSnowpackSlot({
   );
 }
 
-async function LiveSnowpackLine({ result }: { result: Promise<SnowSeasonResult | null> }) {
+interface LineProps {
+  result: Promise<SnowSeasonResult | null>;
+  /** The address's query: the line links to the section, in its Snowpack view (MEDI-706). */
+  query: string;
+}
+
+async function LiveSnowpackLine({ result, query }: LineProps) {
   const answer = await result;
   const line = answer?.ok ? snowpackLine(answer.season) : null;
   if (!line) return null;
   return (
     <div className="forecast-wrap">
       <p className="snowpack-line">
-        <a href="#season-snowpack">{line.link}</a>
+        <ViewLink query={query} view="snowpack" section="season-snowpack">
+          {line.link}
+        </ViewLink>
         {line.rest}
       </p>
     </div>
@@ -133,10 +142,10 @@ async function LiveSnowpackLine({ result }: { result: Promise<SnowSeasonResult |
 }
 
 /** The line under "Right now": nothing while it waits, when too early, or when there is no answer. */
-export function SnowpackLineSlot({ result }: { result: Promise<SnowSeasonResult | null> }) {
+export function SnowpackLineSlot(props: LineProps) {
   return (
     <Suspense fallback={null}>
-      <LiveSnowpackLine result={result} />
+      <LiveSnowpackLine {...props} />
     </Suspense>
   );
 }

@@ -1,12 +1,13 @@
 # Security: shared summaries
 
-Covers the stored AI summaries (MEDI-184, [ADR-0084](../architecture/adr/0084-shared-summaries-by-share-key.md)): `apps/api/internal/summary/store.go` (the port and the service) and `apps/api/internal/summary/firestoresummaries` (the adapter).
+Covers the stored AI summaries (MEDI-184, [ADR-0084](../architecture/adr/0084-shared-summaries-by-share-key.md)) and their dated copies (MEDI-676, [ADR-0254](../architecture/adr/0254-dated-summaries.md)): `apps/api/internal/summary/store.go` (the port and the service) and `apps/api/internal/summary/firestoresummaries` (the adapter).
 
 ## Entry points
 
-| Entry point                               | Who can reach it     | Authn/authz                                                      | Note                                                                          |
-| ----------------------------------------- | -------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Firestore document `summaries/{shareKey}` | Only the API process | Cloud Run's service account; `firestore.rules` deny every client | One GET per request; one PATCH per new summary; a browser can't read or write |
+| Entry point                                        | Who can reach it     | Authn/authz                                                      | Note                                                                          |
+| -------------------------------------------------- | -------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Firestore document `summaries/{shareKey}`          | Only the API process | Cloud Run's service account; `firestore.rules` deny every client | One GET per request; one PATCH per new summary; a browser can't read or write |
+| Firestore document `summaryDays/{shareKey}_{date}` | Only the API process | The same service account; `firestore.rules` deny every client    | One PATCH per new summary; nothing reads it yet                               |
 
 No new credential and no new outbound host: the adapter uses the same Firestore client as saved areas.
 
@@ -14,7 +15,8 @@ No new credential and no new outbound host: the adapter uses the same Firestore 
 
 - The stored summary is Claude's answer, after `ParseConditions` and `ApplySafety` checked it. It is display text only.
 - A stored document is read back as data: strict JSON decoding, no unknown fields, every field required.
-- The share key is a SHA-256 prefix the builder makes (`sk2-…`); the adapter refuses any key that is not a valid document ID before calling Firestore.
+- The share key is a SHA-256 prefix the builder makes (`sk2-…`); the adapter refuses any key that is not a valid document ID before calling Firestore. For a dated copy it also refuses a date that is not YYYY-MM-DD.
+- A dated copy also holds the avoid list, whose titles and reasons carry the avalanche center's problem names, likelihood and size. It is display text, like the summary.
 
 ## Mitigations in place
 
@@ -24,6 +26,8 @@ No new credential and no new outbound host: the adapter uses the same Firestore 
 - A failed call is not repeated for the same share key for 15 minutes (in memory, per instance).
 - If the store can't be read, no call is made. None is made while the avalanche forecast is expired and not yet replaced.
 - If only the summary's write is refused, each request can call again, up to the daily cap; when all writes fail, the count can't be written and no call is made.
+- A dated copy is written after the latest summary, so a refused copy can't cause another call. It holds no user ID, area name or email, and not Colorado's regional discussion, which is never an input. Its share key is a hash.
+- Dated copies never expire. The daily call cap (40) bounds how many a day can add.
 
 ## Open risks
 

@@ -217,7 +217,7 @@ The same in both themes, on the field.
 - When they can't fit, or more than five lines end within 12 px of each other, only the highest and lowest lines are named; the key names the rest.
 - A line that stops early is named where it stops, "<name> ends", in its colour.
 - A name never sits on other text at the right edge: the scale's labels, the freezing label, or an "ends" label there. It moves to the nearest clear place a line away, and a name with no clear place is left out; the key still names its line.
-- On a phone the pinned block shows the stake's date and time without the "Snow stake hour" label (it stays for screen readers), so the block is about 170 px of a 640 px screen.
+- On a phone the pinned block shows the stake's date and time without the "Snow stake hour" label (it stays for screen readers), on one 44 px line with the Release button's room (MEDI-622), so the block is about 195 px of a 640 px screen.
 
 ### Rows
 
@@ -230,6 +230,7 @@ The same in both themes, on the field.
 - One scale per row. Never put two scales on one row.
 - Units are inches, °F and mph. Write the unit once on the axis or label, not on every tick: the top tick reads "10″". Readings beside the charts carry the unit on each value ("NBM 8.5″").
 - Gridlines are white at 20%.
+- **Edge labels (MEDI-622):** every label held at a chart's edge keeps that edge at every hour: the scale's on the right, or on the left where "Freezing, 32°F" or "This point" has the right; line names on the right; the sky's row names on the left. They are drawn last, over the stake's line, pole and dots, with a rim in the field colour. The stake card never covers one. The snow total's note keeps one place too, but the card may pass over it and over an "ends" label.
 - **Day ranges:** for each day, the day name, the lowest to the highest model in inches ("0.7–7.9″"), and the high and low temperature. "No snow" or "No data" when that is the case.
 - **Weather, 24 px tall, always open (MEDI-427):** one cell per 3 hours from local midnight, each with an 11 px plain SVG symbol in `--on-field`: Clear (sun), Partly cloudy (small sun behind a cloud), Cloudy, Fog (three lines), Light snow (one flake), Snow (two), Heavy snow (three), Rain (three slanted drops), Rain and snow (a drop and a flake), Thunder (a bolt). Night cells use the moon for Clear and Partly cloudy. When 3 hours is narrower than 12 px, a cell covers 6, 12 or 24 hours, so a symbol never overlaps the next. When the forecast starts or ends mid-cell and that first or last cell is narrower than 12 px, it joins its neighbour. Each cell's accessible name is its day, hours and condition, "Fri 3 AM to 6 AM: Light snow"; a cell with no data has no symbol. The reading at the stake is the condition in words, then "Chance of precipitation 80%" when the page has it. No header button and no stake card: the row is short and the reading column says it.
 - **Snow total, 300 px tall (230 px on phones):**
@@ -249,10 +250,11 @@ The same in both themes, on the field.
 
 ### Snow stake
 
-- A pole on the snow total chart, marked every inch in black and white. It continues as a 2 px white line through the other rows.
+- A pole on the snow total chart, marked every inch in black and white. It continues as a 2 px white line through the other rows: dashed (6 on, 4 off) while the time follows the pointer, solid while it is pinned (MEDI-622). The pole looks the same either way.
 - A dot in each model's colour, with a black outline, marks that model's value on the stake.
 - The stake moves with a labelled slider, by dragging on the charts, by hovering with a mouse, and with the keyboard. The slider thumb lines up with the stake.
-- **Stake card:** above 700 px, each chart shows its values in a small card 14 px from the stake: the hour, then each model's colour, name and value, highest first. Black `#0A0A0A` with a 1 px outline in field quiet text, with white 14 px text and a 6 px radius. It flips to the left of the stake near the right edge, and always stays inside its chart. Phones have no card, because the readings sit right above each chart.
+- **Pinned time (MEDI-622):** a click or a tap on a chart pins that time on every chart, so the reader can move to the values without changing them. A click elsewhere moves the pin; Escape, a click on the pinned marker or Release lets the time follow the pointer again. Enter on the slider pins and releases. While pinned, "Pinned" in quiet 14 px text and a Release button (44 px tall, 1 px outline in field quiet text, 6 px radius) show under the stake's date and time, or beside them on a phone. Their room is always kept, so pinning moves nothing.
+- **Stake card:** above 700 px, each chart shows its values in a small card at least 14 px from the stake: the hour, then each model's colour, name and value, highest first. Black `#0A0A0A` with a 1 px outline in field quiet text, with white 14 px text and a 6 px radius. It moves to the left of the stake before it reaches the labels at the right edge, and stays between the labels at both edges (MEDI-622). A chart too narrow for that, up to about 900 px of screen for the widest labels, has no card at any hour; its values stay in the reading column. Phones have no card, because the readings sit right above each chart.
 - The readings beside each chart always show the hour under the stake.
 - It starts at the hour the snow is mostly done: 11 PM Friday in the sample. **New (Medi's choice):** the general rule is the last hour of the day with the most snow.
 - For screen readers, the slider announces the day and hour, and the readings are text, so the drawings are hidden from screen readers.
@@ -400,6 +402,14 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - Plain text in ink with a dotted underline, the only sign that it can be pressed. Its target is 44 px tall. No colour of its own.
 - Pressing, focusing or hovering it shows its numbers in one line: "0.8″ of water at about 14 to 1 makes 11″ of snow". The line opens under the word on the raised colour with a 1 px rule and the 6 px radius, no shadow, 14 px, over what follows, never wider than its card or column. Escape, moving on or a press elsewhere closes it.
 - The same line is the word's accessible description.
+
+**Areas table (MEDI-637)**
+
+- **Snow:** the models' average in bold, then "likely 4–8″" and "Models split" in quiet text. The 7-day bar is the likely range in the link colour on a rule-coloured track, on one scale for every row.
+- **Danger:** a numbered chip in the danger colour beside the word, a line each for today and tomorrow, which never wraps. A 6 px band in the higher day's colour runs down the row's leading edge, only on a row that also has a number and word. In dark, Extreme's chip and band both have its outline.
+- **Good snow:** a tag filled with the link colour, never a danger colour, with its reason beside it. Never at High or Extreme danger.
+- **Other elevations:** a text button in the link colour, at least 44 px tall, opens a table row for each, indented under the area. A column that doesn't vary by elevation says "same" in quiet text.
+- **Narrow:** in a table of 1040 px and narrower the danger sits under the area's name. At 728 px and narrower the area spans the row, with its numbers in columns under it.
 
 **Data age and Refresh (MEDI-647)**
 

@@ -42,7 +42,7 @@ type Conditions struct {
 	Summary string       `json:"summary"`
 	Ride    []Suggestion `json:"ride"`
 	// Avoid is worked out from the avalanche center's own forecast by ApplySafety each time a summary is
-	// served. Claude doesn't write it and it is never stored.
+	// served. Claude doesn't write it, and only a DatedCopy stores it, in a field of its own.
 	Avoid []Suggestion `json:"-"`
 	Watch []string     `json:"watch"`
 	Gaps  []string     `json:"gaps"`

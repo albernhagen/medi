@@ -1,8 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ForecastScreen } from "./forecast-screen";
 import { RightNow, StationSentence } from "./right-now-view";
 import { sampleForecast } from "./sample";
+
+// The area page's header and sub nav read the app router, which only Next.js mounts.
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {}, replace: () => {} }),
+}));
 
 const forecast = sampleForecast();
 const NOW = new Date(Date.parse(forecast.hourly.times[12]!) + 600_000);

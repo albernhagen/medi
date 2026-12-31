@@ -41,6 +41,8 @@ vi.mock("../areas/actions", () => ({
   sharedPlacesAction: shared,
   lookupPlaceAction: async () => ({ ok: false, failure: "unavailable" }),
   addPlaceAction: vi.fn(),
+  placesAroundAction: vi.fn(),
+  addNearbyAction: vi.fn(),
 }));
 
 const { stations } = toNearbyStations(stationsBody())!;

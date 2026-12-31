@@ -99,6 +99,10 @@ export class FakeNode {
   get options(): FakeNode[] {
     return this.all((n) => n.nodeName === "option");
   }
+  /** The first match under this one, for the one selector the page asks for: a tag that is open. */
+  querySelector(selector: string): FakeNode | null {
+    return this.all((n) => n.open && `${n.nodeName}[open]` === selector)[0] ?? null;
+  }
   /** React looks for a radio button's group in its form. */
   querySelectorAll(): FakeNode[] {
     return [];
@@ -134,7 +138,10 @@ export interface FakePage {
   press: (target: FakeNode) => Promise<void>;
   /** Sends a form, as a press on its submit button does. */
   submit: (form: FakeNode) => Promise<void>;
-  /** Any other event, such as "focusin", sent to React and then to the document's own listeners. */
+  /**
+   * Any other event, such as "focusin", sent to React, then to the document's own listeners, then
+   * to the window's, as it bubbles in a browser.
+   */
   send: (type: string, target: FakeNode, fields?: object) => Promise<void>;
   /** An event of the window's own, such as "pageshow" or "online", sent to its listeners. */
   sendWindow: (type: string) => Promise<void>;
@@ -166,6 +173,8 @@ export async function mountOnFakeDom(): Promise<FakePage> {
     }),
   );
   vi.stubGlobal("window", globalThis);
+  // Every browser page has an address. A test that needs another one stubs its own after this.
+  vi.stubGlobal("location", { pathname: "/", search: "", hash: "", protocol: "http:" });
   let onWindow: { type: string; listener: Listener }[] = [];
   vi.stubGlobal("addEventListener", (type: string, listener: Listener) =>
     onWindow.push({ type, listener }),
@@ -213,6 +222,7 @@ export async function mountOnFakeDom(): Promise<FakePage> {
         }
       }
       for (const { type: on, listener } of document.listeners) if (on === type) listener(event);
+      for (const { type: on, listener } of onWindow) if (on === type) listener(event);
     });
   return {
     container,

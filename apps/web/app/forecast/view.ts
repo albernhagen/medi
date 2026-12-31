@@ -92,6 +92,14 @@ export function fullAddress(point: ApiForecast["point"]): string {
   return parts.length ? parts.join(", ") : coordinatesText(point);
 }
 
+/** "Mesa County, Colorado": the county and the state or province, as far as they are known. */
+export function countyAndState(point: ApiForecast["point"]): string {
+  return [point.county, point.state]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
 /** When the data was fetched, in the point's zone; null when the API didn't say. */
 export function fetchedTime(forecast: ApiForecast): { iso: string; text: string } | null {
   const iso = forecast.fetchedAt;
@@ -133,8 +141,10 @@ export function buildForecastView(
   const fetched = fetchedTime(forecast);
   return {
     name,
-    /** The place, in full, for the quiet line under the heading. */
+    /** The place, in full, for Manage and the footer. */
     address: fullAddress(point),
+    /** The quiet line's place. */
+    place: countyAndState(point),
     coordinates,
     elevationFeet: Math.round(point.elevation).toLocaleString("en-US"),
     /** The point's elevation in feet, for the freezing level chart's dashed line (MEDI-303). */

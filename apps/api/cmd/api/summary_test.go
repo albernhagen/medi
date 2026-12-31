@@ -200,6 +200,27 @@ func TestGetAreaSummary_GivenTheSummaryServiceFails_ThenUnavailableAndTheErrorIs
 	}
 }
 
+func TestGetAreaSummary_GivenAStoreRefusedAWrite_ThenTheNewSummaryIsStillReturnedAndTheFailureIsLogged(t *testing.T) {
+	for _, cause := range []error{summary.ErrNotStored, summary.ErrDatedNotStored} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			svc := &stubSummaryService{
+				answer: summary.Answer{Status: summary.StatusNew, Conditions: sampleConditions(), MadeAt: summaryMadeAt},
+				err:    fmt.Errorf("%w: firestore answered 503", cause),
+			}
+			app, id := newSummaryTestApp(t, svc, okBundler())
+			rec := &logRecorder{}
+			app.logger = slog.New(rec)
+			code, body, _ := getSummary(t, app, id, "uid-1")
+			if code != http.StatusOK || body.Status != "ready" || body.Summary == "" {
+				t.Errorf("code = %d, body = %+v; want the new summary", code, body)
+			}
+			if rec.errors != 1 {
+				t.Errorf("logged %d errors, want 1", rec.errors)
+			}
+		})
+	}
+}
+
 func TestGetAreaSummary_GivenTheSourcesCantBeGathered_ThenUnavailable(t *testing.T) {
 	svc := &stubSummaryService{}
 	app, id := newSummaryTestApp(t, svc, &stubBundler{err: errors.New("bad point")})

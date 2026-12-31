@@ -54,6 +54,8 @@ export interface SavedAreasProps {
   glances?: Glances | undefined;
   /** The page's one sentence when the weather stopped at the daily limit, rendered on the server. */
   notice?: ReactNode;
+  /** Every area's other elevations show with no button, for a page that runs without JavaScript. */
+  allOpen?: boolean;
 }
 
 /**
@@ -61,13 +63,18 @@ export interface SavedAreasProps {
  * made on a forecast page. With no areas only the status line: the page asks for the first one
  * above the map (FirstArea). Rename and Delete are on each area's forecast page (MEDI-317).
  */
-export function SavedAreas({ result, glances, notice }: SavedAreasProps) {
+export function SavedAreas({ result, glances, notice, allOpen = false }: SavedAreasProps) {
   return (
     <>
       {!result.ok ? (
         <NoList result={result} />
       ) : result.areas.length > 0 ? (
-        <AreasTable areas={result.areas} glances={glances ?? {}} notice={notice} />
+        <AreasTable
+          areas={result.areas}
+          glances={glances ?? {}}
+          notice={notice}
+          allOpen={allOpen}
+        />
       ) : null}
       <AreaNotice />
     </>

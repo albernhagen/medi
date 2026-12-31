@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +168,64 @@ func TestRecordStopsAtDay14AndLeavesOutWhatAModelDoesNotCover(t *testing.T) {
 	}
 	if r.ElevationMeters != 3400 {
 		t.Errorf("elevation = %v", r.ElevationMeters)
+	}
+}
+
+func TestRecordHoldsTheIssueDatesWeather(t *testing.T) {
+	body, err := os.ReadFile("../weather/testdata/openmeteo_forecast_response.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, issued := range []string{"2026-02-19", "2026-02-20"} {
+		fetched, err := time.Parse(time.RFC3339, issued+"T14:30:00Z")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := openmeteo.DecodeForecast(openmeteo.StoredAnswer{Body: body, FetchedAt: fetched})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := newRecord(openmeteo.RoundPoint(37.9, -107.7), resp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := weather.WeatherOn(resp, issued)
+		gusts := 0
+		for _, m := range weather.AllModels {
+			got := r.Models[m.ID].Today
+			if !reflect.DeepEqual(got, want[m.ID]) || got.WindMph == nil || got.LowF == nil {
+				t.Errorf("%s: %s = %+v, want that date's weather", issued, m.ID, got)
+			}
+			if got.GustMph != nil {
+				gusts++
+			}
+		}
+		// AIFS and AIGFS send no gusts.
+		if gusts != 6 {
+			t.Errorf("%s: %d models have a gust, want 6", issued, gusts)
+		}
+	}
+}
+
+// Weather alone makes no record, but beside another model's water it is kept.
+func TestRecordNeedsWaterOrSnow(t *testing.T) {
+	saved := answer(t, "America/Denver", "2026-12-30", 1, 0, now)
+	resp, err := openmeteo.DecodeForecast(*saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Hourly.Temperature2MIconSeamless = resp.Hourly.Temperature2MGfsSeamless
+	r, err := newRecord(openmeteo.RoundPoint(37.9, -107.7), resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	icon := r.Models[weather.ModelIconSeamless]
+	if len(icon.Water) != 0 || icon.Today.LowF == nil || *icon.Today.LowF != 20 {
+		t.Errorf("ICON = %+v, want only its temperature", icon)
+	}
+	resp.Hourly.PrecipitationGfsSeamless, resp.Hourly.SnowfallGfsSeamless = nil, nil
+	if r, err := newRecord(openmeteo.RoundPoint(37.9, -107.7), resp); err == nil {
+		t.Errorf("record = %+v, want an error: no model has water or snow", r)
 	}
 }
 
