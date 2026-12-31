@@ -16,8 +16,8 @@ import (
 	"medi/internal/auth/authtest"
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/avcanlog/avcanlogtest"
 	"medi/internal/avalanchelog/memorylog"
-	"medi/internal/config"
 
 	"github.com/gin-gonic/gin"
 )
@@ -63,7 +63,7 @@ func activityBody(t *testing.T, w *httptest.ResponseRecorder) AvalancheActivityR
 }
 
 func TestHandleGetAvalancheActivity_GivenTheSamples_ThenReportsSummaryAndCredit(t *testing.T) {
-	log := newTestAvalancheLog(avcanlog.Samples{Now: activityNow}, slog.New(slog.DiscardHandler))
+	log := newTestAvalancheLog(avcanlogtest.Samples{Now: activityNow}, slog.New(slog.DiscardHandler))
 	week := activityBody(t, getActivity(t, log, "?latitude=51.3014&longitude=-117.52&days=7"))
 	if week.Total != 2 || len(week.Reports) != 2 || week.RadiusKm != 50 || week.Days != 7 {
 		t.Fatalf("week = %+v", week)
@@ -140,14 +140,5 @@ func TestHandleGetAvalancheActivity_MapsErrors(t *testing.T) {
 		if tc.err != nil && (!strings.Contains(w.Body.String(), `"store_unavailable"`) || strings.Contains(w.Body.String(), "firestore")) {
 			t.Errorf("body = %s", w.Body)
 		}
-	}
-}
-
-func TestNewAvalancheLog_GivenTheSamplesSetting_ThenNoLiveSite(t *testing.T) {
-	cfg := &config.Config{Avalanche: config.AvalancheConfig{Samples: true}}
-	log := newAvalancheLog(cfg, slog.New(slog.DiscardHandler), memorylog.New())
-	found, err := log.Near(context.Background(), 51.3014, -117.52, 30)
-	if err != nil || len(found.Reports) != 4 || !strings.HasPrefix(found.Reports[0].Title, "Sample: ") {
-		t.Errorf("found %+v, %v; want the samples", found, err)
 	}
 }

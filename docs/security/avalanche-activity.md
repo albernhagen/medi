@@ -23,7 +23,7 @@ Every report is written by a stranger. Its title, region and text can hold HTML,
 - **Outbound calls.** Callers can't multiply them: at most one collection every 30 minutes, of at most 3 calls, whatever the traffic, and one try a minute while the source fails. The lease holds this across processes. The point never leaves Medi.
 - **Reads.** A point north of 85 degrees, where many degree cells would fit in the circle, reads nothing. One cell reads at most 2,000 reports.
 - **Hiding.** An empty or partly unreadable answer hides nothing, so a broken answer can't empty the log. A complete-looking but short one can hide reports; they show again when they are back.
-- **Samples stay out of prod.** The API refuses to start with `MEDI_AVALANCHE_SAMPLES=true` unless it runs locally with a `demo-` project.
+- **Samples stay out of prod.** The product has no setting for them ([ADR-0285](../architecture/adr/0285-mock-data-comes-from-a-proxy.md)). Only two test tools hold them: the stand-in for Avalanche Canada's site, and `mockseed`, which writes only to local emulators of a `demo-` project. A test fails if another command includes them.
 
 ## Open risks
 

@@ -4,16 +4,23 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"medi/internal/areas"
 	"medi/internal/areas/areastest"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/memorylog"
+	"medi/internal/providers/avcan"
 )
 
 type invited struct{ emails []string }
@@ -102,6 +109,57 @@ func TestGivenTwoRuns_ThenThePeopleAreThereOnce(t *testing.T) {
 	}
 	if none, _ := saved.List(t.Context(), "uid-friend2"); len(none) != 0 {
 		t.Errorf("friend2 has %d areas, want none", len(none))
+	}
+}
+
+// noNetwork is Avalanche Canada's site out of reach. asked counts the requests.
+type noNetwork struct{ asked int }
+
+func (n *noNetwork) GetSubmissions(string, string) (avcan.SubmissionList, error) {
+	n.asked++
+	return avcan.SubmissionList{}, errors.New("no network")
+}
+
+func TestGivenAvalancheReportsAreAsked_ThenTheStoreServesThemWithoutTheSite(t *testing.T) {
+	log := memorylog.New()
+	open := func(target) (stores, error) {
+		return stores{invites: &invited{}, areas: areastest.NewStore(), avalanches: log, signIn: func(_ context.Context, email string) (string, error) {
+			return "uid-" + strings.Split(email, "@")[0], nil
+		}}, nil
+	}
+	site := &noNetwork{}
+	near := func(days int, after time.Duration) avalanchelog.Found {
+		t.Helper()
+		now := func() time.Time { return time.Now().Add(after) }
+		found, err := avalanchelog.NewService(log, []avalanchelog.Source{avcanlog.New(site, now)},
+			avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler)}).Near(t.Context(), 51.3014, -117.52, days)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	seedWith := func(args ...string) {
+		t.Helper()
+		var stderr bytes.Buffer
+		if code := run(append([]string{"-project", "demo-medi"}, args...), env("127.0.0.1:8081", "127.0.0.1:9099"), io.Discard, &stderr, open); code != 0 {
+			t.Fatalf("exit code %d: %s", code, stderr.String())
+		}
+	}
+
+	seedWith()
+	if state, _ := log.State(t.Context(), avalanchelog.AvalancheCanada); !state.CollectedAt.IsZero() {
+		t.Fatal("reports were stored without the flag")
+	}
+	for range 2 {
+		seedWith("-avalanche-reports")
+		for days, want := range map[int]int{7: 2, 30: 4} {
+			if found := near(days, 0); len(found.Reports) != want || found.Credits[0].Status != avalanchelog.StatusOK || site.asked != 0 {
+				t.Errorf("%d days: %d reports, credit %+v, %d requests; want %d, ok and none", days, len(found.Reports), found.Credits[0], site.asked, want)
+			}
+		}
+	}
+	if found := near(30, 31*time.Minute); len(found.Reports) != 4 || found.Credits[0].Status != avalanchelog.StatusStale || site.asked != 1 {
+		t.Errorf("31 minutes later: %d reports, credit %+v, %d requests; want 4, stale and one", len(found.Reports), found.Credits[0], site.asked)
 	}
 }
 

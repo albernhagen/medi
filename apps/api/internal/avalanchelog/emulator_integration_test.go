@@ -15,6 +15,7 @@ import (
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avalanchelogtest"
 	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/avcanlog/avcanlogtest"
 	"medi/internal/avalanchelog/firestorelog"
 	"medi/internal/firestorerest"
 )
@@ -50,7 +51,7 @@ func TestEmulator_StoreContract(t *testing.T) {
 func TestEmulator_ServesTheSamplesAndDeniesClients(t *testing.T) {
 	client, host := emulatorClient(t)
 	now := func() time.Time { return avalanchelogtest.At }
-	service := avalanchelog.NewService(firestorelog.New(client), []avalanchelog.Source{avcanlog.New(avcanlog.Samples{Now: now}, now)},
+	service := avalanchelog.NewService(firestorelog.New(client), []avalanchelog.Source{avcanlog.New(avcanlogtest.Samples{Now: now}, now)},
 		avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler)})
 	found, err := service.Near(context.Background(), 51.3014, -117.52, 30)
 	if err != nil {

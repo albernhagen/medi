@@ -268,15 +268,9 @@ func newPushService(cfg *config.Config, logger *slog.Logger, store push.Store, i
 	}), nil
 }
 
-// newAvalancheLog is the stored avalanche reports, filled from Avalanche Canada, or from the recorded
-// samples when config allowed them (local, demo- project).
+// newAvalancheLog is the stored avalanche reports, filled from Avalanche Canada.
 func newAvalancheLog(cfg *config.Config, logger *slog.Logger, store avalanchelog.Store) *avalanchelog.Service {
-	var client avcanlog.Client = avcan.NewClient(logger, cfg.App.UserAgent)
-	if cfg.Avalanche.Samples {
-		logger.Warn("serving made-up avalanche reports instead of Avalanche Canada's: local use only")
-		client = avcanlog.Samples{Now: time.Now}
-	}
-	return avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(client, time.Now)},
+	return avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(avcan.NewClient(logger, cfg.App.UserAgent), time.Now)},
 		avalanchelog.Options{Now: time.Now, Logger: logger})
 }
 

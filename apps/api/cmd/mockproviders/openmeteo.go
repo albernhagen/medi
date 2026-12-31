@@ -87,6 +87,7 @@ var models = map[string]model{
 	"ecmwf_ifs":            {hours: 15 * 24, water: 1.15, warmer: -1, noFreezingLevel: true},
 	"ecmwf_aifs025_single": {hours: 15 * 24, water: 1.05, warmer: 1, noGusts: true, noFreezingLevel: true},
 	"gfs_seamless":         {hours: 16 * 24, water: 0.8, warmer: 2},
+	"gfs_global":           {hours: 16 * 24, water: 0.8, warmer: 2}, // asked for the upper air only
 	"ncep_aigfs025":        {hours: 16 * 24, water: 0.9, warmer: 1, noGusts: true, noFreezingLevel: true},
 	"gem_seamless":         {hours: 10 * 24, water: 1.3, warmer: -2, noFreezingLevel: true},
 	"icon_seamless":        {hours: 174, water: 0.7, warmer: 1},
@@ -371,6 +372,16 @@ func (a weatherAsk) value(variable string, m model, day int64, hour int) (v floa
 			return 1, true
 		}
 		return 0, true
+	}
+	// temperature_850hPa and wind_speed_850hPa are the air at a pressure level, for the snow ratio.
+	for _, hPa := range openmeteo.UpperAirLevels {
+		metres := 44330 * (1 - math.Pow(float64(hPa)/1013.25, 0.1903)) // the standard atmosphere
+		switch variable {
+		case fmt.Sprintf("temperature_%dhPa", hPa):
+			return seaLevel - metres*feetPerMetre*0.0021, true
+		case fmt.Sprintf("wind_speed_%dhPa", hPa):
+			return 10 + 20*storm + metres/1000*4, true
+		}
 	}
 	// precipitation_previous_day1 is what the model forecast for the hour 1 day before it: worse each day.
 	if lead, found := strings.CutPrefix(variable, "precipitation_previous_day"); found {

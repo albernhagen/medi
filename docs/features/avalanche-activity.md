@@ -30,7 +30,7 @@ A source's `status`:
 ## Architecture
 
 - `internal/avalanchelog`: the record, Medi's codes, and `Service`, which decides when to collect. Ports: `Source` and `Store`.
-- `avalanchelog/avcanlog`: Avalanche Canada's reports turned into Medi's codes, over `internal/providers/avcan`. It also holds the samples.
+- `avalanchelog/avcanlog`: Avalanche Canada's reports turned into Medi's codes, over `internal/providers/avcan`. The made-up samples are in `avcanlog/avcanlogtest`, which only the tests and two test tools use.
 - `avalanchelog/firestorelog`: the store. `avalanchelog/memorylog`: the same in memory, for the `summarize` command and tests. Both pass the contract in `avalanchelogtest`.
 - Readers: this route, and `avalanche.ReportsService` for `GET /avalanche/reports` and the AI summary, which takes only Avalanche Canada's reports.
 
@@ -92,7 +92,17 @@ An answer that is empty, or holds an item Medi can't read, marks nothing. Neithe
 
 ## Running it locally
 
-Compose sets `MEDI_AVALANCHE_SAMPLES=true`, so the API fills the emulator from five made-up reports near Rogers Pass and Whistler, in both of Avalanche Canada's shapes, and doesn't ask the live site for reports. Their dates move with today. Sign in and open `/forecast` at 51.30, -117.52, or call the route with a test account's token. `MEDI_AVALANCHE_SAMPLES=false docker compose up` uses the live site; stop `digest-cron` then, because its runs collect the samples and hide the live reports until the next collection. The API refuses the setting outside a local `demo-` project. The `digest` command does the same with `-avalanche-samples`.
+There are five made-up reports near Rogers Pass and Whistler, in both of Avalanche Canada's shapes. Their dates move with today. To see them, sign in and open `/forecast` at 51.30, -117.52, or call the route with a test account's token.
+
+- **The [made-up-data stack](mock-data.md)** needs no extra step. The API asks the stand-in for `api.avalanche.ca` with its real client and gets these reports.
+- **The normal stack** (`docker compose up`) reads the live site. To store the made-up reports in its Firestore emulator, run this from `apps/api`:
+
+```sh
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+  go run ./cmd/mockseed -project demo-medi -avalanche-reports
+```
+
+They count as just collected, so the API doesn't ask the live site for 30 minutes. A later read does. With no internet, the made-up reports stay and are marked `stale`. With internet, the live reports come in and the made-up ones of the last 7 days are hidden as removed; run the command again to bring them back. The command also adds the made-up-data stack's test accounts.
 
 The [browser tests](browser-tests.md) use their own stand-in API and don't reach this store.
 

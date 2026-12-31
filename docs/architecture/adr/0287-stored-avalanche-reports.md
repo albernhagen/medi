@@ -23,6 +23,7 @@ Avalanche Canada's API takes at most 31 days a request, back to at least 2016, a
 - **Gaps.** When nobody read for more than 7 days, or the source was down that long, the days between are kept in the state document and read before the backfill, within the same two requests. Until then an answer that covers them is marked `stale`.
 - **Hidden, not erased.** When a complete, non-empty answer for the last 7 days lacks a stored report from those days, the report gets a `removedAt` time and no route, count or summary uses it. If it comes back, it shows again. The first of the days is left out, because it isn't known whether the source gives all of it. This is an interim choice. **Whether to erase such reports instead is still open and is Andy's to decide.**
 - **Finding reports near a point** uses one text field, the whole-degree cell and the day (`51_-118_2026-12-24`), and one range query for each of the 2 to 6 cells a 50 km circle touches. A range on one field needs no composite index, so no infrastructure change.
+- **Made-up reports stay outside the product**, as [ADR-0285](0285-mock-data-comes-from-a-proxy.md) asks. The stand-in for Avalanche Canada's site answers with them, and `mockseed -avalanche-reports` writes them to a local emulator through the store.
 - **The poster** is dropped while the answer is decoded, as before: no username, user ID or photo. The number of people caught is now kept.
 
 This replaces ADR-0065's 30-minute list in memory, its empty answer to every failure and its leaving out of the caught count. The rest of ADR-0065 holds.

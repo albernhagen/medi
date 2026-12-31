@@ -119,8 +119,7 @@ type settings struct {
 	sendCap   int
 	// awdbCap is the most AWDB (SNOTEL) calls the measured water step makes a run.
 	awdbCap int
-	// avalancheSamples makes the avalanche history step read recorded answers, and the summaries' public
-	// reports made-up samples; demo- only.
+	// avalancheSamples makes the avalanche history step read recorded answers; demo- only.
 	avalancheSamples bool
 	// userAgent is MEDI_APP_USERAGENT, sent to AWDB and the avalanche history's sources.
 	userAgent string
@@ -164,7 +163,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	from := flags.String("from", "Medi <digest@medi.local>", "the sender address, demo- projects only (a real project reads MEDI_DIGEST_FROM)")
 	sendCap := flags.Int("send-cap", digest.DefaultSendCap, fmt.Sprintf("the most emails one run sends, 1 to %d", digest.MaxRecipients))
 	awdbCap := flags.Int("awdb-cap", measuredwater.DefaultMaxCalls, fmt.Sprintf("the most SNOTEL (AWDB) calls the measured water step makes a run, 1 to %d", maxAWDBCalls))
-	avalancheSamples := flags.Bool("avalanche-samples", false, "save the avalanche history from recorded answers and collect sample public reports, demo- projects only; without it the step calls avalanche.org and Avalanche Canada")
+	avalancheSamples := flags.Bool("avalanche-samples", false, "save the avalanche history from recorded answers, demo- projects only; without it the step calls avalanche.org and Avalanche Canada")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -449,12 +448,9 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		return nil, nil, err
 	}
 	avalancheSvc := avalanche.NewAvalancheService(s.logger, cfg.App.UserAgent, tzSvc)
-	// The same stored reports the API reads, filled from the samples when the avalanche history is.
-	var reports avcanlog.Client = avcan.NewClient(s.logger, cfg.App.UserAgent)
-	if s.avalancheSamples {
-		reports = avcanlog.Samples{Now: time.Now}
-	}
-	avalancheLog := avalanchelog.NewService(firestorelog.New(client), []avalanchelog.Source{avcanlog.New(reports, time.Now)},
+	// The same stored reports the API reads.
+	reports := avcanlog.New(avcan.NewClient(s.logger, cfg.App.UserAgent), time.Now)
+	avalancheLog := avalanchelog.NewService(firestorelog.New(client), []avalanchelog.Source{reports},
 		avalanchelog.Options{Now: time.Now, Logger: s.logger})
 	builder := summary.NewBuilder(summary.Sources{
 		Forecast:     weatherSvc,

@@ -256,6 +256,27 @@ func TestTheAreasMapReportsSearchAndDiscussionAnswer(t *testing.T) {
 	}
 }
 
+// The API's own client, decoder and backfill run against both of the made-up answer's shapes.
+func TestTheAvalancheLogFillsFromTheStandInInBothShapes(t *testing.T) {
+	mustNotMissAny(t)
+	client := avcan.NewClient(quiet, userAgent)
+	stored := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(client, time.Now)},
+		avalanchelog.Options{Now: time.Now, Logger: quiet})
+	found, err := stored.Near(t.Context(), 51.3009, -117.5195, 30)
+	if err != nil || len(found.Reports) != 4 || avalanchelog.Summarise(found.Reports).Avalanches != 3 || found.Credits[0].Status != avalanchelog.StatusOK {
+		t.Fatalf("%+v, %v", found, err)
+	}
+	if newest, oldest := found.Reports[0], found.Reports[3]; newest.Title != "Sample: storm slab on the ridge" || oldest.Title != "Sample: older report with an avalanche" {
+		t.Errorf("newest %q, oldest %q", newest.Title, oldest.Title)
+	}
+	if got, err := client.GetSubmissions("2026-01-01", "2026-01-31"); err != nil || len(got.Items) != 0 {
+		t.Errorf("31 days without a sample: %+v, %v", got, err)
+	}
+	if _, err := client.GetSubmissions("2026-01-01", "2026-02-01"); err == nil {
+		t.Error("32 days were answered; Avalanche Canada refuses them")
+	}
+}
+
 func TestGivenUSGSFailing_ThenOpenMeteosElevationStandsIn(t *testing.T) {
 	mustNotMissAny(t)
 	post(t, "/_mock/fail?host=epqs.nationalmap.gov&status=503", http.StatusOK)

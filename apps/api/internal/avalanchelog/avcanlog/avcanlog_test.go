@@ -13,6 +13,7 @@ import (
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avalanchelogtest"
 	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/avcanlog/avcanlogtest"
 	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/providers/avcan"
 )
@@ -35,7 +36,7 @@ func collect(t *testing.T, items string) avalanchelog.Batch {
 }
 
 func TestCollect_GivenBothShapes_ThenMedisCodes(t *testing.T) {
-	batch, err := avcanlog.New(avcanlog.Samples{Now: now}, now).Collect(context.Background(), "2026-11-26", "2026-12-26")
+	batch, err := avcanlog.New(avcanlogtest.Samples{Now: now}, now).Collect(context.Background(), "2026-11-26", "2026-12-26")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestCollect_GivenBothShapes_ThenMedisCodes(t *testing.T) {
 }
 
 func TestCollect_NeverCarriesAUsernameUserIDOrPhoto(t *testing.T) {
-	batch, err := avcanlog.New(avcanlog.Samples{Now: now}, now).Collect(context.Background(), "2026-11-26", "")
+	batch, err := avcanlog.New(avcanlogtest.Samples{Now: now}, now).Collect(context.Background(), "2026-11-26", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +156,7 @@ func TestCollect_GivenAFailureOrNoTime_ThenAnError(t *testing.T) {
 // The samples must show up near the points the local stack is tried at, whatever the day is.
 func TestSamples_OnAnyDay_ThenBothRangesHaveAvalanches(t *testing.T) {
 	later := func() time.Time { return time.Date(2027, 3, 3, 23, 30, 0, 0, time.UTC) }
-	service := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(avcanlog.Samples{Now: later}, later)},
+	service := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(avcanlogtest.Samples{Now: later}, later)},
 		avalanchelog.Options{Now: later, Logger: slog.New(slog.DiscardHandler)})
 	for days, want := range map[int][2]int{7: {2, 2}, 30: {4, 3}} {
 		found, err := service.Near(context.Background(), 51.3014, -117.52, days)

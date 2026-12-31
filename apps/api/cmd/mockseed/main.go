@@ -3,6 +3,9 @@
 //
 //	FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 mockseed -project demo-medi
 //
+// With -avalanche-reports it also stores made-up avalanche reports (MEDI-690), for a stack without the stand-ins
+// for the outside services. compose.mock.yaml leaves it off: there the API collects them from its stand-in.
+//
 // It refuses a project that is not demo- and an emulator address that is not local, before it calls anything.
 // It is not in the production image.
 package main
@@ -28,6 +31,10 @@ import (
 	"medi/internal/areas"
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/auth/firestoreinvites"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/avcanlog/avcanlogtest"
+	"medi/internal/avalanchelog/firestorelog"
 	"medi/internal/firestorerest"
 )
 
@@ -68,6 +75,8 @@ type stores struct {
 	}
 	// signIn makes the person's account on the Auth emulator, or finds it, and returns its user ID.
 	signIn func(ctx context.Context, email string) (string, error)
+	// avalanches is Medi's stored avalanche reports.
+	avalanches avalanchelog.Store
 }
 
 func main() {
@@ -78,12 +87,13 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	flags := flag.NewFlagSet("mockseed", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	project := flags.String("project", "", "the emulators' project, which must start with demo- (required)")
+	withReports := flags.Bool("avalanche-reports", false, "also store made-up avalanche reports near Rogers Pass and Whistler, as if they had just been collected")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	t := target{project: *project, firestore: getenv("FIRESTORE_EMULATOR_HOST"), auth: getenv("FIREBASE_AUTH_EMULATOR_HOST")}
 	if problem := settingsProblem(t); problem != "" || flags.NArg() != 0 {
-		fmt.Fprintf(stderr, "mockseed: %s. Nothing was changed.\n", cmp.Or(problem, "it takes no arguments but -project"))
+		fmt.Fprintf(stderr, "mockseed: %s. Nothing was changed.\n", cmp.Or(problem, "it takes no arguments but -project and -avalanche-reports"))
 		return 2
 	}
 	s, err := open(t)
@@ -93,11 +103,20 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	if err := seed(ctx, s, time.Now()); err != nil {
+	now := time.Now()
+	if err := seed(ctx, s, now); err != nil {
 		fmt.Fprintf(stderr, "mockseed: %v\n", err)
 		return 1
 	}
 	fmt.Fprintf(stdout, "%d test accounts are in project %s on the emulators.\n", len(people), t.project)
+	if *withReports {
+		stored, err := seedAvalanches(ctx, s.avalanches, now)
+		if err != nil {
+			fmt.Fprintf(stderr, "mockseed: store the avalanche reports: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "%d made-up avalanche reports are stored too.\n", stored)
+	}
 	return 0
 }
 
@@ -164,6 +183,28 @@ func seed(ctx context.Context, s stores, now time.Time) error {
 	return nil
 }
 
+// seedAvalanches stores the made-up reports of the last 30 days and returns how many. The source then counts as
+// just collected and read 30 days back, so the API asks nobody for the next 30 minutes. BackfillVersion stays
+// empty, so the first real collection reads the whole history from today.
+func seedAvalanches(ctx context.Context, store avalanchelog.Store, now time.Time) (int, error) {
+	clock := func() time.Time { return now }
+	source := avcanlog.New(avcanlogtest.Samples{Now: clock}, clock)
+	from := now.UTC().AddDate(0, 0, -30).Format(time.DateOnly)
+	batch, err := source.Collect(ctx, from, "")
+	if err != nil {
+		return 0, err
+	}
+	for i := range batch.Reports {
+		batch.Reports[i].CollectedAt = now
+	}
+	if err := store.Save(ctx, batch.Reports); err != nil {
+		return 0, err
+	}
+	return len(batch.Reports), store.UpdateState(ctx, source.Info().ID, func(avalanchelog.State) (avalanchelog.State, bool) {
+		return avalanchelog.State{CollectedAt: now, BackfilledTo: from}, true
+	})
+}
+
 func open(t target) (stores, error) {
 	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: t.project, EmulatorHost: t.firestore})
 	if err != nil {
@@ -173,7 +214,7 @@ func open(t target) (stores, error) {
 	if err != nil {
 		return stores{}, err
 	}
-	return stores{invites: invites, areas: firestoreareas.New(client), signIn: func(ctx context.Context, email string) (string, error) {
+	return stores{invites: invites, areas: firestoreareas.New(client), avalanches: firestorelog.New(client), signIn: func(ctx context.Context, email string) (string, error) {
 		return signIn(ctx, t.auth, email)
 	}}, nil
 }
