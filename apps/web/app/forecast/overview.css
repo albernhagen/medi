@@ -1,0 +1,260 @@
+/* Overview, the area page's short first view (MEDI-707, docs/features/area-views.md), and the "How to
+   read this" disclosure of every view. Flat on the ground colour, tokens only, nothing under 14 px.
+   Desktop first; phones are 700 px and narrower. */
+
+/* --- Warnings: a line each, in ink, never a danger colour (design.md, Colour). --- */
+
+.warning-lines {
+  display: grid;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.warning-lines p {
+  margin: 0;
+}
+
+/* --- Right now: four readings in a row. --- */
+
+.readings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 5fr)) minmax(0, 6fr);
+  gap: var(--space-4) var(--space-6);
+  padding-bottom: var(--space-4);
+}
+
+/* No reading has a value: Suspense leaves only comments, which :empty ignores. */
+.readings:empty {
+  display: none;
+}
+
+.now-reading {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.now-reading p {
+  margin: 0;
+}
+
+/* --- Danger: the bands and problems in words, beside the next storm. --- */
+
+.short-days {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.short-days > div {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.short-bands {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.short-bands li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+}
+
+/* A band with no rating has no chip: its words start where the chips do. */
+.short-bands li > :only-child {
+  grid-column: 1 / -1;
+}
+
+.short-bands .danger-chip {
+  min-width: 28px;
+  font-weight: 700;
+  line-height: 28px;
+}
+
+.short-word {
+  font-weight: 700;
+}
+
+.short-band {
+  display: block;
+}
+
+.problem-lines {
+  display: grid;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.forecast .ai-paragraph {
+  max-width: 70ch;
+}
+
+/* A link to the view with the detail, on a line of its own with room to press it. */
+.forecast .link-line {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.link-line a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* --- How to read this --- */
+
+.how-to-read > summary {
+  width: fit-content;
+  min-height: 44px;
+  padding-block: 11px;
+  color: var(--quiet);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.snow-field .how-to-read > summary {
+  color: var(--on-field-quiet);
+}
+
+.how-to-read-body {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 70ch;
+}
+
+.how-to-read-body p {
+  margin: 0;
+}
+
+/* --- Closer together than the other views, so the day's answer is about one screen. --- */
+
+.area-view:has(.readings) {
+  padding-top: var(--space-4);
+}
+
+.area-view:has(.readings) > .forecast-top {
+  padding-block: 0 var(--space-4);
+}
+
+.forecast-top .next-storm {
+  gap: var(--space-3);
+}
+
+.forecast-days:has(.day-strip) {
+  padding-bottom: var(--space-2);
+}
+
+.forecast .day-strip {
+  gap: var(--space-2);
+  padding-top: var(--space-4);
+}
+
+/* What explains the days sits beside their heading, and opens there. A card has the snow's kind and
+   the sky on one line. */
+@media (min-width: 701px) {
+  .forecast .day-strip {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-6);
+  }
+
+  .day-strip > h2 {
+    line-height: 44px;
+  }
+
+  .day-strip > .day-cards {
+    grid-column: 1 / -1;
+  }
+
+  .forecast .day-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px var(--space-2);
+    padding-block: var(--space-2);
+    line-height: 1.35;
+  }
+
+  .forecast .day-card:has(> [aria-current="true"]) {
+    padding-block: calc(var(--space-2) - 1px);
+  }
+
+  .forecast .day-card-rest {
+    display: contents;
+  }
+
+  .day-card-press,
+  .day-card-temps,
+  .day-card-gust,
+  .day-card-models {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 700px) {
+  .readings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3) var(--space-4);
+  }
+
+  /* One row a day: the date, the snow over its bar, the sky, then high and low. The marked day has a
+     ring, since a row has only the rule under it. */
+  .forecast .day-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    border-top: 1px solid var(--rule);
+  }
+
+  .forecast .day-card {
+    grid-template-columns: minmax(0, 11fr) minmax(0, 10fr);
+    align-items: center;
+    gap: var(--space-3);
+    box-sizing: border-box;
+    min-height: 48px;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+    border-radius: 0;
+  }
+
+  .forecast .day-card:has(> [aria-current="true"]) {
+    outline: 2px solid var(--link);
+    outline-offset: -2px;
+  }
+
+  .forecast .day-card-press {
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: 2px var(--space-2);
+  }
+
+  .forecast .day-card-date {
+    grid-row: 1 / 3;
+    white-space: nowrap;
+  }
+
+  .forecast .day-card-snow {
+    font-size: var(--text-md);
+    line-height: 1.3;
+  }
+
+  .forecast .day-card-rest {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .forecast .day-card-sky {
+    font-size: var(--text-sm);
+    line-height: 1.3;
+  }
+
+  .forecast .day-card .snow-type,
+  .forecast .day-card-gust,
+  .forecast .day-card-models {
+    display: none;
+  }
+}

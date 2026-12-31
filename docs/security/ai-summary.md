@@ -29,7 +29,7 @@ What the check can't catch: a steered summary sentence that is plain text with n
 
 ## On the forecast screen
 
-The web server shows the answer under a saved area's summary sentence (MEDI-186, `apps/web/app/forecast/ai-summary.tsx`). It adds no entry point: the browser never calls the API, and the Next.js server calls `GET /areas/{id}/summary` only for an area id from the user's own list.
+The web server shows the answer in two of a saved area's views: the summary beside the danger on Overview, the suggestions under the danger in the Avalanche view (MEDI-186, MEDI-707, `apps/web/app/forecast/ai-summary.tsx`). It adds no entry point: the browser never calls the API, and the Next.js server calls `GET /areas/{id}/summary` only for an area id from the user's own list.
 
 - Every field from the API is checked again in `toApiSummary` (statuses, bands, lengths, dates), and a failed check shows "didn't load". A `forecastUrl` that isn't http or https is dropped on its own, and the summary still shows (MEDI-668).
 - The summary, reasons, watch items and gaps are React text, never HTML, so markup that got past the API's check still shows as plain characters. A test renders an `<img onerror>` summary and finds no tag.

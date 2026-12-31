@@ -117,11 +117,11 @@ describe("the area page's views", () => {
 
   it("GivenADayChosenOnTheStake_ThenOverviewMarksItAndTheChartsOpenOnIt", async () => {
     const overview = await open({ day: "2026-02-22" });
-    const pressed = overview
+    const marked = overview
       .split('<div class="day-card">')
-      .filter((c) => c.includes('aria-pressed="true"'));
-    expect(pressed).toHaveLength(1);
-    expect(plain(pressed[0]!)).toContain("February 22");
+      .filter((c) => /class="day-card-press" aria-current="true"/.test(c));
+    expect(marked).toHaveLength(1);
+    expect(plain(marked[0]!)).toContain("February 22");
     expect(await open({ view: "weather", day: "2026-02-21" })).toContain(
       'aria-valuetext="Saturday, February 21, 3 PM"',
     );

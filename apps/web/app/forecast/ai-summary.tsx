@@ -1,7 +1,8 @@
-// The AI summary section under the forecast's summary sentence (MEDI-186): plain text above a 1 px
-// rule, no card and no warning colours (design.md). Only a saved area has one: the section waits
-// for the saved areas the page asked for at the start and makes no summary request for any other
-// point. The sentence built in code above it stays as it is, so a missing summary hides nothing.
+// A saved area's AI summary (MEDI-186, MEDI-707), in two views: its paragraph under Next storm on
+// Overview, and its suggestions under the danger in the Avalanche view. Plain text, no card and no
+// warning colours (design.md). Each part waits for the saved areas the page asked for at the start and
+// makes no summary request for any other point. The storm's sentence, built in code, stays as it is, so
+// a missing summary hides nothing.
 import { Suspense, type ReactNode } from "react";
 import type { Coordinates } from "../../lib/coordinates";
 import { savedAt, type AreasResult } from "../areas/areas";
@@ -49,7 +50,27 @@ function Suggestions({ heading, lines }: { heading: string; lines: SuggestionLin
   );
 }
 
-export function AiSummary({ shown }: { shown: SummaryShown }) {
+/** When it was made, and why it is an older one. */
+function MadeAt({ shown }: { shown: Extract<SummaryShown, { kind: "summary" }> }) {
+  const parts = [shown.lastNote, shown.madeAt && `Made ${shown.madeAt}.`].filter(Boolean);
+  return parts.length ? <>{parts.join(" ")}</> : null;
+}
+
+/** Overview's quiet paragraph, or nothing without a summary: the Avalanche view says why. */
+export function AiParagraph({ shown }: { shown: SummaryShown }) {
+  if (shown.kind !== "summary") return null;
+  return (
+    <p className="quiet ai-paragraph">
+      <strong>AI summary</strong> {shown.text}{" "}
+      <span className="note">
+        <MadeAt shown={shown} />
+      </span>
+    </p>
+  );
+}
+
+/** The Avalanche view's section: where to ride, avoid and watch, or why there is no summary. */
+export function AiSuggestions({ shown }: { shown: SummaryShown }) {
   switch (shown.kind) {
     case "none":
       return null;
@@ -62,15 +83,14 @@ export function AiSummary({ shown }: { shown: SummaryShown }) {
         </Frame>
       );
     case "summary":
+      if (
+        !shown.suggestionsNote &&
+        [shown.ride, shown.avoid, shown.watch, shown.gaps].every((list) => list.length === 0)
+      ) {
+        return null;
+      }
       return (
         <Frame>
-          <p>{shown.text}</p>
-          {shown.madeAt || shown.lastNote ? (
-            <p className="note quiet">
-              {shown.lastNote ? `${shown.lastNote} ` : null}
-              {shown.madeAt ? `Made ${shown.madeAt}.` : null}
-            </p>
-          ) : null}
           <Suggestions heading="Ride" lines={shown.ride} />
           <Suggestions heading="Avoid" lines={shown.avoid} />
           {shown.suggestionsNote ? <p className="note">{shown.suggestionsNote}</p> : null}
@@ -87,7 +107,7 @@ export function AiSummary({ shown }: { shown: SummaryShown }) {
             ) : (
               <>Read the full forecast from {shown.label.center}</>
             )}
-            .
+            . <MadeAt shown={shown} />
           </p>
         </Frame>
       );
@@ -95,6 +115,8 @@ export function AiSummary({ shown }: { shown: SummaryShown }) {
 }
 
 type SlotProps = {
+  /** Which part of the summary: the paragraph on Overview, or the Avalanche view's suggestions. */
+  part: "paragraph" | "suggestions";
   /** The saved areas, asked for at the start of the page. */
   areas: Promise<AreasResult>;
   point: Coordinates;
@@ -107,6 +129,7 @@ type SlotProps = {
 };
 
 async function LiveAiSummary({
+  part,
   areaId,
   avalanche,
   load,
@@ -117,24 +140,22 @@ async function LiveAiSummary({
     load(areaId).catch((): SummaryResult => ({ ok: false })),
     avalanche ?? Promise.resolve(null),
   ]);
-  return <AiSummary shown={summaryShown(result, forecast, now, zone)} />;
+  const shown = summaryShown(result, forecast, now, zone);
+  return part === "paragraph" ? <AiParagraph shown={shown} /> : <AiSuggestions shown={shown} />;
 }
 
-/** The section for a saved area, or nothing for any other point. Exported for tests. */
+/** The part for a saved area, or nothing for any other point. Exported for tests. */
 export async function SavedAreaSummary({ areas, point, ...rest }: SlotProps) {
   const saved = await areas;
   const area = saved.ok ? savedAt(saved.areas, point) : undefined;
   if (!area) return null;
+  const loading = (
+    <p className="note quiet" role="status">
+      {SUMMARY_SENTENCES.loading}
+    </p>
+  );
   return (
-    <Suspense
-      fallback={
-        <Frame>
-          <p className="note quiet" role="status">
-            {SUMMARY_SENTENCES.loading}
-          </p>
-        </Frame>
-      }
-    >
+    <Suspense fallback={rest.part === "paragraph" ? loading : <Frame>{loading}</Frame>}>
       <LiveAiSummary areaId={area.id} {...rest} />
     </Suspense>
   );

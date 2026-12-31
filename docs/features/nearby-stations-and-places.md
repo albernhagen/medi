@@ -1,6 +1,6 @@
 # Nearby stations and places on the forecast page
 
-Each forecast page has a "Nearby stations and places" section under the snow by model table: a small map of the point, a table of up to 3 nearby snow stations with their measurements, and up to 5 nearby peaks, passes and ski areas, each with Save (MEDI-306).
+Each forecast page has a "Nearby stations and places" section in its Snowpack view, under "Snowpack this season": a table of up to 3 nearby snow stations with their measurements, a small map of the point, and up to 5 nearby peaks, passes and ski areas, each with Save (MEDI-306).
 
 One in, one out: the section replaces the page's single "Measured snow depth" section, whose 30-day chart now opens under each station's row. The new route `GET /places/around` replaces nothing: `GET /places/search` finds places by name, `GET /places/nearby` only lists places users saved within a mile, and neither can answer which named peaks are around a point.
 

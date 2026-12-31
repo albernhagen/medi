@@ -509,6 +509,13 @@ describe("ForecastPage with the avalanche forecast", () => {
     expect(bare.page).not.toContain("step-bar");
   });
 
+  it("GivenTheBandNames_WhenStyled_ThenTheySitBesideThePyramidNotOverThePage", async () => {
+    // The Areas table's coloured edge is an absolute "danger-band"; the names shared that class.
+    const { page } = await render(avalanche());
+    expect(dangerSection(page)).toContain('<span class="danger-band-name quiet">Above treeline');
+    expect(dangerSection(page)).not.toContain('class="danger-band ');
+  });
+
   it("GivenTwoDays_WhenTheScreenIs700PxOrNarrower_ThenTheyStack", () => {
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
     expect(css).toMatch(

@@ -8,13 +8,7 @@ import type { RateLimited } from "../../lib/rate-limit";
 import { length, spokenLengths, tickLabel } from "../../lib/units";
 import { bandPath, linearScale, linePath, niceDomain, type Point } from "./chart-geometry";
 import type { ForecastState, Value } from "./forecast";
-import {
-  dayText,
-  distanceText,
-  stationName,
-  whereText,
-  type ApiSnowStation,
-} from "./measured-depth";
+import { dayText, stationName, whereText, type ApiSnowStation } from "./measured-depth";
 
 /** The API's furthest station, in miles; the page says it in the no-station sentence. */
 export const SEASON_MAX_STATION_MILES = 50;
@@ -136,17 +130,10 @@ export function normalText(normal: ApiSnowSeason["normal"]): string {
     : `Normal is the median of ${normal.period}.`;
 }
 
-/**
- * The line near the top, in two parts so the first can link to the section: "Snowpack is 124% of
- * normal" and " at Red Mountain Pass, 0.5 miles away." Null when it is too early to compare.
- */
-export function snowpackLine(season: ApiSnowSeason): { link: string; rest: string } | null {
+/** Overview's link to the section. Null when it is too early to compare. */
+export function snowpackLine(season: ApiSnowSeason): string | null {
   const { percentOfNormal } = season.summary;
-  if (percentOfNormal === null) return null;
-  return {
-    link: `Snowpack is ${percentOfNormal}% of normal`,
-    rest: ` at ${season.station.name}, ${distanceText(season.station.distance)}.`,
-  };
+  return percentOfNormal === null ? null : `Snowpack is ${percentOfNormal}% of normal`;
 }
 
 /** "April 25". */

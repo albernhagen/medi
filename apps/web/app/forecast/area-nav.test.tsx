@@ -5,13 +5,12 @@ import { AreaNav } from "./area-nav";
 import { AREA_VIEWS, type AreaView } from "./page-sections";
 import { SourcesDisclosure } from "./sources-disclosure";
 import { DayStrip } from "./day-strip-view";
-import { StakeLinkProvider } from "./stake-link";
 import { buildForecastView } from "./view";
 import { sampleForecast } from "./sample";
 import { ViewLink } from "./view-link";
 
 // What the sub nav does in a browser (MEDI-706), on the stand-in for the DOM in fake-dom.ts: old
-// links, the pin, and the day a card puts in the address. The rules have their own tests.
+// links, the pin, and where a day on Overview leads. The rules have their own tests.
 
 const router = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -180,35 +179,25 @@ describe("the pinned bar", () => {
 });
 
 describe("the chosen day", () => {
-  it("GivenACardIsPressedOnOverview_ThenItsDayGoesInTheAddressAndTheRestStays", async () => {
-    vi.useFakeTimers();
-    const replaceState = vi.fn();
-    vi.stubGlobal("history", { replaceState });
-    at(`${POINT}&view=overview`);
-    const view = buildForecastView(sampleForecast(), new Date("2026-02-20T00:30:00Z"));
-    await act(async () =>
-      page.root.render(
-        <StakeLinkProvider initialDate="2026-02-20">
-          <DayStrip cards={view.dayCards} note="" />
-        </StakeLinkProvider>,
-      ),
+  it("GivenADayOnOverview_WhenItsLinkIsFollowed_ThenWeatherOpensOnItAndTheRestOfTheAddressStays", async () => {
+    const show = async (chosen: string) => {
+      const view = buildForecastView(sampleForecast(), new Date("2026-02-20T00:30:00Z"));
+      await act(async () =>
+        page.root.render(
+          <DayStrip cards={view.dayCards} note="" chosen={chosen} query="latitude=39.1" />,
+        ),
+      );
+      return page.container.all((n) => n.attributes.get("class") === "day-card-press");
+    };
+    at(`${POINT}&area=a1&view=overview&day=2026-02-21`);
+    const days = await show("2026-02-21");
+    expect(days[3]!.attributes.get("href")).toBe(
+      `/forecast${POINT}&area=a1&view=weather&day=2026-02-22#hourly`,
     );
-    const cards = () => page.container.all((n) => n.attributes.get("class") === "day-card-press");
-    const pressed = () => cards().map((c) => c.attributes.get("aria-pressed"));
-    expect(pressed().indexOf("true")).toBe(1);
-    // The day the page opened on isn't a choice.
-    act(() => void vi.advanceTimersByTime(1000));
-    expect(replaceState).not.toHaveBeenCalled();
+    expect(days.map((d) => d.attributes.get("aria-current") ?? null).indexOf("true")).toBe(2);
+  });
 
-    await page.press(cards()[3]!);
-    expect(pressed().indexOf("true")).toBe(3);
-    act(() => void vi.advanceTimersByTime(1000));
-    expect(replaceState).toHaveBeenCalledExactlyOnceWith(
-      null,
-      "",
-      `/forecast${POINT}&view=overview&day=2026-02-22`,
-    );
-    // A link to a section in another view takes the day along.
+  it("GivenALinkToASectionInAnotherView_ThenItTakesTheDayAlong", async () => {
     at(`${POINT}&view=overview&day=2026-02-22`);
     await act(async () =>
       page.root.render(
@@ -220,6 +209,5 @@ describe("the chosen day", () => {
     expect(page.container.all((n) => n.nodeName === "a")[0]!.attributes.get("href")).toBe(
       `/forecast${POINT}&view=snowpack&day=2026-02-22#season-snowpack`,
     );
-    vi.useRealTimers();
   });
 });

@@ -1,0 +1,362 @@
+import { readFileSync } from "node:fs";
+import { prerender } from "react-dom/static";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stationsBody } from "./nearby-sample";
+import ForecastPage from "./page";
+import type { AreaView } from "./page-sections";
+import {
+  sampleAvalancheBody,
+  sampleCanadianAvalancheBody,
+  sampleForecast,
+  sampleTownForecastBody,
+} from "./sample";
+import { sampleSeasonBody } from "./season-sample";
+
+// Overview (MEDI-707) and the order of the other views, rendered as the server does over a stand-in
+// for the API, for a saved area with every part's data.
+
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => ({ name: "medi_session", value: "token-1" }) }),
+}));
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {}, replace: () => {} }),
+}));
+
+// Noon at the point on the sample's Friday, the day its avalanche forecast is for.
+const NOW = new Date("2026-02-20T19:00:00Z");
+const reply = (body: unknown, status = 200) =>
+  Promise.resolve(new Response(JSON.stringify(body), { status }));
+const summary = {
+  areaId: "a1",
+  status: "ready",
+  summary: "Snow on Friday, then a break.",
+  suggestions: {
+    ride: [],
+    avoid: [{ title: "Persistent Slab", where: "N", places: [], reason: "Likely." }],
+  },
+  watch: ["Wind on the ridges"],
+  gaps: [],
+  createdAt: "2026-02-20T14:00:00Z",
+  forecastUrl: "https://avalanche.state.co.us/",
+};
+const video = {
+  areaId: "a1",
+  summary: "Invented snow.",
+  video: {
+    title: "x",
+    url: "https://www.youtube.com/watch?v=a",
+    publishedAt: "2026-02-20T01:00:00Z",
+  },
+};
+const EVERYTHING: Record<string, () => Promise<Response>> = {
+  "/areas": () =>
+    reply({
+      areas: [
+        {
+          id: "a1",
+          name: "Mesa Lakes",
+          latitude: 39.11539,
+          longitude: -107.6584,
+          placeName: "",
+          createdAt: "2026-02-01T09:00:00Z",
+        },
+      ],
+    }),
+  "/areas/a1/summary": () => reply(summary),
+  "/areas/a1/video-summary": () => reply(video),
+  "/weather/forecast": () => reply(sampleForecast()),
+  "/avalanche/forecast": () => reply(sampleAvalancheBody()),
+  "/snow/season": () => reply(sampleSeasonBody()),
+  "/snow/stations": () => {
+    const body = stationsBody();
+    return reply({ ...body, stations: body.stations.map((s) => ({ ...s, date: "2026-02-20" })) });
+  },
+};
+const canadianForecast = () => {
+  const f = sampleForecast();
+  return reply({
+    ...f,
+    point: { ...f.point, country: "Canada", countryCode: "CA", timeZone: "America/Vancouver" },
+  });
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  vi.stubEnv("MEDI_API_URL", "http://api:8080");
+  vi.stubEnv("MEDI_ACCURACY_ENABLED", "true");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const plain = (html: string) =>
+  html
+    .split(/<[^>]*>/)
+    .join("")
+    .replaceAll("&#x27;", "'");
+
+/** Puts each streamed part where its loading line was, as the browser does. */
+function settle(html: string): string {
+  let page = html;
+  for (;;) {
+    const part = /<div hidden(?:="")? id="S:([^"]+)">/.exec(page);
+    if (!part) return page;
+    const from = part.index + part[0].length;
+    let depth = 1;
+    let end = from;
+    for (const tag of page.slice(from).matchAll(/<(\/?)div\b[^>]*>/g)) {
+      depth += tag[1] ? -1 : 1;
+      end = from + tag.index;
+      if (depth === 0) break;
+    }
+    const content = page.slice(from, end);
+    page = page.slice(0, part.index) + page.slice(end + "</div>".length);
+    const place = page.indexOf(`<template id="B:${part[1]}"></template>`);
+    const close = page.indexOf("<!--/$-->", place);
+    page = page.slice(0, place) + content + page.slice(close);
+  }
+}
+
+async function open(
+  view: AreaView,
+  answers: Record<string, () => Promise<Response>> = {},
+): Promise<string> {
+  const api = { ...EVERYTHING, ...answers };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) => {
+      const answer = api[new URL(url).pathname];
+      return answer ? answer() : reply({ code: "source_failed" }, 502);
+    }),
+  );
+  const page = await ForecastPage({
+    searchParams: Promise.resolve({
+      latitude: "39.11539",
+      longitude: "-107.6584",
+      area: "a1",
+      view,
+    }),
+  });
+  const { prelude } = await prerender(page);
+  const html = await new Response(prelude).text();
+  return settle(html);
+}
+
+const expectOrder = (html: string, marks: string[]) => {
+  const at = marks.map((mark) => html.indexOf(mark));
+  expect(Object.fromEntries(marks.map((m, i) => [m, at[i]! >= 0]))).toEqual(
+    Object.fromEntries(marks.map((m) => [m, true])),
+  );
+  expect([...at].sort((a, b) => a - b)).toEqual(at);
+};
+const section = (html: string, id: string) => {
+  const from = html.indexOf(`<section id="${id}"`);
+  return html.slice(from, html.indexOf("</section>", from));
+};
+const links = (html: string) =>
+  Object.fromEntries(
+    [...html.matchAll(/<a href="(\/forecast[^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => [
+      m[2]!.replace("&#x27;", "'"),
+      m[1]!.replaceAll("&amp;", "&").replace(/^.*&area=a1/, ""),
+    ]),
+  );
+const warned = () =>
+  reply({ ...sampleAvalancheBody(), notices: [{ kind: "warning", content: "<p>Stay out.</p>" }] });
+
+describe("Overview", () => {
+  it("GivenEveryPart_ThenWarningReadingsDangerBesideTheStormDaysAndLinksInOrder", async () => {
+    const html = await open("overview", { "/avalanche/forecast": warned });
+    expectOrder(html, [
+      "<strong>Avalanche warning</strong>",
+      ">Temperature<",
+      ">Wind<",
+      ">Sky<",
+      ">Snow on the ground<",
+      '<section id="avalanche"',
+      '<section id="snow"',
+      "Snow on Friday, then a break.",
+      '<section id="days"',
+      ">Snowpack is 124% of normal</a>",
+      '<footer id="sources"',
+    ]);
+    expect(html.match(/<div class="now-reading">/g)).toHaveLength(4);
+    expect(plain(html)).toContain(
+      "Avalanche warning, with the forecast that runs until Fri, Feb 20, 4:30 PM MST. Read the warning",
+    );
+    // The warning's text, the drawings and the suggestions are in the Avalanche view.
+    expect(html).not.toMatch(/Stay out|danger-mountain|<svg width="140"|Wind on the ridges/);
+    expect(plain(html)).toContain("Snowpack is 124% of normal, 3 snow stations nearby");
+  });
+
+  it("GivenEachLink_ThenItOpensTheNamedViewAtItsSection", async () => {
+    expect(links(await open("overview", { "/avalanche/forecast": warned }))).toMatchObject({
+      "Read the warning": "&view=avalanche#avalanche",
+      "Problems, the center's forecast and recent avalanches": "&view=avalanche#avalanche",
+      "Hour by hour, by elevation and by model": "&view=weather#hourly",
+      "Snowpack is 124% of normal": "&view=snowpack#season-snowpack",
+    });
+  });
+
+  it("GivenACurrentForecast_ThenEachBandIsHeardAsNumberWordAndBandWithTheProblemsInWords", async () => {
+    const danger = section(await open("overview"), "avalanche");
+    expect(plain(danger)).toContain(
+      "Today, Fri Feb 204 High, Above treeline4 High, Near treeline3 Considerable, Below treeline" +
+        "Tomorrow, Sat Feb 213 Considerable, Above treeline",
+    );
+    expect(danger).toContain('<span class="danger-chip danger-swatch-4">4</span>');
+    expect(plain(danger)).toMatch(
+      /Persistent Slab [A-Z][a-z ]+, size [\d. to]+, northwest to east/,
+    );
+    expect(danger).not.toContain("<svg");
+  });
+
+  it("GivenNoData_ThenThePartIsLeftOutWithNoDashOrEmptyHeading", async () => {
+    const { conditions: _conditions, ...bare } = sampleForecast();
+    void _conditions;
+    const failed = () => reply({}, 502);
+    const html = await open("overview", {
+      "/weather/forecast": () => reply(bare),
+      "/areas/a1/summary": failed,
+      "/snow/season": failed,
+      "/snow/stations": failed,
+      "/avalanche/forecast": () => reply({ ...sampleAvalancheBody(), problems: [] }),
+    });
+    // Temperature and wind come from the models; the sky and the snow have no source here.
+    expect(html.match(/<div class="now-reading">/g)).toHaveLength(2);
+    const top = html.slice(html.indexOf('class="area-view"'), html.indexOf('<section id="days"'));
+    expect(plain(top)).not.toMatch(/—|AI summary|Avalanche problems|Sky/);
+    expect(html).not.toContain("problem-lines");
+    expect(html).not.toContain("Snowpack is ");
+    expect(html).not.toContain("Read the warning");
+  });
+
+  it("GivenNoCurrentAvalancheForecast_ThenTheExistingSentenceAndNoRating", async () => {
+    const html = await open("overview", {
+      "/avalanche/forecast": () => reply({ ...sampleAvalancheBody(), expired: true }),
+    });
+    const danger = section(html, "avalanche");
+    expect(plain(danger)).toContain(
+      "No new avalanche forecast since Thu, Feb 19, so there is no danger rating to show.",
+    );
+    expect(danger).not.toMatch(/danger-swatch|problem-lines/);
+  });
+
+  it("GivenOneRatingForTheWholeZone_ThenItsChipAndTheCentersOwnPage", async () => {
+    const html = await open("overview", {
+      "/avalanche/forecast": () =>
+        reply({
+          ...sampleAvalancheBody(),
+          linkOnly: true,
+          overallDanger: { level: 3, rating: "considerable" },
+        }),
+    });
+    const danger = section(html, "avalanche");
+    expect(plain(danger)).toContain("3 Considerable, Whole zone");
+    expect(danger).toContain(
+      'href="https://avalanche.state.co.us/?lat=39.11539&amp;lng=-107.6584"',
+    );
+  });
+
+  it("GivenACanadianPoint_ThenItsWarningsLeadToTheirTextAndTheForecastIsCredited", async () => {
+    const answers = {
+      "/weather/forecast": canadianForecast,
+      "/weather/town-forecast": () => reply(sampleTownForecastBody()),
+      "/avalanche/forecast": () =>
+        reply({ ...sampleCanadianAvalancheBody(), notices: [], expiresAt: "2026-12-27T00:00:00Z" }),
+    };
+    const html = await open("overview", answers);
+    expect(plain(html)).toContain(
+      "Snowfall warning, until Fri, Feb 20, 1:30 PM PST. Read the warning",
+    );
+    expect(links(html)["Read the warning"]).toBe("&view=avalanche#alerts");
+    expect(html).not.toContain("Heavy snowfall is expected.");
+    expect(plain(section(html, "avalanche"))).toContain(
+      "Issued by Parks Canada, through Avalanche Canada.",
+    );
+    // A band with no rating has the center's words and no chip.
+    expect(plain(section(html, "avalanche"))).toContain("Early Season, Treeline");
+    expect(await open("avalanche", answers)).toContain("Heavy snowfall is expected.");
+  });
+
+  it("GivenThePhonesStyles_ThenTheReadingsAreTwoByTwoAndNothingIsADangerColourButTheChips", () => {
+    const css = readFileSync(new URL("./overview.css", import.meta.url), "utf8");
+    const phone = css.slice(css.indexOf("@media (max-width: 700px)"));
+    expect(phone).toMatch(/\.readings \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+    // Tokens only, and flat.
+    expect(css).not.toMatch(/var\(--danger|#[0-9a-f]{3,8}\b|box-shadow|gradient/i);
+  });
+});
+
+describe("the order inside the other views", () => {
+  it("GivenWeather_ThenHoursModelsTheOfficeThenChrisTomer", async () => {
+    expectOrder(await open("weather"), [
+      '<section id="hourly"',
+      '<section id="by-model"',
+      '<section id="discussion"',
+      '<section id="video-summary"',
+    ]);
+  });
+
+  it("GivenAvalanche_ThenTheWarningDangerProblemsSuggestionsTheCentersWordsThenReports", async () => {
+    const html = await open("avalanche", {
+      "/weather/forecast": canadianForecast,
+      "/weather/town-forecast": () => reply(sampleTownForecastBody()),
+      "/avalanche/forecast": warned,
+      "/avalanche/reports": () => reply({ reports: [], total: 0 }),
+    });
+    expectOrder(html, [
+      '<section id="alerts"',
+      '<section id="avalanche"',
+      "Stay out.",
+      "Colorado Avalanche Information Center",
+      'class="danger-mountain"',
+      "Avalanche problems",
+      '<section class="ai-summary"',
+      "<h3>Avoid</h3>",
+      "Watch: ",
+      '<section id="avalanche-text"',
+      '<section class="avalanche-reports"',
+    ]);
+  });
+
+  it("GivenSnowpack_ThenTheSeasonTheStationsThenTheMapAndPlaces", async () => {
+    const html = await open("snowpack", {
+      "/avalanche/zones": () => reply({ type: "FeatureCollection", features: [], sources: [] }),
+      "/places/around": () => reply({ places: [] }),
+    });
+    expectOrder(html, [
+      '<section id="season-snowpack"',
+      '<section id="nearby"',
+      "<h3>Snow stations</h3>",
+      "Invented Mesa",
+      'id="nearby-map',
+      "<h3>Places</h3>",
+    ]);
+  });
+
+  it.each([
+    ["overview", ["days"], "their range narrows because models drop out"],
+    ["weather", ["hourly", "by-model"], "Drag the snow stake to read every chart at that hour."],
+    ["snowpack", ["season-snowpack", "nearby"], "New snow is the rise in the measured depth"],
+  ] as const)(
+    "Given_%s_ThenEachSectionsExplanationIsInOneClosedDisclosure",
+    async (view, ids, words) => {
+      const html = await open(view);
+      for (const id of ids) {
+        const from = html.indexOf(`<section id="${id}"`);
+        const next = html.indexOf('<section id="', from + 1);
+        const own = html.slice(from, next < 0 ? undefined : next);
+        expect(own.match(/<details class="how-to-read">/g)).toHaveLength(1);
+      }
+      const inside = [...html.matchAll(/<details class="how-to-read">([^]*?)<\/details>/g)];
+      expect(inside.map((m) => plain(m[1]!)).join(" ")).toContain(words);
+      const outside = html.replace(/<details class="how-to-read">[^]*?<\/details>/g, "");
+      expect(plain(outside)).not.toContain(words);
+    },
+  );
+});

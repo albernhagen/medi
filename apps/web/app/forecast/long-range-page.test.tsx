@@ -83,7 +83,9 @@ const ready = probabilityPanel(
 const failed: ProbabilityPanel = { status: "failed", message: "Medi couldn't load them." };
 
 const cards = (html: string) => html.split('<div class="day-card"').slice(1);
-const strip = renderToStaticMarkup(<DayStrip cards={view.dayCards} note={view.stripNote} />);
+const strip = renderToStaticMarkup(
+  <DayStrip cards={view.dayCards} note={view.stripNote} chosen={null} query="" />,
+);
 
 /** Words that would say snow is hidden, or worth less, past day 7. */
 const HIDDEN = /past day 7|chances only|forecast skill|chance unavailable|loading chance/i;
