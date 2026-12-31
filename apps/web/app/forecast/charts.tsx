@@ -3,9 +3,9 @@
 // The snow field (design.md: The snow field): every model's hourly rows on one time axis, drawn as
 // plain SVG at the measured pixel width so text never shrinks, with a snow stake that reads every
 // model at the chosen hour. Chance bands from the ensembles sit behind the model lines on the snow
-// total and gust rows, and each layer can be switched off (MEDI-91, MEDI-300). The rules live in
-// stake.ts, hourly-charts.ts, probabilities.ts, chart-geometry.ts and lib/chart-choices.ts; this
-// file draws. The chosen time and its pin are in pinned-time.ts (MEDI-622). MEDI-303 added snowfall
+// total, temperature (MEDI-854) and gust rows, and each layer can be switched off (MEDI-91,
+// MEDI-300). The rules live in stake.ts, hourly-charts.ts, probabilities.ts, chart-geometry.ts and
+// lib/chart-choices.ts; this file draws. The chosen time and its pin are in pinned-time.ts (MEDI-622). MEDI-303 added snowfall
 // per 6 hours, feels-like, freezing level, gusts by model and sky.
 
 import {
@@ -52,6 +52,8 @@ import {
   gustWords,
   pickEnsemble,
   snowWords,
+  temperatureNote,
+  temperatureWords,
   type Band,
   type BandWords,
   type EnsembleView,
@@ -602,22 +604,33 @@ function SnowChart({
   );
 }
 
+/**
+ * Temperature: the model lines over their shading, the freezing line and feels-like. Chance bands,
+ * when given (MEDI-854), take the shading's place, and the two white lines get a rim in the field
+ * colour, since white alone is lost on the bright band.
+ */
 function TemperatureChart({
   frame,
   hourly,
   lines: showLines,
+  bands,
+  bandsReady,
 }: {
   frame: Frame;
   hourly: HourlyForecast;
   lines: boolean;
+  bands: (Band | null)[] | null;
+  /** The chosen ensemble's bands, drawn or not, for the scale. */
+  bandsReady: (Band | null)[] | null;
 }) {
   const height = 128;
   const top = 16;
   const bottom = height - 1;
   const present = hourly.temperature.filter((s): s is Spread => s !== null);
   const feels = hourly.feelsLike.filter((v): v is number => v !== null);
-  const min = Math.min(32, ...present.map((s) => s.low), ...feels);
-  const max = Math.max(32, ...present.map((s) => s.high), ...feels);
+  const inBands = (bandsReady ?? []).flatMap((b) => (b ? [b.outerLow, b.outerHigh] : []));
+  const min = Math.min(32, ...present.map((s) => s.low), ...feels, ...inBands);
+  const max = Math.max(32, ...present.map((s) => s.high), ...feels, ...inBands);
   // Whole tens, so the lines fill the row. Ticks stay clear of the freezing line's own label.
   const low = Math.floor(min / 10) * 10;
   const high = Math.ceil(max / 10) * 10;
@@ -630,10 +643,13 @@ function TemperatureChart({
     model,
     values: model.hours.map((h) => h.temperature),
   }));
+  const freezing = { x1: 0, x2: frame.width, y1: y(32), y2: y(32) };
+  const feelsLike = linePath(xs.map((x, i) => [x, scaled(hourly.feelsLike, y)[i]!]));
   return (
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
-      {showLines ? (
+      {bands ? <Bands frame={frame} y={y} bands={bands} /> : null}
+      {showLines && !bands ? (
         <path
           className="range"
           d={bandPath(
@@ -643,15 +659,15 @@ function TemperatureChart({
           )}
         />
       ) : null}
-      <line className="freezing" x1={0} x2={frame.width} y1={y(32)} y2={y(32)} />
+      {bands ? <line className="freezing rim" {...freezing} /> : null}
+      <line className="freezing" {...freezing} />
       {/* Feels-like, the point's own, as one dotted line (MEDI-303). */}
-      <path
-        className="feels-like"
-        d={linePath(xs.map((x, i) => [x, scaled(hourly.feelsLike, y)[i]!]))}
-      />
+      {bands ? <path className="feels-like rim" d={feelsLike} /> : null}
+      <path className="feels-like" d={feelsLike} />
       {showLines ? <ModelLines frame={frame} y={y} lines={lines} /> : null}
       <StakeLine frame={frame} top={0} bottom={height} />
       {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
+      {bands && !showLines ? <MiddleDot frame={frame} y={y} bands={bands} /> : null}
       {showLines ? (
         <LineLabels
           frame={frame}
@@ -1778,11 +1794,13 @@ export function SnowField({
   // The bands cover every hour the page has; the charts draw the range's.
   const snowReady = ensemble ? ensemble.snowTotal.slice(0, hours) : null;
   const gustReady = ensemble?.hasGust ? ensemble.gust.slice(0, hours) : null;
+  const temperatureReady = ensemble?.hasTemperature ? ensemble.temperature.slice(0, hours) : null;
   const adjustedReady = ensemble?.adjusted?.snowTotal.slice(0, hours) ?? null;
   // The raw and the adjusted chart share one scale, so their bands compare by eye.
   const snowScale = snowReady && adjustedReady ? [...snowReady, ...adjustedReady] : snowReady;
   const snowBands = bandsOn ? snowReady : null;
   const gustBands = bandsOn ? gustReady : null;
+  const temperatureBands = bandsOn ? temperatureReady : null;
   const sliderId = useId();
   const frame: Frame = {
     width,
@@ -1822,6 +1840,7 @@ export function SnowField({
     ? {
         snow: snowWords(ensemble.snowTotal[hour] ?? null),
         gust: gustWords(ensemble.gust[hour] ?? null),
+        temperature: temperatureWords(ensemble.temperature[hour] ?? null),
         adjusted: snowWords(ensemble.adjusted?.snowTotal[hour] ?? null),
       }
     : null;
@@ -2202,6 +2221,16 @@ export function SnowField({
                 ) : (
                   linesOff
                 )}
+                {temperatureBands && words ? (
+                  <p className="field-quiet band-reading">
+                    <Held longest={[`Likely ${LONGEST.temperatureBand}°F`]}>
+                      <LikelyText words={words.temperature} unit="°F" />
+                    </Held>
+                  </p>
+                ) : null}
+                {bandsOn && ready && temperatureNote(ready, ensemble) ? (
+                  <p className="field-quiet">{temperatureNote(ready, ensemble)}</p>
+                ) : null}
                 <p className="field-quiet">
                   <Held longest={[`Dotted line: ${LONGEST.feelsLike}`, NO_FEELS_LIKE]}>
                     {read.temperature.feelsLike
@@ -2212,11 +2241,22 @@ export function SnowField({
               </>
             }
           >
-            <TemperatureChart frame={frame} hourly={shown} lines={linesOn} />
+            <TemperatureChart
+              frame={frame}
+              hourly={shown}
+              lines={linesOn}
+              bands={temperatureBands}
+              bandsReady={temperatureReady}
+            />
             {card(
               "temperature",
               <>
                 {linesOn ? <ModelCard models={read.temperature.models} unit="°F" /> : null}
+                {temperatureBands && words ? (
+                  <strong>
+                    <LikelyText words={words.temperature} unit="°F" />
+                  </strong>
+                ) : null}
                 {read.temperature.feelsLike ? <p>{read.temperature.feelsLike}</p> : null}
               </>,
             )}

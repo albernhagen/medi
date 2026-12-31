@@ -54,7 +54,7 @@ func probabilitiesFor(t *testing.T, resp *openmeteo.EnsembleAPIResponse, forecas
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The two ensemble requests cost 24.6 and 20.6 weighted calls (openmeteo's own test); nothing is added.
+	// The two ensemble requests cost 32.8 and 30.9 weighted calls (openmeteo's own test); nothing is added.
 	if len(provider.requests) != 2 || forecasts.calls != 1 {
 		t.Errorf("ensemble requests = %v, forecast reads = %d; want two and one", provider.requests, forecasts.calls)
 	}

@@ -159,7 +159,10 @@ type ModelProbabilities struct {
 	AdjustedPrecipitationTotal []Spread
 	// Gust is the hour's highest gust in mph, from the models that send gusts only.
 	Gust []Spread
-	Days []DayChances
+	// Temperature is the hour's temperature in °F at the answer's elevation, from the models that send it only.
+	// It is the members' own: no anchor or station fit changes it.
+	Temperature []Spread
+	Days        []DayChances
 }
 
 // Spread is the percentiles across members for one hour. Members is how many members had a value; when it
@@ -289,8 +292,8 @@ func unavailableChances() ChanceAdjustment {
 
 // GetProbabilitiesAtElevation reads the same ensembles as GetProbabilities, at the point's own elevation,
 // and the forecast worked out at elevationFeet. Each hour's rain or snow split and snow ratio come from that
-// forecast, as GetProbabilities' come from the forecast at the point's own. Without it the chances can't be
-// moved, so the call fails.
+// forecast, as GetProbabilities' come from the forecast at the point's own. The members' temperatures move by the
+// forecast's own lapse (TemperatureShiftF). Without that forecast the chances can't be moved, so the call fails.
 func (s *probabilityService) GetProbabilitiesAtElevation(point types.ForecastPoint, elevationFeet float64) (*Probabilities, error) {
 	own := point.Elevation.Feet
 	if !ValidElevation(own, elevationFeet) {
@@ -318,8 +321,25 @@ func (s *probabilityService) GetProbabilitiesAtElevation(point types.ForecastPoi
 		p.Adjustment = unavailableChances()
 	}
 	p.Derived = newDerivedElevation(own, elevationFeet, false)
-	p.Derived.Notes = append(p.Derived.Notes, "Ensemble members send no temperature, so each hour's rain or snow split comes from the models' median temperature at this elevation.")
+	p.moveTemperature(TemperatureShiftF(own, elevationFeet))
+	p.Derived.Notes = append(p.Derived.Notes, "Each hour's rain or snow split comes from the models' median temperature at this elevation, not from each ensemble member's own.")
 	return p, nil
+}
+
+// moveTemperature moves every temperature spread by shift, in °F. Every member moves by the same amount, so the
+// percentiles do too.
+func (p *Probabilities) moveTemperature(shift float64) {
+	move := func(spreads []Spread) {
+		for _, s := range spreads {
+			for i := range s.Values {
+				s.Values[i] += shift
+			}
+		}
+	}
+	for _, m := range p.Models {
+		move(m.Temperature)
+	}
+	move(p.Combined.Temperature)
 }
 
 // singleModels is what the single models' forecast says of each hour, keyed by the hour's start in Unix
@@ -526,8 +546,8 @@ func DailyEnsembles(ensemble *openmeteo.EnsembleAPIResponse, forecast *openmeteo
 
 // memberSeries is one member's values worked out before any percentile is taken. A nil element is no value.
 type memberSeries struct {
-	snowTotal, precipTotal, gust []*float64
-	dayPrecip, daySnow, dayGust  []*float64
+	snowTotal, precipTotal, gust, temperature []*float64
+	dayPrecip, daySnow, dayGust               []*float64
 }
 
 // computeProbabilities works out each member's running totals, day totals and day highest gusts, then
@@ -664,18 +684,20 @@ func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPI
 
 // memberHours is one member's hourly values, each padded to the answer's hours. A nil element is no value.
 type memberHours struct {
-	water, snow, gust []*float64
+	water, snow, gust, temperature []*float64
 }
 
-// modelMembers reads the hours of each member of one model that has any total or gust, in member order, in new
-// columns: the cached answer is never changed. Snowfall below 0 counts as 0. The member's water is split into
-// rain and snow at hourTemps and turned into snow at hourRatios, as the single models' is.
+// modelMembers reads the hours of each member of one model that has any total, gust or temperature, in member
+// order, in new columns: the cached answer is never changed. Snowfall below 0 counts as 0. The member's water is
+// split into rain and snow at hourTemps, not at its own temperature, and turned into snow at hourRatios, as the
+// single models' is.
 func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, hourRatios, hourTemps []float64) []memberHours {
 	precip := resp.Members(openmeteo.EnsemblePrecipitation, key)
 	snowfall := resp.Members(openmeteo.EnsembleSnowfall, key)
 	gust := resp.Members(openmeteo.EnsembleWindGusts, key)
+	temperature := resp.Members(openmeteo.EnsembleTemperature, key)
 	numbers := map[int]bool{}
-	for _, columns := range []map[int][]*float64{snowfall, precip, gust} {
+	for _, columns := range []map[int][]*float64{snowfall, precip, gust, temperature} {
 		for k := range columns {
 			numbers[k] = true
 		}
@@ -689,8 +711,8 @@ func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, hourRa
 	var members []memberHours
 	for _, k := range ordered {
 		snow := convertSnowfall(splitSnowfall(notBelowZero(snowfall[k]), precip[k], hourTemps), hourRatios)
-		m := memberHours{water: padded(precip[k], n), snow: padded(snow, n), gust: padded(gust[k], n)}
-		if !anyValue(runningTotal(m.water, n)) && !anyValue(runningTotal(m.snow, n)) && !anyValue(m.gust) {
+		m := memberHours{water: padded(precip[k], n), snow: padded(snow, n), gust: padded(gust[k], n), temperature: padded(temperature[k], n)}
+		if !anyValue(runningTotal(m.water, n)) && !anyValue(runningTotal(m.snow, n)) && !anyValue(m.gust) && !anyValue(m.temperature) {
 			continue
 		}
 		members = append(members, m)
@@ -740,7 +762,7 @@ func anchorFactor(parent, mean float64) float64 {
 }
 
 // membersSeries works out each member's totals with its water, and so its snow, multiplied by the factor for
-// the day and hour; gusts stay as they are.
+// the day and hour; gusts and temperatures stay as they are.
 func membersSeries(members []memberHours, factor func(day, hour int) float64, dayHours [][]int, covered []bool) []memberSeries {
 	out := make([]memberSeries, len(members))
 	add := func(a, b float64) float64 { return a + b }
@@ -757,6 +779,7 @@ func membersSeries(members []memberHours, factor func(day, hour int) float64, da
 			snowTotal:   runningTotal(snow, n),
 			precipTotal: runningTotal(water, n),
 			gust:        m.gust,
+			temperature: m.temperature,
 			dayPrecip:   make([]*float64, len(dayHours)),
 			daySnow:     make([]*float64, len(dayHours)),
 			dayGust:     make([]*float64, len(dayHours)),
@@ -794,6 +817,7 @@ func summarize(model string, groups, raw, adjusted [][]memberSeries, n, days int
 		SnowTotal:          make([]Spread, n),
 		PrecipitationTotal: make([]Spread, n),
 		Gust:               make([]Spread, n),
+		Temperature:        make([]Spread, n),
 		Days:               make([]DayChances, days),
 
 		RawSnowTotal:          make([]Spread, n),
@@ -834,6 +858,7 @@ func summarize(model string, groups, raw, adjusted [][]memberSeries, n, days int
 		mp.RawSnowTotal[i] = spread(pickFrom(raw, i, snowTotal))
 		mp.RawPrecipitationTotal[i] = spread(pickFrom(raw, i, precipTotal))
 		mp.Gust[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.gust }))
+		mp.Temperature[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.temperature }))
 	}
 	for d := 0; d < days; d++ {
 		daySnow := func(m memberSeries) []*float64 { return m.daySnow }
