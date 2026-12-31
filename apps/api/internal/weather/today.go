@@ -153,18 +153,28 @@ type todayService struct {
 	now             func() time.Time
 }
 
-// forecastOnly hides the client's conditions call, so a caching client over it asks only for the forecast:
-// the glance never needs the point's conditions, and they would be a second call.
-type forecastOnly struct{ next openmeteo.ForecastFetcher }
+// snowFetcher is the forecast call and the upper-air call its snow ratios need.
+type snowFetcher interface {
+	openmeteo.ForecastFetcher
+	openmeteo.UpperAirFetcher
+}
+
+// forecastOnly hides the client's conditions call, so a caching client over it asks only for the forecast
+// and its upper air: the glance never needs the point's conditions, and they would be one more call.
+type forecastOnly struct{ next snowFetcher }
 
 func (f forecastOnly) GetForecastRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
 	return f.next.GetForecastRaw(latitude, longitude, elevationMeters, forecastDays, timezone)
 }
 
+func (f forecastOnly) GetUpperAirRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
+	return f.next.GetUpperAirRaw(latitude, longitude, elevationMeters, forecastDays, timezone)
+}
+
 // NewTodayService builds the service over the forecast cache the weather service uses, so a forecast
 // already fetched for the page costs nothing here. When the page's cache has nothing fresh, the glance asks
 // for the same full forecast through its own caching client: memory, then the answers saved in store
-// (shared with the page and the digest, ADR-0115), then one call spent from GlanceCapShare of budget.
+// (shared with the page and the digest, ADR-0115), then calls spent from GlanceCapShare of budget.
 func NewTodayService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, forecasts *openmeteo.CachingClient, store openmeteo.Store) (TodayService, error) {
 	tzSvc, err := timezone.NewService()
 	if err != nil {
@@ -243,7 +253,7 @@ func todayAt(resp *openmeteo.ForecastAPIResponse, now time.Time, ownFeet float64
 		if !ValidElevation(ownFeet, feet) {
 			continue
 		}
-		columns, _, _ := derivedSnowColumns(resp, TemperatureShiftF(ownFeet, feet))
+		columns, _, _ := derivedSnowColumns(resp, ownFeet, feet)
 		consensus := consensusColumns(columns)
 		today.AtElevations = append(today.AtElevations, ElevationSnow{
 			Feet:    feet,

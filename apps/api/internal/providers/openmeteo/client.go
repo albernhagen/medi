@@ -16,6 +16,7 @@ import (
 // API Docs: https://open-meteo.com/en/docs
 // Sample forecast request: https://api.open-meteo.com/v1/forecast?latitude=39.11&longitude=-107.65&hourly=temperature_2m,precipitation,rain,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m,freezing_level_height,cloud_cover,snow_depth&models=ncep_nbm_conus,ecmwf_ifs,ecmwf_aifs025_single,gfs_seamless,ncep_aigfs025,gem_seamless,icon_seamless,ncep_rrfs_conus&timezone=GMT&forecast_days=14&timeformat=iso8601&wind_speed_unit=mph&temperature_unit=fahrenheit&precipitation_unit=inch
 // Sample conditions request: the same without models, with hourly=apparent_temperature,relative_humidity_2m,precipitation_probability,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,weather_code,is_day&daily=sunrise,sunset
+// Sample upper-air request: the same with models=gfs_global and hourly=temperature_700hPa,wind_speed_700hPa (upper_air.go)
 const (
 	baseForecastURL = "https://api.open-meteo.com/v1/forecast"
 	// maxResponseBytes caps the body read. A 14-day, 8-model response is under 1 MB.

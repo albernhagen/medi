@@ -141,7 +141,7 @@ func (s *weatherService) GetForecastAtElevation(point types.ForecastPoint, eleva
 // elevation.
 func mapDerivedForecast(point types.ForecastPoint, primaryModel string, apiResponse *openmeteo.ForecastAPIResponse, now time.Time, elevationFeet float64) (*Forecast, error) {
 	shift := TemperatureShiftF(point.Elevation.Feet, elevationFeet)
-	columns, ratios, sources := derivedSnowColumns(apiResponse, shift)
+	columns, ratios, sources := derivedSnowColumns(apiResponse, point.Elevation.Feet, elevationFeet)
 	derivedPoint := point
 	derivedPoint.Elevation = types.NewElevationFromFeet(elevationFeet)
 	forecast, err := mapForecastColumns(derivedPoint, primaryModel, apiResponse, now, columns, ratios, sources, shiftedConditions(apiResponse.Conditions, shift))
@@ -158,13 +158,15 @@ func mapDerivedForecast(point types.ForecastPoint, primaryModel string, apiRespo
 	return forecast, nil
 }
 
-// derivedSnowColumns is snowColumns at an elevation where the temperature is shift °F from the answer's.
-// Every model's temperature moves by shift. Each hour's snow water is the model's own split moved to the
-// new temperature (movedSnowShare), and rain water is the rest; precipitation stays. The snow ratio of
-// every hour comes from the models' median moved temperature: NBM's own block ratio is for the place's
-// own elevation, so it is not used. Every model's snowfall, NBM's and RRFS's too, is its moved snow water
-// times that ratio. Wind, gusts, cloud, freezing level and snow depth are the answer's.
-func derivedSnowColumns(r *openmeteo.ForecastAPIResponse, shift float64) ([]modelColumns, []float64, []SnowRatioSource) {
+// derivedSnowColumns is snowColumns at toFeet, from the answer for fromFeet. Every model's temperature moves
+// by TemperatureShiftF. Each hour's snow water is the model's own split moved to the new temperature
+// (movedSnowShare), and rain water is the rest; precipitation stays. The snow ratio of every hour comes from
+// the models' median moved temperature and the air above toFeet: NBM's own block ratio is for the place's own
+// elevation, so it is not used. Every model's snowfall, NBM's and RRFS's too, is its moved snow water times
+// that ratio. Wind, gusts, cloud, freezing level and snow depth are the answer's.
+func derivedSnowColumns(r *openmeteo.ForecastAPIResponse, fromFeet, toFeet float64) ([]modelColumns, []float64, []SnowRatioSource) {
+	shift := TemperatureShiftF(fromFeet, toFeet)
+	air := aloftHours(r, toFeet*types.FeetToMeters)
 	base := columnsByModel(r)
 	n := len(r.Hourly.Time)
 	out := make([]modelColumns, len(base))
@@ -195,7 +197,7 @@ func derivedSnowColumns(r *openmeteo.ForecastAPIResponse, shift float64) ([]mode
 	ratios := make([]float64, n)
 	sources := make([]SnowRatioSource, n)
 	for i := range ratios {
-		ratios[i], sources[i] = hourTemperatureRatio(out, i)
+		ratios[i], sources[i] = hourFallbackRatio(out, air, i)
 	}
 	for m := range out {
 		snowfall := make([]*float64, len(snowWater[m]))

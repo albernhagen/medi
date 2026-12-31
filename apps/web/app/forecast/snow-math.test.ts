@@ -160,9 +160,11 @@ describe("snowMathParagraphs", () => {
     expect(paragraphs[1]).toBe(
       "Water is smaller than snow because an inch of water makes about 10 to 20 inches of snow. For example, 11″ of snow at 14 to 1. Water in it: 0.8″.",
     );
-    expect(paragraphs[2]).toMatch(/Colder snow is lighter/);
+    expect(paragraphs[2]).toMatch(
+      /^Snow is lightest and fluffiest when the air about 1,300 ft up is near 10°F/,
+    );
     expect(paragraphs[3]).toBe(
-      "Over the next 7 days, the ratio came from NBM's own ratio, in 6-hour blocks cold and wet enough to trust it (28°F or colder, at least 0.05″ of water) for 2 hours and the models' middle temperature for 2 hours. It runs from 6 to 17.",
+      "Over the next 7 days, the ratio came from NBM's own ratio, in 6-hour blocks cold and wet enough to trust it (28°F or colder, at least 0.05″ of water) for 2 hours and the models' middle temperature (with the temperature and wind about 1,300 ft up, where known) for 2 hours. It runs from 6 to 17.",
     );
     expect(paragraphs.join(" ")).toMatch(/NBM's snow is NBM's own/);
     expect(paragraphs.join(" ")).toMatch(/water under each model's snow includes rain/);

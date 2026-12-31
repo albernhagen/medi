@@ -58,7 +58,8 @@ export function guessKind(key: ModelKey): ModelKind {
 
 export type Value = number | null;
 
-/** Where an hour's snow ratio came from: NBM's own, the models' temperature, or the default. */
+/** Where an hour's snow ratio came from: NBM's own, the temperature (and the temperature and wind
+ * above the point), or the default. */
 export type SnowRatioSource = "nbm" | "temperature" | "default";
 
 export const SNOW_RATIO_SOURCES: readonly SnowRatioSource[] = ["nbm", "temperature", "default"];

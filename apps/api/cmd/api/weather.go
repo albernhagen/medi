@@ -159,8 +159,8 @@ type WeatherHourly struct {
 	// snowfall but NBM's is its water times this ratio, in place of Open-Meteo's fixed 7; NBM keeps its own.
 	SnowRatio []float64 `json:"snowRatio" example:"12"`
 	// SnowRatioSource says where each hour's snowRatio came from, one per time: "nbm" (NBM's own ratio for a
-	// cold, wet 6-hour block), "temperature" (from the models' median temperature) or "default" (12, with
-	// no temperature).
+	// cold, wet 6-hour block), "temperature" (from the models' median temperature, with the temperature and
+	// wind above the point when known) or "default" (12, with no temperature).
 	SnowRatioSource []string             `json:"snowRatioSource" enums:"nbm,temperature,default" example:"nbm"`
 	Models          []WeatherHourlyModel `json:"models"`
 }

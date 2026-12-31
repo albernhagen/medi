@@ -65,13 +65,16 @@ type CacheOptions struct {
 // Answers are shared between callers: treat them as read-only.
 //
 // GetForecast makes the forecast request and then, when next is also a ConditionsFetcher, the conditions
-// request, each with its own cache entry, stored answer and cost from the same budget. When only the
-// conditions request fails, the forecast is still returned, without conditions (MEDI-275).
+// request, and when it is an UpperAirFetcher, the upper-air request, each with its own cache entry, stored
+// answer and cost from the same budget. When only one of those two fails, the forecast is still returned,
+// without it (MEDI-275, ADR-0263).
 type CachingClient struct {
 	*pointCache[ForecastAPIResponse]
 	conditions     *pointCache[ConditionsAPIResponse]
+	upperAir       *pointCache[UpperAirAPIResponse]
 	next           ForecastFetcher
 	conditionsNext ConditionsFetcher // nil when next has no conditions call
+	upperAirNext   UpperAirFetcher   // nil when next has no upper-air call
 }
 
 // pointCache holds the cache, the one-call-per-point rule, the failure pauses and the budget check that
@@ -155,9 +158,12 @@ func NewCachingClient(next ForecastFetcher, budget *DailyBudget, opts CacheOptio
 			func(r *ForecastAPIResponse) *time.Time { return &r.FetchedAt }),
 		conditions: newPointCache(budget, opts, logger.With("component", "openmeteo-conditions-cache"), "conditions",
 			func(r *ConditionsAPIResponse) *time.Time { return &r.FetchedAt }),
+		upperAir: newPointCache(budget, opts, logger.With("component", "openmeteo-upper-air-cache"), upperAirAnswer,
+			func(r *UpperAirAPIResponse) *time.Time { return &r.FetchedAt }),
 		next: next,
 	}
 	c.conditionsNext, _ = next.(ConditionsFetcher)
+	c.upperAirNext, _ = next.(UpperAirFetcher)
 	return c
 }
 
@@ -212,8 +218,8 @@ func conditionsKey(latitude, longitude, elevationMeters float64, forecastDays in
 // coordinates sent to Open-Meteo are the rounded ones in the cache key, so every request that shares an
 // answer asked for the same thing. The answer's FetchedAt says when it came from Open-Meteo.
 //
-// With a ConditionsFetcher, the answer is a copy of the cached one with Conditions set from the conditions
-// request, or nil when that request failed: the forecast does not depend on it.
+// With a ConditionsFetcher or an UpperAirFetcher, the answer is a copy of the cached one with Conditions and
+// UpperAir set from their own requests, or nil when that request failed: the forecast depends on neither.
 func (c *CachingClient) GetForecast(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*ForecastAPIResponse, error) {
 	key := forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone)
 	lat, lon := float64(key.latE2)/100, float64(key.lonE2)/100
@@ -224,35 +230,67 @@ func (c *CachingClient) GetForecast(latitude, longitude, elevationMeters float64
 		}
 		return body, err
 	})
-	if err != nil || c.conditionsNext == nil {
+	if err != nil || (c.conditionsNext == nil && c.upperAirNext == nil) {
 		return forecast, err
-	}
-	ckey := conditionsKey(latitude, longitude, elevationMeters, forecastDays, timezone)
-	conditions, err := c.conditions.get(ckey, ConditionsRequestCost(ckey.days), func() ([]byte, error) {
-		return c.conditionsNext.GetConditionsRaw(lat, lon, float64(ckey.elevM), ckey.days, ckey.timezone)
-	})
-	if err != nil {
-		c.logger.Warn("no conditions for the point; the forecast is sent without them", "error", err)
-		conditions = nil
 	}
 	// A shallow copy: the cached answer is shared and never changed.
 	out := *forecast
-	out.Conditions = conditions
+	if c.conditionsNext != nil {
+		ckey := conditionsKey(latitude, longitude, elevationMeters, forecastDays, timezone)
+		out.Conditions, err = c.conditions.get(ckey, ConditionsRequestCost(ckey.days), func() ([]byte, error) {
+			return c.conditionsNext.GetConditionsRaw(lat, lon, float64(ckey.elevM), ckey.days, ckey.timezone)
+		})
+		if err != nil {
+			c.logger.Warn("no conditions for the point; the forecast is sent without them", "error", err)
+			out.Conditions = nil
+		}
+	}
+	if c.upperAirNext != nil {
+		ukey := upperAirKey(latitude, longitude, elevationMeters, forecastDays, timezone)
+		out.UpperAir, err = c.upperAir.get(ukey, UpperAirRequestCost(ukey.days), func() ([]byte, error) {
+			body, err := c.upperAirNext.GetUpperAirRaw(lat, lon, float64(ukey.elevM), ukey.days, ukey.timezone)
+			if err == nil {
+				logUpperAirWithoutValues(c.logger, body, lat, lon)
+			}
+			return body, err
+		})
+		if err != nil {
+			c.logger.Warn("no upper air for the point; its snow ratios use surface temperature alone", "error", err)
+			out.UpperAir = nil
+		}
+	}
 	return &out, nil
 }
 
-// Cached returns the point's forecast when the memory cache holds a fresh one, else nil. It never calls Open-Meteo, reads the Store or spends from the budget. The arguments are
-// GetForecast's.
+// Cached returns the point's forecast when the memory cache holds a fresh one, else nil, with the upper air
+// memory holds, so its snow is the same as GetForecast's. It never calls Open-Meteo, reads the Store or
+// spends from the budget. The arguments are GetForecast's.
 func (c *CachingClient) Cached(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) *ForecastAPIResponse {
 	key := forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone)
-	return c.peek(key, func(r *ForecastAPIResponse) bool { return c.fresh(key, r) })
+	return c.withUpperAir(key, c.peek(key, func(r *ForecastAPIResponse) bool { return c.fresh(key, r) }))
 }
 
 // CachedStale is Cached for an answer up to the stale time old: what GetForecast serves when no call can
 // be made.
 func (c *CachingClient) CachedStale(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) *ForecastAPIResponse {
-	return c.peek(forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone),
-		func(*ForecastAPIResponse) bool { return true })
+	key := forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone)
+	return c.withUpperAir(key, c.peek(key, func(*ForecastAPIResponse) bool { return true }))
+}
+
+// withUpperAir is a copy of the forecast cached under key with the upper air memory holds for the same
+// request, or the forecast itself when there is none.
+func (c *CachingClient) withUpperAir(key cacheKey, forecast *ForecastAPIResponse) *ForecastAPIResponse {
+	if forecast == nil {
+		return nil
+	}
+	key.variables, key.models = requestVariables(upperAirHourlyVars, nil), strings.Join(upperAirModels, ",")
+	upper := c.upperAir.peek(key, func(*UpperAirAPIResponse) bool { return true })
+	if upper == nil {
+		return forecast
+	}
+	out := *forecast
+	out.UpperAir = upper
+	return &out
 }
 
 // peek returns key's answer when it is under the stale time old and ok accepts it, else nil, with no call.

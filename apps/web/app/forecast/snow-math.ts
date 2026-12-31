@@ -135,7 +135,8 @@ export function stakeMathText(
 
 const SOURCE_WORDS: Record<SnowRatioSource, string> = {
   nbm: `NBM's own ratio, in 6-hour blocks cold and wet enough to trust it (28°F or colder, at least ${waterMark(0.05)} of water)`,
-  temperature: "the models' middle temperature",
+  temperature:
+    "the models' middle temperature (with the temperature and wind about 1,300 ft up, where known)",
   default: "a default of 12, where no model had a temperature",
 };
 
@@ -143,7 +144,7 @@ const hoursWord = (n: number) => `${n} ${n === 1 ? "hour" : "hours"}`;
 
 /**
  * The explanation's paragraphs for the hours shown: snow = water × ratio, why the water is the
- * smaller number, why colder snow has a higher ratio, where the ratio came from in these hours and
+ * smaller number, what makes the ratio higher or lower, where the ratio came from in these hours and
  * its range, that NBM's snow is its own (when NBM came back), and that water includes rain.
  */
 export function snowMathParagraphs(
@@ -172,7 +173,7 @@ export function snowMathParagraphs(
   return [
     "Snow is water times a snow ratio: the inches of snow one inch of water makes. Most models send only water, so Medi works out a ratio for each hour and multiplies.",
     `${WATER_NOTE} For example, ${lineSnow(11.2)} of snow at 14 to 1. Water in it: ${lineWater(0.8)}.`,
-    "Colder snow is lighter and fluffier, so the ratio is higher: about 15 at 20°F or colder, 13 at 25°F, 9 at 30°F and 6 at 34°F or warmer.",
+    "Snow is lightest and fluffiest when the air about 1,300 ft up is near 10°F, so the ratio is highest there, about 15. Warmer air, much colder air and wind lower it, to about 5 to 7 when it is near freezing at the ground.",
     where,
     hasNbm
       ? "NBM's snow is NBM's own: it has its own ratio, and Medi doesn't change it. Every other model's snow is the snow part of its water times the hour's ratio."

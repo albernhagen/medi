@@ -1,6 +1,6 @@
 // Command benchmark records what every weather model and ensemble forecast for a few fixed places (MEDI-367,
 // ADR-0237), once a day and for good, in Firestore's forecastRecords. config.yaml lists the places. Each one
-// costs one Open-Meteo forecast call and one ensemble call, counted in a daily total in Firestore; a fresh
+// costs one Open-Meteo forecast call, one upper-air call and one ensemble call, counted in a daily total in Firestore; a fresh
 // saved answer is reused instead. Running it again on the same day fetches and writes nothing for a place
 // that already has its record.
 //
@@ -38,10 +38,10 @@ import (
 )
 
 const (
-	// timeout bounds one run: 6 places at most, two calls each.
+	// timeout bounds one run: 6 places at most, three calls each.
 	timeout = 4 * time.Minute
 	// openMeteoCap is the most weighted Open-Meteo calls all runs may spend in a UTC day. Today's 4 places
-	// count 276, and benchmark.MaxSites of them 414. With the API's 8,000 and the digest's 1,500 it stays under
+	// count 284, and benchmark.MaxSites of them 426. With the API's 8,000 and the digest's 1,500 it stays under
 	// the free tier's 10,000.
 	openMeteoCap = 450
 )
@@ -54,6 +54,7 @@ var projectID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 // openMeteo is the raw Open-Meteo client.
 type openMeteo interface {
 	openmeteo.ForecastFetcher
+	openmeteo.UpperAirFetcher
 	openmeteo.EnsembleFetcher
 }
 
@@ -123,8 +124,12 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, p 
 	return 0
 }
 
-// forecastOnly hides the client's conditions call, so a forecast costs one request.
-type forecastOnly struct{ openmeteo.ForecastFetcher }
+// forecastOnly hides the client's conditions call: a record needs only the forecast and the upper air its snow
+// ratios use.
+type forecastOnly struct {
+	openmeteo.ForecastFetcher
+	openmeteo.UpperAirFetcher
+}
 
 // openForecasts puts the shared saved answers and the command's daily total in front of Open-Meteo. An
 // answer older than the cache time is never used: a record must hold today's forecast.
@@ -136,7 +141,7 @@ func openForecasts(cfg *config.Config, client *firestorerest.Client, logger *slo
 		return openmeteo.CacheOptions{TTL: ttl, StaleTTL: ttl, Now: p.now, Store: firestoreanswers.New(client)}
 	}
 	return sources.New(
-		openmeteo.NewCachingClient(forecastOnly{raw}, budget, options(cfg.OpenMeteo.CacheTTL), logger),
+		openmeteo.NewCachingClient(forecastOnly{raw, raw}, budget, options(cfg.OpenMeteo.CacheTTL), logger),
 		openmeteo.NewEnsembleCachingClient(raw, budget, options(cfg.OpenMeteo.EnsembleCacheTTL), logger),
 	)
 }

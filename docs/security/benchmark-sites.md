@@ -13,7 +13,7 @@ No new trust boundary: other jobs already call the same Open-Meteo hosts and the
 
 ## Mitigations in place
 
-- Spending: at most 450 weighted Open-Meteo calls a UTC day, counted in Firestore before each call. No call is made when the count can't be read or written. One run makes at most two calls a site, for at most 6 sites, and starts no site after 4 minutes.
+- Spending: at most 450 weighted Open-Meteo calls a UTC day, counted in Firestore before each call. No call is made when the count can't be read or written. One run makes at most three calls a site, for at most 6 sites, and starts no site after 4 minutes.
 - The site list comes from `config.yaml` in the image and is checked before any call. Site IDs are lower-case words, so a document ID can't leave the collection. The command takes no place from its arguments.
 - Open-Meteo's answers go through the same client, timeout and size cap as the forecast page's. Only numbers and dates from them are stored.
 - A benchmark record's ID starts with `benchmark_` and a saved area's with a number, so neither job can overwrite the other's.

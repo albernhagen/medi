@@ -34,8 +34,12 @@ type Areas interface {
 	ListPoints(ctx context.Context, maxAreas int) (points []areas.Point, unreadable int, err error)
 }
 
-// Answers gives the newest forecast answer saved for a point since a time, or nil when there is none.
+// Answers gives saved Open-Meteo answers; openmeteo.Store has the same Get.
 type Answers interface {
+	// Get returns the answer saved under a request's key, or nil when there is none.
+	Get(ctx context.Context, key string) (*openmeteo.StoredAnswer, error)
+	// LatestForecast returns the newest forecast answer saved for a point since a time, or nil when there is
+	// none.
 	LatestForecast(ctx context.Context, point openmeteo.RoundedPoint, since time.Time) (*openmeteo.StoredAnswer, error)
 }
 
@@ -166,6 +170,7 @@ func (s *Service) record(ctx context.Context, p openmeteo.RoundedPoint, since ti
 	if err != nil {
 		return 0, err
 	}
+	resp.UpperAir = s.upperAir(ctx, p, resp)
 	r, err := newRecord(p, resp)
 	if err != nil {
 		return 0, err
@@ -184,6 +189,24 @@ func (s *Service) record(ctx context.Context, p openmeteo.RoundedPoint, since ti
 		return kept, nil
 	}
 	return written, nil
+}
+
+// upperAir is the upper air saved with the forecast, so the record's snow uses the forecast page's snow ratios
+// (ADR-0263). It is nil when none was saved or it can't be read: the ratios then use surface temperature alone.
+func (s *Service) upperAir(ctx context.Context, p openmeteo.RoundedPoint, forecast *openmeteo.ForecastAPIResponse) *openmeteo.UpperAirAPIResponse {
+	answer, err := s.answers.Get(ctx, openmeteo.UpperAirStoreKey(p, forecast))
+	if err == nil && answer == nil {
+		return nil
+	}
+	var resp *openmeteo.UpperAirAPIResponse
+	if err == nil {
+		resp, err = openmeteo.DecodeUpperAir(*answer)
+	}
+	if err != nil {
+		s.logger.Warn("could not read the saved upper air; snow ratios use surface temperature alone", "error", err)
+		return nil
+	}
+	return resp
 }
 
 // newRecord sorts an answer's daily totals by days ahead of its issue date, and adds that date's weather.

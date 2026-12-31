@@ -283,6 +283,17 @@ func TestGetToday_GivenTheAnswerEndsBeforeAWindow_ThenThatWindowIsNil(t *testing
 type pageFetcher struct {
 	body  []byte
 	calls int
+	// upperAir answers the upper-air request; nil fails it.
+	upperAir      []byte
+	upperAirCalls int
+}
+
+func (f *pageFetcher) GetUpperAirRaw(_, _, _ float64, _ int, _ string) ([]byte, error) {
+	f.upperAirCalls++
+	if f.upperAir == nil {
+		return nil, errors.New("open-meteo returned 500")
+	}
+	return f.upperAir, nil
 }
 
 func (f *pageFetcher) GetForecastRaw(_, _, _ float64, _ int, _ string) ([]byte, error) {
@@ -332,6 +343,49 @@ func TestGetToday_GivenTheForecastIsSaved_ThenNoOpenMeteoCall(t *testing.T) {
 	}
 	if glanceHost.calls != 0 || today.Next7d == nil {
 		t.Errorf("glance calls = %d, 7 days = %+v; want the saved forecast and no call", glanceHost.calls, today.Next7d)
+	}
+}
+
+// The glance's snow must be the page's, so its own fetch asks for the upper air too, and a forecast already in
+// the page's cache comes with it.
+func TestGetToday_GivenUpperAir_ThenTheGlanceUsesItWhereverTheForecastComesFrom(t *testing.T) {
+	forecast := coldStormAnswer(8)
+	body, err := json.Marshal(forecast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upper, err := json.Marshal(upperAirAnswer(forecast.Hourly.Time))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.DiscardHandler)
+	clock := func() time.Time { return todayNow }
+	newCache := func(f *pageFetcher) *openmeteo.CachingClient {
+		return openmeteo.NewCachingClient(forecastOnly{next: f}, openmeteo.NewDailyBudget(1000, clock, logger), openmeteo.CacheOptions{Now: clock}, logger)
+	}
+	snow := func(page CachedForecastProvider, f *pageFetcher) float64 {
+		t.Helper()
+		today, err := NewTodayServiceWithProviders(page, newCache(f), fixedTimezone("America/Denver"), 16, logger, clock).GetToday(todayPoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return today.Next7d.Average
+	}
+
+	without := snow(&fakeForecastCache{}, &pageFetcher{body: body})
+	fetched := &pageFetcher{body: body, upperAir: upper}
+	with := snow(&fakeForecastCache{}, fetched)
+	if with == without || fetched.upperAirCalls != 1 {
+		t.Errorf("snow = %v with upper air and %v without, %d upper-air calls; want them to differ and 1 call", with, without, fetched.upperAirCalls)
+	}
+
+	page := newCache(&pageFetcher{body: body, upperAir: upper})
+	if _, err := page.GetForecast(todayPoint.Coordinates.Latitude, todayPoint.Coordinates.Longitude, todayPoint.Elevation.Meters, 16, "America/Denver"); err != nil {
+		t.Fatal(err)
+	}
+	unused := &pageFetcher{body: body}
+	if got := snow(page, unused); got != with || unused.calls != 0 {
+		t.Errorf("snow from the page's cache = %v with %d calls, want %v and none", got, unused.calls, with)
 	}
 }
 

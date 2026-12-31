@@ -101,6 +101,7 @@ func (f *fakeFirestore) records() map[string]map[string]any {
 type fakeOpenMeteo struct {
 	now                 *time.Time
 	forecasts, ensemble int
+	upperAir            int
 	ensembleErr         error
 	noEnsemble          []string
 }
@@ -132,6 +133,16 @@ func (f *fakeOpenMeteo) GetForecastRaw(_, _, _ float64, days int, timezone strin
 	f.forecasts++
 	return f.answer(days, timezone, map[string]float64{"precipitation_gfs_seamless": 0.1, "snowfall_gfs_seamless": 0.7,
 		"temperature_2m_gfs_seamless": 20}), nil
+}
+
+// GetUpperAirRaw is 10°F and calm at every level.
+func (f *fakeOpenMeteo) GetUpperAirRaw(_, _, _ float64, days int, timezone string) ([]byte, error) {
+	f.upperAir++
+	columns := map[string]float64{}
+	for _, level := range []string{"925hPa", "850hPa", "800hPa", "750hPa", "700hPa", "650hPa"} {
+		columns["temperature_"+level], columns["wind_speed_"+level] = 10, 0
+	}
+	return f.answer(days, timezone, columns), nil
 }
 
 func (f *fakeOpenMeteo) GetConditionsRaw(_, _, _ float64, _ int, _ string) ([]byte, error) {
@@ -193,7 +204,10 @@ func (b *bench) run() (int, string) {
 	return code, stdout.String()
 }
 
-func (b *bench) calls() string { return fmt.Sprintf("%d+%d", b.meteo.forecasts, b.meteo.ensemble) }
+// calls is the forecast, upper-air and ensemble calls made.
+func (b *bench) calls() string {
+	return fmt.Sprintf("%d+%d+%d", b.meteo.forecasts, b.meteo.upperAir, b.meteo.ensemble)
+}
 
 const total = "benchmarkOpenMeteoCalls/2026-12-30"
 
@@ -225,12 +239,13 @@ func TestRunStoresEverySitesForecastAndEnsembleWithOneFetchOfEach(t *testing.T) 
 	if code != 0 || !strings.Contains(out, "3 sites, 3 written, 0 already recorded, 0 without all ensembles, 0 failed") {
 		t.Fatalf("exit %d, %q", code, out)
 	}
-	if got := b.calls(); got != "3+3" {
-		t.Errorf("calls = %s, want one forecast and one ensemble for each of 3 sites", got)
+	if got := b.calls(); got != "3+3+3" {
+		t.Errorf("calls = %s, want one forecast, one upper air and one ensemble for each of 3 sites", got)
 	}
-	if b.total() != "207" { // 9 + 60 a site
-		t.Errorf("daily total = %q, want 207", b.total())
+	if b.total() != "213" { // 9 + 2 + 60 a site
+		t.Errorf("daily total = %q, want 213", b.total())
 	}
+	const ratio = 13.62 + 0.108*15 + 0.0256*10 // the fitted snow ratio at 20°F, with 10°F and no wind aloft
 	records := b.store.records()
 	if len(records) != 3 {
 		t.Fatalf("%d records", len(records))
@@ -245,7 +260,7 @@ func TestRunStoresEverySitesForecastAndEnsembleWithOneFetchOfEach(t *testing.T) 
 		}
 		for ahead := range 15 {
 			day := strconv.Itoa(ahead)
-			for field, want := range map[string]float64{"waterIn": 2.4, "snowIn": 36, "snowRatio": 15} {
+			for field, want := range map[string]float64{"waterIn": 2.4, "snowIn": 2.4 * ratio, "snowRatio": ratio} {
 				if got, _ := at(r, "models", "GfsSeamless", field, day)["doubleValue"].(float64); math.Abs(got-want) > 1e-9 {
 					t.Errorf("%s day %s %s = %v, want %v", site, day, field, got, want)
 				}
@@ -273,7 +288,7 @@ func TestASecondRunTheSameDayFetchesAndWritesNothing(t *testing.T) {
 	b.now = b.now.Add(7 * time.Hour) // past both cache times
 	code, out := b.run()
 	second, _ := json.Marshal(b.store.records())
-	if code != 0 || !strings.Contains(out, "0 written, 3 already recorded") || b.calls() != "3+3" || !bytes.Equal(first, second) {
+	if code != 0 || !strings.Contains(out, "0 written, 3 already recorded") || b.calls() != "3+3+3" || !bytes.Equal(first, second) {
 		t.Errorf("exit %d, %q, calls %s, records unchanged: %v", code, out, b.calls(), bytes.Equal(first, second))
 	}
 }
@@ -288,7 +303,7 @@ func TestAFreshSavedAnswerIsReusedAtNoCost(t *testing.T) {
 	if code, out := b.run(); code != 0 || !strings.Contains(out, "3 written") {
 		t.Errorf("exit %d, %q", code, out)
 	}
-	if b.calls() != "3+3" || b.total() != "207" {
+	if b.calls() != "3+3+3" || b.total() != "213" {
 		t.Errorf("calls %s, total %s: the second run called Open-Meteo", b.calls(), b.total())
 	}
 }
@@ -299,7 +314,7 @@ func TestNoCallWhenTheDailyTotalCannotBeReadOrWritten(t *testing.T) {
 			b := newBench(t)
 			b.store.refuse = refuse
 			code, out := b.run()
-			if code != 1 || !strings.Contains(out, "3 failed") || b.calls() != "0+0" || len(b.store.records()) != 0 {
+			if code != 1 || !strings.Contains(out, "3 failed") || b.calls() != "0+0+0" || len(b.store.records()) != 0 {
 				t.Errorf("exit %d, %q, calls %s", code, out, b.calls())
 			}
 		})
@@ -308,17 +323,17 @@ func TestNoCallWhenTheDailyTotalCannotBeReadOrWritten(t *testing.T) {
 
 func TestAtTheDailyCapNoMoreCallsAreMadeThatDay(t *testing.T) {
 	b := newBench(t)
-	b.setTotal(openMeteoCap - 69 - 30) // room for one site, then the second's forecast but not its ensemble
+	b.setTotal(openMeteoCap - 71 - 30) // room for one site, then the second's forecast but not its ensemble
 	code, out := b.run()
 	if code != 1 || !strings.Contains(out, "1 written, 0 already recorded, 1 without all ensembles, 1 failed") {
 		t.Errorf("exit %d, %q", code, out)
 	}
-	if b.calls() != "2+1" {
+	if b.calls() != "2+2+1" {
 		t.Errorf("calls = %s, want none after the refused one", b.calls())
 	}
-	// 21 calls were left, enough for a forecast: the refusal still ends the day for later runs.
+	// 19 calls were left, enough for a forecast: the refusal still ends the day for later runs.
 	b.now = b.now.Add(7 * time.Hour)
-	if code, _ := b.run(); code != 1 || b.calls() != "2+1" || b.total() != strconv.Itoa(openMeteoCap) {
+	if code, _ := b.run(); code != 1 || b.calls() != "2+2+1" || b.total() != strconv.Itoa(openMeteoCap) {
 		t.Errorf("a later run: exit %d, calls %s, total %s", code, b.calls(), b.total())
 	}
 }
@@ -334,7 +349,7 @@ func TestAFailedEnsembleIsTriedAgainByTheNextRun(t *testing.T) {
 	if code, out := b.run(); code != 0 || !strings.Contains(out, "3 written") || len(b.store.records()) != 3 {
 		t.Errorf("exit %d, %q, %d records", code, out, len(b.store.records()))
 	}
-	if b.calls() != "3+6" {
+	if b.calls() != "3+3+6" {
 		t.Errorf("calls = %s, want the forecasts reused and the ensembles asked again", b.calls())
 	}
 }
@@ -364,7 +379,8 @@ func TestARecordThatLacksAnEnsembleIsStoredAndTriedAgain(t *testing.T) {
 }
 
 func TestTheMostSitesFitTheDailyCap(t *testing.T) {
-	site := math.Ceil(openmeteo.ForecastRequestCost(sources.ForecastDays)) + math.Ceil(sources.EnsembleRequest.Cost(sources.ForecastDays))
+	site := math.Ceil(openmeteo.ForecastRequestCost(sources.ForecastDays)) + math.Ceil(openmeteo.UpperAirRequestCost(sources.ForecastDays)) +
+		math.Ceil(sources.EnsembleRequest.Cost(sources.ForecastDays))
 	if site*benchmark.MaxSites > openMeteoCap {
 		t.Errorf("%d sites count %v calls, over the cap of %d", benchmark.MaxSites, site*benchmark.MaxSites, openMeteoCap)
 	}

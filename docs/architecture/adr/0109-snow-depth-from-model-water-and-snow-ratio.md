@@ -1,6 +1,6 @@
 ---
 title: Snow depth from each model's water and an hourly snow ratio, not Open-Meteo's fixed 7 to 1
-status: proposed
+status: proposed; its temperature-only ratio for hours NBM doesn't cover superseded by ADR-0263
 date: 2026-12-29
 ---
 

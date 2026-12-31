@@ -57,6 +57,8 @@ type fakes struct {
 	unreadable int
 	listErr    error
 	answers    map[openmeteo.RoundedPoint]*openmeteo.StoredAnswer
+	byKey      map[string]*openmeteo.StoredAnswer // the saved upper air
+	getErr     error
 	answerErr  map[openmeteo.RoundedPoint]error
 	putErr     map[openmeteo.RoundedPoint]error
 	since      time.Time
@@ -65,6 +67,10 @@ type fakes struct {
 
 func (f *fakes) ListPoints(context.Context, int) ([]areas.Point, int, error) {
 	return f.points, f.unreadable, f.listErr
+}
+
+func (f *fakes) Get(_ context.Context, key string) (*openmeteo.StoredAnswer, error) {
+	return f.byKey[key], f.getErr
 }
 
 func (f *fakes) LatestForecast(_ context.Context, p openmeteo.RoundedPoint, since time.Time) (*openmeteo.StoredAnswer, error) {
@@ -168,6 +174,48 @@ func TestRecordStopsAtDay14AndLeavesOutWhatAModelDoesNotCover(t *testing.T) {
 	}
 	if r.ElevationMeters != 3400 {
 		t.Errorf("elevation = %v", r.ElevationMeters)
+	}
+}
+
+func TestRunUsesTheUpperAirSavedWithTheForecast(t *testing.T) {
+	saved := answer(t, "America/Denver", "2026-12-30", 14, 0, now)
+	p := openmeteo.RoundPoint(37.9, -107.7)
+	forecast, err := openmeteo.DecodeForecast(*saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	column := make([]float64, 14*24) // 0°F and calm at every level
+	hourly := map[string]any{"time": forecast.Hourly.Time}
+	for _, level := range []string{"700hPa", "650hPa"} {
+		hourly["temperature_"+level], hourly["wind_speed_"+level] = column, column
+	}
+	upper, err := json.Marshal(map[string]any{"hourly": hourly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := openmeteo.UpperAirStoreKey(p, forecast)
+	snow := func(f *fakes) float64 {
+		t.Helper()
+		f.points = []areas.Point{{Latitude: 37.9, Longitude: -107.7}}
+		f.answers = map[openmeteo.RoundedPoint]*openmeteo.StoredAnswer{p: saved}
+		report, logs, err := runWith(t, f)
+		if err != nil || report.Written != 1 {
+			t.Fatalf("report %+v, %v: %s", report, err, logs)
+		}
+		return f.records[0].Models[gfs].Snow[0]
+	}
+	without := snow(&fakes{})
+	with := snow(&fakes{byKey: map[string]*openmeteo.StoredAnswer{key: {Body: upper, FetchedAt: now}}})
+	if with >= without {
+		t.Errorf("snow = %v with 0°F aloft and %v with no upper air, want less", with, without)
+	}
+	for name, f := range map[string]*fakes{
+		"unreadable store": {getErr: errors.New("firestore is down")},
+		"broken answer":    {byKey: map[string]*openmeteo.StoredAnswer{key: {Body: []byte("{"), FetchedAt: now}}},
+	} {
+		if got := snow(f); got != without {
+			t.Errorf("%s: snow = %v, want %v from surface temperature alone", name, got, without)
+		}
 	}
 }
 
