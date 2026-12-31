@@ -241,13 +241,6 @@ func windowAnswer() *openmeteo.ForecastAPIResponse {
 	h.SnowfallGfsSeamless = hours(n, 0.2)
 	h.SnowfallGfsSeamless[30] = nil
 	h.SnowfallNcepAigfs025, h.WindGusts10MNcepAigfs025 = hours(n, 1.0), hours(n, 99)
-	// GEM's peak in the next 24 hours is 60 mph from the west at 20:00; ECMWF's first 40 is from the north.
-	*h.WindGusts10MGemSeamless[20] = 60
-	h.WindDirection10MGemSeamless = make([]*int, n)
-	west, north := 270, 0
-	h.WindDirection10MGemSeamless[20] = &west
-	h.WindDirection10MEcmwfIfs = make([]*int, n)
-	h.WindDirection10MEcmwfIfs[11] = &north
 	return r
 }
 
@@ -273,10 +266,6 @@ func TestGetToday_GivenModelsThatStopPartway_ThenEachWindowCountsOnlyTheModelsTh
 			t.Errorf("%s = %+v, want %v to %v from %d models", tc.name, tc.got, tc.low, tc.high, tc.models)
 		}
 	}
-	// The middle of GEM's 60 and ECMWF's 40, from between the west and the north.
-	if today.PeakGust == nil || today.PeakGust.Mph != 50 || today.PeakGust.DirectionDeg == nil || *today.PeakGust.DirectionDeg != 315 {
-		t.Errorf("peak gust = %+v", today.PeakGust)
-	}
 }
 
 func TestGetToday_GivenTheAnswerEndsBeforeAWindow_ThenThatWindowIsNil(t *testing.T) {
@@ -287,10 +276,6 @@ func TestGetToday_GivenTheAnswerEndsBeforeAWindow_ThenThatWindowIsNil(t *testing
 	// Two days of hours: the next 24 hours fit, 3 and 7 days don't.
 	if today.Next24h == nil || today.Next3d != nil || today.Next7d != nil {
 		t.Errorf("24h = %+v, 3d = %+v, 7d = %+v", today.Next24h, today.Next3d, today.Next7d)
-	}
-	// AIFS has no gusts; GEM 90 (at 06:00 tomorrow, inside the 24 hours), ECMWF 40, GFS 50. No directions.
-	if today.PeakGust == nil || today.PeakGust.Mph != 50 || today.PeakGust.DirectionDeg != nil {
-		t.Errorf("peak gust = %+v, want 50 with no direction", today.PeakGust)
 	}
 }
 

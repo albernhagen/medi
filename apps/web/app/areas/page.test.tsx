@@ -6,6 +6,7 @@ import ForecastPage, { generateMetadata } from "../forecast/page";
 import { sampleForecast } from "../forecast/sample";
 import { placeHref } from "../search/places";
 import {
+  addNearbyAction,
   addPlaceAction,
   deleteAreaAction,
   lookupPlaceAction,
@@ -284,13 +285,22 @@ describe("the Areas map (MEDI-323)", () => {
 
 describe("the add-place sheet's actions (MEDI-349)", () => {
   const at = { latitude: 39.1, longitude: -107.6 };
-  const input = { name: "Mesa Lakes", ...at, placeId: null, elevations: null, nearby: [] };
+  const input = { name: "Mesa Lakes", ...at, placeId: null, elevations: null };
   const trico = { name: "Trico Peak", kind: "peak" as const, latitude: 39.2, longitude: -107.6 };
 
-  it("GivenThePlaceAndANearbyOne_WhenSaved_ThenBothAreAreasAndTheNewForecastOpens", async () => {
-    const error = await addPlaceAction({ ...input, nearby: [trico] }).catch((e: unknown) => e);
-    expect(redirectTarget(error)).toBe("/forecast?latitude=39.1&longitude=-107.6&area=a1");
-    expect(revalidated).toEqual(["/areas"]);
+  it("GivenThePlaceThenANearbyOne_WhenSaved_ThenBothAreAreasAndThePageIsLeftAsItIs", async () => {
+    expect(await addPlaceAction(input)).toEqual({
+      status: "saved",
+      name: "Mesa Lakes",
+      href: "/forecast?latitude=39.1&longitude=-107.6&area=a1",
+      ...at,
+      unsavedName: null,
+    });
+    expect(await addNearbyAction(trico)).toEqual({ status: "added" });
+    // A second press, from another tab say, saves nothing more.
+    expect(await addNearbyAction(trico)).toEqual({ status: "already" });
+    // Any revalidatePath renders the page again, which takes the sheet away.
+    expect(revalidated).toEqual([]);
     const text = plain(await open());
     expect(text).toContain("Mesa Lakes");
     expect(text).toContain("Trico Peak");
@@ -305,6 +315,7 @@ describe("the add-place sheet's actions (MEDI-349)", () => {
   it("GivenOddInput_ThenCallsNoApi", async () => {
     fetch.mockClear();
     expect(await addPlaceAction({ ...input, latitude: 91 })).toMatchObject({ status: "failed" });
+    expect(await addNearbyAction({ ...trico, latitude: 91 })).toMatchObject({ status: "failed" });
     expect(await sharedPlacesAction("39", null)).toEqual({ ok: false });
     expect(await placesAroundAction(Number.NaN, -107)).toEqual({ ok: false });
     expect(fetch).not.toHaveBeenCalled();
@@ -314,6 +325,7 @@ describe("the add-place sheet's actions (MEDI-349)", () => {
     ["the shared places", () => sharedPlacesAction(at.latitude, at.longitude)],
     ["the places around", () => placesAroundAction(at.latitude, at.longitude)],
     ["the save", () => addPlaceAction(input)],
+    ["a nearby place's Add", () => addNearbyAction({ ...trico, ...at })],
   ])("GivenNoSession_WhenAskingFor %s_ThenGoesToSignInAndBackToTheForecast", async (_name, ask) => {
     session.token = null;
     const error = await ask().catch((e: unknown) => e);

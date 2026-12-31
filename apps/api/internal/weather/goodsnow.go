@@ -85,7 +85,7 @@ func goodSnowInputs(columns []modelColumns, starts map[int]time.Time, idx []int,
 		highest = max(highest, level)
 	}
 	return &GoodSnowInputs{
-		AverageInches: snow.Average, SnowRatio: ratio, PeakGustMph: gust.Mph,
+		AverageInches: snow.Average, SnowRatio: ratio, PeakGustMph: *gust,
 		FreezingLevelFt: highest, ElevationFt: elevationFt, LastDay: starts[idx[len(idx)-1]].Weekday(),
 	}
 }

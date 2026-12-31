@@ -88,14 +88,6 @@ func newSnowRange(totals []float64) *SnowRange {
 	return r
 }
 
-// PeakGust is the middle of the models' highest gusts over the next 24 hours, in mph.
-type PeakGust struct {
-	Mph float64
-	// DirectionDeg is where the wind comes from at those peaks, the mean of the models' directions, in
-	// whole degrees; nil when no model has a direction there.
-	DirectionDeg *int
-}
-
 // Today is the point's weather for a glance, in its time zone, across the models in consensus.
 type Today struct {
 	// Date is today, YYYY-MM-DD in TimeZone.
@@ -112,8 +104,6 @@ type Today struct {
 	Next24h *SnowRange
 	Next3d  *SnowRange
 	Next7d  *SnowRange
-	// PeakGust is over the next 24 hours; nil when no model has gusts for every hour of it.
-	PeakGust *PeakGust
 	// AtElevations are the snow ranges at the other elevations GetToday was asked for, in the order asked,
 	// worked out from the same forecast (ADR-0161). An elevation out of range is left out.
 	AtElevations []ElevationSnow
@@ -335,12 +325,10 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, now time.Time, ownFeet float
 	today.GustMph = medianOrNil(gusts)
 
 	consensus := consensusColumns(columns)
-	next24 := windowHours(starts, hourStart, Next24Hours)
 	next3d := windowHours(starts, hourStart, Next3Days)
-	today.Next24h = snowRange(consensus, next24)
+	today.Next24h = snowRange(consensus, windowHours(starts, hourStart, Next24Hours))
 	today.Next3d = snowRange(consensus, next3d)
 	today.Next7d = snowRange(consensus, windowHours(starts, hourStart, Next7Days))
-	today.PeakGust = peakGust(consensus, next24)
 	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
 	today.FreezingToday = freezingRange(consensus, resp.Hourly.Time, hours, midnight)
 	today.FreezingTomorrow = freezingRange(consensus, resp.Hourly.Time, tomorrowHours, midnight.AddDate(0, 0, 1))
@@ -439,37 +427,16 @@ func snowRange(columns []modelColumns, idx []int) *SnowRange {
 	return newSnowRange(totals)
 }
 
-// peakGust is the middle of the models' highest gusts over idx, with the mean of their directions at
-// those hours. A model needs a gust for every hour.
-func peakGust(columns []modelColumns, idx []int) *PeakGust {
+// peakGust is the middle of the models' highest gusts over idx, in mph, for the good-snow rule; nil when no
+// model has a gust for every hour.
+func peakGust(columns []modelColumns, idx []int) *float64 {
 	var peaks []float64
-	var x, y float64
-	directions := 0
 	for _, c := range columns {
-		if _, ok := covered(c.hourly.windGusts, idx); !ok {
-			continue
-		}
-		peakAt := highestAt(c.hourly.windGusts, idx)
-		peaks = append(peaks, *c.hourly.windGusts[peakAt])
-		if d, ok := valueAt(c.hourly.windDirection, peakAt); ok {
-			rad := float64(d) * math.Pi / 180
-			x, y = x+math.Sin(rad), y+math.Cos(rad)
-			directions++
+		if values, ok := covered(c.hourly.windGusts, idx); ok {
+			peaks = append(peaks, maxFloat(values))
 		}
 	}
-	if len(peaks) == 0 {
-		return nil
-	}
-	g := &PeakGust{Mph: median(peaks)}
-	if directions > 0 && math.Hypot(x, y) >= 1e-6 {
-		deg := math.Atan2(x, y) * 180 / math.Pi
-		if deg < 0 {
-			deg += 360
-		}
-		d := int(math.Round(deg)) % 360
-		g.DirectionDeg = &d
-	}
-	return g
+	return medianOrNil(peaks)
 }
 
 // medianOrNil is the median, or nil for no values.

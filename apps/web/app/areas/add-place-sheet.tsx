@@ -2,8 +2,9 @@
 // The sheet every Save opens (MEDI-349), one screen since MEDI-664: the name, which place's forecast
 // to follow when that is a real choice, and the elevations. It asks for its data as it opens, through
 // server actions (the browser never calls the API, ADR-0032), and Save area never needs the answers:
-// a part whose data isn't there is left out. Save area goes to the new area's forecast page. The
-// rules and sentences are in add-place.ts.
+// a part whose data isn't there is left out. Once saved, it says so and offers the nearby places
+// (saved-place.tsx, MEDI-665); leaving it opens the new area's forecast page. The rules and
+// sentences are in add-place.ts.
 import { unstable_rethrow } from "next/navigation";
 import {
   useEffect,
@@ -15,33 +16,49 @@ import {
   type FormEvent,
 } from "react";
 import type { Coordinates } from "../../lib/coordinates";
+import type { NearbyPlacesResult } from "../forecast/nearby";
 import { useOpenForm } from "../reload/open-forms";
 import { DASHBOARD_PATH } from "../sign-in/session";
-import { addPlaceAction, lookupPlaceAction, sharedPlacesAction } from "./actions";
+import {
+  addNearbyAction,
+  addPlaceAction,
+  lookupPlaceAction,
+  placesAroundAction,
+  sharedPlacesAction,
+} from "./actions";
 import {
   firstElevations,
   forecastForChoices,
+  nearbyChoices,
   placeToSave,
+  type AddNearbyAnswer,
   type AddPlaceAnswer,
   type AddPlaceInput,
+  type NearbyInput,
   type SharedPlacesResult,
 } from "./add-place";
 import { checkName, CREATE_MESSAGES, NAME_MAX, NAME_MESSAGE } from "./areas";
 import type { PlaceLookupResult } from "./areas-map";
 import { feetText, SUGGESTED_CLIMB_FEET } from "./elevations";
 import type { SaveAreaFields } from "./save-area-form";
+import { SavedPlace } from "./saved-place";
 
 /** What the sheet asks the web server; tests pass their own. */
 export interface AddPlaceActions {
   shared: (latitude: number, longitude: number) => Promise<SharedPlacesResult>;
   lookup: (latitude: number, longitude: number) => Promise<PlaceLookupResult>;
   add: (input: AddPlaceInput) => Promise<AddPlaceAnswer>;
+  around: (latitude: number, longitude: number) => Promise<NearbyPlacesResult>;
+  addNearby: (input: NearbyInput) => Promise<AddNearbyAnswer>;
 }
 
 const SERVER: AddPlaceActions = {
   shared: sharedPlacesAction,
   lookup: lookupPlaceAction,
   add: addPlaceAction,
+  around: placesAroundAction,
+  // Looked up at the press, not on import: a page test that never adds one needn't stand in for it.
+  addNearby: (input) => addNearbyAction(input),
 };
 
 /** The answer for `key`, asked for once `wanted`; null until it is in. A call that threw failed. */
@@ -118,6 +135,15 @@ export function AddPlaceSheet({
   );
   const found = held ? held.found : foundNow;
   const loading = shared === null || (pinShown && found === null);
+  // Asked for after the save: server actions run one at a time, so before it they would hold it up.
+  const saved = answer?.status === "saved" ? answer : null;
+  const near = saved ?? point;
+  const around = useAnswer<NearbyPlacesResult>(
+    saved !== null,
+    `${near.latitude},${near.longitude}`,
+    () => actions.around(near.latitude, near.longitude),
+    { ok: false },
+  );
 
   const name = typed ?? (place && !picked ? place.name : fields.name);
   const pinFeet = found?.ok ? found.place.elevationFeet : null;
@@ -131,14 +157,15 @@ export function AddPlaceSheet({
     // Closing it puts focus back on the Save button that opened it.
     return () => element?.close();
   }, []);
-  const finished = answer?.status === "partly" || answer?.status === "unconfirmed";
+  const unconfirmed = answer?.status === "unconfirmed";
+  const finished = saved !== null || unconfirmed;
   useEffect(() => heading.current?.focus(), [finished]);
 
   /** After a save, or one that may have happened, the page's own Save must not be pressed again. */
   const close = () => {
     if (saving) return;
-    if (answer?.status === "partly") window.location.assign(answer.href);
-    else if (answer?.status === "unconfirmed") window.location.assign(DASHBOARD_PATH);
+    if (saved) window.location.assign(saved.href);
+    else if (unconfirmed) window.location.assign(DASHBOARD_PATH);
     else onClose();
   };
 
@@ -160,18 +187,18 @@ export function AddPlaceSheet({
       longitude: at.longitude,
       placeId: place?.id ?? null,
       elevations: higher && up && ownFeet !== null ? { rows, ownFeet } : null,
-      nearby: [],
     };
     const show = (result: AddPlaceAnswer) =>
       startSaving(() => {
         setAnswer(result);
-        setHeld(null);
+        // A saved area leaves the look-ups as they were, so none is made after it.
+        if (result.status !== "saved") setHeld(null);
       });
     startSaving(async () => {
       try {
         show(await actions.add(input));
       } catch (error) {
-        // Going to the new area's forecast, or to sign in, arrives as an error Next.js handles.
+        // Going to sign in arrives as an error Next.js handles.
         unstable_rethrow(error);
         show({ status: "unconfirmed" });
       }
@@ -243,20 +270,9 @@ export function AddPlaceSheet({
       </fieldset>
     );
 
-  const body = finished ? (
+  const body = unconfirmed ? (
     <div role="alert" className="place-sheet-result">
-      {answer.status === "partly" ? (
-        <>
-          <p>Saved {answer.name}, but not everything with it.</p>
-          {answer.unsaved.map((u) => (
-            <p key={u.name}>
-              <strong>{u.name}:</strong> {u.message}
-            </p>
-          ))}
-        </>
-      ) : (
-        <p>{CREATE_MESSAGES.unavailable}</p>
-      )}
+      <p>{CREATE_MESSAGES.unavailable}</p>
     </div>
   ) : (
     <>
@@ -287,41 +303,49 @@ export function AddPlaceSheet({
         else close();
       }}
     >
-      <form onSubmit={save} noValidate aria-busy={saving || undefined}>
-        <div className="place-sheet-body">
-          <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>
-            {finished ? "Check what was saved" : "Save this area"}
-          </h2>
-          {body}
-        </div>
-        <div className="place-sheet-actions">
-          {answer?.status === "failed" ? (
-            <p className="error" role="alert">
-              {answer.message}
+      {saved ? (
+        <SavedPlace
+          saved={saved}
+          places={around?.ok ? nearbyChoices(around.places) : []}
+          add={actions.addNearby}
+          headingId={`${id}-heading`}
+          heading={heading}
+          onDone={close}
+        />
+      ) : (
+        <form onSubmit={save} noValidate aria-busy={saving || undefined}>
+          <div className="place-sheet-body">
+            <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>
+              {unconfirmed ? "Check what was saved" : "Save this area"}
+            </h2>
+            {body}
+          </div>
+          <div className="place-sheet-actions">
+            {answer?.status === "failed" ? (
+              <p className="error" role="alert">
+                {answer.message}
+              </p>
+            ) : null}
+            {unconfirmed ? (
+              <a className="map-open" href={DASHBOARD_PATH}>
+                Open your Areas page
+              </a>
+            ) : (
+              <>
+                <button type="button" className="button-quiet" disabled={saving} onClick={close}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={saving}>
+                  {saving ? "Saving…" : "Save area"}
+                </button>
+              </>
+            )}
+            <p className="visually-hidden" role="status">
+              {saving ? "Saving. A new area can take a few seconds." : null}
             </p>
-          ) : null}
-          {finished ? (
-            <a
-              className="map-open"
-              href={answer.status === "partly" ? answer.href : DASHBOARD_PATH}
-            >
-              {answer.status === "partly" ? "Open its forecast" : "Open your Areas page"}
-            </a>
-          ) : (
-            <>
-              <button type="button" className="button-quiet" disabled={saving} onClick={close}>
-                Cancel
-              </button>
-              <button type="submit" disabled={saving}>
-                {saving ? "Saving…" : "Save area"}
-              </button>
-            </>
-          )}
-          <p className="visually-hidden" role="status">
-            {saving ? "Saving. A new area can take a few seconds." : null}
-          </p>
-        </div>
-      </form>
+          </div>
+        </form>
+      )}
     </dialog>
   );
 }

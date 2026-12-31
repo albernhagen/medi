@@ -263,6 +263,24 @@ describe("AreasTable", () => {
     expect(plain(html)).toContain("Today 3 Considerable");
   });
 
+  it("GivenAnEveningForecastThatStartsTomorrow_WhenRendered_ThenNoRatingTodayTomorrowsDangerAndTheProblems", async () => {
+    const avalanche = {
+      ...glance.avalanche,
+      level: 4,
+      day: "tomorrow",
+      today: null,
+      tomorrow: { above: 4, near: 3, below: 2 },
+    };
+    const html = await streamed(
+      <AreasTable
+        areas={[area("a1", "Mesa Lakes")]}
+        glances={{ a1: ok({ ...glance, avalanche }) }}
+      />,
+    );
+    const cell = plain(/<td role="cell" class="col-safety">(.*?)<\/td>/.exec(html)?.[1] ?? "");
+    expect(cell).toBe("Today No ratingTomorrow 4 HighPersistent Slab, Wind Slab");
+  });
+
   it("GivenThePage_WhenRendered_ThenOneLineUnderTheHeadingHasTheTimeTheCountAndRefresh", async () => {
     const html = await streamed(
       <AreasView
