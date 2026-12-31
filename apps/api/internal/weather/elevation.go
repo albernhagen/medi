@@ -230,6 +230,8 @@ func movedSnowRatio(own float64, columns []modelColumns, aloft airAloft, i int, 
 // movedOwnSnowfall is the rain and snowfall of a model that sends its own snowfall (NBM, RRFS) where the
 // temperature is shift °F from h's, in new columns. The snowfall it sends changes as the hour's ratio does, and
 // only the share that stays snow is kept; rain that turns to snow (ownSnowfallRain) is added at the new ratio.
+// The sent snowfall can be far drier than the hour's ratio, so the result is limited to maxSnowRatio times the
+// water, or to the sent snowfall when that is more: the limit never takes away snow the model sent.
 // Snowfall sent with no water has no ratio, so it only shrinks where snow turns to rain.
 func movedOwnSnowfall(h hourlyColumns, ownRatios, ratios []float64, shift float64) (rain, snowfall []*float64) {
 	rain = make([]*float64, len(h.rain))
@@ -253,6 +255,7 @@ func movedOwnSnowfall(h hourlyColumns, ownRatios, ratios []float64, shift float6
 			own, there := ratioAt(ownRatios, j), ratioAt(ratios, j)
 			sentRain, _ := valueAt(h.rain, j)
 			moved = moved*(there/own) + gained*ownSnowfallRain(*v, water, sentRain, own)*there
+			moved = min(moved, max(*v, water*maxSnowRatio))
 		}
 		snowfall[j] = &moved
 	}

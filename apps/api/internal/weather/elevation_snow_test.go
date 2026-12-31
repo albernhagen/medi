@@ -389,3 +389,42 @@ func TestDerivedSnowColumns_GivenTheRecordedWarmHours_ThenNbmAndRrfsWaterIsSnow4
 		t.Fatalf("warm, wet hours with no snowfall = %v, want some for NBM and RRFS", checked)
 	}
 }
+
+// NBM and RRFS can send warm snowfall far drier than Medi's ratio for the hour, so the change in ratio alone would
+// make it deeper than any ratio Medi uses (MEDI-815).
+func TestDerivedSnowColumns_GivenNbmAndRrfsSnowfallDrierThanTheHoursRatio_ThenHigherUpItIsAtMost25To1(t *testing.T) {
+	r := readForecastAnswer(t, "testdata/openmeteo_forecast_response.json")
+	const hour = 30 // 35.1°F, 0.059 in of water, 0.906 in of snow (15 to 1) and no rain
+	own, _, _ := snowColumns(r)
+	up, _, _ := derivedSnowColumns(r, TemperatureShiftF(ownFeet, ownFeet+4000))
+	checked := 0
+	for m, c := range own {
+		if !modelInfo(c.model).OwnSnowfall {
+			continue
+		}
+		checked++
+		water, _ := valueAt(c.hourly.precipitation, hour)
+		snow, _ := valueAt(c.hourly.snowfall, hour)
+		if water != 0.059 || snow != 0.906 {
+			t.Fatalf("%s: recorded %v in of water and %v in of snow, want 0.059 and 0.906", c.model, water, snow)
+		}
+		if got, ok := valueAt(up[m].hourly.snowfall, hour); !ok || !nearly(got, 0.059*25, 1e-9) {
+			t.Errorf("%s: snowfall 4,000 ft up = %v, want 25 times the water, %v", c.model, got, 0.059*25)
+		}
+	}
+	if checked != 2 {
+		t.Fatalf("checked %d models, want NBM and RRFS", checked)
+	}
+
+	// Snowfall sent over 25 to 1 stays as sent higher up. Lower down the limit changes nothing.
+	for _, tc := range []struct{ temperature, shift, want float64 }{{30, -15, 3}, {30, 5, 3 * 0.5 * 6 / 9}} {
+		h := hourlyColumns{temperature: filled(1, tc.temperature), precipitation: filled(1, 0.1), rain: filled(1, 0), snowfall: filled(1, 3)}
+		there := 15.0
+		if tc.shift > 0 {
+			there = 6
+		}
+		if _, snowfall := movedOwnSnowfall(h, []float64{9}, []float64{there}, tc.shift); !nearly(*snowfall[0], tc.want, 1e-9) {
+			t.Errorf("3 in from 0.1 in of water at %v°F, moved %v°F: snowfall = %v, want %v", tc.temperature, tc.shift, *snowfall[0], tc.want)
+		}
+	}
+}
