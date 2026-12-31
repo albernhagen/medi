@@ -118,6 +118,9 @@ func stateFields(s avalanchelog.State) fields {
 	f.time("collectedAt", s.CollectedAt)
 	f.time("failedAt", s.FailedAt)
 	f.text("backfilledTo", s.BackfilledTo)
+	f.text("backfillVersion", s.BackfillVersion)
+	f.text("gapFrom", s.GapFrom)
+	f.text("gapTo", s.GapTo)
 	f.text("lease", s.Lease)
 	f.time("leaseUntil", s.LeaseUntil)
 	return f
@@ -229,5 +232,6 @@ func (d document) state() (avalanchelog.State, error) {
 		return avalanchelog.State{}, fmt.Errorf("firestore avalanche source has a bad time: %w", err)
 	}
 	return avalanchelog.State{CollectedAt: collected, FailedAt: failed, BackfilledTo: f["backfilledTo"].text(),
+		BackfillVersion: f["backfillVersion"].text(), GapFrom: f["gapFrom"].text(), GapTo: f["gapTo"].text(),
 		Lease: f["lease"].text(), LeaseUntil: lease}, nil
 }

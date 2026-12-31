@@ -19,7 +19,7 @@ Every report is written by a stranger. Its title, region and text can hold HTML,
 - **The poster.** The username, user ID and photos have no field in the Go types, so they are dropped while decoding. Tests check the records, the answer and the logs. A name a poster types into the text is kept, as on Avalanche Canada's own page.
 - **Log lines** hold counts and dates, never a report's text.
 - **Document IDs.** A report's ID must be letters, digits and hyphens before it goes into one.
-- **Sizes.** Titles are cut at 1,000 bytes and texts at 20,000. A report keeps at most 50 avalanches and 20 codes in a list.
+- **Sizes.** Titles are cut at 1,000 bytes and texts at 20,000. A report keeps at most 20 avalanches and 20 codes in a list, and 100 bytes of each avalanche's original codes of one kind. The largest report is then about 250 KB of JSON. When a page of reports is over the 1 MB cap on a Firestore answer, the store asks for half as many, so large reports can't make the routes fail.
 - **Outbound calls.** Callers can't multiply them: at most one collection every 30 minutes, of at most 3 calls, whatever the traffic, and one try a minute while the source fails. The lease holds this across processes. The point never leaves Medi.
 - **Reads.** A point north of 85 degrees, where many degree cells would fit in the circle, reads nothing. One cell reads at most 2,000 reports.
 - **Hiding.** An empty or partly unreadable answer hides nothing, so a broken answer can't empty the log. A complete-looking but short one can hide reports; they show again when they are back.

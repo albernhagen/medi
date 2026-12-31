@@ -19,8 +19,8 @@ No new screen yet; later work reads the route. The [public reports section](aval
 
 A source's `status`:
 
-- `ok`: it was read in the last 30 minutes.
-- `stale`: its stored reports are older than that, because it failed, was slow, or is being read right now.
+- `ok`: it was read in the last 30 minutes, for all the days asked for.
+- `stale`: its stored reports are older than that, because it failed, was slow, or is being read right now. Or some of the days asked for are not read yet: they are in a gap, or the backfill has not reached them.
 - `failed`: it was never read. An empty answer then says nothing about avalanches.
 
 400 for bad coordinates or other days. 503 `store_unavailable` when Firestore can't be read.
@@ -41,15 +41,17 @@ There is no schedule. When a read finds the source's last successful collection 
 1. It takes a 2-minute lease on `avalancheSources/{source}`, so only one collection runs, whichever process asks.
 2. It asks for the last 7 days and writes the reports that are new or changed.
 3. It marks stored reports the source no longer has as removed (below).
-4. It asks for two older periods of 31 days, until 2016-01-01 is reached, and writes down how far it got after each one.
+4. It asks for two older periods of up to 31 days, and writes down how far it got after each one. The days of a gap come first. Then comes the backfill, which goes back from today until 2016-01-01.
 
-The read waits at most 10 seconds, then answers with what is stored. After a failure the next try is a minute later, and step 4 is skipped. An answer in which no report can be read counts as a failure. The log line `avalanche backfill` gives each period and its number of reports.
+A **gap** is the days nobody collected: when the last collection was more than 7 days ago, step 2 doesn't reach back to it. The gap starts 7 days before that last collection, because people post late, and is read from its newest day back. A gap of up to 31 days is closed in one request. If another one opens before it is closed, the two are read as one.
+
+The read waits at most 10 seconds, then answers with what is stored. After a failure the next try is a minute later, and step 4 is skipped. An answer in which no report can be read counts as a failure. So does an older period that has reports when none of them can be stored: the backfill or gap stays at that period and asks for it again, so a period Medi reads wrongly is not lost. The log line `avalanche backfill` gives each period, whether it was in a gap, and its number of reports. To read the whole history again, for example after a wrong field name in the older shape is corrected, raise `backfillVersion` in `service.go`.
 
 ## Removed reports
 
 When a report from the last 7 days is no longer in Avalanche Canada's answer, Medi sets `removedAt` on it and leaves it out of every route, count and AI summary. The stored record stays. If the report comes back, it shows again.
 
-An answer that is empty, or holds an item Medi can't read, marks nothing. Neither does the backfill. A report removed at the source after its first week is not noticed.
+An answer that is empty, or holds an item Medi can't read, marks nothing. Neither does the backfill or a gap. A report dated on the first of the days asked for is never marked, because it isn't known whether Avalanche Canada gives all of that day. A report removed at the source after its first week is not noticed.
 
 **Still open:** hiding instead of erasing is an interim choice. Andy will decide whether Medi should erase its copy.
 
@@ -75,18 +77,18 @@ An answer that is empty, or holds an item Medi can't read, marks nothing. Neithe
 | `activities`, `instability`           | The source's codes                                                                                                              |
 | `sawAvalanche`                        | Whether the poster saw an avalanche                                                                                             |
 | `caught`, `killed`                    | People, over the whole report. Absent when not given; Avalanche Canada gives no `killed`                                        |
-| `avalanches[]`                        | None, one or several                                                                                                            |
+| `avalanches[]`                        | None, one or several, at most 20                                                                                                |
 | `avalanches[].destructiveSize`        | 1 to 5, such as 2.5                                                                                                             |
 | `avalanches[].relativeSize`           | R1 to R5 as a number. Avalanche Canada gives none                                                                               |
 | `avalanches[].trigger`                | `natural`, `person`, `explosive`, `other` or `unknown`                                                                          |
 | `avalanches[].type`                   | `slab`, `loose`, `cornice`, `glide` or empty. Avalanche Canada's comes from the problem                                         |
 | `avalanches[].problem`                | `stormSlab`, `windSlab`, `persistentSlab`, `deepPersistentSlab`, `wetSlab`, `looseDry`, `looseWet`, `cornice`, `glide` or empty |
 | `avalanches[].aspects`, `.elevations` | Compass points; `belowTreeline`, `nearTreeline`, `aboveTreeline`                                                                |
-| `avalanches[].given`                  | The source's own codes                                                                                                          |
+| `avalanches[].given`                  | The source's own codes, each kind cut at 100 bytes                                                                              |
 | `sourceDay`, `cellDay`                | For queries: `avcan_2026-12-24`, and the whole degrees and day, `51_-118_2026-12-24`                                            |
 | `hash`, `collectedAt`, `removedAt`    | A hash of what the source said, when Medi last wrote it, and when the source was found to no longer have it                     |
 
-`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `lease` and `leaseUntil`. Neither collection expires.
+`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `lease` and `leaseUntil`. Neither collection expires.
 
 ## Running it locally
 

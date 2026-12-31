@@ -26,7 +26,10 @@ const (
 	maxTitleBytes = 1_000
 	maxCodeBytes  = 100
 	maxCodes      = 20
-	maxAvalanches = 50
+	maxAvalanches = 20
+	// maxGivenBytes is the most kept of one avalanche's codes of one kind, joined. The longest real one, all
+	// eight aspects, is 26. It keeps a whole report far under firestorerest.MaxBodyBytes.
+	maxGivenBytes = 100
 )
 
 // Client reads the public reports. avcan.Client satisfies it, and so does Samples.
@@ -173,6 +176,9 @@ func codes(in []string) []string {
 	return out
 }
 
+// given joins an avalanche's codes of one kind.
+func given(codes []string) string { return text(strings.Join(codes, ", "), maxGivenBytes) }
+
 // plain is a code in lower case with only its letters, so "Below treeline" and "belowTreeline" match.
 func plain(code string) string {
 	return strings.Map(func(r rune) rune {
@@ -233,8 +239,7 @@ func toAvalanche(size, trigger, aspect, elevation, character []string) avalanche
 	a := avalanchelog.Avalanche{
 		Trigger: avalanchelog.TriggerUnknown, Aspects: []string{}, Elevations: []string{},
 		Given: avalanchelog.Given{
-			Size: strings.Join(size, ", "), Trigger: strings.Join(trigger, ", "), Aspect: strings.Join(aspect, ", "),
-			Elevation: strings.Join(elevation, ", "), Problem: strings.Join(character, ", "),
+			Size: given(size), Trigger: given(trigger), Aspect: given(aspect), Elevation: given(elevation), Problem: given(character),
 		},
 	}
 	if len(size) > 0 {

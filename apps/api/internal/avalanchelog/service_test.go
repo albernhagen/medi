@@ -50,7 +50,9 @@ type fakeSource struct {
 	gate chan struct{}
 	// backfillErr fails only the requests with an end date.
 	backfillErr error
-	panics      bool
+	// skipsFirstDay leaves out the reports dated on the first asked day.
+	skipsFirstDay bool
+	panics        bool
 }
 
 func (f *fakeSource) Info() avalanchelog.Info {
@@ -78,7 +80,7 @@ func (f *fakeSource) Collect(_ context.Context, from, to string) (avalanchelog.B
 	}
 	batch := avalanchelog.Batch{Unreadable: f.unreadable, IDs: append([]string{}, f.extraIDs...)}
 	for _, r := range f.reports {
-		if r.ObservedOn >= from && (to == "" || r.ObservedOn <= to) {
+		if r.ObservedOn >= from && !(f.skipsFirstDay && r.ObservedOn == from) && (to == "" || r.ObservedOn <= to) {
 			batch.Reports, batch.IDs = append(batch.Reports, r), append(batch.IDs, r.SourceID)
 		}
 	}
@@ -324,6 +326,16 @@ func TestCollect_GivenAReportOlderThanTheDaysRead_ThenItIsNotHidden(t *testing.T
 	}
 }
 
+func TestCollect_GivenASourceThatLeavesItsFirstDayOut_ThenThatDaysReportIsNotHidden(t *testing.T) {
+	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-25"), report("first", "2026-12-20")}, skipsFirstDay: true}
+	service, _, c, _ := setup(source, false)
+	near(t, service, 7)
+	c.add(24 * time.Hour)
+	if got := shown(near(t, service, 30)); got != "a first ok" {
+		t.Errorf("got %q", got)
+	}
+}
+
 // savesStore counts the reports written.
 type savesStore struct {
 	*memorylog.Store
@@ -409,6 +421,112 @@ func TestBackfill_GivenAFailure_ThenTheNextCollectionAsksForTheSameMonth(t *test
 	got := source.requests()
 	if len(got) != 5 || got[1] != "2026-11-26..2026-12-26" || got[3] != got[1] {
 		t.Errorf("asked %v", got)
+	}
+}
+
+func TestGap_GivenNoReadFor20Days_ThenTheMissedDaysAreReadWithTheLastSeven(t *testing.T) {
+	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24")}}
+	service, store, c, _ := setup(source, true)
+	near(t, service, 7)
+	source.set(func() { source.reports, source.asked = append(source.reports, report("missed", "2027-01-02")), nil })
+	c.add(20 * 24 * time.Hour) // 2027-01-15
+	if got := shown(near(t, service, 30)); got != "missed a ok" {
+		t.Errorf("got %q", got)
+	}
+	// The gap takes the place of one older month.
+	want := []string{"2027-01-08..", "2026-12-19..2027-01-08", "2026-09-27..2026-10-27"}
+	if got := source.requests(); !reflect.DeepEqual(got, want) {
+		t.Errorf("asked %v, want %v", got, want)
+	}
+	if state, _ := store.State(context.Background(), "avcan"); state.GapFrom+state.GapTo != "" {
+		t.Errorf("the gap is still open: %+v", state)
+	}
+}
+
+func TestGap_GivenALongOne_ThenTwoMonthsACollectionAcrossRestarts(t *testing.T) {
+	source := &fakeSource{}
+	service, store, c, opts := setup(source, true)
+	near(t, service, 7)
+	c.add(100 * 24 * time.Hour) // 2027-04-05
+	source.set(func() { source.asked = nil })
+	near(t, service, 7)
+	c.add(31 * time.Minute)
+	near(t, avalanchelog.NewService(store, []avalanchelog.Source{source}, opts), 7)
+	want := []string{"2027-03-29..", "2027-02-27..2027-03-29", "2027-01-28..2027-02-27",
+		"2027-03-29..", "2026-12-29..2027-01-28", "2026-12-19..2026-12-29"}
+	if got := source.requests(); !reflect.DeepEqual(got, want) {
+		t.Errorf("asked %v, want %v", got, want)
+	}
+}
+
+func TestGap_GivenItCannotBeRead_ThenTheAnswerIsStaleAndASecondGapIsJoinedToIt(t *testing.T) {
+	source := &fakeSource{}
+	service, _, c, _ := setup(source, true)
+	near(t, service, 7)
+	source.set(func() {
+		source.reports, source.backfillErr = []avalanchelog.Report{report("missed", "2027-01-02")}, errors.New("400")
+	})
+	c.add(20 * 24 * time.Hour) // 2027-01-15
+	if got := shown(near(t, service, 30)); got != " stale" {
+		t.Errorf("30 days with a gap in them: %q", got)
+	}
+	if got := shown(near(t, service, 7)); got != " ok" {
+		t.Errorf("7 days, all read: %q", got)
+	}
+	source.set(func() { source.backfillErr, source.asked = nil, nil })
+	c.add(10 * 24 * time.Hour) // 2027-01-25
+	if got := shown(near(t, service, 30)); got != "missed ok" {
+		t.Errorf("after the gap was read: %q", got)
+	}
+	want := []string{"2027-01-18..", "2026-12-19..2027-01-18", "2026-09-27..2026-10-27"}
+	if got := source.requests(); !reflect.DeepEqual(got, want) {
+		t.Errorf("asked %v, want %v", got, want)
+	}
+}
+
+func TestBackfill_GivenAMonthWithNoUsableReport_ThenItStaysThere(t *testing.T) {
+	for name, change := range map[string]func(*fakeSource, bool){
+		"nothing decodes": func(f *fakeSource, bad bool) { f.unreadable = map[bool]int{true: 40}[bad] },
+		"no day or place": func(f *fakeSource, bad bool) { f.extraIDs = map[bool][]string{true: {"x", "y"}}[bad] },
+	} {
+		source := &fakeSource{}
+		service, store, c, _ := setup(source, true)
+		near(t, service, 7) // back to 2026-10-27
+		// A report in the last days keeps those readable.
+		source.set(func() { source.reports = []avalanchelog.Report{report("a", "2026-12-26")}; change(source, true) })
+		c.add(31 * time.Minute)
+		if got := shown(near(t, service, 7)); got != "a ok" {
+			t.Errorf("%s: %q", name, got)
+		}
+		if state, _ := store.State(context.Background(), "avcan"); state.BackfilledTo != "2026-10-27" {
+			t.Errorf("%s: backfilled to %s, past a month nothing was stored from", name, state.BackfilledTo)
+		}
+		source.set(func() { change(source, false) })
+		c.add(31 * time.Minute)
+		near(t, service, 7)
+		if state, _ := store.State(context.Background(), "avcan"); state.BackfilledTo != "2026-08-28" {
+			t.Errorf("%s: backfilled to %s once the source could be read", name, state.BackfilledTo)
+		}
+	}
+}
+
+func TestBackfill_GivenAnotherVersion_ThenItStartsAgainFromToday(t *testing.T) {
+	source := &fakeSource{}
+	service, store, _, _ := setup(source, true)
+	_ = store.UpdateState(context.Background(), "avcan", func(state avalanchelog.State) (avalanchelog.State, bool) {
+		state.CollectedAt, state.BackfilledTo, state.BackfillVersion = avalanchelogtest.At.Add(-time.Hour), avalanchelog.BackfillUntil, "0"
+		return state, true
+	})
+	near(t, service, 7)
+	if got, want := source.requests(), []string{"2026-12-19..", "2026-11-26..2026-12-26", "2026-10-27..2026-11-26"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("asked %v, want %v", got, want)
+	}
+}
+
+func TestNear_GivenOlderDaysNotReadYet_ThenOnlyTheLongerAnswerIsStale(t *testing.T) {
+	service, _, _, _ := setup(&fakeSource{backfillErr: errors.New("400")}, true)
+	if week, month := shown(near(t, service, 7)), shown(near(t, service, 30)); week != " ok" || month != " stale" {
+		t.Errorf("7 days %q, 30 days %q", week, month)
 	}
 }
 

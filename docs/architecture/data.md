@@ -29,7 +29,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `benchmarkOpenMeteoCalls/{YYYY-MM-DD}`: the `benchmark` command's Open-Meteo calls for the day, at most 450. Written by that command (ADR-0237).
 - `avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}`: one zone's avalanche forecast as issued, for every US and Canadian zone. Only created, never changed; a later issue is a new document. Never expires. Written by the digest job; nothing reads it yet (ADR-0246).
 - `avalancheReports/{source}_{source ID}`: one report of what someone saw outdoors, with the avalanches in it, in the same form for every source. Never the poster's name or user ID, or a photo. Replaced when the source changes it; hidden with `removedAt`, not deleted, when the source removes it. Never expires. Written by the API and the digest job, the only readers too (ADR-0287).
-- `avalancheSources/{source}`: when a source was last collected or failed, how far back its history is read, and the lease of a running collection. Written by the API and the digest job (ADR-0287).
+- `avalancheSources/{source}`: when a source was last collected or failed, how far back its history is read, any days it still has to catch up on, and the lease of a running collection. Written by the API and the digest job (ADR-0287).
 - `forecastBackfill/{point}`: the past water forecasts for one rounded point; the document existing means the point is done. Written by the digest job (ADR-0182).
 - `measuredWater/{triplet}_{date}`: the water one SNOTEL or British Columbia snow station gained in a day. Written by the digest job (ADR-0148, ADR-0178).
 - `measuredWaterRuns/{date}`: the days already recorded in `measuredWater`. Written by the digest job (ADR-0148).

@@ -65,7 +65,7 @@ func (s *Store) Marks(_ context.Context, source, from, to string) (map[string]av
 	out := map[string]avalanchelog.Mark{}
 	for k, r := range s.reports {
 		if k.source == source && r.ObservedOn >= from && r.ObservedOn <= to {
-			out[k.id] = avalanchelog.Mark{Hash: r.Hash(), Removed: !r.RemovedAt.IsZero()}
+			out[k.id] = avalanchelog.Mark{ObservedOn: r.ObservedOn, Hash: r.Hash(), Removed: !r.RemovedAt.IsZero()}
 		}
 	}
 	return out, nil

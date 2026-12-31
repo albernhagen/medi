@@ -19,8 +19,9 @@ Avalanche Canada's API takes at most 31 days a request, back to at least 2016, a
 - **Reads collect.** A read that finds a source's last successful collection more than 30 minutes old collects its last 7 days again, writes the reports that changed, and answers from the store. It waits at most 10 seconds, then answers with what is stored. No scheduler is needed, and nobody reading means no calls.
 - **One collection at a time.** The source's state document in Firestore holds a 2-minute lease, taken in a transaction, so the API and the digest job never collect together. Reads in one process share one collection.
 - **Failures.** The stored reports are served and the source is marked `stale`, or `failed` when it was never read. It is asked again after a minute.
-- **Backfill.** After each successful collection, two older requests of 31 days walk back to 2016-01-01. The oldest day read is kept in the state document. Each request starts from the day the last one ended on, in case the source leaves its last day out.
-- **Hidden, not erased.** When a complete, non-empty answer for the last 7 days lacks a stored report from those days, the report gets a `removedAt` time and no route, count or summary uses it. If it comes back, it shows again. This is an interim choice. **Whether to erase such reports instead is still open and is Andy's to decide.**
+- **Backfill.** After each successful collection, two older requests of 31 days walk back to 2016-01-01. The oldest day read is kept in the state document. Each request starts from the day the last one ended on, in case the source leaves its last day out. A period that has reports, none of which can be stored, counts as a failure, so the walk never passes a period it could not read. A version number in the state starts the walk again when it is raised.
+- **Gaps.** When nobody read for more than 7 days, or the source was down that long, the days between are kept in the state document and read before the backfill, within the same two requests. Until then an answer that covers them is marked `stale`.
+- **Hidden, not erased.** When a complete, non-empty answer for the last 7 days lacks a stored report from those days, the report gets a `removedAt` time and no route, count or summary uses it. If it comes back, it shows again. The first of the days is left out, because it isn't known whether the source gives all of it. This is an interim choice. **Whether to erase such reports instead is still open and is Andy's to decide.**
 - **Finding reports near a point** uses one text field, the whole-degree cell and the day (`51_-118_2026-12-24`), and one range query for each of the 2 to 6 cells a 50 km circle touches. A range on one field needs no composite index, so no infrastructure change.
 - **The poster** is dropped while the answer is decoded, as before: no username, user ID or photo. The number of people caught is now kept.
 
@@ -32,7 +33,7 @@ This replaces ADR-0065's 30-minute list in memory, its empty answer to every fai
 - A collection reads every stored report of the last 7 days once (172 for all of Canada in late December 2026) and writes only what changed. An answer near a point reads the reports of its cells and days.
 - The backfill writes every report since 2016, which can pass Firestore's free 20,000 writes on a busy day and costs a few cents in all.
 - `GET /avalanche/reports` can't say its reports are stale, so it fails, as before, once the last collection is more than 24 hours old.
-- A month that keeps failing holds the backfill there. The log says which.
+- A month that keeps failing, or a gap that does, holds the backfill there. The log says which. That includes a month whose few reports all lack a place or a day.
 - A report edited or removed at the source after its first week keeps its last form in Medi.
 
 ## Options not taken

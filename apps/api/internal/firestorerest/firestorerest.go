@@ -50,6 +50,9 @@ const (
 // ErrAborted means Firestore refused a transaction for contention (409 ABORTED) on every attempt.
 var ErrAborted = errors.New("firestore transaction aborted for contention")
 
+// ErrTooLarge is Do's error for an answer over MaxBodyBytes. A query can ask again for fewer documents.
+var ErrTooLarge = errors.New("firestore answer is too large")
+
 // StatusError is a Firestore answer other than the ones the caller expected.
 type StatusError struct {
 	Status int
@@ -216,7 +219,7 @@ func (c *Client) Do(ctx context.Context, method, target string, body any) (int, 
 		return 0, nil, fmt.Errorf("firestore answer: %w", err)
 	}
 	if len(data) > MaxBodyBytes {
-		return 0, nil, errors.New("firestore answer is too large")
+		return 0, nil, ErrTooLarge
 	}
 	return resp.StatusCode, data, nil
 }

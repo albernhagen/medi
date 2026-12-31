@@ -2691,7 +2691,7 @@ const docTemplate = `{
                     "example": "Avalanche Canada Mountain Information Network"
                 },
                 "status": {
-                    "description": "Status is ok when the source was read in the last 30 minutes, stale when its stored reports are older,\nand failed when it was never read, so an empty answer says nothing.",
+                    "description": "Status is ok when the source was read in the last 30 minutes, stale when its stored reports are older\nor some of the days asked for are not read yet, and failed when it was never read, so an empty answer says nothing.",
                     "type": "string",
                     "enum": [
                         "ok",

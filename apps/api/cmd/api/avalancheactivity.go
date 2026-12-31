@@ -105,8 +105,8 @@ type ActivitySourceResponse struct {
 	ID   string `json:"id" example:"avcan"`
 	Name string `json:"name" example:"Avalanche Canada Mountain Information Network"`
 	URL  string `json:"url" example:"https://avalanche.ca/min"`
-	// Status is ok when the source was read in the last 30 minutes, stale when its stored reports are older,
-	// and failed when it was never read, so an empty answer says nothing.
+	// Status is ok when the source was read in the last 30 minutes, stale when its stored reports are older
+	// or some of the days asked for are not read yet, and failed when it was never read, so an empty answer says nothing.
 	Status string `json:"status" enums:"ok,stale,failed"`
 	// CollectedAt is when the source was last read; null when it never was.
 	CollectedAt *time.Time `json:"collectedAt" extensions:"x-nullable"`

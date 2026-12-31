@@ -23,11 +23,14 @@ const (
 	recentDays = 7
 	// BackfillUntil is the first day of the history Medi wants.
 	BackfillUntil = "2016-01-01"
+	// backfillVersion is raised to read the whole history again, for example when a field name in a source's
+	// older answers turns out to be wrong.
+	backfillVersion = "1"
 	// backfillDays is how far back one backfill request goes. Both ends count, so it asks for 31 days, the
 	// most Avalanche Canada allows. Each request starts from the day the last one ended on, so no day is lost
 	// if the source leaves its last day out.
 	backfillDays = 30
-	// backfillRequests is how many older months one collection reads.
+	// backfillRequests is how many older months one collection reads, of a gap and the backfill together.
 	backfillRequests = 2
 	// runTimeout bounds one collection's Firestore calls and the start of its last request. leaseFor is
 	// longer by more than one request's own timeout, so a collection is over before another may start.
@@ -44,9 +47,9 @@ const (
 
 // Statuses of a source in an answer.
 const (
-	// StatusOK means the source was read in the last 30 minutes.
+	// StatusOK means the source was read in the last 30 minutes, for all the days asked for.
 	StatusOK = "ok"
-	// StatusStale means the stored reports are older than that.
+	// StatusStale means the stored reports are older than that, or some of the days are not read yet.
 	StatusStale = "stale"
 	// StatusFailed means the source was never read, so nothing is stored.
 	StatusFailed = "failed"
@@ -84,7 +87,12 @@ type State struct {
 	// FailedAt is when the last collection failed; zero when it worked.
 	FailedAt time.Time
 	// BackfilledTo is the oldest day the backfill has read (YYYY-MM-DD), empty before its first request.
-	BackfilledTo string
+	// BackfillVersion is the backfillVersion it was read with.
+	BackfilledTo    string
+	BackfillVersion string
+	// GapFrom and GapTo are days no collection has read, because the source was not read for more than
+	// recentDays. They are read from GapTo back, and both are empty when there is no gap.
+	GapFrom, GapTo string
 	// Lease names the collection that is running, until LeaseUntil.
 	Lease      string
 	LeaseUntil time.Time
@@ -92,8 +100,9 @@ type State struct {
 
 // Mark is what the store knows of a report without reading it whole.
 type Mark struct {
-	Hash    string
-	Removed bool
+	ObservedOn string
+	Hash       string
+	Removed    bool
 }
 
 // Store keeps the reports and each source's state.
@@ -165,18 +174,18 @@ type Found struct {
 // seconds. An error means the store failed; a source that fails only shows in its credit.
 func (s *Service) Near(ctx context.Context, latitude, longitude float64, days int) (Found, error) {
 	found := Found{Reports: []Nearby{}}
+	from := day(s.opts.Now().UTC().AddDate(0, 0, -days))
 	for _, source := range s.sources {
 		state, err := s.refreshed(ctx, source)
 		if err != nil {
 			return Found{}, fmt.Errorf("avalanche log state: %w", err)
 		}
-		found.Credits = append(found.Credits, Credit{Info: source.Info(), Status: s.status(state), CollectedAt: state.CollectedAt})
+		found.Credits = append(found.Credits, Credit{Info: source.Info(), Status: s.status(state, from), CollectedAt: state.CollectedAt})
 	}
 	if math.Abs(latitude) > maxLatitude {
 		return found, nil
 	}
-	now := s.opts.Now()
-	stored, err := s.store.Near(ctx, boxAround(latitude, longitude, RadiusKm), day(now.UTC().AddDate(0, 0, -days)), day(now))
+	stored, err := s.store.Near(ctx, boxAround(latitude, longitude, RadiusKm), from, day(s.opts.Now()))
 	if err != nil {
 		return Found{}, fmt.Errorf("avalanche log reports: %w", err)
 	}
@@ -194,15 +203,28 @@ func (s *Service) fresh(state State) bool {
 	return !state.CollectedAt.IsZero() && s.opts.Now().Sub(state.CollectedAt) <= freshFor
 }
 
-func (s *Service) status(state State) string {
+// status is the source's status for an answer that starts on a day.
+func (s *Service) status(state State, from string) string {
 	switch {
-	case s.fresh(state):
-		return StatusOK
 	case state.CollectedAt.IsZero():
 		return StatusFailed
+	case s.fresh(state) && !s.unread(state, from):
+		return StatusOK
 	default:
 		return StatusStale
 	}
+}
+
+// unread reports whether some days from a day on are still in a gap or ahead of the backfill.
+func (s *Service) unread(state State, from string) bool {
+	if state.GapTo > from {
+		return true
+	}
+	oldest := state.BackfilledTo
+	if oldest == "" {
+		oldest = recentFrom(state.CollectedAt)
+	}
+	return !s.opts.RecentOnly && oldest > from
 }
 
 // due reports whether a collection may start: the last is too old, none is running anywhere, and the last
@@ -263,7 +285,7 @@ func (s *Service) collecting(source Source, start bool) <-chan struct{} {
 	return done
 }
 
-// collect is one collection: the last days again, then some older months.
+// collect is one collection: the last days again, then some older months, of a gap first.
 func (s *Service) collect(source Source) {
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
@@ -292,17 +314,41 @@ func (s *Service) collect(source Source) {
 		s.update(id, lease, func(state *State) { state.FailedAt, state.LeaseUntil = s.opts.Now(), time.Time{} })
 		return
 	}
-	backfilledTo := ""
-	if !s.update(id, lease, func(state *State) {
-		state.CollectedAt, state.FailedAt = started, time.Time{}
-		backfilledTo = state.BackfilledTo
+	var state State
+	if !s.update(id, lease, func(stored *State) {
+		*stored = stored.collected(started)
+		state = *stored
 	}) {
 		return
 	}
 	if !s.opts.RecentOnly {
-		s.backfill(ctx, source, lease, backfilledTo, started)
+		s.readOlder(ctx, source, lease, state, started)
 	}
 	s.update(id, lease, func(state *State) { state.LeaseUntil = time.Time{} })
+}
+
+// recentFrom is the first day a collection at a time reads again.
+func recentFrom(at time.Time) string { return day(at.UTC().AddDate(0, 0, -recentDays)) }
+
+// collected is the state after the last days were read. When the collection before it ended too long ago
+// for the two to meet, the days between are a gap. The gap starts recentDays early, for reports posted late.
+// A gap still open from before is made longer.
+func (s State) collected(at time.Time) State {
+	if s.BackfillVersion != backfillVersion {
+		s.BackfilledTo, s.BackfillVersion = "", backfillVersion
+	}
+	from := recentFrom(at)
+	if s.BackfilledTo == "" {
+		// The backfill starts from today, so it reads every missed day.
+		s.GapFrom, s.GapTo = "", ""
+	} else if day(s.CollectedAt) < from {
+		if s.GapFrom == "" {
+			s.GapFrom = recentFrom(s.CollectedAt)
+		}
+		s.GapTo = from
+	}
+	s.CollectedAt, s.FailedAt = at, time.Time{}
+	return s
 }
 
 // update changes the state while the lease is still this collection's, and reports whether it did. It has
@@ -328,7 +374,7 @@ func (s *Service) update(id, lease string, change func(*State)) bool {
 // longer has.
 func (s *Service) collectRecent(ctx context.Context, source Source, now time.Time) error {
 	id := source.Info().ID
-	from := day(now.UTC().AddDate(0, 0, -recentDays))
+	from := recentFrom(now)
 	batch, err := source.Collect(ctx, from, "")
 	if err != nil {
 		return err
@@ -360,7 +406,9 @@ func (s *Service) collectRecent(ctx context.Context, source Source, now time.Tim
 	}
 	var gone []string
 	for sourceID, mark := range stored {
-		if !mark.Removed {
+		// It isn't known whether the source gives all of the first day. If it doesn't, a report from that day
+		// would be hidden for good, because no later collection reads the day again.
+		if !mark.Removed && mark.ObservedOn > from {
 			gone = append(gone, sourceID)
 		}
 	}
@@ -372,40 +420,59 @@ func (s *Service) collectRecent(ctx context.Context, source Source, now time.Tim
 	return s.store.MarkRemoved(ctx, id, gone, now)
 }
 
-// backfill reads at most backfillRequests older months, going back from to (today when empty), and
-// writes down each one's end. A failure leaves the rest to the next collection. It never marks a report
-// as removed: it reads each month once.
-func (s *Service) backfill(ctx context.Context, source Source, lease, to string, now time.Time) {
+// readOlder reads at most backfillRequests older months: the days of a gap first, then the backfill, which
+// goes back from today. It writes down each one's end. A failure leaves the rest to the next collection. It
+// never marks a report as removed: it reads each month once.
+func (s *Service) readOlder(ctx context.Context, source Source, lease string, state State, now time.Time) {
 	id := source.Info().ID
-	if to == "" {
-		to = day(now)
-	}
 	for range backfillRequests {
-		if to <= BackfillUntil {
+		gap := state.GapTo != ""
+		to, until := state.BackfilledTo, BackfillUntil
+		if gap {
+			to, until = state.GapTo, state.GapFrom
+		} else if to == "" {
+			to = day(now)
+		}
+		if to <= until {
 			return
 		}
-		from, reports, err := s.backfillMonth(ctx, source, to, now)
+		from, reports, err := s.readMonth(ctx, source, to, until, now)
 		if err != nil {
-			s.opts.Logger.Error("avalanche backfill failed; the next collection tries again", "source", id, "to", to, "error", err)
+			s.opts.Logger.Error("avalanche backfill failed; the next collection tries again", "source", id, "to", to, "gap", gap, "error", err)
 			return
 		}
-		if !s.update(id, lease, func(state *State) { state.BackfilledTo = from }) {
+		if !s.update(id, lease, func(stored *State) {
+			switch {
+			case !gap:
+				stored.BackfilledTo = from
+			case from <= until:
+				stored.GapFrom, stored.GapTo = "", ""
+			default:
+				stored.GapTo = from
+			}
+			state = *stored
+		}) {
 			return
 		}
-		s.opts.Logger.Info("avalanche backfill", "source", id, "from", from, "to", to, "reports", reports)
-		to = from
+		s.opts.Logger.Info("avalanche backfill", "source", id, "from", from, "to", to, "gap", gap, "reports", reports)
 	}
 }
 
-func (s *Service) backfillMonth(ctx context.Context, source Source, to string, now time.Time) (string, int, error) {
+// readMonth stores the reports of the 31 days that end on to, or of fewer when until is nearer. It returns
+// the first day it read and how many reports it stored.
+func (s *Service) readMonth(ctx context.Context, source Source, to, until string, now time.Time) (string, int, error) {
 	last, err := time.Parse(time.DateOnly, to)
 	if err != nil {
 		return "", 0, errors.New("the stored backfill day is not a date")
 	}
-	from := max(day(last.AddDate(0, 0, -backfillDays)), BackfillUntil)
+	from := max(day(last.AddDate(0, 0, -backfillDays)), until)
 	batch, err := source.Collect(ctx, from, to)
 	if err != nil {
 		return "", 0, err
+	}
+	// Most likely Medi reads this older answer wrongly. Going past the month would lose it for good.
+	if items := len(batch.IDs) + batch.Unreadable; items > 0 && len(batch.Reports) == 0 {
+		return "", 0, fmt.Errorf("none of the %d reports could be used", items)
 	}
 	for i := range batch.Reports {
 		batch.Reports[i].CollectedAt = now

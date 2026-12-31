@@ -28,17 +28,18 @@ const (
 	// StateCollection holds one document per source.
 	StateCollection = "avalancheSources"
 
-	// saveBatch is how many documents one commit writes.
-	saveBatch = 100
-	// nearPage keeps one answer of whole reports, of at most about 20 KB of text each, under
-	// firestorerest.MaxBodyBytes. maxNearPages caps the reads of one degree cell at 2,000 reports; the
-	// oldest are left out.
-	nearPage     = 40
-	maxNearPages = 50
-	// marksPage is for documents cut to three short fields. A collection never holds more than 5,000
-	// reports, so maxMarksPages is never reached unless something is wrong.
-	marksPage     = 300
-	maxMarksPages = 40
+	// saveBatch is how many documents one commit writes. The largest report avcanlog keeps is about 250 KB
+	// of JSON when every character is escaped, so a commit stays under Firestore's 10 MiB.
+	saveBatch = 25
+	// nearPage suits ordinary reports, of a few KB. A page of larger ones can pass
+	// firestorerest.MaxBodyBytes; query then asks for fewer at a time. maxNear caps the reports read of one
+	// degree cell; the oldest are left out.
+	nearPage = 40
+	maxNear  = 2_000
+	// marksPage is for documents cut to a few short fields. A collection never holds more than 5,000
+	// reports, so maxMarks is never reached unless something is wrong.
+	marksPage = 300
+	maxMarks  = 12_000
 )
 
 // Store keeps the avalanche log in Firestore.
@@ -74,7 +75,7 @@ func (s *Store) Near(ctx context.Context, box avalanchelog.Box, from, to string)
 	var out []avalanchelog.Report
 	for lat := minLat; lat <= maxLat; lat++ {
 		for lon := minLon; lon <= maxLon; lon++ {
-			_, err := s.query(ctx, rangeQuery{field: "cellDay", from: cellDay(lat, lon, from), to: cellDay(lat, lon, to), page: nearPage, maxPages: maxNearPages},
+			_, err := s.query(ctx, rangeQuery{field: "cellDay", from: cellDay(lat, lon, from), to: cellDay(lat, lon, to), page: nearPage, limit: maxNear},
 				func(d document) error {
 					r, err := d.report()
 					out = append(out, r)
@@ -92,13 +93,13 @@ func (s *Store) Near(ctx context.Context, box avalanchelog.Box, from, to string)
 func (s *Store) Marks(ctx context.Context, source, from, to string) (map[string]avalanchelog.Mark, error) {
 	out := map[string]avalanchelog.Mark{}
 	all, err := s.query(ctx, rangeQuery{field: "sourceDay", from: sourceDay(source, from), to: sourceDay(source, to),
-		page: marksPage, maxPages: maxMarksPages, only: []string{"sourceDay", "sourceId", "hash", "removedAt"}},
+		page: marksPage, limit: maxMarks, only: []string{"sourceDay", "sourceId", "observedOn", "hash", "removedAt"}},
 		func(d document) error {
 			id := d.Fields["sourceId"].text()
 			if id == "" {
 				return errors.New("firestore avalanche report has no sourceId")
 			}
-			out[id] = avalanchelog.Mark{Hash: d.Fields["hash"].text(), Removed: d.Fields["removedAt"].TimestampValue != nil}
+			out[id] = avalanchelog.Mark{ObservedOn: d.Fields["observedOn"].text(), Hash: d.Fields["hash"].text(), Removed: d.Fields["removedAt"].TimestampValue != nil}
 			return nil
 		})
 	if err == nil && !all {
@@ -109,13 +110,14 @@ func (s *Store) Marks(ctx context.Context, source, from, to string) (map[string]
 
 type rangeQuery struct {
 	field, from, to string
-	page, maxPages  int
+	// page is how many documents one answer holds, and limit how many are read in all.
+	page, limit int
 	// only names the fields to read; empty reads them all.
 	only []string
 }
 
 // query reads the documents whose field is in the range, highest first, page by page, and reports whether
-// it read them all.
+// it read them all. When a page is over firestorerest.MaxBodyBytes, it asks for half as many from there on.
 func (s *Store) query(ctx context.Context, q rangeQuery, each func(document) error) (bool, error) {
 	bound := func(op, text string) map[string]any {
 		return map[string]any{"fieldFilter": map[string]any{
@@ -129,7 +131,6 @@ func (s *Store) query(ctx context.Context, q rangeQuery, each func(document) err
 		"where": map[string]any{"compositeFilter": map[string]any{"op": "AND", "filters": []any{
 			bound("GREATER_THAN_OR_EQUAL", q.from), bound("LESS_THAN_OR_EQUAL", q.to)}}},
 		"orderBy": []any{order(q.field), order("__name__")},
-		"limit":   q.page,
 	}
 	if len(q.only) > 0 {
 		var paths []any
@@ -138,8 +139,13 @@ func (s *Store) query(ctx context.Context, q rangeQuery, each func(document) err
 		}
 		structured["select"] = map[string]any{"fields": paths}
 	}
-	for range q.maxPages {
+	for total, page := 0, q.page; total < q.limit; {
+		structured["limit"] = page
 		status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("runQuery"), map[string]any{"structuredQuery": structured})
+		if errors.Is(err, firestorerest.ErrTooLarge) && page > 1 {
+			page /= 2
+			continue
+		}
 		if err != nil {
 			return false, err
 		}
@@ -168,9 +174,10 @@ func (s *Store) query(ctx context.Context, q rangeQuery, each func(document) err
 				return false, err
 			}
 		}
-		if read < q.page {
+		if read < page {
 			return true, nil
 		}
+		total += read
 		structured["startAt"] = map[string]any{"before": false, "values": []any{
 			last.Fields[q.field], map[string]any{"referenceValue": last.Name}}}
 	}

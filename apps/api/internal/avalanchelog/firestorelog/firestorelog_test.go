@@ -13,11 +13,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avalanchelogtest"
+	"medi/internal/avalanchelog/avcanlog"
 	"medi/internal/avalanchelog/firestorelog"
 	"medi/internal/firestorerest"
+	"medi/internal/providers/avcan"
 )
 
 type raw = map[string]json.RawMessage
@@ -96,7 +99,7 @@ func (f *fakeFirestore) commit(w http.ResponseWriter, body []byte) {
 		}
 	}
 	_ = json.Unmarshal(body, &in)
-	if len(in.Writes) > 500 {
+	if len(in.Writes) > 500 || len(body) > 10<<20 {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -189,7 +192,10 @@ func (f *fakeFirestore) runQuery(w http.ResponseWriter, body []byte) {
 			break
 		}
 	}
-	_ = json.NewEncoder(w).Encode(append(out, map[string]any{"readTime": "2026-12-26T12:00:00Z"}))
+	// Firestore indents its answers.
+	answer := json.NewEncoder(w)
+	answer.SetIndent("", "  ")
+	_ = answer.Encode(append(out, map[string]any{"readTime": "2026-12-26T12:00:00Z"}))
 }
 
 func TestStore_Contract(t *testing.T) {
@@ -219,6 +225,52 @@ func TestSave_WritesTheDocumentTheFeatureDocLists(t *testing.T) {
 		if _, ok := doc[absent]; ok {
 			t.Errorf("%s is stored for a report without it", absent)
 		}
+	}
+}
+
+type submissions []avcan.Submission
+
+func (s submissions) GetSubmissions(string, string) (avcan.SubmissionList, error) {
+	return avcan.SubmissionList{Items: s}, nil
+}
+
+// "<" takes 6 bytes in JSON, so nothing a stranger posts is larger than these reports.
+func TestNear_GivenAFullPageOfTheLargestReports_ThenAllComeBackOnce(t *testing.T) {
+	long := strings.Repeat("<", 30_000)
+	many := avcan.Codes(slices.Repeat([]string{long}, 30))
+	var posted submissions
+	for i := range 110 {
+		s := avcan.Submission{SubmissionID: fmt.Sprint("r", i), Title: long, Region: long, Comments: long, Date: "2026-12-24", Activities: many, Instability: many}
+		s.Location.Latitude, s.Location.Longitude = "51.3", "-117.52"
+		for range 60 {
+			s.Avalanches = append(s.Avalanches, avcan.SubmissionAvalanche{Size: avcan.Text(long), Elevation: long, Problem: long, StartedBy: many,
+				Aspect: append(append(avcan.Codes{}, avalanchelog.Aspects...), many...)})
+		}
+		posted = append(posted, s)
+	}
+	batch, err := avcanlog.New(posted, func() time.Time { return avalanchelogtest.At }).Collect(context.Background(), "2026-12-19", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake, store := newFake(t)
+	if err := store.Save(context.Background(), batch.Reports); err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range fake.docs {
+		if size, _ := json.MarshalIndent(doc, "", "  "); len(size) > firestorerest.MaxBodyBytes/3 {
+			t.Fatalf("%s is %d bytes; one answer holds %d", name, len(size), firestorerest.MaxBodyBytes)
+		}
+	}
+	got, err := store.Near(context.Background(), avalanchelogtest.Box, "2026-12-19", "2026-12-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, r := range got {
+		ids[r.SourceID] = true
+	}
+	if len(got) != 110 || len(ids) != 110 {
+		t.Errorf("%d reports, %d different; want 110", len(got), len(ids))
 	}
 }
 

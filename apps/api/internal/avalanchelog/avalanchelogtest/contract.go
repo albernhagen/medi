@@ -116,7 +116,8 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) avalanchelog.Sto
 			t.Fatal(err)
 		}
 		marks, err := s.Marks(ctx, "avcan", "2026-12-20", "2026-12-26")
-		want := map[string]avalanchelog.Mark{"kept": {Hash: kept.Hash()}, "gone": {Hash: gone.Hash(), Removed: true}}
+		want := map[string]avalanchelog.Mark{
+			"kept": {ObservedOn: "2026-12-24", Hash: kept.Hash()}, "gone": {ObservedOn: "2026-12-24", Hash: gone.Hash(), Removed: true}}
 		if err != nil || !reflect.DeepEqual(marks, want) {
 			t.Errorf("marks = %+v, %v; want %+v", marks, err, want)
 		}
@@ -145,7 +146,8 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) avalanchelog.Sto
 		if got, err := s.State(ctx, "avcan"); err != nil || got != (avalanchelog.State{}) {
 			t.Fatalf("state = %+v, %v; want none", got, err)
 		}
-		want := avalanchelog.State{CollectedAt: At, FailedAt: At.Add(time.Minute), BackfilledTo: "2026-11-26", Lease: "x", LeaseUntil: At.Add(2 * time.Minute)}
+		want := avalanchelog.State{CollectedAt: At, FailedAt: At.Add(time.Minute), BackfilledTo: "2026-11-26",
+			BackfillVersion: "1", GapFrom: "2026-12-01", GapTo: "2026-12-13", Lease: "x", LeaseUntil: At.Add(2 * time.Minute)}
 		for _, change := range []bool{true, false} {
 			err := s.UpdateState(ctx, "avcan", func(avalanchelog.State) (avalanchelog.State, bool) {
 				if change {
