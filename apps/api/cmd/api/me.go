@@ -25,7 +25,7 @@ type MeResponse struct {
 
 // handleGetMe godoc
 // @Summary      Who is signed in
-// @Description  Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list. Every route but /health and /ping makes the same check and gives the same 401, 403 and 503 answers.
+// @Description  Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list. Every route but /health, /ping, /mcp and the open OAuth ones makes the same check and gives the same 401, 403 and 503 answers.
 // @Tags         auth
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"

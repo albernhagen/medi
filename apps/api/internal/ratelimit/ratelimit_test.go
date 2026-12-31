@@ -37,6 +37,20 @@ func TestAllow_GivenTheWindowResets_ThenServesAgain(t *testing.T) {
 	}
 }
 
+func TestAllow_GivenALongerWindow_ThenTheCountLastsThatLong(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	l := NewWindow(1, time.Hour, c.now)
+	l.Allow("a")
+	c.t = c.t.Add(time.Hour - time.Second)
+	if ok, wait := l.Allow("a"); ok || wait != time.Second {
+		t.Fatalf("got ok=%v wait=%v, want refused with 1s", ok, wait)
+	}
+	c.t = c.t.Add(time.Second)
+	if ok, _ := l.Allow("a"); !ok {
+		t.Fatal("request after an hour refused")
+	}
+}
+
 func TestAllow_GivenOneUserOverTheLimit_ThenOthersAreServed(t *testing.T) {
 	c := &clock{time.Unix(1000, 0)}
 	l := New(1, c.now)

@@ -412,6 +412,9 @@ export function sampleProbabilities(forecast: ApiForecast = sampleForecast()): A
         s ? spreadOf(s.low / 10, s.middle / 10, s.high / 10, members) : null,
       ),
       gust: hourly.gust.map((g) => (g === null ? null : spreadOf(g * 0.6, g, g * 1.5, members))),
+      temperature: hourly.temperature.map((s) =>
+        s ? spreadOf(s.low - 4, s.middle, s.high + 4, members) : null,
+      ),
     },
     daily: forecast.daily.dates.map((date, d) => {
       const covered = d < forecast.daily.dates.length - 1;

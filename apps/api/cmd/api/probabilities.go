@@ -55,8 +55,9 @@ type ProbabilityUnits struct {
 	Snowfall      string `json:"snowfall" example:"in"`
 	Precipitation string `json:"precipitation" example:"in"`
 	// WindSpeed is the unit of the gusts.
-	WindSpeed string `json:"windSpeed" example:"mph"`
-	Chance    string `json:"chance" example:"%"`
+	WindSpeed   string `json:"windSpeed" example:"mph"`
+	Temperature string `json:"temperature" example:"°F"`
+	Chance      string `json:"chance" example:"%"`
 }
 
 // ProbabilityModel is one ensemble's percentiles and chances, or all ensembles' for id "All".
@@ -95,6 +96,9 @@ type ProbabilityHourly struct {
 	AdjustedPrecipitationTotal []*ProbabilitySpread `json:"adjustedPrecipitationTotal,omitempty"`
 	// Gust is the highest gust in the hour, from the models that send gusts (GFS and ECMWF) only.
 	Gust []*ProbabilitySpread `json:"gust"`
+	// Temperature is the hour's temperature at the answer's elevation, from the ensembles that send it only. The
+	// anchor and the station fit don't change it.
+	Temperature []*ProbabilitySpread `json:"temperature"`
 }
 
 // ProbabilitySpread is the percentiles across members for one hour, and how many members they come from.
@@ -149,11 +153,11 @@ type ProbabilityDayRange struct {
 	Members int      `json:"members" example:"51"`
 }
 
-var probabilityUnits = ProbabilityUnits{Snowfall: "in", Precipitation: "in", WindSpeed: "mph", Chance: "%"}
+var probabilityUnits = ProbabilityUnits{Snowfall: "in", Precipitation: "in", WindSpeed: "mph", Temperature: "°F", Chance: "%"}
 
 // handleGetWeatherProbabilities godoc
-// @Summary Get ensemble percentiles and chances of snow, precipitation and gusts for a point
-// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. Members are anchored to their parent single model: each day, every member's water is multiplied by one factor (daily anchorFactor, 0.5 to 2.5) that brings the ensemble's mean water to the parent's; it is 1 when either has under 0.05 in, and hours past the end of the parent's run are not multiplied. rawSnowTotal, rawPrecipitationTotal, rawSnow and rawSnowfall are the same numbers from the members before that. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio come from the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's anchored water multiplied by its parent model's factor from the point's stored station fit; they equal the unadjusted ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.
+// @Summary Get ensemble percentiles of snow, precipitation, gusts and temperature and chances of snow and gusts for a point
+// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals, of gusts and of temperature, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. An ensemble that sends no gusts or no temperature has null there and is left out of the combined ones. Every number carries the member count behind it. Members are anchored to their parent single model: each day, every member's water is multiplied by one factor (daily anchorFactor, 0.5 to 2.5) that brings the ensemble's mean water to the parent's; it is 1 when either has under 0.05 in, and hours past the end of the parent's run are not multiplied. rawSnowTotal, rawPrecipitationTotal, rawSnow and rawSnowfall are the same numbers from the members before that. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio come from the forecast worked out there; temperature moves by 0.65°C per 100 m, as in the forecast; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's anchored water multiplied by its parent model's factor from the point's stored station fit; they equal the unadjusted ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.
 // @Tags weather
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
@@ -257,6 +261,7 @@ func newProbabilityModel(m weather.ModelProbabilities, name string, dates []stri
 			SnowTotal:          spreads(m.SnowTotal),
 			PrecipitationTotal: spreads(m.PrecipitationTotal),
 			Gust:               spreads(m.Gust),
+			Temperature:        spreads(m.Temperature),
 
 			RawSnowTotal:          spreads(m.RawSnowTotal),
 			RawPrecipitationTotal: spreads(m.RawPrecipitationTotal),

@@ -396,3 +396,46 @@ func TestHandleGetWeatherProbabilities_GivenAParentForecast_WhenCalled_ThenRetur
 		}
 	}
 }
+
+// withTemperature is the ensemble snapshot, recorded before Medi asked for temperature, with one: 20.004°F for
+// the GFS ensemble's control run and 30°F for its first member, every hour.
+type withTemperature struct{ ensembleSnapshot }
+
+func (p *withTemperature) GetEnsemble(request openmeteo.EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.EnsembleAPIResponse, error) {
+	resp, err := p.ensembleSnapshot.GetEnsemble(request, latitude, longitude, elevationMeters, forecastDays, timezone)
+	if err != nil || request.Name != openmeteo.EnsembleWithGusts.Name {
+		return resp, err
+	}
+	for name, v := range map[string]float64{"temperature_2m_": 20.004, "temperature_2m_member01_": 30} {
+		column := make([]*float64, len(resp.Hourly.Time))
+		for i := range column {
+			column[i] = &v
+		}
+		resp.Hourly.Columns[name+openmeteo.EnsembleKeyGFS] = column
+	}
+	return resp, nil
+}
+
+func TestHandleGetWeatherProbabilities_GivenOneEnsembleWithTemperature_WhenCalled_ThenOnlyItAndAllHaveASpread(t *testing.T) {
+	app := newProbabilitiesTestApp(&stubLocationService{fp: testPoint()}, &withTemperature{ensembleSnapshot{t: t}})
+
+	w, body := getProbabilities(t, app)
+
+	if w.Code != http.StatusOK || body.Units.Temperature != "°F" {
+		t.Fatalf("status = %d, unit %q: %s", w.Code, body.Units.Temperature, w.Body)
+	}
+	want := ProbabilitySpread{P10: 20, P25: 20, P50: 25, P75: 30, P90: 30, Members: 2}
+	for _, m := range append(body.Models, body.Combined) {
+		got := m.Hourly.Temperature
+		if len(got) != len(body.Hourly.Times) {
+			t.Fatalf("%s: %d temperatures for %d hours", m.ID, len(got), len(body.Hourly.Times))
+		}
+		if m.ID == "GfsEnsemble" || m.ID == "All" {
+			if got[12] == nil || *got[12] != want {
+				t.Errorf("%s temperature = %+v, want %+v", m.ID, got[12], want)
+			}
+		} else if got[12] != nil {
+			t.Errorf("%s temperature = %+v, want null: it sent none", m.ID, got[12])
+		}
+	}
+}

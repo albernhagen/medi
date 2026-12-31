@@ -394,8 +394,9 @@ func (p *proxy) ensemble(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for member := range m.members + 1 {
-			// From nearly nothing to well over the storm, so that the chances are neither 0 nor 100%.
-			as := model{hours: m.hours, water: 0.3 + 1.5*mockseason.Share("member", m.key, member), noGusts: m.noGusts}
+			// From nearly nothing to well over the storm, so that the chances are neither 0 nor 100%, and up to 5
+			// degrees F either side of the truth, so that the temperature bands have a width.
+			as := model{hours: m.hours, water: 0.3 + 1.5*mockseason.Share("member", m.key, member), warmer: 10*mockseason.Share("warmth", m.key, member) - 5, noGusts: m.noGusts}
 			for _, variable := range variables {
 				column, ok := ask.column(variable, name, as)
 				if !ok {

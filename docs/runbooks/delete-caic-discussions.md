@@ -6,7 +6,7 @@ Use this if the Colorado Avalanche Information Center (CAIC) objects to Medi kee
 
 This also turns off the live text for everyone. Each account then sees only the link to CAIC's site, and Medi asks CAIC nothing.
 
-1. On Medi's Admin page, find every person whose "CAIC's full Regional Discussion" switch is on and turn it off ([Choose who sees the text](caic-readers.md)). It works within a minute. Emptying the setting below doesn't change these switches.
+1. On Medi's Admin page, find every person whose "CAIC's full Regional Discussion and Colorado's reported avalanches" switch is on and turn it off ([Choose who sees the text](caic-readers.md)). It works within a minute. Emptying the setting below doesn't change these switches.
 2. Open [Secret Manager](https://console.cloud.google.com/security/secret-manager), pick Medi's project and open `medi-caic-owner-email`.
 3. Choose **New version**, enter a single comma (`,`) as the value and choose **Add new version**. A comma names nobody. Don't disable or destroy the versions instead: the API and the digest job can't start without a value.
 4. In GitHub, open **Actions**, **Deploy**, **Run workflow** on `main`, and wait until it has succeeded. A failed deploy puts the old API back. Until then the running API still has the old list and can save.
