@@ -141,17 +141,17 @@ describe("wind gusts", () => {
 });
 
 describe("sky", () => {
-  it("GivenThePageLoads_WhenNothingIsSaved_ThenTheSkyIsClosedAndSaysItsWord", () => {
+  it("GivenThePageLoads_WhenNothingIsSaved_ThenTheSkyIsOpenAndSaysItsWord", () => {
     const html = renderToStaticMarkup(
       <SnowField hourly={view.hourly} days={view.fieldDays} start={SNOWY} startDays={3} />,
     );
     const sky = group(html, "Sky");
-    expect(sky).toContain('aria-expanded="false"');
+    expect(sky).toContain('aria-expanded="true"');
     expect(plain(sky)).toContain("Mostly cloudy");
-    expect(sky).not.toContain("sky-cell");
+    expect(sky).toContain('class="sky-cell"');
   });
 
-  it("GivenTheSkyOpened_WhenDrawn_ThenThreeRowsOfCellsAndTheTextLineShow", () => {
+  it("GivenTheSkyOpen_WhenDrawn_ThenThreeRowsOfCellsAndTheTextLineShow", () => {
     const html = group(field(), "Sky");
     expect(html).toContain('aria-expanded="true"');
     // Three days of 3-hour cells in each of three rows.

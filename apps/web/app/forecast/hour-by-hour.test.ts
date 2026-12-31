@@ -129,7 +129,7 @@ describe("range of days", () => {
 });
 
 describe("chart groups", () => {
-  it("GivenNothingStored_WhenRead_ThenOnlySkyAndDepthAreClosed", () => {
+  it("GivenNothingStored_WhenRead_ThenOnlySnowDepthIsClosed", () => {
     expect(CHART_IDS).toEqual([
       "snow",
       "snowfall",
@@ -146,39 +146,52 @@ describe("chart groups", () => {
       readClosed(store({ [CLOSED_KEY]: "not json" })),
       readClosed(store({ [CLOSED_KEY]: '{"snow":true}' })),
     ]) {
-      expect(read).toEqual(["sky", "depth"]);
+      expect(read).toEqual(["depth"]);
     }
   });
 
   it("GivenAHeaderPressedTwice_WhenKept_ThenTheGroupClosesThenOpensAgain", () => {
     const fake = store();
-    const closed = toggleClosed(["sky", "depth"], "wind", fake);
-    expect(closed).toEqual(["sky", "depth", "wind"]);
-    expect(readClosed(fake)).toEqual(["wind", "sky", "depth"]);
+    const closed = toggleClosed(["depth"], "wind", fake);
+    expect(closed).toEqual(["depth", "wind"]);
+    expect(readClosed(fake)).toEqual(["wind", "depth"]);
     const open = toggleClosed(closed, "wind", fake);
-    expect(open).toEqual(["sky", "depth"]);
-    expect(readClosed(fake)).toEqual(["sky", "depth"]);
+    expect(open).toEqual(["depth"]);
+    expect(readClosed(fake)).toEqual(["depth"]);
     expect(() => toggleClosed([], "snow", store({}, true))).not.toThrow();
   });
 
-  it("GivenTheSkyOpened_WhenKept_ThenItStaysOpenAndDepthStaysClosed", () => {
+  it("GivenTheSkyClosed_WhenKept_ThenItStaysClosed", () => {
     const fake = store();
-    toggleClosed(["sky", "depth"], "sky", fake);
-    expect(readClosed(fake)).toEqual(["depth"]);
+    toggleClosed(["depth"], "sky", fake);
+    expect(readClosed(fake)).toEqual(["sky", "depth"]);
+  });
+
+  it("GivenDepthOpened_WhenKept_ThenItStaysOpen", () => {
+    const fake = store();
+    toggleClosed(["depth"], "depth", fake);
+    expect(readClosed(fake)).toEqual([]);
+  });
+
+  it("GivenASavedListWithTheSkyClosed_WhenRead_ThenItStaysClosed", () => {
+    // Saved while the sky started closed (before MEDI-621).
+    expect(readClosed(store({ [CLOSED_KEY]: '["sky","depth"]', [OPENED_KEY]: "[]" }))).toEqual([
+      "sky",
+      "depth",
+    ]);
   });
 
   it("GivenAValidClosedListAndACorruptOpenedList_WhenRead_ThenTheClosedListIsKept", () => {
     expect(
       readClosed(store({ [CLOSED_KEY]: '["temperature"]', [OPENED_KEY]: "not json" })),
-    ).toEqual(["temperature", "sky", "depth"]);
+    ).toEqual(["temperature", "depth"]);
   });
 
-  it("GivenAListFromBeforeTheSky_WhenRead_ThenKnownIdsStayClosedAndTheSkyStartsClosed", () => {
+  it("GivenAListFromBeforeTheSky_WhenRead_ThenKnownIdsStayClosedAndTheSkyStartsOpen", () => {
     // "water" was a chart before MEDI-303; it is dropped.
     expect(readClosed(store({ [CLOSED_KEY]: '["water","temperature","snow"]' }))).toEqual([
       "snow",
       "temperature",
-      "sky",
       "depth",
     ]);
   });
