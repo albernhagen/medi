@@ -1,6 +1,6 @@
 ---
 title: The area glance reads the saved full forecast, never the small snow and wind request
-status: proposed
+status: proposed; its high and low, and the peak gust on the glance route, superseded by ADR-0249
 date: 2026-12-29
 ---
 

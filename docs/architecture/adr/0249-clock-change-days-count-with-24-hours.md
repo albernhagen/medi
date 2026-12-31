@@ -1,10 +1,10 @@
 ---
-title: A clock change day is whole with the 24 hours Open-Meteo sends for it
+title: A clock change day is whole with 24 hours, and the glance route drops its gust and temperatures
 status: proposed
 date: 2026-12-31
 ---
 
-# ADR-0249: A clock change day is whole with the 24 hours Open-Meteo sends for it
+# ADR-0249: A clock change day is whole with 24 hours, and the glance route drops its gust and temperatures
 
 ## Context
 
@@ -14,11 +14,15 @@ Open-Meteo's response format points to a different list. A response has one `utc
 
 This is read from the format. No response for a clock change date has been recorded, because the build could not reach Open-Meteo.
 
+Separately, [ADR-0132](0132-area-glance-reads-the-saved-forecast.md) put the peak gust and today's high and low in each area's glance. The web stopped reading them from the glance route in PR 651, and the daily email reads only the peak gust, from the weather service.
+
 ## Decision
 
 A day is whole when its rows run to 23:00 and there are at least 24 of them, or 23 on a 23-hour day. A member or model still counts only when it has a value in every one of those rows.
 
 This replaces "every hour of that local day (23 or 25 on a clock change)" in ADR-0052 and ADR-0156. The rest of both stands.
+
+`GET /areas/{id}/glance` no longer sends `peakGust`, `highF` or `lowF`, and the weather service no longer works out the high and low. It still works out the peak gust for the email and the good-snow flag. This replaces ADR-0132's high and low, and its peak gust on the route. The rest of ADR-0132 stands.
 
 ## Consequences
 
