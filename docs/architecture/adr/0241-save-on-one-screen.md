@@ -1,6 +1,6 @@
 ---
 title: Save opens one screen with one main button, and Medi picks the shared place unless elevation makes it a real choice
-status: proposed
+status: proposed; one save action for the place and its nearby places, and the rules for a nearby place, superseded by ADR-0248
 date: 2026-12-31
 ---
 
