@@ -55,6 +55,9 @@ type Page struct {
 	// BeforeHistory is true when every report on the page is older than the history Medi wants. IDs may then be
 	// empty.
 	BeforeHistory bool
+	// UsableBeforeHistory is true when the page holds a report older than that history which could otherwise be
+	// stored. A first page without a usable report is then no sign that the source changed its answer.
+	UsableBeforeHistory bool
 }
 
 func (p Page) empty() bool { return len(p.IDs) == 0 && p.Unreadable == 0 && !p.BeforeHistory }
@@ -150,7 +153,7 @@ func (c *feedCollection) catchUp(ctx context.Context) (bool, error) {
 		}
 		// At the start of a season every report can be older than it.
 		beforeAll := page.BeforeHistory && len(page.IDs) == 0
-		if c.last++; c.last == 1 && len(page.Reports) == 0 && !beforeAll {
+		if c.last++; c.last == 1 && len(page.Reports) == 0 && !beforeAll && !page.UsableBeforeHistory {
 			// Most likely the source changed its answer. Calling that fresh would show a quiet week.
 			return false, fmt.Errorf("none of the %d newest reports could be used", len(page.IDs))
 		}

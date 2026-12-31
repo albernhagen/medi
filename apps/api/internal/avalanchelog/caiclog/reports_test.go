@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"medi/internal/avalanchelog/avalanchelogtest"
 	"medi/internal/avalanchelog/caiclog"
 	"medi/internal/avalanchelog/caiclog/caicfeedtest"
+	"medi/internal/avalanchelog/memorylog"
 )
 
 func readReports(t *testing.T, now time.Time, body string) avalanchelog.Page {
@@ -93,6 +95,42 @@ func TestReportPage_KeepsToTheCurrentSeason(t *testing.T) {
 		page := readReports(t, tc.now, "["+tc.body+"]")
 		if got := strings.Join(page.IDs, " "); got != tc.ids || page.BeforeHistory != tc.before {
 			t.Errorf("%s: ids %q, before the history %v", name, got, page.BeforeHistory)
+		}
+	}
+}
+
+// On 1 October the first page is last season's reports, perhaps with one above them that can't be used.
+func TestCollect_AtTheStartOfASeason_ThenAnUnusableReportDoesNotFailTheFeed(t *testing.T) {
+	report := func(id, observed, status string) string {
+		return strings.NewReplacer(`"a"`, `"`+id+`"`, "2026-12-25T19:00:00.000Z", observed, "approved", status).Replace(fieldReport)
+	}
+	lastSeason := report("old", "2027-09-20T19:00:00Z", "approved")
+	now := time.Date(2027, 10, 1, 20, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		body   string
+		failed bool
+	}{
+		"one dated years ahead": {report("ahead", "2031-10-01T19:00:00Z", "approved") + "," + lastSeason, false},
+		"one not yet approved":  {report("new", "2027-10-01T18:00:00Z", "pending") + "," + lastSeason, false},
+		// Nor can last season's be used: most likely CAIC changed its answer.
+		"none can be used": {report("new", "2027-10-01T18:00:00Z", "other") + "," + report("old", "2027-09-20T19:00:00Z", "other"), true},
+	} {
+		feed, store := caicfeedtest.New(t), memorylog.New()
+		feed.AnswerReports("[" + tc.body + "]")
+		feed.AnswerOlderReports("[" + lastSeason + "]")
+		clock := func() time.Time { return now }
+		service := avalanchelog.NewService(store, nil, avalanchelog.Options{Now: clock, Logger: slog.New(slog.DiscardHandler),
+			Paged: caiclog.New(feed.Client(), caicfeedtest.UserAgent, clock),
+			Sleep: func(context.Context, time.Duration) error { return nil }})
+		if _, err := service.Near(context.Background(), 39.8, -105.78, 7, avalanchelog.Access{CAIC: true}); err != nil {
+			t.Fatal(err)
+		}
+		state, err := store.State(context.Background(), caiclog.ReportsFeed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !state.FailedAt.IsZero() != tc.failed || state.CollectedAt.IsZero() != tc.failed || state.BackfillDoneAt.IsZero() != tc.failed {
+			t.Errorf("%s: state %+v after %q", name, state, feed.Requests())
 		}
 	}
 }

@@ -50,6 +50,9 @@ func (s *Source) ReportPage(ctx context.Context, number int) (avalanchelog.Page,
 		day, ok := s.observedDay(o.ObservedAt)
 		if ok && day < from {
 			older++
+			if _, usable := toFieldReport(id, day, o); usable {
+				page.UsableBeforeHistory = true
+			}
 			continue
 		}
 		if slices.Contains(page.IDs, id) {

@@ -18,7 +18,8 @@ import (
 // UserAgent is what Client sends.
 const UserAgent = "medi-test (+https://example.org/contact)"
 
-// Feed is the stand-in. Page 1 of each list has the made-up records and every other page is empty.
+// Feed is the stand-in. Page 1 of each list has the made-up records and every other page is empty, unless
+// AnswerOlderReports says otherwise.
 type Feed struct {
 	mu           sync.Mutex
 	robotsStatus int
@@ -26,6 +27,7 @@ type Feed struct {
 	status       int
 	observations []byte
 	reports      []byte
+	olderReports []byte
 	requests     []string
 	url          string
 }
@@ -67,6 +69,13 @@ func (f *Feed) AnswerReports(body string) {
 	f.reports = []byte(body)
 }
 
+// AnswerOlderReports sets the body of every page of the field reports after the first.
+func (f *Feed) AnswerOlderReports(body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.olderReports = []byte(body)
+}
+
 // Answer sets the status of every list and the body of page 1 of the avalanches. An empty body keeps the one
 // before.
 func (f *Feed) Answer(status int, body string) {
@@ -99,6 +108,8 @@ func (f *Feed) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, f.robots)
 	case f.status != http.StatusOK:
 		w.WriteHeader(f.status)
+	case r.URL.Path == "/api/v2/observation_reports" && r.URL.Query().Get("page") != "1" && f.olderReports != nil:
+		_, _ = w.Write(f.olderReports)
 	case r.URL.Query().Get("page") != "1":
 		_, _ = fmt.Fprint(w, "[]")
 	case r.URL.Path == "/api/v2/observation_reports":

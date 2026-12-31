@@ -28,7 +28,7 @@ The two lists overlap. An avalanche in the first names the report in the second 
 - Until the avalanches' history is read again, an older avalanche can show beside its field report.
 - In a joined item, the avalanche's own place and day aren't shown, only the report's.
 - Avalanche Canada's history back to 2016 takes about 65 collections to read again, and the days of the last two months are done in the first.
-- In the first days of October the list may hold only reports from the season before. That counts as read, and those Medi has stay stored.
+- In the first days of October the list may hold only reports from the season before, perhaps with newer ones above them that can't be used (not yet approved, or a wrong date). That counts as read, and those Medi has stay stored.
 
 ## Options not taken
 
