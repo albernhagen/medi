@@ -6,10 +6,20 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { contentSecurityPolicy, NONCE_HEADER, newNonce } from "./lib/content-security-policy";
 import { renewFirebaseTokens } from "./lib/auth-client";
-import { REFRESH_COOKIE, renewedSession, sessionCookies } from "./lib/session-renewal";
+import {
+  REFRESH_COOKIE,
+  renewalBudget,
+  renewedSession,
+  sessionCookies,
+} from "./lib/session-renewal";
 import { readsSession, SESSION_COOKIE, signInMode, signInRedirect } from "./app/sign-in/session";
 
 const CSP = "content-security-policy";
+
+const logRenewal = (message: string) => console.error(`[session] ${message}`);
+
+/** One count for the whole process, so made-up cookies can't cause unlimited calls (ADR-0223). */
+const mayRenew = renewalBudget(logRenewal);
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const nonce = newNonce((bytes) => crypto.getRandomValues(bytes));
@@ -45,8 +55,9 @@ async function renew(request: NextRequest): Promise<ReturnType<typeof sessionCoo
         renewFirebaseTokens(refreshToken, {
           server,
           fetch: (url, init) => fetch(url, init),
-          log: (message) => console.error(`[session] ${message}`),
+          log: logRenewal,
         }),
+      mayRenew,
       nowSeconds: Date.now() / 1000,
     },
   );

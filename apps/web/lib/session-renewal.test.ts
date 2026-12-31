@@ -5,7 +5,12 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as searchPlaces } from "../app/search/places/route";
 import { proxy } from "../proxy";
-import { renewedSession, type RenewalAnswer } from "./session-renewal";
+import {
+  MAX_RENEWALS_PER_MINUTE,
+  renewalBudget,
+  renewedSession,
+  type RenewalAnswer,
+} from "./session-renewal";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -27,9 +32,10 @@ describe("renewedSession", () => {
     session: string | undefined,
     refresh = REFRESH,
     answer: RenewalAnswer = renewed,
+    mayRenew = () => true,
   ) => {
     const renew = vi.fn(async () => answer);
-    const result = await renewedSession({ session, refresh }, { renew, nowSeconds: NOW });
+    const result = await renewedSession({ session, refresh }, { renew, mayRenew, nowSeconds: NOW });
     return { result, calls: renew.mock.calls.length };
   };
 
@@ -54,6 +60,24 @@ describe("renewedSession", () => {
       tokens: { idToken: idToken(-1), refreshToken: REFRESH },
     };
     expect((await run(undefined, REFRESH, ended)).result).toBeUndefined();
+  });
+
+  it("GivenNoCallsLeftThisMinute_WhenChecked_ThenAsksNothingAndKeepsTheCookies", async () => {
+    const result = await run(undefined, REFRESH, renewed, () => false);
+    expect(result).toEqual({ result: undefined, calls: 0 });
+  });
+});
+
+describe("renewalBudget", () => {
+  it("GivenAMinuteWithNoCallsLeft_WhenAsked_ThenSaysNoUntilTheNextMinuteAndLogsOnce", () => {
+    const log = vi.fn();
+    const mayRenew = renewalBudget(log);
+    const minute = Math.floor(NOW / 60) * 60;
+    const answers = Array.from({ length: MAX_RENEWALS_PER_MINUTE + 5 }, () => mayRenew(minute));
+    expect(answers.filter(Boolean)).toHaveLength(MAX_RENEWALS_PER_MINUTE);
+    expect(mayRenew(minute + 59)).toBe(false);
+    expect(log).toHaveBeenCalledOnce();
+    expect(mayRenew(minute + 60)).toBe(true);
   });
 });
 
@@ -173,6 +197,26 @@ describe("proxy with a refresh cookie", () => {
     expect(signIn.calls).toHaveLength(1);
     // A session with minutes left goes on.
     expect((await send("/areas", down, { session: idToken(60) })).location).toBeNull();
+  });
+
+  it("GivenAFloodOfMadeUpCookies_WhenSent_ThenGoogleGetsAtMostTheCapAndRealCookiesStay", async () => {
+    vi.setSystemTime((NOW + 600) * 1000); // A minute no other test here uses.
+    let calls = 0;
+    const count = (answer: () => Response) => () => {
+      calls += 1;
+      return answer();
+    };
+    const flood = Array.from({ length: MAX_RENEWALS_PER_MINUTE + 50 }, () =>
+      send("/areas", count(refused)),
+    );
+    await Promise.all(flood);
+    expect(calls).toBe(MAX_RENEWALS_PER_MINUTE);
+    // A real person in that minute keeps both cookies, and a session with minutes left goes on.
+    const real = await send("/areas", count(renews), { session: idToken(660) });
+    expect([real.location, real.session, real.refresh]).toEqual([null, undefined, undefined]);
+    expect(calls).toBe(MAX_RENEWALS_PER_MINUTE);
+    vi.setSystemTime((NOW + 660) * 1000);
+    expect((await send("/areas", count(renews))).session).toContain(FRESH);
   });
 
   it("GivenSeveralRequestsAtOnce_WhenTheSessionEnded_ThenEachRenewsAndNoneSignsOut", async () => {

@@ -22,6 +22,7 @@ Andy confirmed on 2026-12-30 that a person stays signed in for 30 days after las
 - **Requests that set the session themselves are not renewed:** the Google routes and a form sent to `/sign-in`. A renewal there would put back the cookies that sign out clears.
 - **Only a verdict on the token signs a person out.** Firebase's codes for an expired, invalid or mismatched refresh token, or a disabled or deleted account, clear both cookies and lead to sign-in with the page to come back to. A timeout, a 5xx or a bad API key clears nothing.
 - **One try per request, 3 seconds at most.** When it fails, a session with minutes left goes on. One that has ended goes to sign-in, which tries once more and then shows itself, so there is no loop.
+- **At most 300 renewal calls a minute, for everyone together.** Anyone can send a made-up `medi_refresh` cookie, and without a cap each one would cost a call to Firebase with Medi's API key. The count is kept in the web server's memory, and production runs one instance. Past the cap a request is treated like a failed try: no call, both cookies kept, and renewals start again the next minute.
 - **Requests that arrive together each renew.** The refresh token stays valid after a trade, so none can spoil another's, and no lock or shared store is needed.
 - **The API stays the judge.** It checks the ID token and the invite list on every call, as before.
 
@@ -31,6 +32,7 @@ This replaces the one-hour sessions of ADR-0059, [ADR-0062](0062-every-api-route
 
 - **Firebase session cookies** (up to 14 days): shorter than 30 days, need an admin credential on the web server, and the API would have to check a second kind of token.
 - **Sessions in Firestore, with only an ID in the cookie:** a session could be ended from the server, but it adds a data store, and a read on every request, for about 10 people.
+- **Refusing refresh tokens that don't look like Firebase's, instead of a cap:** Firebase doesn't document their form, and a made-up one can copy it.
 - **Setting the refresh cookie on every request:** exact to the minute, but sends the credential back on every response.
 
 ## Consequences
@@ -38,4 +40,5 @@ This replaces the one-hour sessions of ADR-0059, [ADR-0062](0062-every-api-route
 - Someone who copies `medi_refresh` from a device can act as that person until the invite is removed or the account's tokens are revoked in Firebase. Each use can extend it: there is no outer limit (R-MEDI-581 in `docs/security/google-sign-in.md`).
 - Sign out clears this browser's cookies. It does not revoke the refresh token at Firebase, which needs an admin credential.
 - While Firebase's token endpoint is down, people whose hour has ended see sign-in after up to 6 seconds.
+- Someone who keeps sending more than 300 made-up cookies a minute can hold off real renewals. People whose hour has ended then see sign-in, where signing in still works, and keep their refresh cookie (R-MEDI-581-3).
 - The project needs Google's Token Service API (`securetoken.googleapis.com`) turned on. Without it people stay signed in for an hour, as before, and the log says `session renewal answered 403`.

@@ -37,17 +37,48 @@ export type Session = { token: string; maxAge: number; refreshToken: string | nu
 export const RENEW_BEFORE_SECONDS = 5 * 60;
 
 /**
+ * Most renewal calls one web server process makes in a minute, for everyone together. Anyone can send
+ * a made-up refresh cookie, so without a cap a flood of them becomes a flood of calls to Firebase.
+ * It is far above what the people on the invite list need, each about once an hour per device.
+ */
+export const MAX_RENEWALS_PER_MINUTE = 300;
+
+/** Counts renewal calls: true while this minute has one left. Logs once in a minute that runs out. */
+export function renewalBudget(log: (message: string) => void): (nowSeconds: number) => boolean {
+  let minute = -1;
+  let asked = 0;
+  return (nowSeconds) => {
+    const current = Math.floor(nowSeconds / 60);
+    if (current !== minute) {
+      minute = current;
+      asked = 0;
+    }
+    asked += 1;
+    if (asked === MAX_RENEWALS_PER_MINUTE + 1) {
+      log(`session renewal paused: ${MAX_RENEWALS_PER_MINUTE} calls this minute`);
+    }
+    return asked <= MAX_RENEWALS_PER_MINUTE;
+  };
+}
+
+/**
  * The session to put in the cookies: a new one, null to clear both because Firebase refused the
- * refresh token, or undefined to leave them as they are. A slow or failing Firebase leaves them, so
- * a session with minutes left goes on and the next request tries again. It asks at most once.
+ * refresh token, or undefined to leave them as they are. A slow or failing Firebase, or a minute
+ * with no calls left, leaves them, so a session with minutes left goes on and the next request tries
+ * again. It asks at most once.
  */
 export async function renewedSession(
   cookies: { session: string | undefined; refresh: string | undefined },
-  deps: { renew: (refreshToken: string) => Promise<RenewalAnswer>; nowSeconds: number },
+  deps: {
+    renew: (refreshToken: string) => Promise<RenewalAnswer>;
+    mayRenew: (nowSeconds: number) => boolean;
+    nowSeconds: number;
+  },
 ): Promise<Session | null | undefined> {
   const { session, refresh } = cookies;
   if (!refresh || refresh.length > MAX_REFRESH_TOKEN_LENGTH) return undefined;
   if (session && sessionSeconds(session, deps.nowSeconds) > RENEW_BEFORE_SECONDS) return undefined;
+  if (!deps.mayRenew(deps.nowSeconds)) return undefined;
 
   const answer = await deps.renew(refresh);
   if (answer.kind === "refused") return null;
