@@ -47,10 +47,13 @@ type read struct {
 type forecasts struct {
 	locate func(lat, lon float64) (*types.ForecastPoint, error)
 	build  func(types.ForecastPoint) (*summary.Bundle, error)
-	// glance is the area glance's snow and gust for the overview table (MEDI-305). It reads the
+	// glance is the area glance's snow and notes for the overview table (MEDI-305). It reads the
 	// forecast build just fetched, from the same cache, so it costs no call; nil leaves the table's
-	// snow and gust as dashes.
+	// snow as dashes.
 	glance func(types.ForecastPoint) (*weather.Today, error)
+	// danger is the area glance's avalanche danger for the overview table (MEDI-638); nil leaves it as
+	// dashes.
+	danger func(lat, lon float64) avalanche.DangerGlance
 	// store is nil when there are no stored summaries to read.
 	store summary.Store
 	// video reads the stored summary of Chris Tomer's newest video for a place (MEDI-408). It never asks
@@ -133,19 +136,26 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (digest.Forecast, e
 	if err != nil {
 		return digest.Forecast{}, err
 	}
+	// Asked right before build, whose own first question is the same one: the service answers one of the two
+	// from its cache, also when the source failed, so this adds no call.
+	var danger avalanche.DangerGlance
+	if f.danger != nil {
+		danger = f.danger(point.Coordinates.Latitude, point.Coordinates.Longitude)
+	}
 	bundle, err := f.build(*point)
 	if err != nil {
 		return digest.Forecast{}, fmt.Errorf("gather the sources: %w", err)
 	}
 	now := f.now()
 	fc := forecastFrom(bundle, now)
+	fc.DangerToday, fc.DangerTomorrow = int(danger.Today.Highest()), int(danger.Tomorrow.Highest())
 	if f.glance != nil {
 		today, err := f.glance(*point)
 		if err != nil {
-			// The table's snow and gust are optional: the row shows dashes.
+			// The table's snow is optional: the row shows dashes.
 			f.logger.Warn("digest: could not read the area glance; the overview shows dashes", "error", err)
 		} else {
-			fc.Outlook = outlookFrom(today)
+			fc.Outlook = outlookFrom(today, danger)
 		}
 	}
 	if f.store != nil {
@@ -282,8 +292,9 @@ func noticesInEffect(av summary.AvalancheSection) []string {
 	return names
 }
 
-// outlookFrom is the glance's snow ranges and peak gust for the overview table; nil for no glance.
-func outlookFrom(t *weather.Today) *digest.Outlook {
+// outlookFrom is the glance's snow, rain or thaw note and good-snow reason for the overview table, from
+// the code GET /areas/{id}/glance uses; nil for no glance. Good snow also needs the danger of both days.
+func outlookFrom(t *weather.Today, g avalanche.DangerGlance) *digest.Outlook {
 	if t == nil {
 		return nil
 	}
@@ -291,15 +302,13 @@ func outlookFrom(t *weather.Today) *digest.Outlook {
 		if r == nil {
 			return nil
 		}
-		return &digest.SnowSpan{LowIn: r.Low, HighIn: r.High}
+		return &digest.SnowSpan{AverageIn: r.Average, LikelyLowIn: r.LikelyLow, LikelyHighIn: r.LikelyHigh, HighIn: r.High}
 	}
-	o := &digest.Outlook{Snow24h: span(t.Next24h), Snow3d: span(t.Next3d), Snow7d: span(t.Next7d)}
-	if g := t.PeakGust; g != nil {
-		mph := g.Mph
-		o.GustMph = &mph
-		if g.DirectionDeg != nil {
-			o.GustFrom = types.NewWindDirection(*g.DirectionDeg).Cardinal
-		}
+	today, tomorrow := g.KnownDanger(t.Date, t.TimeZone)
+	o := &digest.Outlook{Snow24h: span(t.Next24h), Snow3d: span(t.Next3d), Snow7d: span(t.Next7d),
+		GoodSnow: t.GoodSnowReason(weather.AvalancheDanger{Today: int(today), Tomorrow: int(tomorrow), Warning: g.Warning})}
+	if t.Thaw != nil {
+		o.ThawNote = t.Thaw.Text()
 	}
 	return o
 }
