@@ -194,7 +194,7 @@ func (s *avalancheService) GetForecast(latitude, longitude float64) (*AvalancheF
 		if canadaCovers(resp) {
 			forecast := mapCanadaForecast(resp, s.now(), pointZone)
 			if zone != nil {
-				if u := httpURL(zone.Properties.Link); u != "" {
+				if u := HTTPURL(zone.Properties.Link); u != "" {
 					forecast.OtherForecast = &Link{Name: zone.Properties.Name, URL: u}
 				}
 			}

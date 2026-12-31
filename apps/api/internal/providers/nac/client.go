@@ -1,6 +1,7 @@
 package nac
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,9 +21,23 @@ const (
 	maxMapLayerBytes = 16 << 20
 	// maxForecastBytes caps a forecast body (a few KB to tens of KB today).
 	maxForecastBytes = 2 << 20
+	// maxProductListBytes caps a center's list of products. A week of Colorado's forecasts, the longest
+	// list, is well under 1 MB.
+	maxProductListBytes = 8 << 20
 	// maxErrorBodyBytes caps how much of an error body is read and logged.
 	maxErrorBodyBytes = 512
 )
+
+// StatusError is an answer from avalanche.org with any status but 200.
+type StatusError struct {
+	Status int
+	// Body is the start of the answer.
+	Body string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("fetch returned status %d: %s", e.Status, e.Body)
+}
 
 type Client struct {
 	httpClient *http.Client
@@ -67,7 +82,7 @@ func (c *Client) GetMapLayer() (*MapLayerResponse, error) {
 			"status_code", resp.StatusCode,
 			"response_body", string(body),
 		)
-		return nil, fmt.Errorf("fetch returned status %d: %s", resp.StatusCode, string(body))
+		return nil, &StatusError{Status: resp.StatusCode, Body: string(body)}
 	}
 
 	var apiResp MapLayerResponse
@@ -115,9 +130,64 @@ func (c *Client) getProduct(productType, centerId string, zoneId int, out any) e
 	u.RawQuery = q.Encode()
 
 	logger := c.logger.With("product_type", productType, "center_id", centerId, "zone_id", zoneId)
+	return c.fetch(context.Background(), u, maxForecastBytes, out, logger)
+}
+
+// GetProducts fetches every product a center published between two dates, YYYY-MM-DD: its forecasts
+// and also its summaries and warnings, so check ProductType. The products have no avalanche problems;
+// GetProductByID has them. A one-day range answered with nothing on 2026-12-30, a 7-day one works. A
+// product that can't be read is logged and left out; when none can be, it is an error.
+func (c *Client) GetProducts(ctx context.Context, centerID, dateStart, dateEnd string) ([]Product, error) {
+	u, err := url.Parse(c.baseURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse base URL: %w", err)
+	}
+	u.Path = "/v2/public/products"
+	u.RawQuery = url.Values{"avalanche_center_id": {centerID}, "date_start": {dateStart}, "date_end": {dateEnd}}.Encode()
+	logger := c.logger.With("call", "product list", "center_id", centerID)
+
+	var raw []json.RawMessage
+	if err := c.fetch(ctx, u, maxProductListBytes, &raw, logger); err != nil {
+		return nil, err
+	}
+	products := make([]Product, 0, len(raw))
+	for i, item := range raw {
+		var p Product
+		if err := json.Unmarshal(item, &p); err != nil {
+			logger.Warn("left out a NAC product that could not be read", "index", i, "error", err)
+			continue
+		}
+		products = append(products, p)
+	}
+	if len(raw) > 0 && len(products) == 0 {
+		return nil, fmt.Errorf("none of the %d products could be read", len(raw))
+	}
+	return products, nil
+}
+
+// GetProductByID fetches one product, with its avalanche problems.
+func (c *Client) GetProductByID(ctx context.Context, id int) (*Product, error) {
+	u, err := url.Parse(c.baseURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse base URL: %w", err)
+	}
+	u.Path = fmt.Sprintf("/v2/public/product/%d", id)
+	var p Product
+	if err := c.fetch(ctx, u, maxForecastBytes, &p, c.logger.With("call", "product", "product_id", id)); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// fetch gets u and decodes its JSON, at most limit bytes long, into out.
+func (c *Client) fetch(ctx context.Context, u *url.URL, limit int64, out any, logger *slog.Logger) error {
 	logger.Debug("fetching NAC product", "url", u.String())
 
-	resp, err := c.httpClient.Get(u.String())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return fmt.Errorf("failed to build request: %w", err)
+	}
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		logger.Error("failed to fetch NAC product", "error", err)
 		return fmt.Errorf("failed to fetch: %w", err)
@@ -132,10 +202,10 @@ func (c *Client) getProduct(productType, centerId string, zoneId int, out any) e
 			"status_code", resp.StatusCode,
 			"response_body", string(body),
 		)
-		return fmt.Errorf("fetch returned status %d: %s", resp.StatusCode, string(body))
+		return &StatusError{Status: resp.StatusCode, Body: string(body)}
 	}
 
-	if err := decodeLimited(resp.Body, maxForecastBytes, out); err != nil {
+	if err := decodeLimited(resp.Body, limit, out); err != nil {
 		logger.Error("failed to decode NAC product response", "error", err)
 		return fmt.Errorf("failed to decode response: %w", err)
 	}
