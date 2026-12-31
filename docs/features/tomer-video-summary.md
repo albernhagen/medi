@@ -4,7 +4,7 @@ MEDI-408, MEDI-667, MEDI-772 and MEDI-775, [ADR-0189](../architecture/adr/0189-v
 
 ## Product
 
-For a saved area, the forecast page has a third short block after the avalanche center's and the weather office's words: "What Chris Tomer says". It says what his newest "Mountain Weather Update" video means for the area, so a reader can tell in ten seconds what he expects there, when, how sure he is and what it depends on. It opens with one takeaway, then has a labelled line for each thing he talks about, in this order. A line he gives nothing for is left out. The takeaway is left out too when Medi could not check it but another line passed, and when he speaks only of the rest of the state.
+For a saved area, the forecast page has a Tomer tab ([area views](area-views.md), MEDI-757) with one short block: "What Chris Tomer says". Without a summary there is no tab. Every view of a saved area asks for the summary, to know that. It says what his newest "Mountain Weather Update" video means for the area, so a reader can tell in ten seconds what he expects there, when, how sure he is and what it depends on. It opens with one takeaway, then has a labelled line for each thing he talks about, in this order. A line he gives nothing for is left out. The takeaway is left out too when Medi could not check it but another line passed, and when he speaks only of the rest of the state.
 
 | Label                                   | What it holds                                                                                                                                    | At most        |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------- |
@@ -20,7 +20,7 @@ The area's mountains are the [mountain region](mountain-regions.md) its county i
 
 The block names him, gives the video's date and links to it on YouTube, and a line in Sources credits it. The daily email has the same block, with the same labels in the same order, for each area. When two areas in one email share a state, the "Rest of" line shows once, in the first block that has one.
 
-The block is left out, and the rest of the page and email stay as they are, when:
+The block is left out, with its tab on the page, and the rest of the page and email stay as they are, when:
 
 - the video says nothing about the area's state or a region that holds it;
 - the newest video is over 48 hours old;

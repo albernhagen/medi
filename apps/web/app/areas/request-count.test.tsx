@@ -159,20 +159,25 @@ function filesImportedBy(start: URL): URL[] {
   return [...seen.values()];
 }
 
-/** The forecast page's own requests: a saved area also asks for its AI summary and Chris Tomer's video summary. */
-const FORECAST_PAGE_REQUESTS = 7;
+/** A saved area's Overview, which also asks for its AI summary and Chris Tomer's video summary. */
+const FORECAST_PAGE_REQUESTS = 8;
 
 describe("API requests per page and action (MEDI-487)", () => {
   // Every view asks for the saved areas and the forecast, for the header, the avalanche forecast,
-  // for the danger beside the sub nav's Avalanche link (MEDI-706), and, loaded in full, who the
+  // for the danger beside the sub nav's Avalanche link (MEDI-706), for a saved area what Chris Tomer
+  // says, for the sub nav's Tomer link (MEDI-757), and, loaded in full, who the
   // owner is, for the navigation's Admin item (MEDI-639). The rest is what it shows.
-  const EVERY_VIEW = ["GET /areas", "GET /avalanche/forecast", "GET /me", "GET /weather/forecast"];
+  const EVERY_VIEW = [
+    "GET /areas",
+    "GET /areas/a1/video-summary",
+    "GET /avalanche/forecast",
+    "GET /me",
+    "GET /weather/forecast",
+  ];
   it.each([
     ["overview", ["GET /areas/a1/summary", "GET /snow/season", "GET /snow/stations"]],
-    [
-      "weather",
-      ["GET /areas/a1/video-summary", "GET /weather/discussion", "GET /weather/probabilities"],
-    ],
+    ["charts", ["GET /weather/probabilities"]],
+    ["discussion", ["GET /weather/discussion"]],
     ["avalanche", ["GET /areas/a1/summary", "GET /avalanche/discussion"]],
     [
       "snowpack",
@@ -189,13 +194,27 @@ describe("API requests per page and action (MEDI-487)", () => {
     },
   );
 
+  it("GivenASavedCanadianArea_WhenItsSnowpackViewOpens_ThenTenRequests_TheMostOfAnyView (MEDI-757)", async () => {
+    const f = sampleForecast();
+    api = countingApi({
+      "/weather/forecast": () => reply({ ...f, point: { ...f.point, countryCode: "CA" } }),
+    });
+    vi.stubGlobal("fetch", api.fetch);
+    api.save("Mesa Lakes");
+    const calls = await forecastLoad({ ...point, area: "a1", view: "snowpack" });
+    expect(calls).toHaveLength(10);
+    // The sub nav needs the town forecast to know if there is a Discussion tab.
+    expect(calls).toContain("GET /weather/town-forecast");
+    expect(calls).not.toContain("GET /weather/discussion");
+  });
+
   it("GivenASave_WhenItAnswers_ThenOneRequestAndTheForecastPageLoadsOnceMore", async () => {
     const before = api.calls.length;
     const state = await saveAreaAction(SAVE_IDLE, form({ name: "Mesa Lakes", ...point }));
     expect(state.status).toBe("saved");
     expect(api.calls.slice(before)).toEqual(["POST /areas"]);
     // Any revalidatePath in a server action makes Next.js render the current page again in the
-    // action's answer: one more forecast page load, so 1 + 7 = 8 requests.
+    // action's answer: one more forecast page load, so 1 + 8 = 9 requests.
     expect(revalidated).toHaveLength(1);
   });
 
@@ -255,7 +274,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(api.calls.slice(before)).toEqual(["PATCH /areas/a1"]);
     expect(revalidated).toHaveLength(1);
     // The action's answer already holds the page with the new name. A router refresh after it
-    // would load every forecast request a second time (15 in all instead of 8). This repo has no
+    // would load every forecast request a second time (17 in all instead of 9). This repo has no
     // browser renderer for tests, so the guard reads the source of the controls and of every local
     // file they import, for any use of "refresh": router.refresh(), router["refresh"](), or a
     // destructured refresh, here or in a helper.

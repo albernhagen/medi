@@ -14,7 +14,8 @@ const WEB_ENV = {
   MEDI_API_AUDIENCE: "",
   MEDI_APP_ENVIRONMENT: "local",
   FIREBASE_AUTH_EMULATOR_HOST: "",
-  MEDI_ACCURACY_ENABLED: "",
+  // The area page's sub nav has all seven tabs with it (area-nav.spec.ts).
+  MEDI_ACCURACY_ENABLED: "true",
   MEDI_PUBLIC_URL: WEB_URL,
   MEDI_GOOGLE_CLIENTID: "placeholder",
   MEDI_GOOGLE_CLIENTSECRET: "placeholder",

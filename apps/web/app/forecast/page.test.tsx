@@ -62,8 +62,8 @@ const visible = (html: string) =>
 
 const html = ready();
 const text = plain(html);
-const weatherHtml = ready(forecast, NOW, "weather");
-const weatherText = plain(weatherHtml);
+const chartsHtml = ready(forecast, NOW, "charts");
+const chartsText = plain(chartsHtml);
 
 describe("ForecastPage", () => {
   const render = async (respond: () => Promise<Response>) => {
@@ -137,7 +137,7 @@ describe("ForecastPage with the live discussion", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const page = await finish(
-        await ForecastPage({ searchParams: Promise.resolve({ ...input, view: "weather" }) }),
+        await ForecastPage({ searchParams: Promise.resolve({ ...input, view: "discussion" }) }),
       );
       return { page, urls: fetch.mock.calls.map(([url]) => url) };
     } finally {
@@ -154,15 +154,8 @@ describe("ForecastPage with the live discussion", () => {
     expect(urls).toContain(
       "http://api:8080/weather/discussion?latitude=39.11539&longitude=-107.6584",
     );
-    // The section's place, held by its loading frame, comes after the snow by model (MEDI-707).
-    // The streamed text follows the page and replaces it in the browser.
-    expect(headings(page).slice(0, 4)).toEqual([
-      "Hour by hour",
-      "Snow by model",
-      "What the weather office says",
-      "Sources",
-    ]);
-    expect(page.split('<section id="discussion"')).toHaveLength(3);
+    // The view's only section (MEDI-757).
+    expect(headings(page)).toEqual(["What the weather office says", "Sources"]);
     const text = plain(page);
     expect(text).toContain("National Weather Service GJT. Issued Thu, Feb 19, 1:25 PM MST.");
     expect(page).toContain(
@@ -195,7 +188,6 @@ describe("ForecastPage with the live discussion", () => {
     ["times out", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
   ])("GivenNws %s_WhenThePageOpens_ThenOnlyTheDiscussionSectionSaysSo", async (_name, nws) => {
     const { page } = await render(usForecast, nws);
-    expect(headings(page)).toContain("Snow by model");
     expect(plain(page)).toContain(
       "What the weather office saysThe NWS forecast discussion didn&#x27;t loadMedi couldn&#x27;t get it",
     );
@@ -247,6 +239,7 @@ describe("ForecastPage with the live discussion", () => {
       renderToStaticMarkup,
     );
     expect(page).toContain("<h1>Grand Mesa</h1>");
+    expect(page).toContain(">Discussion</span>");
     expect(page).toContain("Loading the forecast discussion from the National Weather Service.");
   });
 
@@ -300,7 +293,7 @@ describe("ForecastPage for a Canadian point", () => {
     finish: (node: ReactNode) => Promise<string> | string = streamed,
     status = 200,
     nws = () => reply({ code: "not_covered" }, 404),
-    view = "weather",
+    view = "discussion",
   ) => {
     vi.stubEnv("MEDI_API_URL", "http://api:8080");
     const fetch = vi.fn((url: string) => {
@@ -321,8 +314,8 @@ describe("ForecastPage for a Canadian point", () => {
       vi.restoreAllMocks();
     }
   };
-  /** Overview, which has a line for each alert, Avalanche, which has their text, then Weather, which
-   * has the town forecast (MEDI-706, MEDI-707). */
+  /** Overview, which has a line for each alert, Avalanche, which has their text, then Discussion,
+   * which has the town forecast (MEDI-706, MEDI-707). */
   const renderBoth = async (
     eccc: () => Promise<Response>,
     forecast: unknown = canada,
@@ -333,7 +326,7 @@ describe("ForecastPage for a Canadian point", () => {
     const views = [
       await render(eccc, forecast, finish, status, nws, "overview"),
       await render(eccc, forecast, finish, status, nws, "avalanche"),
-      await render(eccc, forecast, finish, status, nws, "weather"),
+      await render(eccc, forecast, finish, status, nws, "discussion"),
     ];
     return {
       page: views.map((v) => v.page).join("\n"),
@@ -368,9 +361,8 @@ describe("ForecastPage for a Canadian point", () => {
     // is never called a discussion.
     expect(page).toContain('<section id="discussion" class="discussion town-forecast"');
     expect(page).not.toMatch(/What the weather office says|National Weather Service/);
-    // It takes the weather office's place: after the snow by model (MEDI-707).
-    const order = headings(page);
-    expect(order.indexOf("Town forecast")).toBeGreaterThan(order.indexOf("Snow by model"));
+    // It takes the weather office's place: the Discussion view's only section (MEDI-757).
+    expect(new Set(headings(page))).toEqual(new Set(["Town forecast", "Sources"]));
   });
 
   it("GivenAnAlertCoversThePoint_WhenThePageOpens_ThenAvalancheOpensWithItsNameFullTextAndExpiry", async () => {
@@ -417,27 +409,25 @@ describe("ForecastPage for a Canadian point", () => {
     expect(text).toContain("Revelstoke, 32 miles from the point");
   });
 
-  it.each([
-    [
-      "the town forecast failed",
+  it("GivenTheTownForecastFailed_WhenThePageOpens_ThenSaysSoAndStillShowsTheForecastAndAlerts", async () => {
+    const { page, text } = await renderBoth(
       withBody((b) => ({ ...b, townForecast: { status: "failed", error: "x" } })),
-      "The Environment Canada town forecast didn&#x27;t load",
-    ],
-    [
-      "no town is near",
+    );
+    expect(text).toContain("The Environment Canada town forecast didn&#x27;t load");
+    expect(page).toContain("<h1>Grand Mesa</h1>");
+    expect(headings(page)).toContain("Next storm");
+    expect(text).toContain("Warning snowfall warning");
+  });
+
+  it("GivenNoTownIsNear_WhenDiscussionIsAskedFor_ThenOverviewOpensWithNoDiscussionTabOrLink (MEDI-757)", async () => {
+    const { page, text } = await renderBoth(
       withBody((b) => ({ ...b, townForecast: { status: "none" } })),
-      "Environment Canada has no town forecast within about 205 miles (330 km) of this point.",
-    ],
-  ])(
-    "GivenThat%s_WhenThePageOpens_ThenSaysSoAndStillShowsTheForecastAndAlerts",
-    async (_name, eccc, message) => {
-      const { page, text } = await renderBoth(eccc);
-      expect(text).toContain(message);
-      expect(page).toContain("<h1>Grand Mesa</h1>");
-      expect(headings(page)).toContain("Hour by hour");
-      expect(text).toContain("Warning snowfall warning");
-    },
-  );
+    );
+    expect(page).not.toContain('<section id="discussion"');
+    expect(page).not.toMatch(/>Discussion<|view=discussion#|What the weather office says/);
+    expect(page.split('<section id="snow"')).toHaveLength(3);
+    expect(text).toContain("Warning snowfall warning");
+  });
 
   it.each([
     ["answers 502", () => reply({ code: "source_failed" }, 502)],
@@ -450,16 +440,25 @@ describe("ForecastPage for a Canadian point", () => {
     expect(text).not.toContain("Data Source: Environment and Climate Change Canada");
   });
 
-  it("GivenASlowTownForecast_WhenThePageFirstRenders_ThenTheForecastShowsWithLoadingLines", async () => {
-    const { page } = await renderBoth(
-      () => new Promise<Response>(() => {}),
-      canada,
-      (node) => renderToStaticMarkup(node),
-    );
-    expect(page).toContain("<h1>Grand Mesa</h1>");
-    expect(page).toContain("Checking Environment Canada for weather alerts.");
-    expect(page).toContain("Loading the town forecast from Environment Canada.");
-  });
+  it.each(["overview", "avalanche", "charts"])(
+    "GivenASlowTownForecast_WhenTheView_%s_FirstRenders_ThenTheForecastShowsAndTheTabsPlaceIsHeld",
+    async (view) => {
+      const { page } = await render(
+        () => new Promise<Response>(() => {}),
+        canada,
+        (node) => renderToStaticMarkup(node),
+        200,
+        undefined,
+        view,
+      );
+      expect(page).toContain("<h1>Grand Mesa</h1>");
+      expect(page).toContain('aria-hidden="true" data-name="Discussion"');
+      expect(page).not.toContain(">Discussion<");
+      expect(page.includes("Checking Environment Canada for weather alerts.")).toBe(
+        view !== "charts",
+      );
+    },
+  );
 
   it("GivenACanadianPoint_WhenThePageOpens_ThenNeverAsksNws", async () => {
     const { urls } = await renderBoth(town);
@@ -533,7 +532,7 @@ describe("ForecastPage", () => {
   it("GivenALiveForecast_WhenRendered_ThenShowsTheFieldTableAndSourcesInDesignOrder", () => {
     const headings = [...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
     expect(headings).toEqual(["Next storm", "14 days, day by day", "Sources"]);
-    expect([...weatherHtml.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1])).toEqual([
+    expect([...chartsHtml.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1])).toEqual([
       "Hour by hour",
       "Snow by model",
       "Sources",
@@ -584,7 +583,7 @@ describe("ForecastPage", () => {
     expect(overview).toContain(
       '<div class="forecast-wrap forecast-top"><section class="part-danger"></section><section id="snow" class="next-storm"',
     );
-    inOrder(show("weather", { discussion: part("office") }), [
+    inOrder(show("charts", { discussion: part("office") }), [
       'class="snow-field"',
       'class="by-model"',
       "part-office",
@@ -663,8 +662,8 @@ describe("ForecastPage", () => {
 
   it("GivenTheScreenWithoutTheDiscussionSlot_WhenRendered_ThenHasNoSampleDangerRatingOrPlaceholder", () => {
     // The sample discussion is gone: the discussion comes only through the page's slot.
-    // The sub nav names the Avalanche view; nothing else does.
-    expect(text.replace("Avalanche", "")).not.toMatch(
+    // The sub nav names the Avalanche and Discussion views; nothing else does.
+    expect(text.replace(/AvalancheDiscussion/, "")).not.toMatch(
       /sample|placeholder|Avalanche|treeline|Considerable|discussion/i,
     );
     expect(html).not.toMatch(/danger-/);
@@ -675,67 +674,65 @@ describe("ForecastPage", () => {
   it("GivenALiveForecast_WhenRendered_ThenTheTableHasWaterAndAnAverageRowAndTheSnowMathOpensInPlace", () => {
     // The page itself, not only stake.ts and snow-math.ts: dropping view.snowMath or the water
     // cells from the screen fails here (MEDI-327).
-    expect(weatherHtml).toMatch(/<details[^>]*>\s*<summary>How snow is worked out<\/summary>/);
-    expect(weatherText).toContain("Snow is water times a snow ratio");
-    expect(weatherText).toMatch(
-      /Over the next (day|\d+ days), the (ratio came from|forecast didn)/,
-    );
-    const table = weatherHtml.slice(weatherHtml.indexOf(">Snow by model</h2>"));
+    expect(chartsHtml).toMatch(/<details[^>]*>\s*<summary>How snow is worked out<\/summary>/);
+    expect(chartsText).toContain("Snow is water times a snow ratio");
+    expect(chartsText).toMatch(/Over the next (day|\d+ days), the (ratio came from|forecast didn)/);
+    const table = chartsHtml.slice(chartsHtml.indexOf(">Snow by model</h2>"));
     expect(table).toMatch(/<th[^>]*>Average<\/th>/);
     expect(table).toMatch(/\d\.\d\d/);
   });
 
   it("GivenWaterOnThePage_WhenRendered_ThenItIsNamedAsPartOfTheSnowAndNeverASecondTotal", () => {
-    expect(weatherText).not.toMatch(/precip(itation)? total|water total|total (water|precip)/i);
-    expect(weatherHtml).not.toMatch(/<(h\d|dt)[^>]*>[^<]*(water|precip)[^<]*</i);
+    expect(chartsText).not.toMatch(/precip(itation)? total|water total|total (water|precip)/i);
+    expect(chartsHtml).not.toMatch(/<(h\d|dt)[^>]*>[^<]*(water|precip)[^<]*</i);
     // The table's note names its water, in view; why it is smaller than the snow is a press away.
     const caption = plain(
-      weatherHtml.slice(weatherHtml.indexOf("<caption"), weatherHtml.indexOf("</caption>")),
+      chartsHtml.slice(chartsHtml.indexOf("<caption"), chartsHtml.indexOf("</caption>")),
     );
     expect(caption).toContain("Water (rain and melted snow).");
-    const explained = weatherHtml.slice(weatherHtml.indexOf('id="by-model"'));
+    const explained = chartsHtml.slice(chartsHtml.indexOf('id="by-model"'));
     expect(explained).toMatch(
       /<details class="how-to-read"><summary>How to read this<\/summary><div class="how-to-read-body"><p>Water is smaller than snow because an inch of water makes about 10 to 20 inches of snow\. A dash means the model has no full day of data\.<\/p>/,
     );
     // Under the raw snow total, at body size, with its own name.
-    expect(weatherText).toMatch(/Water \(rain and melted snow\): \d+\.\d\d″/);
+    expect(chartsText).toMatch(/Water \(rain and melted snow\): \d+\.\d\d″/);
   });
 
   it("GivenTheFirstRender_WhenNoScriptHasRun_ThenTheStakeShowsFriday11PmReadings", () => {
-    expect(weatherHtml).toMatch(
+    expect(chartsHtml).toMatch(
       /<input[^>]*type="range"[^>]*aria-valuetext="Friday, February 20, 11 PM"/,
     );
-    expect(weatherText).toContain("Fri Feb 20, 11 PM");
-    expect(weatherHtml).toMatch(/<input[^>]*value="47"/);
-    expect(weatherHtml).toMatch(/<label class="row-heading" for="[^"]+">Snow stake hour<\/label>/);
+    expect(chartsText).toContain("Fri Feb 20, 11 PM");
+    expect(chartsHtml).toMatch(/<input[^>]*value="47"/);
+    expect(chartsHtml).toMatch(/<label class="row-heading" for="[^"]+">Snow stake hour<\/label>/);
     for (const reading of ["NBM 8.5", "ECMWF 4.6", "GEM 3.5", "GFS 3.1"]) {
-      expect(weatherText).toContain(reading);
+      expect(chartsText).toContain(reading);
     }
-    expect(visible(weatherHtml)).toContain("All models 3.0–8.5″, average 4.5″");
-    expect(weatherText).toContain("3.0 to 8.5 inches");
+    expect(visible(chartsHtml)).toContain("All models 3.0–8.5″, average 4.5″");
+    expect(chartsText).toContain("3.0 to 8.5 inches");
     for (const reading of ["NBM 32°F", "ECMWF 35°F", "GEM 33°F", "GFS 29°F"]) {
-      expect(weatherText).toContain(reading);
+      expect(chartsText).toContain(reading);
     }
-    expect(weatherText).toContain("5 mph");
-    expect(weatherText).toContain("5 mph, gusts 7–21");
-    expect(weatherText).toContain("From the northwest.");
+    expect(chartsText).toContain("5 mph");
+    expect(chartsText).toContain("5 mph, gusts 7–21");
+    expect(chartsText).toContain("From the northwest.");
   });
 
   it("GivenFiveModels_WhenRendered_ThenTheKeyAndShadingNameThemAll", () => {
-    expect(weatherText).toContain("Shading: lowest to highest of NBM, ECMWF, GEM, GFS and AIFS.");
-    expect(weatherText).toContain("Open-Meteo: NBM, ECMWF, GEM, GFS and AIFS hourly");
-    expect(weatherText).not.toMatch(/GraphCast|NAM/);
+    expect(chartsText).toContain("Shading: lowest to highest of NBM, ECMWF, GEM, GFS and AIFS.");
+    expect(chartsText).toContain("Open-Meteo: NBM, ECMWF, GEM, GFS and AIFS hourly");
+    expect(chartsText).not.toMatch(/GraphCast|NAM/);
   });
 
   it("GivenGemCameBack_WhenTheSourcesAreRead_ThenTheySayItsFirstHoursComeFromHrdps", () => {
     const hrdps =
       "Where Canada&#x27;s 2.5 km HRDPS model covers the point, GEM&#x27;s first 40 hours or so come from it.";
-    expect(weatherText).toContain(`AIFS hourly forecasts. ${hrdps}`);
+    expect(chartsText).toContain(`AIFS hourly forecasts. ${hrdps}`);
     expect(plain(ready(withoutModels(forecast, "GemSeamless")))).not.toContain("HRDPS");
   });
 
   it("GivenTheSources_WhenRead_ThenTheySayHowSnowDepthIsWorkedOut", () => {
-    expect(weatherText).toContain(
+    expect(chartsText).toContain(
       "Snow: Medi works out each model&#x27;s snow depth from its water, using NBM&#x27;s snow ratio in cold storms or one from the temperature, because Open-Meteo assumes 7 inches of snow to 1 of water.",
     );
     expect(plain(ready(withoutModels(forecast, "NcepNbmConus")))).toContain(
@@ -763,13 +760,13 @@ describe("ForecastPage", () => {
       },
       daily: { ...forecast.daily, models: forecast.daily.models.filter((m) => keep.has(m.model)) },
     };
-    const out = plain(ready(fewer, NOW, "weather"));
+    const out = plain(ready(fewer, NOW, "charts"));
     expect(out).toContain("Shading: lowest to highest of NBM, GFS and AIFS.");
     expect(out).toContain("Open-Meteo: NBM, GFS and AIFS hourly forecasts.");
     expect(out).not.toMatch(/ECMWF|GEM|HRDPS|seven/);
-    const weatherHtml = ready(fewer, NOW, "weather");
-    const start = weatherHtml.indexOf('aria-label="Models"');
-    const key = weatherHtml.slice(start, weatherHtml.indexOf('<div class="field-row', start));
+    const chartsHtml = ready(fewer, NOW, "charts");
+    const start = chartsHtml.indexOf('aria-label="Models"');
+    const key = chartsHtml.slice(start, chartsHtml.indexOf('<div class="field-row', start));
     expect(key).toContain("model-nbm");
     expect(key).toContain("model-gfs");
     expect(key).toContain("model-aifs");
@@ -778,7 +775,7 @@ describe("ForecastPage", () => {
 
   it("GivenTheSnowByModelTable_WhenRendered_ThenFridayMatchesTheDomainRoundedOnce", () => {
     const rows: Record<string, string[]> = Object.fromEntries(
-      [...weatherHtml.matchAll(/<tr><th scope="row">([^<]+)<\/th>(.*?)<\/tr>/g)].map((m) => [
+      [...chartsHtml.matchAll(/<tr><th scope="row">([^<]+)<\/th>(.*?)<\/tr>/g)].map((m) => [
         m[1]!,
         [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => visible(snowPart(c[1]!))),
       ]),
@@ -792,7 +789,7 @@ describe("ForecastPage", () => {
       AIFS: "2.3″",
     });
     // A run that ends early Sunday: the API marks Sunday partial, so a dash, never the partial sum.
-    const ended = ready(withRunEnding(forecast, "EcmwfAifs025Single", 77), NOW, "weather");
+    const ended = ready(withRunEnding(forecast, "EcmwfAifs025Single", 77), NOW, "charts");
     const aifs = ended.match(/<tr><th scope="row">AIFS<\/th>(.*?)<\/tr>/)![1]!;
     expect(
       [...aifs.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(snowPart(c[1]!))).slice(3),
@@ -809,7 +806,7 @@ describe("ForecastPage", () => {
         ),
       },
     };
-    const nbm = ready(partial, NOW, "weather").match(
+    const nbm = ready(partial, NOW, "charts").match(
       /<tr><th scope="row">NBM<\/th>(.*?)<\/tr>/,
     )![1]!;
     const cells = [...nbm.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(snowPart(c[1]!)));
@@ -833,9 +830,9 @@ describe("ForecastPage", () => {
   });
 
   it("GivenAUsgsElevation_WhenRendered_ThenShowsItPlainWithNoNote", () => {
-    expect(weatherText).toContain("at 10,536 ft.");
-    expect(weatherText).not.toContain("about 10,536 ft");
-    expect(weatherText).not.toContain("90 m");
+    expect(chartsText).toContain("at 10,536 ft.");
+    expect(chartsText).not.toContain("about 10,536 ft");
+    expect(chartsText).not.toContain("90 m");
   });
 
   it("GivenAFallbackElevation_WhenRendered_ThenShowsItAsApproximateAndNamesItsSource", () => {
@@ -849,37 +846,37 @@ describe("ForecastPage", () => {
   });
 
   it("GivenFreshData_WhenRendered_ThenSaysNothingAboutItsAge", () => {
-    expect(weatherText).not.toContain("hours ago");
+    expect(chartsText).not.toContain("hours ago");
   });
 
   it("GivenForecastData_WhenRendered_ThenCreditsOpenMeteoWithTheLicence", () => {
-    expect(weatherText).toContain("Weather data by Open-Meteo.com, CC BY 4.0.");
-    expect(weatherHtml).toContain(
+    expect(chartsText).toContain("Weather data by Open-Meteo.com, CC BY 4.0.");
+    expect(chartsHtml).toContain(
       '<a href="https://open-meteo.com/" rel="noreferrer">Open-Meteo.com</a>',
     );
-    expect(weatherHtml).toContain(
+    expect(chartsHtml).toContain(
       '<a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a>',
     );
   });
 
   it("GivenThePage_WhenRendered_ThenLoadsNothingFromAnotherSite", () => {
     // Only plain links may point elsewhere: no scripts, styles, images or frames.
-    expect(weatherHtml).not.toMatch(/<(script|link|img|iframe|source|video|audio)\b/);
-    expect(weatherHtml).not.toMatch(/\bsrc="/);
-    expect(weatherHtml).not.toMatch(/url\(https?:/);
+    expect(chartsHtml).not.toMatch(/<(script|link|img|iframe|source|video|audio)\b/);
+    expect(chartsHtml).not.toMatch(/\bsrc="/);
+    expect(chartsHtml).not.toMatch(/url\(https?:/);
   });
 
   it("GivenAModelMissingAfterItsRun_WhenRendered_ThenNothingShowsItAsZero", () => {
     expect(
-      plain(ready(withRunEnding(forecast, "EcmwfAifs025Single", 77), NOW, "weather")),
+      plain(ready(withRunEnding(forecast, "EcmwfAifs025Single", 77), NOW, "charts")),
     ).not.toMatch(/AIFS 0/);
-    expect(weatherText).not.toMatch(/NaN|Infinity|undefined|null/);
+    expect(chartsText).not.toMatch(/NaN|Infinity|undefined|null/);
   });
 
   it("GivenThePhoneServerRender_WhenRendered_ThenChartsFitTheColumnAndSetNoFontSizes", () => {
-    const widths = [...weatherHtml.matchAll(/<svg width="(\d+)"/g)].map((m) => Number(m[1]));
+    const widths = [...chartsHtml.matchAll(/<svg width="(\d+)"/g)].map((m) => Number(m[1]));
     expect(Math.max(...widths)).toBeLessThanOrEqual(328);
-    expect(weatherHtml).not.toMatch(/font-size/);
+    expect(chartsHtml).not.toMatch(/font-size/);
   });
 
   it("GivenAWeekInTheTable_WhenOnAPhone_ThenOnlyFiveDaysShowSoNothingScrollsSideways", () => {
@@ -889,7 +886,7 @@ describe("ForecastPage", () => {
   });
 
   it("GivenTheDrawings_WhenRendered_ThenScreenReadersSkipThem", () => {
-    const svgs = [...weatherHtml.matchAll(/<svg[^>]*>/g)].map((m) => m[0]);
+    const svgs = [...chartsHtml.matchAll(/<svg[^>]*>/g)].map((m) => m[0]);
     expect(svgs.length).toBeGreaterThanOrEqual(5);
     // The weather row is the one drawing screen readers read: each cell names its condition
     // (MEDI-427).
@@ -1342,8 +1339,8 @@ describe("forecast parts", () => {
     expect(out).toContain('<h2 id="discussion-heading">What the weather office says</h2>');
     expect(plain(out)).toContain("Weaker flow has set up across the region");
     expect(out).toContain("Original discussion");
-    // The key messages show; every other section opens in place behind the button (MEDI-290).
-    const [shown = "", full = ""] = out.split('<details class="read-more">');
+    // The key messages come first; every other section shows under the button (MEDI-290, MEDI-757).
+    const [shown = "", full = ""] = out.split('<details class="read-more" open="">');
     expect(shown).toContain("<h3>Key messages</h3>");
     expect(full).toMatch(/^<summary>Read the full discussion<\/summary>/);
     expect(full).not.toContain("<h3>Key messages</h3>");
@@ -1463,7 +1460,7 @@ describe("ForecastPage and sign-in (ADR-0062)", () => {
       (url) => (url.includes("/weather/forecast") ? reply(sampleForecast()) : reply({}, 502)),
       async () => {
         const { prelude } = await prerender(
-          await ForecastPage({ searchParams: Promise.resolve({ ...input, view: "weather" }) }),
+          await ForecastPage({ searchParams: Promise.resolve({ ...input, view: "charts" }) }),
         );
         return new Response(prelude).text();
       },
@@ -1472,7 +1469,6 @@ describe("ForecastPage and sign-in (ADR-0062)", () => {
     expect(urls).toEqual(
       expect.arrayContaining([
         "/weather/forecast",
-        "/weather/discussion",
         "/weather/probabilities",
         "/avalanche/forecast",
       ]),
@@ -1556,7 +1552,7 @@ describe("ForecastPage at another elevation (MEDI-350)", () => {
   const asked = (urls: string[], path: string) => urls.filter((u) => u.includes(path));
 
   it("GivenTheSkiLineInTheAddress_WhenTheForecastLoads_ThenTheWeatherIsAskedThereAndTheRestIsNot", async () => {
-    const { page, urls } = await render({ area: "mesa1", elevation: "12000", view: "weather" });
+    const { page, urls } = await render({ area: "mesa1", elevation: "12000", view: "charts" });
     expect(asked(urls, "/weather/forecast?")).toEqual([
       "http://api:8080/weather/forecast?latitude=39.11539&longitude=-107.6584&elevationFeet=12000",
     ]);
@@ -1564,7 +1560,7 @@ describe("ForecastPage at another elevation (MEDI-350)", () => {
     for (const path of ["/avalanche/forecast?", "/snow/"]) {
       for (const url of asked(urls, path)) expect(url).not.toContain("elevationFeet");
     }
-    expect(page).toContain('area=mesa1&amp;elevation=12000&amp;view=weather" aria-current="page"');
+    expect(page).toContain('area=mesa1&amp;elevation=12000&amp;view=charts" aria-current="page"');
     expect(page).toContain("Worked out from the forecast at 10,536 ft.");
     expect(page).toContain("Water and wind are the same at every elevation");
   });

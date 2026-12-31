@@ -1,12 +1,14 @@
 "use client";
 
 // The area page's sub nav (MEDI-706, docs/features/area-views.md): one link per view, pinned under
-// the top of the screen while the view scrolls. The links work without JavaScript. This adds the
-// rest: the pin's state, the way out for the charts' stake row, the fades at a cut-off edge, and
+// the top of the screen while the view scrolls. The links work without JavaScript, except a tab that
+// waits for a slow answer. This adds the rest: the pin's state, the way out for the charts' stake row, the fades at a cut-off edge, and
 // the move to the view an old link's #section lives in. The rules are in area-view.ts.
 import Link, { useLinkStatus } from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  Suspense,
+  use,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -16,6 +18,7 @@ import {
   type UIEventHandler,
 } from "react";
 import { checkName } from "../areas/areas";
+import type { AreaTab } from "./area-tabs";
 import { centred, cutEdges, placeBar, viewForSection, viewHref, viewNamed } from "./area-view";
 import { AREA_VIEWS, sectionNamed, VIEW_LABELS, type AreaView } from "./page-sections";
 
@@ -25,7 +28,22 @@ function LinkText({ children }: { children: ReactNode }) {
   return <span className={pending ? "area-nav-text pending" : "area-nav-text"}>{children}</span>;
 }
 
-/** The bar's markup, also used by the loading state. */
+/** A tab's place in the row, empty: the name is drawn by CSS and hidden, so nothing reads it out. */
+function HeldTab({ view }: { view: AreaView }) {
+  return <li className="area-nav-held" aria-hidden="true" data-name={VIEW_LABELS[view]} />;
+}
+
+/** "held" keeps a tab's place for the page that is loading. */
+type NavTab = AreaTab | { view: AreaView; has: "held" };
+
+function LateTab({ has, children }: { has: Promise<boolean>; children: ReactNode }) {
+  return use(has) ? children : null;
+}
+
+/**
+ * The bar's markup, also used by the loading state. A tab that waits for a slow answer holds its
+ * place until it comes, so the names after it don't move when it shows (MEDI-757).
+ */
 export function AreaNavView({
   tabs,
   current,
@@ -39,7 +57,7 @@ export function AreaNavView({
   onRowScroll,
   onChoose,
 }: {
-  tabs: readonly AreaView[];
+  tabs: readonly NavTab[];
   current: AreaView;
   /** The address's query, which every link keeps. */
   query: string;
@@ -65,22 +83,31 @@ export function AreaNavView({
         ) : null}
         <div ref={rowRef} className="area-nav-row" onScroll={onRowScroll}>
           <ul ref={listRef}>
-            {tabs.map((view) => (
-              <li key={view}>
-                {/* No prefetch: each view asks the API for its own data, so only a press loads it.
-                    No scroll: the page keeps its place, or goes to the view's top when pinned. */}
-                <Link
-                  href={viewHref(query, view)}
-                  prefetch={false}
-                  scroll={false}
-                  aria-current={view === current ? "page" : undefined}
-                  {...(onChoose ? { onClick: onChoose } : {})}
-                >
-                  <LinkText>{VIEW_LABELS[view]}</LinkText>
-                  {view === "avalanche" ? danger : null}
-                </Link>
-              </li>
-            ))}
+            {tabs.map(({ view, has }) => {
+              if (has === "held") return <HeldTab key={view} view={view} />;
+              const tab = (
+                <li key={view}>
+                  {/* No prefetch: each view asks the API for its own data, so only a press loads it.
+                      No scroll: the page keeps its place, or goes to the view's top when pinned. */}
+                  <Link
+                    href={viewHref(query, view)}
+                    prefetch={false}
+                    scroll={false}
+                    aria-current={view === current ? "page" : undefined}
+                    {...(onChoose ? { onClick: onChoose } : {})}
+                  >
+                    <LinkText>{VIEW_LABELS[view]}</LinkText>
+                    {view === "avalanche" ? danger : null}
+                  </Link>
+                </li>
+              );
+              if (has === true) return tab;
+              return (
+                <Suspense key={view} fallback={<HeldTab view={view} />}>
+                  <LateTab has={has}>{tab}</LateTab>
+                </Suspense>
+              );
+            })}
           </ul>
         </div>
       </div>
@@ -124,7 +151,7 @@ export function AreaNav({
   danger,
   name,
 }: {
-  tabs: readonly AreaView[];
+  tabs: readonly AreaTab[];
   current: AreaView;
   /** The query the server read. The browser's own is newer once a day is chosen. */
   query: string;
@@ -175,7 +202,7 @@ export function AreaNav({
     };
   }, [current]);
 
-  // The current link starts in view, and again when the danger's words widen the row.
+  // The current link starts in view, and again when a late answer changes the row's width.
   useEffect(() => {
     const show = () => {
       const link = list.current?.querySelector<HTMLElement>('[aria-current="page"]');
@@ -205,7 +232,7 @@ export function AreaNav({
     window.scrollTo(0, mark.current.getBoundingClientRect().top + window.scrollY - stick + 1);
   }, [current]);
 
-  const views = tabs.join();
+  const views = tabs.map((tab) => tab.view).join();
   useEffect(() => {
     let stop = () => {};
     const open = () => {
@@ -258,12 +285,19 @@ export function AreaNav({
   );
 }
 
-/** Loading: the name the link gave, and every view a point usually has, with the asked one marked. */
+/**
+ * Loading: the name the link gave, and every view a point usually has, with the asked one marked. The
+ * danger's place is held, and Tomer's for a saved area, so the names stay put when the page comes.
+ */
 export function AreaLoadingHead() {
   const params = useSearchParams();
   // An address with no point has no area, so it has no views either.
   if (!params?.get("latitude") || !params.get("longitude")) return null;
   const current = viewNamed(params.get("view")) ?? "overview";
+  const tabs = AREA_VIEWS.flatMap((view): NavTab[] => {
+    if (view === current || (view !== "tomer" && view !== "history")) return [{ view, has: true }];
+    return view === "tomer" && params.get("area") ? [{ view, has: "held" }] : [];
+  });
   return (
     <>
       <div className="forecast-wrap forecast-intro">
@@ -272,7 +306,8 @@ export function AreaLoadingHead() {
         </header>
       </div>
       <AreaNavView
-        tabs={AREA_VIEWS.filter((view) => view !== "history" || view === current)}
+        tabs={tabs}
+        danger={<span className="area-nav-danger" />}
         current={current}
         query={params.toString()}
       />

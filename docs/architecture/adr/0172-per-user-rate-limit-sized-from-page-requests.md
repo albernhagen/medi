@@ -1,6 +1,6 @@
 ---
 title: The per-user rate limit is 120 a minute, sized from what pages request
-status: proposed
+status: proposed; its limit of 120 superseded by ADR-0315
 date: 2026-12-30
 ---
 

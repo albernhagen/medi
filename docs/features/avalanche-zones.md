@@ -4,7 +4,7 @@
 
 ## Product
 
-- Signed-in users only, like every other API route. The per-user limit of 120 requests a minute applies.
+- Signed-in users only, like every other API route. The per-user limit of 140 requests a minute applies.
 - The answer is a GeoJSON FeatureCollection. Each feature is one zone: `id` (the source's own zone id as text: avalanche.org's number such as `"2690"`, or Avalanche Canada's area id; unique within one source), a `MultiPolygon` geometry of `[longitude, latitude]` points, and `properties`:
   - `center`: the avalanche center's name, such as "Bridgeport Avalanche Center". `centerId`: its short id, such as `BAC`.
   - `zone`: the zone's name.

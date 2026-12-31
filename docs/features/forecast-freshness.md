@@ -22,7 +22,8 @@ One in, one out: the header's line replaces both of those times. No setting, sto
 - **Where:**
   - Header, every view: the weather forecast. Refresh brings in the new forecast's time. When the forecast didn't load, the header says "Tried" and the time instead ([refresh-page-data.md](refresh-page-data.md)).
   - Overview: the avalanche forecast's issue and expiry times, the ["right now" readings](right-now.md) and the AI summary.
-  - Weather: the weather forecast under "Hour by hour" and "Snow by model", the weather office's text and Chris Tomer's video. The ensemble chances have a line of their own when Medi got them more than an hour before or after the forecast.
+  - Discussion and Tomer: the weather office's text (or the town forecast) and Chris Tomer's video.
+  - Charts: the weather forecast under "Hour by hour" and "Snow by model". The ensemble chances have a line of their own when Medi got them more than an hour before or after the forecast.
   - Avalanche: the danger, the center's text and CAIC's Regional Discussion.
   - Snowpack: each station's latest reading, and the date of the newest value on the season chart. That value comes with a day and no time, so it has no age.
 - **"Weather forecast from"** is when Medi got the data from Open-Meteo. Open-Meteo doesn't say when each model ran.
