@@ -29,7 +29,7 @@ COPY --from=build /out/digestcron /app/digestcron
 COPY --from=build /out/videoforecast /app/videoforecast
 # The forecast record command (MEDI-343): the medi-forecast-check job runs `/app/forecastcheck -project <id>`.
 COPY --from=build /out/forecastcheck /app/forecastcheck
-# The benchmark site command (MEDI-367): a later Cloud Run job runs `/app/benchmark -project <id>`.
+# The benchmark site command (MEDI-367): the medi-benchmark job runs `/app/benchmark -project <id>`.
 COPY --from=build /out/benchmark /app/benchmark
 COPY config.yaml /app/config.yaml
 # 65532 is the distroless "nonroot" user.

@@ -42,7 +42,7 @@ At $20 in a month, `medi-web` goes offline and the job schedules pause. Find wha
 If the month is still above the limit, raise the default of `spending_stop_usd` in `infra/prod/variables.tf` in a PR, merge it and approve the apply. Otherwise the next budget message stops the site again. Then turn it back on:
 
 1. [Cloud Run](https://console.cloud.google.com/run), `medi-web`: edit the service's scaling, and change **Manual** to **Auto scaling**.
-2. [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler): select the three `medi-digest-*` jobs, `medi-video-forecast` and `medi-forecast-check`, then **Resume**.
+2. [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler): select the three `medi-digest-*` jobs, `medi-video-forecast`, `medi-forecast-check` and `medi-benchmark`, then **Resume**.
 3. Deploys fail on purpose while the site is offline. Ship what was merged meanwhile: Actions, [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml), **Run workflow**.
 
 The first requests can fail for about a minute.

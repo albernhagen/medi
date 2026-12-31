@@ -24,7 +24,7 @@ After that, the `internal/digest/backfill` domain package fetches each saved poi
 
 ## Benchmark site forecasts
 
-`apps/api/cmd/benchmark` keeps what every model and ensemble forecast for the places listed in `config.yaml`, 0 to 14 days ahead, once a day and for good. The `internal/benchmark` domain package decides which sites still need today's record; its adapters fetch from Open-Meteo through the shared saved answers (`sources`) and store in `forecastRecords` (`firestorebenchmark`). Its calls count in `benchmarkOpenMeteoCalls`, at most 450 weighted calls a UTC day. No prod job runs it yet ([ADR-0237](../adr/0237-benchmark-site-forecasts.md), [feature](../../features/benchmark-sites.md)).
+`apps/api/cmd/benchmark` keeps what every model and ensemble forecast for the places listed in `config.yaml`, 0 to 14 days ahead, once a day and for good. The `internal/benchmark` domain package decides which sites still need today's record; its adapters fetch from Open-Meteo through the shared saved answers (`sources`) and store in `forecastRecords` (`firestorebenchmark`). Its calls count in `benchmarkOpenMeteoCalls`, at most 450 weighted calls a UTC day. In prod it is the Cloud Run job `medi-benchmark`, started at 08:20 Denver time ([ADR-0237](../adr/0237-benchmark-site-forecasts.md), [ADR-0279](../adr/0279-benchmark-cloud-run-job.md), [feature](../../features/benchmark-sites.md)).
 
 ## Water factor
 
