@@ -445,15 +445,13 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		locate: location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
 		build:  builder.Build,
 		// The email follows the place's own elevation only (MEDI-350 leaves it unchanged).
-		glance: func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
-		danger: func(lat, lon float64) avalanche.DangerGlance {
-			return avalanche.Glance(avalancheSvc.GetForecast(lat, lon))
-		},
-		video:  videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
-		store:  store,
-		budget: budget,
-		now:    time.Now,
-		logger: s.logger,
+		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
+		avalanche: avalancheSvc.GetForecast,
+		video:     videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
+		store:     store,
+		budget:    budget,
+		now:       time.Now,
+		logger:    s.logger,
 	}, avalancheLookup{avalancheSvc}, nil
 }
 

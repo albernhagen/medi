@@ -98,28 +98,81 @@ func (g DangerGlance) KnownDanger(date, zone string) (today, tomorrow DangerLeve
 }
 
 // undatedDaysAreCurrent is whether days that say only "current" and "tomorrow" still mean date and the day
-// after. A forecast's "current" day is the day it was published, or the day after for an evening forecast: one
-// published from eveningIssueHour that lasts past noon the next day. On any other day its ratings are for
-// other days, even while it is valid: a morning forecast after midnight, or an evening one that same evening.
+// after. On any other day its ratings are for other days, even while the forecast is valid.
 func (g DangerGlance) undatedDaysAreCurrent(date, zone string) bool {
-	if g.PublishedAt.IsZero() || zone == "" {
-		return false
+	current, ok := undatedCurrentDay(g.PublishedAt, g.ExpiresAt, zone)
+	return ok && current.Format(time.DateOnly) == date
+}
+
+// undatedCurrentDay is noon on the day a forecast calls "current" when it gives no dates: the day it was
+// published, or the day after for an evening forecast, one published from eveningIssueHour that lasts past
+// noon the next day. False with no publish time or no usable zone.
+func undatedCurrentDay(published, expires time.Time, zone string) (time.Time, bool) {
+	if published.IsZero() || zone == "" {
+		return time.Time{}, false
 	}
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
-		return false
+		return time.Time{}, false
 	}
-	current := g.PublishedAt.In(loc)
-	nextNoon := time.Date(current.Year(), current.Month(), current.Day()+1, 12, 0, 0, 0, loc)
-	if current.Hour() >= eveningIssueHour && !g.ExpiresAt.Before(nextNoon) {
-		current = nextNoon
+	local := published.In(loc)
+	noon := func(days int) time.Time {
+		return time.Date(local.Year(), local.Month(), local.Day()+days, 12, 0, 0, 0, loc)
 	}
-	return current.Format(time.DateOnly) == date
+	if local.Hour() >= eveningIssueHour && !expires.Before(noon(1)) {
+		return noon(1), true
+	}
+	return noon(0), true
+}
+
+// UndatedDay is what an undated rating's "current" or "tomorrow" means at now in zone, since a forecast can
+// still be valid the day after the one it calls "current": then its "tomorrow" is today. It gives "current",
+// "tomorrow" or "later", and false for a day that is over. The word is kept as it is when it names neither
+// day, or when the forecast's day can't be worked out.
+func UndatedDay(validDay string, published, expires, now time.Time, zone string) (string, bool) {
+	current, ok := undatedCurrentDay(published, expires, zone)
+	ahead, named := dayOrder[validDay]
+	if !ok || !named || ahead > 1 {
+		return validDay, true
+	}
+	local := now.In(current.Location())
+	day := current.AddDate(0, 0, ahead).Format(time.DateOnly)
+	switch today := local.Format(time.DateOnly); {
+	case day < today:
+		return "", false
+	case day == today:
+		return "current", true
+	case day == time.Date(local.Year(), local.Month(), local.Day()+1, 12, 0, 0, 0, local.Location()).Format(time.DateOnly):
+		return "tomorrow", true
+	}
+	return "later", true
+}
+
+// OnDay is the forecast with its undated ratings named for the day it is at now in zone (UndatedDay), and
+// without those for a day that is over. Dated ratings stay as they are; so does a nil forecast.
+func (f *AvalancheForecast) OnDay(now time.Time, zone string) *AvalancheForecast {
+	if f == nil {
+		return nil
+	}
+	out := *f
+	out.DangerRatings = make([]DangerRating, 0, len(f.DangerRatings))
+	for _, d := range f.DangerRatings {
+		if d.Date == "" {
+			day, ok := UndatedDay(d.ValidDay, f.PublishedTime, f.ExpiresTime, now, zone)
+			if !ok {
+				continue
+			}
+			d.ValidDay = day
+		}
+		out.DangerRatings = append(out.DangerRatings, d)
+	}
+	return &out
 }
 
 var dayOrder = map[string]int{"current": 0, "today": 0, "tomorrow": 1, "later": 2}
 
-// Glance turns the avalanche service's answer for a point into one line. err is GetForecast's error.
+// Glance turns the avalanche service's answer for a point into one line. err is GetForecast's error. It takes
+// the ratings' day words as they are: name them for the current day first, with OnDay.
 func Glance(f *AvalancheForecast, err error) DangerGlance {
 	switch {
 	case errors.Is(err, ErrNoZone):

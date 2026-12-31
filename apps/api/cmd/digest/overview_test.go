@@ -25,12 +25,12 @@ func TestForecastsForAddsTheGlanceAfterTheBundle(t *testing.T) {
 	b := redMountainBundle()
 	var order []string
 	f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { order = append(order, "build"); return b, nil }, nil)
-	f.danger = func(lat, lon float64) avalanche.DangerGlance {
+	f.avalanche = func(lat, lon float64) (*avalanche.AvalancheForecast, error) {
 		order = append(order, "danger")
 		if lat != redMountainArea.Latitude || lon != redMountainArea.Longitude {
 			t.Errorf("danger for %v, %v, want the area's point", lat, lon)
 		}
-		return avalanche.DangerGlance{Today: &avalanche.BandDangers{Upper: 2, Middle: 3}, Tomorrow: &avalanche.BandDangers{Lower: 1}}
+		return &avalanche.AvalancheForecast{Kind: avalanche.KindForecast, DangerRatings: []avalanche.DangerRating{{ValidDay: "current", Upper: 2, Middle: 3}, {ValidDay: "tomorrow", Lower: 1}}}, nil
 	}
 	f.glance = func(p types.ForecastPoint) (*weather.Today, error) {
 		order = append(order, "glance")
@@ -63,8 +63,8 @@ func TestForecastsForGivenAFailingGlanceThenNoOutlook(t *testing.T) {
 	f.glance = func(types.ForecastPoint) (*weather.Today, error) {
 		return nil, errors.New("open-meteo daily limit reached")
 	}
-	f.danger = func(float64, float64) avalanche.DangerGlance {
-		return avalanche.DangerGlance{Today: &avalanche.BandDangers{Upper: 2}}
+	f.avalanche = func(float64, float64) (*avalanche.AvalancheForecast, error) {
+		return &avalanche.AvalancheForecast{Kind: avalanche.KindForecast, DangerRatings: []avalanche.DangerRating{{ValidDay: "current", Upper: 2}}}, nil
 	}
 	fc, err := f.For(context.Background(), redMountainArea)
 	if err != nil || fc.Outlook != nil || fc.Avalanche.KeyMessages == "" || fc.DangerToday != 2 {
@@ -95,7 +95,7 @@ func goodSnowForecast(today, tomorrow avalanche.DangerLevel, notices ...avalanch
 // avalanche.Glance): High danger, a warning, an unknown day or no zone holds the label back.
 func TestForecastsForGivenGoodSnowThenTheRoutesReasonAndDanger(t *testing.T) {
 	const reason = "9″ of dry snow by Friday, light wind"
-	yesterdays := goodSnowForecast(1, 1)
+	yesterdays := goodSnowForecast(1, 2)
 	yesterdays.PublishedTime, yesterdays.ExpiresTime = yesterdays.PublishedTime.AddDate(0, 0, -1), yesterdays.ExpiresTime.AddDate(0, 0, -1)
 	expired := goodSnowForecast(2, 2)
 	expired.Expired = true
@@ -109,14 +109,15 @@ func TestForecastsForGivenGoodSnowThenTheRoutesReasonAndDanger(t *testing.T) {
 		"High today":            {goodSnowForecast(4, 1), nil, 4, 1, ""},
 		"Extreme tomorrow":      {goodSnowForecast(1, 5), nil, 1, 5, ""},
 		"a warning":             {goodSnowForecast(1, 1, avalanche.Notice{Kind: avalanche.NoticeWarning}), nil, 1, 1, ""},
-		"yesterday's forecast":  {yesterdays, nil, 1, 1, ""},
+		"yesterday's forecast":  {yesterdays, nil, 2, 0, ""},
 		"an expired forecast":   {expired, nil, 0, 0, ""},
 		"no zone":               {nil, avalanche.ErrNoZone, 0, 0, ""},
 		"the avalanche failure": {nil, avalanche.ErrSourceFailed, 0, 0, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return redMountainBundle(), nil }, nil)
-			f.danger = func(float64, float64) avalanche.DangerGlance { return avalanche.Glance(c.forecast, c.err) }
+			f.now = func() time.Time { return time.Date(2026, 12, 26, 13, 0, 0, 0, time.UTC) }
+			f.avalanche = func(float64, float64) (*avalanche.AvalancheForecast, error) { return c.forecast, c.err }
 			f.glance = func(types.ForecastPoint) (*weather.Today, error) {
 				return &weather.Today{Date: "2026-12-26", TimeZone: "America/Denver", GoodSnow: &weather.GoodSnowInputs{
 					AverageInches: 9.2, SnowRatio: 14, PeakGustMph: 18, FreezingLevelFt: 7000, ElevationFt: 10318, LastDay: time.Friday}}, nil
@@ -129,6 +130,45 @@ func TestForecastsForGivenGoodSnowThenTheRoutesReasonAndDanger(t *testing.T) {
 				t.Errorf("good snow %q, danger %d and %d; want %q, %d and %d", fc.Outlook.GoodSnow, fc.DangerToday, fc.DangerTomorrow, c.want, c.today, c.tomorrow)
 			}
 		})
+	}
+}
+
+// A forecast published at 07:00 on December 25, still valid when the next morning's email goes out: its
+// "tomorrow" is today, and nothing rates tomorrow. The area's block gives the same danger as the table.
+func TestForecastsForGivenYesterdaysUndatedForecastThenItsTomorrowIsTodayAndADashFollows(t *testing.T) {
+	published := time.Date(2026, 12, 25, 14, 0, 0, 0, time.UTC)
+	expires := published.Add(24 * time.Hour)
+	b := redMountainBundle()
+	b.Avalanche.PublishedAt, b.Avalanche.ExpiresAt = &published, &expires
+	rated := func(validDay string, level int) summary.DangerDay {
+		band := summary.Band{Level: level, State: "rated"}
+		return summary.DangerDay{ValidDay: validDay, Upper: band, Middle: band, Lower: band}
+	}
+	b.Avalanche.DangerRatings = []summary.DangerDay{rated("current", 1), rated("tomorrow", 4)}
+	f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return b, nil }, nil)
+	f.now = func() time.Time { return expires.Add(-time.Hour) }
+	f.avalanche = func(float64, float64) (*avalanche.AvalancheForecast, error) {
+		return &avalanche.AvalancheForecast{Kind: avalanche.KindForecast, PublishedTime: published, ExpiresTime: expires, DangerRatings: []avalanche.DangerRating{
+			{ValidDay: "current", Upper: 1, Middle: 1, Lower: 1}, {ValidDay: "tomorrow", Upper: 4, Middle: 4, Lower: 4}}}, nil
+	}
+	fc, err := f.For(context.Background(), redMountainArea)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Avalanche.DangerRatings[0].ValidDay != "current" || len(b.Avalanche.DangerRatings) != 2 {
+		t.Errorf("the bundle was changed: %+v", b.Avalanche.DangerRatings)
+	}
+	msg, err := digest.Compose("owner@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: fc}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Danger today 4 High, tomorrow –.", "4 High, above treeline"} {
+		if !strings.Contains(msg.Body, want) {
+			t.Errorf("the email lacks %q:\n%s", want, msg.Body)
+		}
+	}
+	if strings.Contains(msg.Body, "1 Low") || strings.Contains(msg.HTML, "1 Low") {
+		t.Errorf("the email shows yesterday's danger:\n%s", msg.Body)
 	}
 }
 
@@ -159,7 +199,8 @@ func TestForecastsForGivenASavedForecastThenTheEmailsRowHasTheGlancesValues(t *t
 		return &types.ForecastPoint{Coordinates: types.Coords{Latitude: lat, Longitude: lon}, Elevation: types.NewElevationFromFeet(11018)}, nil
 	}
 	f.glance = func(p types.ForecastPoint) (*weather.Today, error) { return today.GetToday(p) }
-	f.danger = func(float64, float64) avalanche.DangerGlance { return avalanche.Glance(goodSnowForecast(2, 3), nil) }
+	f.now = func() time.Time { return at }
+	f.avalanche = func(float64, float64) (*avalanche.AvalancheForecast, error) { return goodSnowForecast(2, 3), nil }
 	fc, err := f.For(context.Background(), redMountainArea)
 	if err != nil {
 		t.Fatal(err)

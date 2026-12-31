@@ -51,9 +51,9 @@ type forecasts struct {
 	// forecast build just fetched, from the same cache, so it costs no call; nil leaves the table's
 	// snow as dashes.
 	glance func(types.ForecastPoint) (*weather.Today, error)
-	// danger is the area glance's avalanche danger for the overview table (MEDI-638); nil leaves it as
-	// dashes.
-	danger func(lat, lon float64) avalanche.DangerGlance
+	// avalanche is the point's avalanche forecast, for the overview table's danger (MEDI-638); nil leaves
+	// it as dashes.
+	avalanche func(lat, lon float64) (*avalanche.AvalancheForecast, error)
 	// store is nil when there are no stored summaries to read.
 	store summary.Store
 	// video reads the stored summary of Chris Tomer's newest video for a place (MEDI-408). It never asks
@@ -138,9 +138,10 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (digest.Forecast, e
 	}
 	// Asked right before build, whose own first question is the same one: the service answers one of the two
 	// from its cache, also when the source failed, so this adds no call.
-	var danger avalanche.DangerGlance
-	if f.danger != nil {
-		danger = f.danger(point.Coordinates.Latitude, point.Coordinates.Longitude)
+	var av *avalanche.AvalancheForecast
+	var avErr error
+	if f.avalanche != nil {
+		av, avErr = f.avalanche(point.Coordinates.Latitude, point.Coordinates.Longitude)
 	}
 	bundle, err := f.build(*point)
 	if err != nil {
@@ -148,6 +149,7 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (digest.Forecast, e
 	}
 	now := f.now()
 	fc := forecastFrom(bundle, now)
+	danger := avalanche.Glance(av.OnDay(now, bundle.TimeZone), avErr)
 	fc.DangerToday, fc.DangerTomorrow = int(danger.Today.Highest()), int(danger.Tomorrow.Highest())
 	if f.glance != nil {
 		today, err := f.glance(*point)
@@ -202,6 +204,7 @@ var avalancheNotes = map[string]string{
 // current forecast (summary.CurrentDanger); an expired or missing one gets one sentence and no
 // danger colour, as design.md asks.
 func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
+	b = ratingsOnDay(b, now)
 	av := b.Avalanche
 	out := digest.Avalanche{
 		Center:   av.Center,
@@ -266,6 +269,28 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		fc.Weather = append(fc.Weather, day)
 	}
 	return fc
+}
+
+// ratingsOnDay is the bundle with its undated danger ratings named for the day it is at now, as the
+// overview table's are, so an area's block and quiet line never give another day's danger as today's. The
+// bundle itself is not changed.
+func ratingsOnDay(b *summary.Bundle, now time.Time) *summary.Bundle {
+	if b.Avalanche.PublishedAt == nil || b.Avalanche.ExpiresAt == nil {
+		return b
+	}
+	out := *b
+	out.Avalanche.DangerRatings = nil
+	for _, d := range b.Avalanche.DangerRatings {
+		if d.Date == "" {
+			day, ok := avalanche.UndatedDay(d.ValidDay, *b.Avalanche.PublishedAt, *b.Avalanche.ExpiresAt, now, b.TimeZone)
+			if !ok {
+				continue
+			}
+			d.ValidDay = day
+		}
+		out.Avalanche.DangerRatings = append(out.Avalanche.DangerRatings, d)
+	}
+	return &out
 }
 
 // hasWarning is true when the center has an avalanche warning in effect. A watch or a bulletin isn't one.

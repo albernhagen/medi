@@ -282,10 +282,14 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 		if err != nil && !errors.Is(err, avalanche.ErrNoZone) && !errors.Is(err, avalanche.ErrNoForecast) {
 			app.logger.Error("failed to get the avalanche forecast for a saved area", "error", err)
 		}
-		danger = avalanche.Glance(f, err)
+		zone := ""
+		if f != nil {
+			zone = app.forecastZone(f, area)
+		}
+		danger = avalanche.Glance(f.OnDay(app.clock(), zone), err)
 		resp.Avalanche = newAreaGlanceAvalanche(danger)
 		if f != nil {
-			resp.Avalanche.IssuedDate = avalanche.PublishedDay(f.PublishedTime, app.forecastZone(f, area))
+			resp.Avalanche.IssuedDate = avalanche.PublishedDay(f.PublishedTime, zone)
 		}
 	}()
 	wg.Wait()
@@ -302,6 +306,14 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, resp)
+}
+
+// clock is the current time, or the test's own.
+func (app *App) clock() time.Time {
+	if app.glanceNow != nil {
+		return app.glanceNow()
+	}
+	return time.Now()
 }
 
 // snowpackWait is glanceSnowpackWait, or the test's own wait.
