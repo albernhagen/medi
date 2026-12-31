@@ -65,6 +65,46 @@ func TestServiceGet_GivenTheStoreRefusesTheWrite_ThenTheNewSummaryWithErrNotStor
 	}
 }
 
+// failingPutDated stores the latest summary but refuses every dated copy.
+type failingPutDated struct{ summarytest.Store }
+
+func (*failingPutDated) PutDated(context.Context, summary.DatedCopy) error {
+	return errors.New("firestore answered 503")
+}
+
+func TestServiceGet_GivenTheStoreRefusesTheDatedCopy_ThenTheSummaryIsStoredAndTheNextRequestMakesNoCall(t *testing.T) {
+	fake := &summarytest.Fake{Result: summary.Result{Text: summarytest.ValidAnswer}}
+	now := summarytest.ContractNow
+	store := &failingPutDated{}
+	svc := newTestService(store, fake, &now)
+	a, err := svc.Get(context.Background(), summarytest.Bundle("sk1-a"))
+	if !errors.Is(err, summary.ErrDatedNotStored) || errors.Is(err, summary.ErrNotStored) {
+		t.Errorf("err = %v, want ErrDatedNotStored only", err)
+	}
+	if a.Status != summary.StatusNew || a.Conditions == nil || !a.MadeAt.Equal(now) {
+		t.Errorf("answer = %+v, want the new summary", a)
+	}
+	a, err = svc.Get(context.Background(), summarytest.Bundle("sk1-a"))
+	if err != nil || a.Status != summary.StatusStored || a.Conditions == nil {
+		t.Errorf("next answer = %+v, %v; want the stored summary", a, err)
+	}
+	if n := len(fake.Requests()); n != 1 {
+		t.Errorf("calls = %d, want 1", n)
+	}
+}
+
+func TestServiceGet_GivenABundleWithoutDays_ThenTheSummaryIsStoredWithoutADatedCopy(t *testing.T) {
+	fake := &summarytest.Fake{Result: summary.Result{Text: summarytest.ValidAnswer}}
+	now := summarytest.ContractNow
+	store := &summarytest.Store{}
+	b := summarytest.Bundle("sk1-a")
+	b.Days = nil
+	a, err := newTestService(store, fake, &now).Get(context.Background(), b)
+	if !errors.Is(err, summary.ErrDatedNotStored) || a.Status != summary.StatusNew || store.Puts() != 1 {
+		t.Errorf("answer = %+v, %v, %d puts; want a stored summary with ErrDatedNotStored", a, err, store.Puts())
+	}
+}
+
 func TestServiceGet_GivenNothingStoredAndTheCapIsReached_ThenNoneWithTheCause(t *testing.T) {
 	fake := &summarytest.Fake{Err: summary.ErrLimitReached}
 	now := summarytest.ContractNow
