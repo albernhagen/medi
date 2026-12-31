@@ -510,15 +510,23 @@ func TestBackfill_GivenAMonthWithNoUsableReport_ThenItStaysThere(t *testing.T) {
 	}
 }
 
-func TestBackfill_GivenAnotherVersion_ThenItStartsAgainFromToday(t *testing.T) {
+// Version 1 read the short elevation band codes of older reports as no band (MEDI-822), so a finished
+// version 1 backfill is read again, once.
+func TestBackfill_GivenAVersion1Backfill_ThenItStartsAgainFromTodayOnce(t *testing.T) {
 	source := &fakeSource{}
-	service, store, _, _ := setup(source, true)
+	service, store, c, _ := setup(source, true)
 	_ = store.UpdateState(context.Background(), "avcan", func(state avalanchelog.State) (avalanchelog.State, bool) {
-		state.CollectedAt, state.BackfilledTo, state.BackfillVersion = avalanchelogtest.At.Add(-time.Hour), avalanchelog.BackfillUntil, "0"
+		state.CollectedAt, state.BackfilledTo, state.BackfillVersion = avalanchelogtest.At.Add(-time.Hour), avalanchelog.BackfillUntil, "1"
 		return state, true
 	})
 	near(t, service, 7)
-	if got, want := source.requests(), []string{"2026-12-19..", "2026-11-26..2026-12-26", "2026-10-27..2026-11-26"}; !reflect.DeepEqual(got, want) {
+	c.add(31 * time.Minute)
+	near(t, service, 7)
+	want := []string{
+		"2026-12-19..", "2026-11-26..2026-12-26", "2026-10-27..2026-11-26",
+		"2026-12-19..", "2026-09-27..2026-10-27", "2026-08-28..2026-09-27",
+	}
+	if got := source.requests(); !reflect.DeepEqual(got, want) {
 		t.Errorf("asked %v, want %v", got, want)
 	}
 }

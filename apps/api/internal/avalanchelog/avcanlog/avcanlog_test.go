@@ -96,6 +96,29 @@ func TestCollect_GivenBadItems_ThenEachCostsOnlyItself(t *testing.T) {
 	}
 }
 
+// An invented older report with the short band codes Avalanche Canada's real older answers use (MEDI-822).
+func TestCollect_GivenAnOlderReportsShortBandCodes_ThenItsBands(t *testing.T) {
+	for _, tc := range []struct {
+		codes string
+		want  []string
+	}{
+		{`["btl"]`, []string{"belowTreeline"}},
+		{`["tln"]`, []string{"nearTreeline"}},
+		{`["alp"]`, []string{"aboveTreeline"}},
+		{`["btl","tln"]`, []string{"belowTreeline", "nearTreeline"}},
+		{`["alp","tln"]`, []string{"nearTreeline", "aboveTreeline"}},
+	} {
+		batch := collect(t, `{"submissionID":"a","datetime":"2024-01-03T08:00:00.000Z","location":{"latitude":51.3,"longitude":-117.5},
+			"observations":{"avalanche":{"startZoneElevationBand":`+tc.codes+`}}}`)
+		if len(batch.Reports) != 1 || len(batch.Reports[0].Avalanches) != 1 {
+			t.Fatalf("%s: %+v", tc.codes, batch)
+		}
+		if got := batch.Reports[0].Avalanches[0].Elevations; !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: bands %q, want %q", tc.codes, got, tc.want)
+		}
+	}
+}
+
 func TestCollect_PicksTheDay(t *testing.T) {
 	for _, tc := range []struct{ name, fields, want string }{
 		{"the typed day", `"date":"2026-12-24","submissionDatetime":"2026-12-25T03:00:00Z"`, "2026-12-24"},
