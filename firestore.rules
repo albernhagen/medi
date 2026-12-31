@@ -1,23 +1,10 @@
 rules_version = '2';
 
-// Medi's Firestore security rules (MEDI-94, ADR-0066). Only the Go API touches the database. It
-// calls Firestore with a service account (or, locally, the emulator's admin token), which these
-// rules don't apply to. Every read and write from a browser or mobile client is refused.
-// That includes the digest job's own collections (MEDI-204): digestSent (one record per person and
-// day), digestSends (the day's Resend count) and digestOpenMeteoCalls (the day's Open-Meteo calls
-// for every digest run). The same goes for the Open-Meteo collections (MEDI-274, ADR-0115):
-// openMeteoAnswers (saved forecast answers, shared by the API and the digest) and apiOpenMeteoCalls
-// (the API's Open-Meteo calls for the day). And the shared places (MEDI-347, ADR-0135): places, one
-// record per named point that saved areas point at, read and written only by the API. And the video
-// transcript command's (MEDI-420, ADR-0146): videoTranscripts (one per video) and geminiCalls (the
-// day's Gemini requests). And its summaries (MEDI-408, ADR-0189): videoSummaries (one per video and
-// county), videoSummaryRuns (the areas a video was written for) and videoSummaryCalls (the day's Claude
-// requests for them). And the digest job's measured SNOTEL water (MEDI-344, ADR-0148):
-// measuredWater (one record per station and date) and measuredWaterRuns (the days already recorded).
-// The forecast check job's forecastRecords (MEDI-343, ADR-0167) are refused too: one record per point
-// and day of what each model forecast. So is the digest job's stationSnowWater (MEDI-496, ADR-0204): one
-// record per Alberta snow station and day, read by the API. So are waterFactors (MEDI-355, ADR-0209):
-// one record per saved point of each model's water factor.
+// Medi's Firestore security rules (MEDI-94, ADR-0066). Only Medi's own services reach the
+// database: they call Firestore with a service account (or, locally, the emulator's admin token),
+// which these rules don't apply to. Every other client, from a browser or a phone, is refused.
+// docs/architecture/data.md lists the collections. Don't list them here: this comment never needs
+// an edit, and any edit to this file throws away an approved Terraform apply.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{document=**} {

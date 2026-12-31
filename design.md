@@ -226,7 +226,7 @@ The same in both themes, on the field.
 - At 14 days the day band writes two letters and the date, "Tu 29", with 1 px padding, so each cell fits about 23 px at 360 px at the usual 14 px size. Cells never scroll sideways: each keeps its share of the width and clips.
 - **Night:** every chart has a column in `--field-night` from each sunset to the next sunrise, and before the first sunrise, drawn first so the gridlines and data sit over it. A date with no sunrise or sunset has no column rather than a guessed one.
 - Above the hourly charts, one quiet sentence: "Past about day 5 the models step every 3 to 6 hours, so later days read as blocks, not exact hours."
-- **Chart groups:** each chart is a group whose header is one button (`aria-expanded`), at least 44 px tall, across the reading column: the chart's name at row heading size, its reading at the stake, a short quiet note, and a chevron (down open, right closed). Closed, only the header shows, so the reading stays in view. Sky and snow depth are closed at first, the rest open (MEDI-303); which are closed is kept on the device.
+- **Chart groups:** each chart is a group whose header is one button (`aria-expanded`), at least 44 px tall, across the reading column: the chart's name at row heading size, its reading at the stake, a short quiet note, and a chevron (down open, right closed). Closed, only the header shows, so the reading stays in view. Snow depth is closed at first (MEDI-303), the rest open, Sky included (MEDI-621); which are closed is kept on the device.
 - One scale per row. Never put two scales on one row.
 - Units are inches, °F and mph. Write the unit once on the axis or label, not on every tick: the top tick reads "10″". Readings beside the charts carry the unit on each value ("NBM 8.5″").
 - Gridlines are white at 20%.
@@ -244,7 +244,7 @@ The same in both themes, on the field.
 - **Temperature, 128 px tall:** the same model lines and range shading, a dashed white line labelled "Freezing, 32°F", and feels-like as one dotted white line (MEDI-303).
 - **Freezing level, 128 px tall (MEDI-303):** a line per model that sends it, and a dashed white line at the point's elevation labelled "This point, 11,122 ft". The note says rain can reach the point where a line is above the dashed one; past the models' range the reading says so.
 - **Wind gusts, 148 px tall (MEDI-303):** a gust line per model that sends gusts, the models' middle wind as a 3 px white line, and the direction in words at the stake. A note names the models with no gusts. Arrows above the row point the way the wind blows. With chance bands on and an ensemble that sends gusts, the gust bands sit behind the lines.
-- **Sky, 70 px tall, closed at first (MEDI-303):** three rows of cells for cloud at high, middle and low levels, one cell per 3 hours, white with more opacity for more cloud; an hour with no value has no cell. The reading is Mostly clear, Partly cloudy, Mostly cloudy or Overcast, then chance of precipitation, humidity and visibility.
+- **Sky, 70 px tall (MEDI-303), open at first (MEDI-621):** three rows of cells for cloud at high, middle and low levels, one cell per 3 hours, white with more opacity for more cloud; an hour with no value has no cell. The reading is Mostly clear, Partly cloudy, Mostly cloudy or Overcast, then chance of precipitation, humidity and visibility.
 - A large readout that is zero, such as "0.0″", is drawn at the reading size, not the summary size.
 
 ### Snow stake
@@ -285,6 +285,7 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - The stake's reading gives the likely range (the bright band) when bands are on, and the model range when lines are on.
 - While the chances load, or when they fail, the band checkbox and the select are turned off in field quiet text with a sentence saying why; the lines still show.
 - **Chance of snow by day:** three rows under the day band, "1″ or more", "6″ or more" and "12″ or more", each day's cell as wide as its day on the charts. A cell is the chance in white, weight 700, over a 4 px bar: white for the chance on a 20% white track. No danger colours. A dash where the ensemble doesn't cover the whole day.
+- **Adjusted chances (MEDI-339):** when a station factor changes the chances, the three rows are labelled "Raw" and three more follow, labelled "Adjusted for terrain", with a quiet explanation naming the factor and the station. Adjusted numbers are 14 px like raw ones (nothing is smaller) but weight 400, so raw stays the main figure, and they are never shown without it. With no factor, only the raw rows show.
 - Under the field, a quiet note that ensembles are coarse (about 25 km) and can miss local mountain effects.
 
 ### Nearby stations and places

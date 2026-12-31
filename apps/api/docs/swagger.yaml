@@ -1475,6 +1475,17 @@ definitions:
     type: object
   main.ProbabilityDay:
     properties:
+      adjustedSnow:
+        description: |-
+          AdjustedSnow is snow with each member's water multiplied by its parent model's station fit factor
+          before the snow is worked out; equal to snow where there is no factor.
+        items:
+          $ref: '#/definitions/main.ProbabilityChance'
+        type: array
+      adjustedSnowfall:
+        allOf:
+        - $ref: '#/definitions/main.ProbabilityDayRange'
+        description: AdjustedSnowfall is snowfall with the same adjustment.
       date:
         example: "2026-12-25"
         type: string
@@ -1534,6 +1545,12 @@ definitions:
     type: object
   main.ProbabilityModel:
     properties:
+      adjustmentFactor:
+        description: |-
+          AdjustmentFactor is what this ensemble's members' water is multiplied by for the adjusted numbers: its
+          parent model's factor from the station fit. Left out when it has none, and on combined.
+        example: 1.22
+        type: number
       daily:
         items:
           $ref: '#/definitions/main.ProbabilityDay'
@@ -2179,8 +2196,8 @@ definitions:
         example: "2026-10-31"
         type: string
       modelsWithoutFactor:
-        description: ModelsWithoutFactor are the models with water in this forecast
-          but no usable factor in the fit.
+        description: ModelsWithoutFactor are the models (for probabilities, the ensembles)
+          with data but no usable factor.
         example:
         - EcmwIfs
         items:
@@ -2200,9 +2217,10 @@ definitions:
         type: string
       status:
         description: |-
-          Status is adjusted when at least one model has adjusted values; no_fit when no station fit is stored
-          for the point; no_factor when the fit has no usable factor for any model in the forecast; unavailable
-          when the stored fit could not be read. Only adjusted comes with adjusted values.
+          Status is adjusted when at least one model has a factor; no_fit when no station fit is stored for the
+          point; no_factor when the fit has no usable factor for any model; unavailable when the stored fit could
+          not be read. With any status but adjusted, the forecast has no adjusted values and the probabilities'
+          adjusted numbers equal the raw ones.
         enum:
         - adjusted
         - no_fit
@@ -2631,6 +2649,13 @@ definitions:
     type: object
   main.WeatherProbabilitiesResponse:
     properties:
+      adjustment:
+        allOf:
+        - $ref: '#/definitions/main.WeatherAdjustment'
+        description: |-
+          Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station
+          fit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the adjusted
+          numbers equal the raw ones.
       combined:
         allOf:
         - $ref: '#/definitions/main.ProbabilityModel'
@@ -4295,7 +4320,12 @@ paths:
         cap. With elevationFeet, the chances are worked out at that elevation from
         the same ensembles at the point''s own (derived true): each hour''s rain or
         snow split and snow ratio follow the forecast worked out there; water and
-        gusts do not change. No Open-Meteo call is made for the other elevation.'
+        gusts do not change. No Open-Meteo call is made for the other elevation. Each
+        day also has adjustedSnow and adjustedSnowfall: the same, with each member''s
+        water multiplied by its parent model''s factor from the point''s stored station
+        fit; they equal the raw ones when there is no factor, and adjustment says
+        why. Hourly percentiles and gusts are not adjusted. The fit is read from storage:
+        it costs no Open-Meteo call.'
       parameters:
       - description: Latitude in decimal degrees
         example: 39.11539

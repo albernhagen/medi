@@ -2100,7 +2100,18 @@ export function toApiTownForecast(body: unknown): ApiTownForecast | undefined {
   };
 }
 
-/** One percentile spread: five finite numbers in order and a member count, or null. */
+/** How far below zero the low end of a spread or day range may be and still be read as zero. */
+const BELOW_ZERO_TOLERANCE = 0.05;
+
+/** A value just below zero as zero (Open-Meteo sends such snowfall, MEDI-618); any other as it is. */
+function nearZero(n: number): number {
+  return n < 0 && n >= -BELOW_ZERO_TOLERANCE ? 0 : n;
+}
+
+/**
+ * One percentile spread: five finite numbers in order and a member count, or null. A value just
+ * below zero is read as zero.
+ */
 function spreadOf(value: unknown): ApiSpread | null | undefined {
   if (value === null) return null;
   if (!isRecord(value)) return undefined;
@@ -2110,7 +2121,14 @@ function spreadOf(value: unknown): ApiSpread | null | undefined {
   const [p10, p25, p50, p75, p90] = p as number[];
   if (!(p10! <= p25! && p25! <= p50! && p50! <= p75! && p75! <= p90!)) return undefined;
   if (!Number.isInteger(members) || members < 0) return undefined;
-  return { p10: p10!, p25: p25!, p50: p50!, p75: p75!, p90: p90!, members };
+  return {
+    p10: nearZero(p10!),
+    p25: nearZero(p25!),
+    p50: nearZero(p50!),
+    p75: nearZero(p75!),
+    p90: nearZero(p90!),
+    members,
+  };
 }
 
 function spreadsOf(value: unknown, length: number): (ApiSpread | null)[] | undefined {
@@ -2135,9 +2153,21 @@ function chanceOf(value: unknown): ApiChance | undefined {
   return { atLeast, chance, members };
 }
 
+/** A day's chances, or undefined when they aren't a list of them. */
+function chancesOf(value: unknown): ApiChance[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: ApiChance[] = [];
+  for (const c of value) {
+    const parsed = chanceOf(c);
+    if (!parsed) return undefined;
+    out.push(parsed);
+  }
+  return out;
+}
+
 /**
- * One day's snowfall range: three amounts in order with a member count. 0 members (with nulls),
- * null, or no field at all from an older API, is no range.
+ * One day's snowfall range: three amounts in order with a member count, a low end just below zero
+ * read as zero. 0 members (with nulls), null, or no field at all from an older API, is no range.
  */
 function daySnowfallOf(value: unknown): ApiDaySnowfall | null | undefined {
   if (value === undefined || value === null) return null;
@@ -2147,10 +2177,10 @@ function daySnowfallOf(value: unknown): ApiDaySnowfall | null | undefined {
   if (members === 0) {
     return value.p10 === null && value.p50 === null && value.p90 === null ? null : undefined;
   }
-  const [p10, p50, p90] = [value.p10, value.p50, value.p90].map(amount);
+  const [p10, p50, p90] = [value.p10, value.p50, value.p90].map(finite);
   if (p10 === undefined || p50 === undefined || p90 === undefined) return undefined;
-  if (!(p10 <= p50 && p50 <= p90)) return undefined;
-  return { p10, p50, p90, members };
+  if (!(p10 <= p50 && p50 <= p90) || p10 < -BELOW_ZERO_TOLERANCE) return undefined;
+  return { p10: nearZero(p10), p50: nearZero(p50), p90: nearZero(p90), members };
 }
 
 function probabilityModel(value: unknown, hours: number, dates: string[]) {
@@ -2167,16 +2197,14 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
   if (!snowTotal || !precipitationTotal || !gust) return undefined;
   const days: ApiProbabilityModel["daily"] = [];
   for (const [i, day] of daily.entries()) {
-    if (!isRecord(day) || day.date !== dates[i] || !Array.isArray(day.snow)) return undefined;
-    const snow: ApiChance[] = [];
-    for (const c of day.snow) {
-      const parsed = chanceOf(c);
-      if (!parsed) return undefined;
-      snow.push(parsed);
-    }
+    if (!isRecord(day) || day.date !== dates[i]) return undefined;
+    const snow = chancesOf(day.snow);
+    if (!snow) return undefined;
     const snowfall = daySnowfallOf(day.snowfall);
     if (snowfall === undefined) return undefined;
-    days.push({ date: dates[i]!, snow, snowfall });
+    // Bad adjusted chances are dropped on their own; the raw ones still show (MEDI-339).
+    const adjustedSnow = chancesOf(day.adjustedSnow);
+    days.push({ date: dates[i]!, snow, snowfall, ...(adjustedSnow ? { adjustedSnow } : {}) });
   }
   const model: ApiProbabilityModel = {
     id: value.id,
@@ -2185,6 +2213,11 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
     hourly: { snowTotal, precipitationTotal, gust },
     daily: days,
   };
+  // The same limits as the forecast's factors: a bad one is no factor.
+  const factor = finite(value.adjustmentFactor);
+  if (factor !== undefined && factor > 0 && factor <= MAX_WATER_FACTOR) {
+    model.adjustmentFactor = factor;
+  }
   // A kind the page doesn't know is left out rather than failing the answer.
   if (value.kind === "conventional" || value.kind === "ai") model.kind = value.kind;
   return model;
@@ -2212,7 +2245,14 @@ export function toApiProbabilities(body: unknown): ApiProbabilities | undefined 
   }
   const all = probabilityModel(combined, times.length, dates);
   if (!all) return undefined;
-  return { times, dates, models: parsedModels, combined: all };
+  const out: ApiProbabilities = { times, dates, models: parsedModels, combined: all };
+  // Only an adjusted answer that names its station is labelled and explained on the page.
+  const { adjustment } = body;
+  if (isRecord(adjustment) && adjustment.status === "adjusted") {
+    const stationName = text(adjustment.stationName).trim();
+    if (stationName) out.adjustment = { stationName };
+  }
+  return out;
 }
 
 /**

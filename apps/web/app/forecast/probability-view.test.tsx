@@ -306,7 +306,13 @@ describe("chance bands and model lines", () => {
         />,
       );
     const wide = draw(14);
-    const rows = wide.slice(wide.indexOf('class="chance-rows"'));
+    // The chance rows alone: the charts below, such as the sky's humidity, write percents too.
+    const chances = (html: string) =>
+      html.slice(
+        html.indexOf('class="chance-rows"'),
+        html.indexOf('<div class="field-row', html.indexOf('class="chance-rows"')),
+      );
+    const rows = chances(wide);
     expect(rows).toContain('class="chance-cells short"');
     expect(rows).toContain('<span aria-hidden="true">100</span>');
     expect(visible(rows)).not.toContain("%");
@@ -315,7 +321,7 @@ describe("chance bands and model lines", () => {
     expect(plain(row(wide, "Chance of snow by day"))).toContain("The numbers are percent.");
     const week = draw(7);
     expect(week).not.toContain('class="chance-cells short"');
-    expect(visible(week.slice(week.indexOf('class="chance-rows"')))).toContain("100%");
+    expect(visible(chances(week))).toContain("100%");
     expect(week).not.toContain("The numbers are percent.");
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.chance-cells\.short li \{[^}]*padding: 0;/);
@@ -361,5 +367,40 @@ describe("chance bands and model lines", () => {
   it("GivenTheChosenEnsembleIsGone_WhenTheSavedChoiceIsRestored_ThenAllTogetherShows", () => {
     expect(pickEnsemble(readyView!, "Gone").id).toBe("combined");
     expect(field(ready, { ensemble: "Gone" })).toMatch(/<option value="combined" selected="">/);
+  });
+});
+
+describe("adjusted chances", () => {
+  const api = structuredClone(sampleProbabilities(forecast));
+  api.adjustment = { stationName: "Red Mountain Pass" };
+  for (const model of api.models) model.adjustmentFactor = 1.3;
+  for (const model of [...api.models, api.combined]) {
+    for (const day of model.daily) {
+      day.adjustedSnow = day.snow.map((c) => ({ ...c, chance: c.chance === null ? null : 91 }));
+    }
+  }
+  const panel = probabilityPanel({ ok: true, probabilities: api }, view.hourly.times);
+
+  it("GivenAFactor_WhenDrawn_ThenRawRowsStayFirstAndAdjustedRowsAreLabelledAndExplained", () => {
+    const chances = row(field(panel), "Chance of snow by day");
+    const at = chances.indexOf(">Adjusted for terrain<");
+    expect(chances.indexOf(">Raw<")).toBeGreaterThan(0);
+    expect(chances.indexOf(">Raw<")).toBeLessThan(at);
+    const raw = chances.slice(0, at);
+    const adjusted = chances.slice(at);
+    expect(plain(raw)).toContain("Thu Feb 19: 81%");
+    expect(plain(raw)).not.toContain("91%");
+    expect(adjusted).toContain('class="chance-rows adjusted"');
+    expect(adjusted).toContain('aria-label="Adjusted chance of 6 inches or more"');
+    expect(plain(adjusted)).toContain("Thu Feb 19: 91%");
+    expect(plain(adjusted)).toContain("multiplied by its model&#x27;s factor (× 1.30)");
+    expect(plain(adjusted)).toContain("from Red Mountain Pass");
+  });
+
+  it("GivenNoFactor_WhenDrawn_ThenOnlyTheRawRowsShow", () => {
+    const html = field(ready);
+    expect(html).not.toContain("Adjusted for terrain");
+    expect(html).not.toContain(">Raw<");
+    expect(html.match(/class="chance-rows/g)).toHaveLength(1);
   });
 });

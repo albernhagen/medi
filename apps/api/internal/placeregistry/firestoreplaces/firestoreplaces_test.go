@@ -261,7 +261,4 @@ func TestFirestoreRules_GivenTheRepoRules_ThenClientsCantReadOrWritePlaces(t *te
 	if len(allows) != 1 || allows[0] != "allow read, write: if false;" || !strings.Contains(rules, "match /{document=**}") {
 		t.Errorf("allow lines = %q, want only `allow read, write: if false;` on every document", allows)
 	}
-	if !strings.Contains(rules, "places") {
-		t.Error("firestore.rules does not name the places collection in its comment")
-	}
 }

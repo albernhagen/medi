@@ -212,3 +212,55 @@ describe("lookUpProbabilities", () => {
     });
   });
 });
+
+// The sample with a station and a factor on GFS only, and higher adjusted chances (MEDI-339).
+function withAdjustment(): ApiProbabilities {
+  const api = structuredClone(sampleProbabilities(forecast));
+  api.adjustment = { stationName: "Red Mountain Pass" };
+  api.models[0]!.adjustmentFactor = 1.3;
+  for (const model of [...api.models, api.combined]) {
+    for (const day of model.daily) {
+      day.adjustedSnow = day.snow.map((c) => ({
+        ...c,
+        chance: c.chance === null ? null : Math.min(100, c.chance + 10),
+      }));
+    }
+  }
+  return api;
+}
+
+describe("toProbabilityView adjusted chances", () => {
+  it("GivenAFactor_WhenLinedUp_ThenKeepsRawChancesAndAddsAdjustedOnesWithAnExplanation", () => {
+    const all = combined(withAdjustment());
+    expect(all.days[0]!.chances[1]).toBe(35.3);
+    expect(all.adjusted!.days[0]!.chances[1]).toBeCloseTo(45.3);
+    expect(all.adjusted!.note).toBe(
+      "Adjusted for terrain: before snow is worked out, each run's water is multiplied by its model's factor (× 1.30), from Red Mountain Pass. A factor compares the water that snow station measured with what the model forecast. No factor for the ECMWF ensemble, so its runs are not adjusted.",
+    );
+    expect(all.unadjustedNote).toBe("");
+  });
+
+  it("GivenFactorsThatDiffer_WhenExplained_ThenGivesTheLowestToHighest", () => {
+    const api = withAdjustment();
+    api.models[1]!.adjustmentFactor = 1.1;
+    const note = combined(api).adjusted!.note;
+    expect(note).toContain("(× 1.10 to 1.30 by ensemble)");
+    expect(note).not.toContain("No factor");
+  });
+
+  it("GivenOneEnsemble_WhenItHasNoFactor_ThenHasNoAdjustedRowsAndSaysSo", () => {
+    const view = toProbabilityView(withAdjustment(), times)!;
+    expect(pickEnsemble(view, "GfsEnsemble").adjusted!.note).toContain("(× 1.30)");
+    const ecmwf = pickEnsemble(view, "EcmwfEnsemble");
+    expect(ecmwf.adjusted).toBeNull();
+    expect(ecmwf.unadjustedNote).toBe("No terrain adjustment is available for the ECMWF ensemble.");
+  });
+
+  it("GivenNoFit_WhenLinedUp_ThenShowsNoAdjustedRowsAndNoNote", () => {
+    const view = toProbabilityView(sampleProbabilities(forecast), times)!;
+    for (const e of view.ensembles) {
+      expect(e.adjusted).toBeNull();
+      expect(e.unadjustedNote).toBe("");
+    }
+  });
+});

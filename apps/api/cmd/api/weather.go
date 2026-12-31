@@ -85,12 +85,14 @@ type WeatherForecastResponse struct {
 	DerivedElevationInfo
 }
 
-// WeatherAdjustment describes the station fit behind the hourly models' adjusted water and snow. Reading it
-// makes no weather or station call: only the stored fit is read.
+// WeatherAdjustment describes the station fit behind the adjusted values: the forecast's hourly water and
+// snow, or the probabilities' day chances (MEDI-339). Reading it makes no weather or station call: only the
+// stored fit is read.
 type WeatherAdjustment struct {
-	// Status is adjusted when at least one model has adjusted values; no_fit when no station fit is stored
-	// for the point; no_factor when the fit has no usable factor for any model in the forecast; unavailable
-	// when the stored fit could not be read. Only adjusted comes with adjusted values.
+	// Status is adjusted when at least one model has a factor; no_fit when no station fit is stored for the
+	// point; no_factor when the fit has no usable factor for any model; unavailable when the stored fit could
+	// not be read. With any status but adjusted, the forecast has no adjusted values and the probabilities'
+	// adjusted numbers equal the raw ones.
 	Status string `json:"status" enums:"adjusted,no_fit,no_factor,unavailable" example:"adjusted"`
 	// Reason says in a sentence why some or all models have no adjusted values. Left out when every model
 	// with water has them.
@@ -100,7 +102,7 @@ type WeatherAdjustment struct {
 	// From and To are the fit window's first and last day, YYYY-MM-DD. Left out for no_fit and unavailable.
 	From string `json:"from,omitempty" example:"2026-10-31"`
 	To   string `json:"to,omitempty" example:"2026-12-29"`
-	// ModelsWithoutFactor are the models with water in this forecast but no usable factor in the fit.
+	// ModelsWithoutFactor are the models (for probabilities, the ensembles) with data but no usable factor.
 	ModelsWithoutFactor []string `json:"modelsWithoutFactor" example:"EcmwIfs"`
 }
 

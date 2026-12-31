@@ -58,7 +58,8 @@ type App struct {
 	placesService  PlacesService
 	weatherService weather.Service
 	// stationFits holds each point's stored station fit, read by GET /weather/forecast for the adjusted
-	// water (MEDI-357, ADR-0183). No store exists yet, so it is weather.NoStationFits; nil reads the same.
+	// water (MEDI-357, ADR-0183); the probability service reads the same one for the adjusted chances
+	// (MEDI-339). No store exists yet, so it is weather.NoStationFits; nil reads the same.
 	stationFits weather.StationFits
 	// todayService serves the weather part of GET /areas/{id}/glance. It reads the weather service's
 	// forecast cache, else the forecast saved in Firestore, and only then calls Open-Meteo from its quarter
@@ -289,7 +290,9 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 
 	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast
 	// cache, so the page's own forecast is normally reused (ADR-0109).
-	probabilitySvc := weather.NewProbabilityService(cfg, logger, budget, weatherSvc, answers)
+	// The adjusted water and chances read the same stored station fits (MEDI-357, MEDI-339).
+	var stationFits weather.StationFits = weather.NoStationFits{}
+	probabilitySvc := weather.NewProbabilityService(cfg, logger, budget, weatherSvc, answers, stationFits)
 
 	// GET /snow/stations also lists British Columbia's stations for a point near the province (MEDI-354,
 	// ADR-0174).
@@ -322,7 +325,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		placesService:         places.NewService(photon.NewClient(logger, cfg.App.UserAgent), usgsElevations{usgs.NewClient(logger, cfg.App.UserAgent)}, time.Now),
 		cfg:                   cfg,
 		weatherService:        weatherSvc,
-		stationFits:           weather.NoStationFits{},
+		stationFits:           stationFits,
 		todayService:          todaySvc,
 		probabilityService:    probabilitySvc,
 		avalancheService:      avalancheSvc,
