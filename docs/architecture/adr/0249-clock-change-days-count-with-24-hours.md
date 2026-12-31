@@ -1,6 +1,6 @@
 ---
 title: A clock change day is whole with 24 hours, and the glance route drops its gust and temperatures
-status: proposed
+status: proposed; the peak gust it kept for the email is gone since MEDI-638, only the good-snow flag's stays; ADR-0269 replaces its day rows for the glance's three days, and brings a high and low back there
 date: 2026-12-31
 ---
 

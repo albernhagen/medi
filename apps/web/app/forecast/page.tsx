@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { parseCoordinates } from "../../lib/coordinates";
-import { savedNameFor } from "../areas/areas";
-import { SaveAreaSlot } from "../areas/save-area";
+import { shownArea } from "../areas/areas";
+import { ManageArea, SaveArea } from "../areas/save-area";
 import { DataAge } from "../reload/data-age";
 import { AccuracySlot } from "./accuracy-section";
 import { AiSummarySlot } from "./ai-summary";
-import { AvalancheDetailsSlot, AvalancheSlot, CenterFactSlot } from "./avalanche";
+import { areaTabs } from "./area-tabs";
+import { chooseView, DAY_PARAM, queryText, VIEW_PARAM } from "./area-view";
+import { AvalancheDetailsSlot, AvalancheSlot, DangerChipSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
 import { CaicDiscussionSlot } from "./caic";
 import { DiscussionSlot } from "./discussion";
-import { ElevationSwitchSlot } from "./elevation-switch";
-import { asksAccuracy } from "./forecast-accuracy";
+import { ElevationSwitch } from "./elevation-switch";
+import { accuracyEnabled, asksAccuracy } from "./forecast-accuracy";
 import { ForecastScreen } from "./forecast-screen";
+import { ForecastStart } from "./forecast-start";
 import {
   areaIdInput,
   chosenElevationFor,
@@ -40,10 +42,13 @@ import {
 } from "./load";
 import { asksSnowDepth } from "./measured-depth";
 import { NearbySection } from "./nearby-section";
+import { RememberForecast } from "./remember-forecast";
 import { asksSnowSeason } from "./season-snowpack";
 import { SeasonSnowpackSlot, SnowpackLineSlot } from "./season-snowpack-section";
+import { DangerSummarySlot, WarningsSlot } from "./overview-view";
+import { showsSection, type SectionId } from "./page-sections";
 import { nearestReading } from "./right-now";
-import { StationSentenceSlot } from "./right-now-view";
+import { SnowReadingSlot } from "./right-now-view";
 import { AvalancheReportsSlot } from "./reports";
 import {
   avalancheLinks,
@@ -56,7 +61,7 @@ import {
 } from "./sources";
 import { SourceLineSlot } from "./sources-view";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
-import { isCanadian } from "./town-forecast";
+import { countryUnknown, isCanadian } from "./town-forecast";
 import { videoSummaryFor } from "./video-summary";
 import { VideoSourceSlot, VideoSummarySlot } from "./video-summary-section";
 import { headingName, knownZone } from "./view";
@@ -85,17 +90,18 @@ export async function generateMetadata({
 // The point comes from the address (/forecast?latitude=..&longitude=..), so every request renders
 // on the server from the API's answer. A signed-out visitor goes to /sign-in first (ADR-0062). The browser never calls the API (ADR-0032). The forecast is
 // awaited first, because it says which of the other calls the point needs; each of those streams
-// into its own part of the page, so a slow or failed one never holds up or hides the forecast:
+// into its own part of the page, so a slow or failed one never holds up or hides the forecast. The
+// page shows one of five views (MEDI-706, ADR-0262) and makes only the calls that view needs:
 // - The NWS discussion, for every point but a Canadian one, which NWS doesn't cover.
 // - Environment Canada's town forecast and alerts, for a Canadian point (MEDI-120). When the
 //   forecast can't say which country the point is in, a warning must still show, so a point NWS says
 //   it doesn't cover is asked about too. A US point never calls the route.
 // - The avalanche forecast from avalanche.org or Avalanche Canada (MEDI-102, MEDI-76). It
 //   is asked for even when the weather forecast failed, so it still shows at the daily limit. The
-//   danger section sits beside the summary; the center's words come next, before the weather
-//   office's, with the rest of the text behind "Read the full forecast" (MEDI-290).
-// - Avalanche Canada's public reports nearby, only for a Canadian point, inside the center's full
-//   text (MEDI-77). A US point never calls the route. They show once the avalanche forecast is in.
+//   danger is a short summary on Overview and a section of its own in the Avalanche view, where the
+//   center's words follow it. Every view asks, for today's danger in the sub nav.
+// - Avalanche Canada's public reports nearby, only for a Canadian point, at the end of the Avalanche
+//   view (MEDI-77). A US point never calls the route.
 // - CAIC's Regional Discussion, inside the center's full text, only once the avalanche forecast says
 //   the point is CAIC's (MEDI-84). The API sends its text to a few named accounts; the rest get the link.
 // - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
@@ -103,32 +109,35 @@ export async function generateMetadata({
 //   Probability choice turns on when they arrive (MEDI-91).
 // - The user's saved areas, asked for at the start, so the page can offer "Save this area" for a
 //   point that isn't saved (MEDI-97). It opens the add-place sheet with the name the heading
-//   shows (MEDI-349). A saved area gets Rename and Delete there instead (MEDI-317). When the
-//   areas can't be read, the page shows as before.
-// - "Nearby stations and places" under the snow by model table (MEDI-306): the snow stations, the
+//   shows (MEDI-349). A saved area gets Manage there instead, with Edit elevations, Rename and
+//   Delete (MEDI-317, MEDI-706). When the areas can't be read, the page offers neither.
+// - "Nearby stations and places" (MEDI-306): the snow stations, the
 //   named places, the avalanche zones and the saved areas, each streamed into its own part. A
 //   station's 30-day depth is asked for only when its row is pressed.
 // - This season's snow water against normal at the nearest station with a normal, for a US or a
-//   Canadian point (MEDI-476). One answer gives the line under "Right now", the "Snowpack this
+//   Canadian point (MEDI-476). One answer gives Overview's percent of normal, the "Snowpack this
 //   season" section and its line in Sources.
-// - The nearest SNOTEL station's depth and 24-hour new snow, as the last sentence of the "Right now"
-//   line, only for a US point (MEDI-299), from the same stations answer as the table. The line's
-//   weather part shows without it.
+// - The nearest SNOTEL station's depth and 24-hour new snow, as the last of the "Right now" readings,
+//   only for a US point (MEDI-299), from the same stations answer as the table. The weather's
+//   readings show without it.
 // - How each model's water forecast compared with that station over the last 60 days, under the
 //   snow by model table, also only for a US point (MEDI-346).
 // - The heading: a saved area's own name, when the point is one of the user's areas (MEDI-280); else
 //   the name in the link, which search adds (MEDI-488); else the place. The link's area id only
 //   picks between two areas at one point. The saved areas are read alongside the forecast, so the
 //   name costs no extra wait in most cases.
-// - A saved area's AI summary, under the summary sentence, asked for only once the saved areas say
-//   the point is one and the forecast is ready (MEDI-186). Any other point makes no summary call.
+// - A saved area's AI summary, its paragraph on Overview and its suggestions in the Avalanche view,
+//   asked for only once the saved areas say the point is one and the forecast is ready (MEDI-186).
+//   Any other point makes no summary call.
 // - What Chris Tomer's newest video says for a saved area, after the weather office's words, with its
 //   own line in Sources (MEDI-408). Both show nothing when there is no summary.
 // - The elevation (MEDI-350): with `&elevation=` in the address, the saved areas are read first, and
 //   only one of the shown area's other elevations is asked for. The API works the forecast and its
 //   probabilities out at that elevation, with no Open-Meteo call for it. The avalanche forecast, the
 //   forecasters' words and the stations are the place's, whatever the elevation.
-// - Under the heading, when this page's data was loaded, with a Refresh button (MEDI-647).
+// - In the quiet line under the heading, when this page's data was loaded (MEDI-647).
+// - The browser keeps the forecast shown as the last one opened, and /forecast with no point goes
+//   to it, else to the first saved area (MEDI-645).
 export default async function ForecastPage({
   searchParams,
 }: {
@@ -142,109 +151,121 @@ export default async function ForecastPage({
   const saved = parsed.ok ? loadSavedAreas() : null;
   const elevation = parsed.ok ? await chosenElevationFor(params) : null;
   const state = await loadForecast(input.latitude, input.longitude, elevation);
+  const query = queryText(params);
+  const asked = new URLSearchParams(query);
+  const tabs = areaTabs(state, accuracyEnabled(process.env));
+  const shown = chooseView(asked.get(VIEW_PARAM), tabs);
+  const shows = (id: SectionId) => showsSection(shown, id);
+  const ready = state.status === "ready";
   const canadian = isCanadian(state);
-  const discussion = canadian
-    ? Promise.resolve(null)
-    : loadDiscussion(input.latitude, input.longitude);
-  const town = loadTownForecast(input, state, discussion);
+  // Overview has a line for each warning, the Avalanche view its full text.
+  const warns = shown === "overview" || shows("alerts");
+  // They need the NWS answer only to learn that a point with no known country isn't its own.
+  const discussion =
+    !canadian && (shows("discussion") || (warns && countryUnknown(state)))
+      ? loadDiscussion(input.latitude, input.longitude)
+      : Promise.resolve(null);
+  const town = warns || shows("discussion") ? loadTownForecast(input, state, discussion) : null;
+  // Every view: the sub nav's Avalanche link carries today's danger.
   const avalanche = asksAvalanche(state) ? loadAvalanche(input, state) : null;
-  const reports = asksReports(state) ? loadPublicReports(input, state) : null;
-  const caic = avalanche ? loadCaicDiscussion(input, state, avalanche) : null;
-  // A point with a forecast has the "Nearby stations and places" section; nothing here waits for it.
+  const centerText = shows("avalanche-text") ? avalanche : null;
+  const reports = centerText && asksReports(state) ? loadPublicReports(input, state) : null;
+  const caic = centerText ? loadCaicDiscussion(input, state, centerText) : null;
+  // The last of Overview's "Right now" readings is the nearest station's.
+  const rightNow = shown === "overview" && asksSnowDepth(state);
+  const stations = ready && (shows("nearby") || rightNow) ? loadNearbyStations(input, state) : null;
   const nearby =
-    saved && state.status === "ready"
-      ? {
-          stations: loadNearbyStations(input, state),
-          places: loadNearbyPlaces(input, state),
-          zones: loadZones(input),
-          areas: saved,
-        }
+    saved && stations && shows("nearby")
+      ? { stations, places: loadNearbyPlaces(input, state), zones: loadZones(input), areas: saved }
       : null;
-  const season = asksSnowSeason(state) ? loadSnowSeason(input, state) : null;
-  const station = nearby && asksSnowDepth(state) ? nearby.stations.then(nearestReading) : null;
-  const accuracy = asksAccuracy(state) ? loadAccuracy(input, state) : null;
-  const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
+  const station = rightNow && stations ? stations.then(nearestReading) : null;
+  const season =
+    asksSnowSeason(state) && (shown === "overview" || shows("season-snowpack"))
+      ? loadSnowSeason(input, state)
+      : null;
+  const accuracy =
+    shows("forecast-accuracy") && asksAccuracy(state) ? loadAccuracy(input, state) : null;
+  const zone = ready ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
-    state.status === "ready"
+    ready && shows("hourly")
       ? loadProbabilities(input.latitude, input.longitude, elevation)
       : undefined;
   // The stations are compared with the place's own elevation, whichever elevation is shown.
-  const ownElevation =
-    state.status === "ready"
-      ? (state.forecast.derived?.fromFeet ?? state.forecast.point.elevation)
-      : 0;
+  const ownElevation = ready
+    ? (state.forecast.derived?.fromFeet ?? state.forecast.point.elevation)
+    : 0;
   const video =
-    saved && parsed.ok && state.status === "ready"
+    saved && parsed.ok && ready && shows("video-summary")
       ? videoSummaryFor(saved, parsed.coordinates, (areaId) => loadAreaVideoSummary(input, areaId))
       : null;
   const now = new Date();
-  const savedName =
-    saved && parsed.ok ? savedNameFor(await saved, areaIdInput(params), parsed.coordinates) : null;
+  // When the areas can't be read, the page offers neither Save nor Manage.
+  const areas = await saved;
+  const area =
+    areas?.ok && parsed.ok
+      ? (shownArea(areas.areas, areaIdInput(params), parsed.coordinates) ?? null)
+      : null;
   const linkName = linkNameInput(params);
-  const givenName = savedName ?? linkName;
-  // The page's other avalanche text. It sits inside the center's text when there is some; `top`
-  // is the same text shown on its own, with its sections headed one level higher (MEDI-290).
-  const otherAvalancheText = (top: boolean) => (
-    <>
-      {caic ? <CaicDiscussionSlot result={caic} zone={zone} top={top} /> : null}
-      {reports ? <AvalancheReportsSlot result={reports} top={top} /> : null}
-    </>
-  );
-  return (
+  const givenName = area?.name ?? linkName;
+  const ai = (part: "paragraph" | "suggestions") =>
+    saved && parsed.ok && ready ? (
+      <AiSummarySlot
+        part={part}
+        areas={saved}
+        point={parsed.coordinates}
+        avalanche={avalanche}
+        load={(areaId) => loadAreaSummary(input, areaId)}
+        now={now}
+        zone={zone}
+      />
+    ) : null;
+  // It sits inside the center's text when there is some; `top` is the same text shown on its own,
+  // headed one level higher (MEDI-290).
+  const regional = (top: boolean) =>
+    caic ? <CaicDiscussionSlot result={caic} zone={zone} top={top} /> : null;
+  const screen = (
     <ForecastScreen
       state={state}
       now={now}
+      shown={shown}
+      tabs={tabs}
+      query={query}
+      day={asked.get(DAY_PARAM)}
+      danger={avalanche ? <DangerChipSlot result={avalanche} now={now} zone={zone} /> : null}
       givenName={givenName}
+      remember={
+        // Without the areas, a saved area would be kept as a bare point and outlive its delete.
+        ready && parsed.ok && areas?.ok ? (
+          <RememberForecast {...parsed.coordinates} area={area?.id ?? null} elevation={elevation} />
+        ) : null
+      }
       dataAge={
         state.status === "form" ? null : (
           <DataAge loadedAt={now.toISOString()} failed={state.status === "failed"} />
         )
       }
-      centerFact={avalanche ? <CenterFactSlot result={avalanche} /> : null}
-      aiSummary={
-        saved && parsed.ok && state.status === "ready" ? (
-          <AiSummarySlot
-            areas={saved}
+      manage={area && ready ? <ManageArea area={area} /> : null}
+      saveArea={
+        areas?.ok && !area && parsed.ok && ready ? (
+          <SaveArea
             point={parsed.coordinates}
-            avalanche={avalanche}
-            load={(areaId) => loadAreaSummary(input, areaId)}
-            now={now}
-            zone={zone}
+            place={headingName(state.forecast.point, linkName)}
+            picked={linkName !== null}
           />
         ) : null
       }
-      saveArea={
-        saved && parsed.ok && state.status === "ready" ? (
-          <Suspense fallback={null}>
-            <SaveAreaSlot
-              result={saved}
-              point={parsed.coordinates}
-              place={headingName(state.forecast.point, linkName)}
-              picked={linkName !== null}
-              areaId={areaIdInput(params)}
-            />
-          </Suspense>
-        ) : null
-      }
       elevationSwitch={
-        saved && parsed.ok && state.status === "ready" ? (
-          <Suspense fallback={null}>
-            <ElevationSwitchSlot
-              result={saved}
-              point={parsed.coordinates}
-              areaId={areaIdInput(params)}
-              chosen={elevation}
-              derived={state.forecast.derived}
-            />
-          </Suspense>
+        area && ready ? (
+          <ElevationSwitch area={area} chosen={elevation} derived={state.forecast.derived} />
         ) : null
       }
+      aiSummary={shows("snow") ? ai("paragraph") : null}
       probabilities={probabilities}
-      rightNowStation={
-        station ? <StationSentenceSlot result={station} now={now} zone={zone} /> : null
+      rightNowSnow={
+        station ? <SnowReadingSlot station={station} season={season} now={now} zone={zone} /> : null
       }
       nearby={
-        nearby && parsed.ok && state.status === "ready" ? (
+        nearby && parsed.ok && ready ? (
           <NearbySection
             answers={nearby}
             point={{
@@ -258,56 +279,88 @@ export default async function ForecastPage({
           />
         ) : null
       }
-      snowpackLine={season ? <SnowpackLineSlot result={season} /> : null}
-      seasonSnowpack={
-        season ? <SeasonSnowpackSlot result={season} pointElevationFeet={ownElevation} /> : null
-      }
-      accuracy={
-        accuracy && state.status === "ready" ? (
-          <AccuracySlot result={accuracy} pointElevationFeet={ownElevation} />
+      snowpackLine={
+        season && shown === "overview" ? (
+          <SnowpackLineSlot result={season} stations={stations} query={query} />
         ) : null
       }
-      alerts={<AlertsSlot result={town} zone={zone} announce={canadian} />}
+      seasonSnowpack={
+        season && shows("season-snowpack") ? (
+          <SeasonSnowpackSlot result={season} pointElevationFeet={ownElevation} />
+        ) : null
+      }
+      accuracy={
+        accuracy ? <AccuracySlot result={accuracy} pointElevationFeet={ownElevation} /> : null
+      }
+      alerts={
+        shown === "overview" ? (
+          <WarningsSlot
+            town={town}
+            avalanche={avalanche}
+            zone={zone}
+            query={query}
+            announce={canadian}
+          />
+        ) : town && shows("alerts") ? (
+          <AlertsSlot result={town} zone={zone} announce={canadian} />
+        ) : null
+      }
       avalanche={
-        avalanche ? (
+        avalanche && shown === "overview" ? (
+          <DangerSummarySlot
+            result={avalanche}
+            now={now}
+            zone={zone}
+            canadian={canadian}
+            query={query}
+          />
+        ) : avalanche && shows("avalanche") ? (
           <AvalancheSlot result={avalanche} zone={zone} canadian={canadian} now={now} />
         ) : null
       }
       avalancheText={
-        avalanche ? (
-          <AvalancheDetailsSlot
-            result={avalanche}
-            zone={zone}
-            more={otherAvalancheText(false)}
-            moreAlone={otherAvalancheText(true)}
-          />
+        centerText ? (
+          <>
+            {ai("suggestions")}
+            <AvalancheDetailsSlot
+              result={centerText}
+              zone={zone}
+              more={regional(false)}
+              moreAlone={regional(true)}
+            />
+            {reports ? <AvalancheReportsSlot result={reports} /> : null}
+          </>
         ) : null
       }
       discussion={
-        <>
-          {canadian ? null : <DiscussionSlot state={state} discussion={discussion} />}
-          <TownForecastSlot result={town} zone={zone} announce={canadian} />
-          {video ? <VideoSummarySlot result={video} zone={zone} /> : null}
-        </>
+        town && shows("discussion") ? (
+          <>
+            {canadian ? null : <DiscussionSlot state={state} discussion={discussion} />}
+            <TownForecastSlot result={town} zone={zone} announce={canadian} />
+            {video ? <VideoSummarySlot result={video} zone={zone} /> : null}
+          </>
+        ) : null
       }
       sources={
         <>
-          <SourceLineSlot
-            lead="Weather office"
-            links={discussion.then((result) => discussionLinks(state, result))}
-          />
-          <SourceLineSlot lead="Town forecast" links={town.then(townLinks)} />
-          <TownSourceSlot result={town} />
+          {shows("discussion") ? (
+            <SourceLineSlot
+              lead="Weather office"
+              links={discussion.then((result) => discussionLinks(state, result))}
+            />
+          ) : null}
+          {town ? <SourceLineSlot lead="Town forecast" links={town.then(townLinks)} /> : null}
+          {town ? <TownSourceSlot result={town} /> : null}
           {video ? <VideoSourceSlot result={video} zone={zone} /> : null}
           {avalanche ? (
             <SourceLineSlot lead="Avalanche forecast" links={avalanche.then(avalancheLinks)} />
           ) : null}
           {caic ? <SourceLineSlot lead="Regional Discussion" links={caic.then(caicLinks)} /> : null}
-          {nearby || accuracy ? (
+          {stations || accuracy ? (
             <SourceLineSlot
               lead="Measured snow"
-              links={Promise.all([nearby?.stations ?? null, accuracy]).then(([stations, scored]) =>
-                stationLinks(stations, scored),
+              links={Promise.all([stations, accuracy]).then(([read, scored]) =>
+                stationLinks(read, scored),
               )}
             />
           ) : null}
@@ -322,4 +375,13 @@ export default async function ForecastPage({
       }
     />
   );
+  // No point in the address (a bad one says so instead): the browser picks where to go.
+  if (state.status !== "form" || Object.keys(state.errors).length > 0) return screen;
+  // Not awaited: a page that waits streams in behind loading.tsx, which needs JavaScript to show.
+  const startAreas = loadSavedAreas().then((list) =>
+    list.ok
+      ? list.areas.map(({ id, name, latitude, longitude }) => ({ id, name, latitude, longitude }))
+      : null,
+  );
+  return <ForecastStart areas={startAreas}>{screen}</ForecastStart>;
 }

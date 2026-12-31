@@ -134,6 +134,104 @@ const docTemplate = `{
                 }
             }
         },
+        "/areas/alert-choices": {
+            "get": {
+                "description": "Returns, for each of the signed-in user's saved areas, oldest first, which alerts they want and whether by email, phone or both (MEDI-582). Every alert type is present: daily (the daily email), danger (avalanche danger at or above level), avalancheWarning, newForecast (a new avalanche forecast), snow (inches or more forecast over the next 24 hours) and weatherWarning. Whatever the user never changed has its default.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Read the alert choices of all the caller's areas",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AlertChoicesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be read (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Replaces every alert choice of every area the signed-in user has saved, all or none (MEDI-582). An alert type, switch or amount left out goes back to its default. An area saved later starts with the defaults. With no saved areas, nothing changes and the list is empty.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Set the same alert choices on all the caller's areas",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "The choices",
+                        "name": "choices",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.SetAlertChoicesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AlertChoicesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "bad body or an unknown field (invalid_request), an unknown alert type (invalid_alert_type), a level not 3 to 5 or not on danger (invalid_alert_level) or inches not 1 to 36 or not on snow (invalid_alert_inches)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be changed (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/areas/{id}": {
             "delete": {
                 "description": "Deletes one of the signed-in user's areas; the shared place stays. Another user's area answers 404, like a missing one.",
@@ -182,7 +280,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Changes the name of one of the signed-in user's areas; nothing else can change, and the shared place keeps its own name. Another user's area answers 404, like a missing one.",
+                "description": "Changes one thing about one of the signed-in user's areas: name, or defaultElevationFeet, the elevation the Areas list and the daily email use (MEDI-652). Send one of the two, not both. The shared place keeps its own name. defaultElevationFeet must be the feet, to the whole foot, of one of the area's elevations; any other changes nothing. Another user's area answers 404, like a missing one.",
                 "consumes": [
                     "application/json"
                 ],
@@ -192,7 +290,7 @@ const docTemplate = `{
                 "tags": [
                     "areas"
                 ],
-                "summary": "Rename a saved area",
+                "summary": "Rename a saved area or set its default elevation",
                 "parameters": [
                     {
                         "type": "string",
@@ -209,12 +307,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "The new name",
+                        "description": "The new name or default elevation",
                         "name": "area",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/main.RenameAreaRequest"
+                            "$ref": "#/definitions/main.UpdateAreaRequest"
                         }
                     }
                 ],
@@ -226,7 +324,85 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "bad body (invalid_request) or name (invalid_name)",
+                        "description": "bad body or both fields (invalid_request), bad or no name (invalid_name), or a default that is not one of the area's elevations (not_an_area_elevation)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "a default elevation for an area not linked to its place yet, so its own elevation is unknown (code no_own_elevation)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be changed (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/areas/{id}/alert-choices": {
+            "put": {
+                "description": "Replaces every alert choice of one of the signed-in user's areas (MEDI-582). An alert type, switch or amount left out goes back to its default. When anything is refused, nothing changes. Another user's area answers 404, like a missing one.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Set the alert choices of one saved area",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The choices",
+                        "name": "choices",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.SetAlertChoicesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AreaAlertChoices"
+                        }
+                    },
+                    "400": {
+                        "description": "bad body or an unknown field (invalid_request), an unknown alert type (invalid_alert_type), a level not 3 to 5 or not on danger (invalid_alert_level) or inches not 1 to 36 or not on snow (invalid_alert_inches)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -254,7 +430,7 @@ const docTemplate = `{
         },
         "/areas/{id}/elevations": {
             "put": {
-                "description": "Replaces the 1 to 3 elevations of one of the signed-in user's areas (MEDI-348). The first is always the place's own: it can be relabelled but not removed, and its feet are ignored. Each other must be 0 to 20,500 ft and within 6,000 ft of the place's own. When any entry is refused, nothing changes. Another user's area answers 404, like a missing one.",
+                "description": "Replaces the 1 to 3 elevations of one of the signed-in user's areas (MEDI-348). The first is always the place's own: it can be relabelled but not removed, and its feet are ignored. Each other must be 0 to 20,500 ft and within 6,000 ft of the place's own. When any entry is refused, nothing changes. When the area's default elevation is not in the new list, the place's own is the default again. Another user's area answers 404, like a missing one.",
                 "consumes": [
                     "application/json"
                 ],
@@ -452,7 +628,7 @@ const docTemplate = `{
         },
         "/areas/{id}/glance": {
             "get": {
-                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. Today, tomorrow and the day after each have, at the default elevation, the high and low temperature, the strongest gust with its hour and direction, the daytime wind and the daytime high freezing level, each as the models' average and likely range, and the most common daytime sky word with how many models agree. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null, or left out of a day. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
@@ -560,7 +736,7 @@ const docTemplate = `{
         },
         "/areas/{id}/video-summary": {
             "get": {
-                "description": "For one of the signed-in user's areas: a short AI summary of what the newest \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: an AI summary of what the newest \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, and wind and temperature, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
@@ -1882,7 +2058,7 @@ const docTemplate = `{
         },
         "/weather/probabilities": {
             "get": {
-                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's water multiplied by its parent model's factor from the point's stored station fit; they equal the raw ones when there is no factor, and adjustment says why. Hourly percentiles and gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.",
+                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's water multiplied by its parent model's factor from the point's stored station fit; they equal the raw ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.",
                 "produces": [
                     "application/json"
                 ],
@@ -2015,6 +2191,79 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "main.AlertChoice": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "inches": {
+                    "description": "Inches is the least new snow over the next 24 hours to alert for, 1 to 36. Only the snow alert has it.",
+                    "type": "integer",
+                    "example": 6
+                },
+                "level": {
+                    "description": "Level is the lowest avalanche danger rating to alert for, 3 to 5. Only the danger alert has it.",
+                    "type": "integer",
+                    "example": 4
+                },
+                "phone": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
+        "main.AlertChoiceRequest": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "inches": {
+                    "description": "Inches is 1 to 36, for the snow alert only.",
+                    "type": "integer",
+                    "example": 12
+                },
+                "level": {
+                    "description": "Level is 3 to 5, for the danger alert only.",
+                    "type": "integer",
+                    "example": 3
+                },
+                "phone": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
+        "main.AlertChoicesResponse": {
+            "type": "object",
+            "properties": {
+                "areas": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaAlertChoices"
+                    }
+                }
+            }
+        },
+        "main.AreaAlertChoices": {
+            "type": "object",
+            "properties": {
+                "areaId": {
+                    "type": "string",
+                    "example": "q3Xk9TzP2mLwR8sVb1Yc"
+                },
+                "choices": {
+                    "description": "Choices has every alert type as a key: daily, danger, avalancheWarning, newForecast, snow and\nweatherWarning.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/main.AlertChoice"
+                    }
+                }
+            }
+        },
         "main.AreaElevation": {
             "type": "object",
             "properties": {
@@ -2095,7 +2344,7 @@ const docTemplate = `{
                     "example": 3
                 },
                 "problems": {
-                    "description": "Problems are today's avalanche problem names, primary first; empty when there are none.",
+                    "description": "Problems are the forecast's avalanche problem names, primary first; empty when it has none, or covers neither today nor tomorrow.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -2158,9 +2407,62 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AreaGlanceDay": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "description": "Date is the day, YYYY-MM-DD in the area's time zone.",
+                    "type": "string",
+                    "example": "2026-12-26"
+                },
+                "freezing": {
+                    "description": "Freezing is the highest freezing level from 06:00 to 18:00, in feet above sea level.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceLikely"
+                        }
+                    ]
+                },
+                "gust": {
+                    "description": "Gust is the day's strongest gust, in mph.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceGust"
+                        }
+                    ]
+                },
+                "high": {
+                    "description": "High and Low are the day's highest and lowest temperature, in °F.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceLikely"
+                        }
+                    ]
+                },
+                "low": {
+                    "$ref": "#/definitions/main.AreaGlanceLikely"
+                },
+                "sky": {
+                    "$ref": "#/definitions/main.AreaGlanceSky"
+                },
+                "wind": {
+                    "description": "Wind is the average sustained wind from 06:00 to 18:00, in mph.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceLikely"
+                        }
+                    ]
+                }
+            }
+        },
         "main.AreaGlanceElevation": {
             "type": "object",
             "properties": {
+                "default": {
+                    "description": "Default is true for the one elevation the main values are for: the area's default, or the place's own\nwhen none is set or the default is out of range for the point.",
+                    "type": "boolean",
+                    "example": true
+                },
                 "feet": {
                     "type": "number",
                     "example": 12500
@@ -2208,6 +2510,52 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AreaGlanceGust": {
+            "type": "object",
+            "properties": {
+                "average": {
+                    "type": "number",
+                    "example": 24.5
+                },
+                "likelyHigh": {
+                    "type": "number",
+                    "example": 27.5
+                },
+                "likelyLow": {
+                    "description": "LikelyLow and LikelyHigh are the 25th and 75th percentile of the models' values; the lowest and highest\nwith fewer than 4 models.",
+                    "type": "number",
+                    "example": 22
+                },
+                "peaksAt": {
+                    "description": "PeaksAt is the start of the hour the average of the models is highest, local with its UTC offset (RFC 3339).",
+                    "type": "string",
+                    "example": "2026-12-26T14:00:00-07:00"
+                },
+                "windFromDeg": {
+                    "description": "WindFromDeg is where the wind comes from in that hour, in degrees, the mean of the models; left out when\nno model has a direction or they cancel out.",
+                    "type": "integer",
+                    "example": 270
+                }
+            }
+        },
+        "main.AreaGlanceLikely": {
+            "type": "object",
+            "properties": {
+                "average": {
+                    "type": "number",
+                    "example": 24.5
+                },
+                "likelyHigh": {
+                    "type": "number",
+                    "example": 27.5
+                },
+                "likelyLow": {
+                    "description": "LikelyLow and LikelyHigh are the 25th and 75th percentile of the models' values; the lowest and highest\nwith fewer than 4 models.",
+                    "type": "number",
+                    "example": 22
+                }
+            }
+        },
         "main.AreaGlanceResponse": {
             "type": "object",
             "properties": {
@@ -2224,7 +2572,7 @@ const docTemplate = `{
                     "example": 10318
                 },
                 "elevations": {
-                    "description": "Elevations are the snow ranges at each elevation the area follows (MEDI-350), the place's own first\nwith the same numbers as weather. The others are worked out from the same stored forecast, with no\nOpen-Meteo call (ADR-0161). Empty when the weather has no numbers or the area's elevations are not known.",
+                    "description": "Elevations are the snow ranges at each elevation the area follows (MEDI-350), the place's own first. The\nothers are worked out from the same stored forecast, with no Open-Meteo call (ADR-0161). Exactly one is\nmarked default, with the same numbers as weather. Empty when the weather has no numbers.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.AreaGlanceElevation"
@@ -2263,7 +2611,7 @@ const docTemplate = `{
                     ]
                 },
                 "thawNote": {
-                    "description": "ThawNote is there only when the freezing level is above the area's own elevation in the next 3 days.",
+                    "description": "ThawNote is there only when the freezing level is above the area's default elevation in the next 3 days.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/main.AreaGlanceThawNote"
@@ -2271,7 +2619,37 @@ const docTemplate = `{
                     ]
                 },
                 "weather": {
-                    "$ref": "#/definitions/main.AreaGlanceWeather"
+                    "description": "Weather, GoodSnow and ThawNote are for the area's default elevation (MEDI-652), the entry of Elevations\nmarked default.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceWeather"
+                        }
+                    ]
+                }
+            }
+        },
+        "main.AreaGlanceSky": {
+            "type": "object",
+            "properties": {
+                "agree": {
+                    "description": "Agree is how many of the Models models have this word.",
+                    "type": "integer",
+                    "example": 5
+                },
+                "models": {
+                    "type": "integer",
+                    "example": 7
+                },
+                "word": {
+                    "type": "string",
+                    "enum": [
+                        "Snow",
+                        "Rain",
+                        "Cloudy",
+                        "Partly cloudy",
+                        "Sunny"
+                    ],
+                    "example": "Partly cloudy"
                 }
             }
         },
@@ -2452,6 +2830,13 @@ const docTemplate = `{
                     "type": "string",
                     "example": "2026-12-26"
                 },
+                "days": {
+                    "description": "Days are today, tomorrow and the day after in TimeZone, in that order; left out unless status is ok.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaGlanceDay"
+                    }
+                },
                 "fetchedAt": {
                     "description": "FetchedAt is when the data came from Open-Meteo, in UTC.",
                     "type": "string",
@@ -2533,6 +2918,11 @@ const docTemplate = `{
                 "createdAt": {
                     "type": "string",
                     "example": "2026-12-26T09:00:00Z"
+                },
+                "defaultElevationFeet": {
+                    "description": "DefaultElevationFeet is the feet of the one of elevations that the Areas list and the daily email use\n(MEDI-652): the place's own until the user picks another. Null while elevations is empty.",
+                    "type": "number",
+                    "example": 12518
                 },
                 "elevationFeet": {
                     "description": "ElevationFeet is the shared place's elevation; 0 until the area is linked.",
@@ -2724,17 +3114,52 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AreaVideoStorm": {
+            "type": "object",
+            "properties": {
+                "what": {
+                    "type": "string",
+                    "example": "The storm he is watching for Colorado."
+                },
+                "when": {
+                    "type": "string",
+                    "example": "Jan 9 to 10"
+                }
+            }
+        },
         "main.AreaVideoSummaryResponse": {
             "type": "object",
             "properties": {
+                "amounts": {
+                    "description": "Amounts are the ones he says, each with its place and period.",
+                    "type": "string",
+                    "example": "No amount for the Elk Mountains. The Front Range could see 5 to 9 inches by Jan 10."
+                },
                 "areaId": {
                     "type": "string",
                     "example": "q3Xk9TzP2mLwR8sVb1Yc"
                 },
-                "summary": {
-                    "description": "Summary is plain text of at most 120 words; left out when there is nothing to show.",
+                "changed": {
+                    "description": "Changed is what he says moved since his last video.",
                     "type": "string",
-                    "example": "Light snow is likely in the San Juans on Jan 2 to Jan 4, if the low forms."
+                    "example": "The Jan 9 storm is slower than the day before."
+                },
+                "dependsOn": {
+                    "description": "DependsOn is how sure he is and what has to happen first.",
+                    "type": "string",
+                    "example": "Not sure. The snow only comes if the storm tracks south."
+                },
+                "storms": {
+                    "description": "Storms are at most 4, in date order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaVideoStorm"
+                    }
+                },
+                "summary": {
+                    "description": "Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is\nnothing to show. The fields below are the lines after it, each left out when the video says nothing\nfor it.",
+                    "type": "string",
+                    "example": "The next storm is Jan 9 to 10, and he doubts the forecast for it."
                 },
                 "video": {
                     "description": "Video is the video the summary comes from; null when there is nothing to show.",
@@ -2744,6 +3169,10 @@ const docTemplate = `{
                         }
                     ],
                     "x-nullable": true
+                },
+                "windAndTemperature": {
+                    "type": "string",
+                    "example": "Colder behind the storm on Jan 11."
                 }
             }
         },
@@ -4035,6 +4464,20 @@ const docTemplate = `{
         "main.ProbabilityHourly": {
             "type": "object",
             "properties": {
+                "adjustedPrecipitationTotal": {
+                    "description": "AdjustedPrecipitationTotal is precipitationTotal with the same adjustment. Left out with adjustedSnowTotal.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
+                "adjustedSnowTotal": {
+                    "description": "AdjustedSnowTotal is snowTotal with each member's water multiplied by its parent model's station fit\nfactor before the snow is worked out, as the days' adjusted chances are. Left out when no ensemble behind\nit has a factor.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
                 "gust": {
                     "description": "Gust is the highest gust in the hour, from the models that send gusts (GFS and ECMWF) only.",
                     "type": "array",
@@ -4188,12 +4631,15 @@ const docTemplate = `{
                 }
             }
         },
-        "main.RenameAreaRequest": {
+        "main.SetAlertChoicesRequest": {
             "type": "object",
             "properties": {
-                "name": {
-                    "type": "string",
-                    "example": "Mesa Lakes north"
+                "choices": {
+                    "description": "Choices is required and replaces every earlier choice. Its keys are alert types: daily, danger,\navalancheWarning, newForecast, snow and weatherWarning. A type left out goes back to its default.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/main.AlertChoiceRequest"
+                    }
                 }
             }
         },
@@ -4915,6 +5361,21 @@ const docTemplate = `{
                 }
             }
         },
+        "main.UpdateAreaRequest": {
+            "type": "object",
+            "properties": {
+                "defaultElevationFeet": {
+                    "description": "DefaultElevationFeet is the feet, to the whole foot, of one of the area's elevations: the one the Areas\nlist and the daily email use (MEDI-652). The place's own goes back to no choice.",
+                    "type": "number",
+                    "example": 12518
+                },
+                "name": {
+                    "description": "Name is the area's new name.",
+                    "type": "string",
+                    "example": "Mesa Lakes north"
+                }
+            }
+        },
         "main.WeatherAdjustment": {
             "type": "object",
             "properties": {
@@ -5493,7 +5954,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "adjustment": {
-                    "description": "Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station\nfit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the adjusted\nnumbers equal the raw ones.",
+                    "description": "Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station\nfit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the days'\nadjusted numbers equal the raw ones and the hours have no adjusted totals.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/main.WeatherAdjustment"

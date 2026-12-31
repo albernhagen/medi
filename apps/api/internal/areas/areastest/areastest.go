@@ -4,8 +4,10 @@ package areastest
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sync"
 
+	"medi/internal/alerts"
 	"medi/internal/areas"
 )
 
@@ -100,8 +102,8 @@ func (s *Store) LinkPlace(_ context.Context, userID, areaID, placeID string, ele
 	return a, nil
 }
 
-// SetElevations replaces the elevations of the user's area.
-func (s *Store) SetElevations(_ context.Context, userID, areaID string, elevations []areas.Elevation) (areas.Area, error) {
+// SetElevations replaces the elevations of the user's area, and clears its default when asked.
+func (s *Store) SetElevations(_ context.Context, userID, areaID string, elevations []areas.Elevation, clearDefault bool) (areas.Area, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Err != nil {
@@ -112,8 +114,63 @@ func (s *Store) SetElevations(_ context.Context, userID, areaID string, elevatio
 		return areas.Area{}, areas.ErrNotFound
 	}
 	a.Elevations = append([]areas.Elevation(nil), elevations...)
+	if clearDefault {
+		a.DefaultElevationFeet = nil
+	}
 	s.Users[userID][areaID] = a
 	return a, nil
+}
+
+// SetDefaultElevation sets or clears the default elevation of the user's area.
+func (s *Store) SetDefaultElevation(_ context.Context, userID, areaID string, feet *float64) (areas.Area, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return areas.Area{}, s.Err
+	}
+	a, ok := s.Users[userID][areaID]
+	if !ok {
+		return areas.Area{}, areas.ErrNotFound
+	}
+	a.DefaultElevationFeet = nil
+	if feet != nil {
+		stored := *feet
+		a.DefaultElevationFeet = &stored
+	}
+	s.Users[userID][areaID] = a
+	return a, nil
+}
+
+// SetAlerts replaces the alert changes of the user's area.
+func (s *Store) SetAlerts(_ context.Context, userID, areaID string, changes alerts.Changes) (areas.Area, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return areas.Area{}, s.Err
+	}
+	a, ok := s.Users[userID][areaID]
+	if !ok {
+		return areas.Area{}, areas.ErrNotFound
+	}
+	a.Alerts = maps.Clone(changes)
+	s.Users[userID][areaID] = a
+	return a, nil
+}
+
+// SetAllAlerts replaces the alert changes of every area the user has.
+func (s *Store) SetAllAlerts(_ context.Context, userID string, changes alerts.Changes) ([]areas.Area, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return nil, s.Err
+	}
+	var list []areas.Area
+	for id, a := range s.Users[userID] {
+		a.Alerts = maps.Clone(changes)
+		s.Users[userID][id] = a
+		list = append(list, a)
+	}
+	return list, nil
 }
 
 // Delete removes the user's area.

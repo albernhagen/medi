@@ -1,6 +1,6 @@
 // "Nearby stations and places" on the forecast page (MEDI-306, design.md: Nearby stations and
-// places). Three parts, each streamed in on its own after the forecast: the small map, the station
-// table and the place list, so a slow or failed answer holds up or hides only its own part. The map
+// places). Three parts, each streamed in on its own after the forecast: the station table, the small
+// map and the place list, so a slow or failed answer holds up or hides only its own part. The map
 // makes no request of its own but one place lookup for each press on an unnamed point.
 import { Suspense } from "react";
 import type { Coordinates, LookupInput } from "../../lib/coordinates";
@@ -20,7 +20,9 @@ import {
   type NearbyPlacesResult,
   type NearbyStationsResult,
 } from "./nearby";
+import { HowToRead } from "./how-to-read";
 import { NearbyMap, PlaceList, StationTable } from "./nearby-view";
+import { PlacesCredit } from "./places-credit";
 
 export interface NearbyAnswers {
   stations: Promise<NearbyStationsResult>;
@@ -91,6 +93,12 @@ async function StationsPart({
   const missing = missingStationsText(result);
   return (
     <>
+      <HowToRead>
+        <p>
+          New snow is the rise in the measured depth, so settling and melting hide some of it. A
+          dash means the station sent no value.
+        </p>
+      </HowToRead>
       <StationTable
         rows={stationRows(result.stations, now, point.zone)}
         pointElevationFeet={point.elevationFeet}
@@ -116,10 +124,7 @@ async function PlacesPart({ answers }: { answers: NearbyAnswers }) {
         rows={placeRows(result.places, areas.ok ? areas.areas : [])}
         save={saveAreaAction}
       />
-      <p className="note quiet">
-        Places from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, found with{" "}
-        <a href="https://photon.komoot.io/">Photon</a>.
-      </p>
+      <PlacesCredit />
     </>
   );
 }
@@ -144,6 +149,12 @@ export function NearbySection({
   return (
     <section id="nearby" className="nearby" aria-labelledby="nearby-heading">
       <h2 id="nearby-heading">Nearby stations and places</h2>
+      <div className="nearby-part">
+        <h3>Snow stations</h3>
+        <Suspense fallback={<Loading text="Loading the nearby snow stations." />}>
+          <StationsPart answers={answers} point={point} now={now} />
+        </Suspense>
+      </div>
       <Suspense
         fallback={
           <p className="map-frame-loading quiet" role="status">
@@ -153,12 +164,6 @@ export function NearbySection({
       >
         <MapPart answers={answers} point={point} />
       </Suspense>
-      <div className="nearby-part">
-        <h3>Snow stations</h3>
-        <Suspense fallback={<Loading text="Loading the nearby snow stations." />}>
-          <StationsPart answers={answers} point={point} now={now} />
-        </Suspense>
-      </div>
       <div className="nearby-part">
         <h3>Places</h3>
         <Suspense fallback={<Loading text="Loading the nearby places." />}>

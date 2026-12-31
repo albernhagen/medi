@@ -187,16 +187,29 @@ func TestComposeLeavesOutAMissingSummary(t *testing.T) {
 
 func TestComposeShowsWhatChrisTomerSays(t *testing.T) {
 	fc := redMountainForecast()
-	fc.Video = &Video{Text: "Invented <b>snow</b> for the San Juans.", URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1",
+	fc.Video = &Video{Takeaway: "Invented <b>snow</b> for the San Juans.", Storms: []VideoStorm{{"Jan 2 to 4", "A <i>big</i> one."}, {"Jan 8", "A weak one."}},
+		Amounts: "No amount here.", DependsOn: `Not sure, "a coin flip".`, Changed: "Slower.", WindAndTemperature: "Colder behind it.", URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1",
 		PublishedAt: time.Date(2026, 12, 31, 2, 0, 0, 0, time.UTC), TimeZone: "America/Denver"}
 	msg := compose(t, AreaForecast{redMountain, fc})
 	html, _ := visibleText(t, msg.HTML)
 	for name, part := range map[string]string{"text": msg.Body, "html": html} {
 		inOrder(t, name, part, summaryNote, "What Chris Tomer says", "Invented <b>snow</b> for the San Juans.",
-			"Summarized by AI from his video of Wed Dec 30.", "Watch it on YouTube", "Weather", "Today:")
+			"Storms", "Jan 2 to 4: A <i>big</i> one.", "Jan 8: A weak one.", "How much", "No amount here.", "How sure he is", `Not sure, "a coin flip".`,
+			"What changed", "Slower.", "Wind and temperature", "Colder behind it.", "Summarized by AI from his video of Wed Dec 30.", "Watch it on YouTube", "Weather", "Today:")
 	}
-	if !strings.Contains(msg.HTML, `href="https://www.youtube.com/watch?v=aaaaaaaaaa1"`) || strings.Contains(msg.HTML, "<b>snow") {
+	if !strings.Contains(msg.HTML, `href="https://www.youtube.com/watch?v=aaaaaaaaaa1"`) || strings.Contains(msg.HTML, "<b>snow") || strings.Contains(msg.HTML, "<i>big") {
 		t.Error("the HTML part has no video link, or the summary's markup got through")
+	}
+	fc.Video = &Video{Takeaway: "Only a takeaway.", Changed: "Slower."}
+	msg = compose(t, AreaForecast{redMountain, fc})
+	html, _ = visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		inOrder(t, name, part, "Only a takeaway.", "What changed", "Slower.", "Summarized by AI")
+		for _, empty := range []string{"Storms", "How much", "How sure he is", "Wind and temperature"} {
+			if strings.Contains(part, empty) {
+				t.Errorf("%s part has the empty line %q", name, empty)
+			}
+		}
 	}
 	fc.Video = nil
 	if msg := compose(t, AreaForecast{redMountain, fc}); strings.Contains(msg.HTML+msg.Body, "Tomer") {
@@ -328,6 +341,12 @@ func longForecast() Forecast {
 	}
 	fc.Avalanche.KeyMessages = text(4000)
 	fc.Summary = text(600)
+	// Chris Tomer's fields at their word limits (internal/videosummary).
+	words := func(n int) string { return `"It isn't in yet"` + strings.Repeat(" snowy", n-4) }
+	storm := VideoStorm{When: "Late on Jan 2 to midday on Jan 4", What: words(20)}
+	fc.Video = &Video{Takeaway: words(30), Storms: []VideoStorm{storm, storm, storm, storm}, Amounts: words(35), DependsOn: words(35),
+		Changed: words(25), WindAndTemperature: words(30), URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1",
+		PublishedAt: time.Date(2026, 12, 31, 2, 0, 0, 0, time.UTC), TimeZone: "America/Denver"}
 	var sections []TextSection
 	for _, n := range []struct {
 		heading string
@@ -345,13 +364,22 @@ func longForecast() Forecast {
 	return fc
 }
 
+// limitName is area i's name at its longest, 60 characters (areas.MaxNameRunes), a third of them ones the
+// HTML part escapes.
+func limitName(i int) string {
+	name := "Area " + strconv.Itoa(i) + " "
+	return name + strings.Repeat("Wa&", 20)[:60-len(name)]
+}
+
 // twentyFiveAtTheirLimits is the largest digest: 25 areas (areas.MaxAreas), each with every text at
 // the bundle's limits, 6 problems, and for Canada 6 alerts with long titles.
 func twentyFiveAtTheirLimits(canada bool) []AreaForecast {
 	var list []AreaForecast
 	for i := range 25 {
 		fc := longForecast()
-		fc.Outlook = outlook(float64(i))
+		fc.Outlook = outlook(float64(100 + i))
+		fc.Outlook.ThawNote, fc.Outlook.GoodSnow = "Rain possible Thu afternoon", "100″ of dry snow by Wednesday, light wind"
+		fc.DangerToday, fc.DangerTomorrow = 3, 3
 		fc.Warning = true
 		fc.Avalanche.Notices = []string{"Avalanche warning", "Avalanche watch", "Special avalanche bulletin"}
 		fc.WeatherSource, fc.WeatherURL = "NWS forecast", "https://forecast.weather.gov/MapClick.php?lat=37.8989&lon=-107.7128"
@@ -365,7 +393,7 @@ func twentyFiveAtTheirLimits(canada bool) []AreaForecast {
 					Text: strings.Repeat("snow ", 400)})
 			}
 		}
-		area := Area{Name: "Area " + strconv.Itoa(i), PlaceName: "Ouray County, Colorado",
+		area := Area{Name: limitName(i), PlaceName: "Ouray County, Colorado",
 			PortalURL: "https://medi.example/forecast?latitude=37.8989&longitude=-107.7128"}
 		list = append(list, AreaForecast{area, fc})
 	}
@@ -387,16 +415,22 @@ func TestComposeKeepsTwentyFiveAreasAtTheirLimitsUnder100KB(t *testing.T) {
 		if n := len(msg.HTML) + len(msg.Body); n > 192<<10 {
 			t.Errorf("canada %v: both parts are %d bytes, over the mailers' 192 KB", canada, n)
 		}
-		if rows := tableRows(t, msg.HTML); len(rows) != 26 {
-			t.Errorf("canada %v: %d table rows, want a header and 25", canada, len(rows))
+		rows := tableRows(t, msg.HTML)
+		if len(rows) != 26 {
+			t.Fatalf("canada %v: %d table rows, want a header and 25", canada, len(rows))
 		}
-		if blocks < 10 || strings.Count(msg.Body, cutLine) != blocks {
-			t.Errorf("canada %v: %d blocks, want at least 10, each with a cut bottom line", canada, blocks)
+		for i, row := range rows[1:] {
+			if !strings.HasPrefix(row[0], limitName(24-i)) || !strings.Contains(row[0], "Good snow: ") {
+				t.Errorf("canada %v: row %d is %q, want %s with its notes", canada, i, row[0], limitName(24-i))
+			}
+		}
+		if blocks < 7 || strings.Count(msg.Body, cutLine) != blocks {
+			t.Errorf("canada %v: %d blocks, want at least 7, each with a cut bottom line", canada, blocks)
 		}
 		// The areas with no block are named, in the table's order, in both parts.
 		var rest []string
 		for i := blocks; i < 25; i++ {
-			rest = append(rest, "Area "+strconv.Itoa(24-i))
+			rest = append(rest, limitName(24-i))
 		}
 		line := "No room in this email for " + strings.Join(rest, ", ") + ". "
 		html, _ := visibleText(t, msg.HTML)

@@ -19,12 +19,12 @@ func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, 
 		Zone: ForecastZone{
 			Id:   strconv.Itoa(zone.Id),
 			Name: zone.Properties.Name,
-			URL:  httpURL(zone.Properties.Link),
+			URL:  HTTPURL(zone.Properties.Link),
 		},
 		Center: AvalancheCenter{
 			Id:    resp.AvalancheCenter.Id,
 			Name:  resp.AvalancheCenter.Name,
-			URL:   httpURL(resp.AvalancheCenter.Url),
+			URL:   HTTPURL(resp.AvalancheCenter.Url),
 			City:  resp.AvalancheCenter.City,
 			State: resp.AvalancheCenter.State,
 		},
@@ -33,7 +33,7 @@ func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, 
 		Author:           resp.Author,
 		BottomLine:       SanitizeHTML(resp.BottomLine),
 		HazardDiscussion: SanitizeHTML(resp.HazardDiscussion),
-		ForecastURL:      httpURL(zone.Properties.Link),
+		ForecastURL:      HTTPURL(zone.Properties.Link),
 		Source:           Source{Name: "avalanche.org", URL: AvalancheOrgURL},
 		Expired:          resp.ExpiresTime.IsZero() || !now.Before(resp.ExpiresTime),
 	}
@@ -43,7 +43,7 @@ func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, 
 		for _, fz := range resp.ForecastZone {
 			if fz.Id == zone.Id {
 				forecast.Zone.State = fz.State
-				if u := httpURL(fz.Url); u != "" {
+				if u := HTTPURL(fz.Url); u != "" {
 					forecast.Zone.URL = u
 				}
 				break
@@ -106,7 +106,7 @@ func mapAvalancheProblems(resp *nac.ForecastResponse) []AvalancheProblem {
 			Discussion: SanitizeHTML(p.Discussion),
 			Location:   p.Location,
 			Size:       parseSize(p.Size),
-			MediaURL:   httpURL(extractMediaURL(p.Media.Url)),
+			MediaURL:   HTTPURL(extractMediaURL(p.Media.Url)),
 		}
 		problems = append(problems, problem)
 	}

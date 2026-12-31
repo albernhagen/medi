@@ -1,12 +1,12 @@
-"use client";
-
-// The 14-day strip (MEDI-298; docs/features/day-strip.md). The rules are in day-strip.ts; this only
-// draws the cards and passes a press to the snow field's stake.
-import { useId, type CSSProperties } from "react";
+// The 14 days (MEDI-298, MEDI-707; docs/features/day-strip.md). The rules are in day-strip.ts; this only
+// draws the days, each a link to the hourly charts with the snow stake on it. They are cards above
+// 700 px and rows on a phone: the same markup, laid out by overview.css.
+import type { CSSProperties } from "react";
 import { Measure } from "../../components/measure";
-import type { DayCard } from "./day-strip";
+import { STRIP_NOTE, type DayCard } from "./day-strip";
+import { HowToRead } from "./how-to-read";
 import { SnowTypeWord } from "./snow-type-word";
-import { useStakeLink } from "./stake-link";
+import { ViewLink } from "./view-link";
 
 const degrees = (value: number) => `${Math.round(value)}°`;
 
@@ -36,30 +36,23 @@ function Bar({ bar }: { bar: DayCard["bar"] }) {
 }
 
 /**
- * A day's card. The button that moves the stake holds the date and the snow, and CSS stretches it
- * over the whole card; the snow type word is a button of its own above it, since a button can't hold
- * another. What follows the word is the first button's description, so a screen reader still hears
- * the whole day.
+ * One day. The link holds the date and the snow, and CSS stretches it over the whole day; the snow
+ * type word is a button of its own above it, since a link can't hold one. What follows the word is
+ * the link's description, so a screen reader still hears the whole day.
  */
-function Card({
-  card,
-  pressed,
-  onPress,
-}: {
-  card: DayCard;
-  pressed: boolean;
-  onPress: () => void;
-}) {
+function Card({ card, chosen, query }: { card: DayCard; chosen: boolean; query: string }) {
   const bar = card.bar;
-  const rest = useId();
+  const rest = `day-${card.date}`;
   return (
     <div className="day-card">
-      <button
-        type="button"
+      <ViewLink
+        query={query}
+        view="weather"
+        section="hourly"
+        day={card.date}
         className="day-card-press"
-        aria-pressed={pressed}
+        aria-current={chosen ? "true" : undefined}
         aria-describedby={rest}
-        onClick={onPress}
       >
         <span className="day-card-date">
           <span className="day-card-weekday">{card.weekday}</span>{" "}
@@ -72,7 +65,7 @@ function Card({
           <span className="visually-hidden">.</span>
         </span>
         <Bar bar={bar} />
-      </button>
+      </ViewLink>
       {card.type ? <SnowTypeWord type={card.type} /> : null}
       <span id={rest} className="day-card-rest">
         <span className="day-card-sky">
@@ -95,21 +88,32 @@ function Card({
   );
 }
 
-export function DayStrip({ cards, note }: { cards: DayCard[]; note: string }) {
-  const link = useStakeLink();
+export function DayStrip({
+  cards,
+  sun,
+  chosen,
+  query,
+}: {
+  cards: DayCard[];
+  /** Today's sunrise and sunset, or null without them. */
+  sun: string | null;
+  /** The day the snow stake is on, which is marked. */
+  chosen: string | null;
+  /** The address's query, which each day's link keeps. */
+  query: string;
+}) {
   if (cards.length === 0) return null;
   return (
-    <section className="day-strip" aria-labelledby="day-strip-heading">
+    <section id="days" className="day-strip" aria-labelledby="day-strip-heading">
       <h2 id="day-strip-heading">14 days, day by day</h2>
-      <p className="note quiet">{note}</p>
+      <HowToRead>
+        <p>{STRIP_NOTE}</p>
+      </HowToRead>
+      {sun ? <p className="note quiet sun-times">{sun}</p> : null}
       <ol className="day-cards">
         {cards.map((card) => (
           <li key={card.date}>
-            <Card
-              card={card}
-              pressed={link?.stakeDate === card.date}
-              onPress={() => link?.moveTo(card.date)}
-            />
+            <Card card={card} chosen={chosen === card.date} query={query} />
           </li>
         ))}
       </ol>

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { toApiAvalancheForecast, toApiSummary } from "../../lib/medi-api-client";
 import type { AreasResult } from "../areas/areas";
 import type { ApiSummary, SummaryResult } from "../areas/summary";
-import { AiSummary, AiSummarySlot, SavedAreaSummary } from "./ai-summary";
+import { AiParagraph, AiSuggestions, AiSummarySlot, SavedAreaSummary } from "./ai-summary";
 import {
   avalancheExpired,
   LAST_SUMMARY_NOTES,
@@ -86,14 +86,39 @@ const avalanche = (change: Partial<ApiAvalancheForecast> = {}): AvalancheResult 
   },
 });
 
+/** The summary in both its places: Overview's paragraph, then the Avalanche view's section. */
 const view = (result: SummaryResult, forecast: AvalancheResult | null = avalanche()) => {
-  const html = renderToStaticMarkup(
-    <AiSummary shown={summaryShown(result, forecast, NOW, ZONE)} />,
-  );
-  return { html, text: plain(html) };
+  const shown = summaryShown(result, forecast, NOW, ZONE);
+  const paragraph = renderToStaticMarkup(<AiParagraph shown={shown} />);
+  const section = renderToStaticMarkup(<AiSuggestions shown={shown} />);
+  const html = paragraph + section;
+  return { html, text: plain(html), paragraph: plain(paragraph), section: plain(section) };
 };
 
-describe("AiSummary on the forecast screen", () => {
+describe("the AI summary on the area page", () => {
+  it("GivenAReadySummary_WhenShown_ThenOverviewHasTheParagraphAndAvalancheTheRest", () => {
+    const { paragraph, section } = view(ok());
+    expect(paragraph).toBe(
+      "AI summary Light snow overnight. Moderate danger above treeline. Suggestion, not safety guidance. Read the full forecast from Colorado Avalanche Information Center. Made Sun, Dec 27, 7:00 AM MST.",
+    );
+    expect(section).not.toContain("Light snow overnight.");
+    const at = ["Ride", "Avoid", "Watch:", "Gaps", "Suggestion, not"].map((w) =>
+      section.indexOf(w),
+    );
+    expect(at.every((x) => x > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it("GivenNoSuggestions_WhenShown_ThenOverviewStillHasTheLabelAndAvalancheNoEmptySection", () => {
+    const { html, paragraph, section } = view(ok({ ride: [], avoid: [], watch: [], gaps: [] }));
+    expect(paragraph).toContain("Light snow overnight.");
+    expect(paragraph).toContain(
+      "Suggestion, not safety guidance. Read the full forecast from Colorado Avalanche Information Center.",
+    );
+    expect(html).toContain('<a href="https://avalanche.state.co.us/forecasts/" rel="noreferrer">');
+    expect(section).toBe("");
+  });
+
   it("GivenAReadySummary_WhenShown_ThenTheSummaryRideAvoidAndWhenItWasMade", () => {
     const { text } = view(ok());
     expect(text).toContain("AI summary");
@@ -126,7 +151,12 @@ describe("AiSummary on the forecast screen", () => {
   it("GivenAnAnswerWithAnHttpForecastLink_WhenShown_ThenTheSummaryAndItsLink", () => {
     // From the API's answer to the page: NWAC's forecast pages are http (MEDI-668).
     const forecastUrl = "http://www.nwac.us/avalanche-forecast/#/snoqualmie-pass";
-    const read = toApiSummary({ status: "ready", summary: "Light snow overnight.", forecastUrl });
+    const read = toApiSummary({
+      status: "ready",
+      summary: "Light snow overnight.",
+      watch: ["Wind loading on ridges"],
+      forecastUrl,
+    });
     const { html, text } = view(read ? { ok: true, summary: read } : { ok: false });
     expect(text).toContain("Light snow overnight.");
     expect(html).toContain(`<a href="${forecastUrl}" rel="noreferrer">`);
@@ -197,8 +227,10 @@ describe("AiSummary on the forecast screen", () => {
     ["there is none yet", ok({ summary: "", ride: [], avoid: [] }), SUMMARY_SENTENCES.empty],
     ["it didn't load", { ok: false } as const, SUMMARY_SENTENCES.failed],
   ])("GivenNoSummaryAnd %s_WhenShown_ThenOnePlainSentence", (_n, result, sentence) => {
-    const { html, text } = view(result);
-    expect(text).toBe(`AI summary${sentence}`);
+    const { html, paragraph, section } = view(result);
+    // Overview leaves the part out; the Avalanche view says why.
+    expect(paragraph).toBe("");
+    expect(section).toBe(`AI summary${sentence}`);
     expect(html).not.toMatch(/danger-[1-5]/);
   });
 
@@ -225,6 +257,7 @@ describe("AiSummarySlot", () => {
   };
   const slot = (saved: Promise<AreasResult>, load = vi.fn(() => Promise.resolve(ok()))) => {
     const props = {
+      part: "paragraph" as const,
       areas: saved,
       point: { latitude: 39.11539, longitude: -107.6584 },
       avalanche: Promise.resolve(avalanche()),
@@ -257,15 +290,19 @@ describe("AiSummarySlot", () => {
     );
     // Rendered once the saved areas are in: the loading line until the summary comes.
     const html = renderToStaticMarkup(await SavedAreaSummary(props));
-    expect(plain(html)).toBe(`AI summary${SUMMARY_SENTENCES.loading}`);
+    expect(plain(html)).toBe(SUMMARY_SENTENCES.loading);
+    const section = await SavedAreaSummary({ ...props, part: "suggestions" });
+    expect(plain(renderToStaticMarkup(section))).toBe(`AI summary${SUMMARY_SENTENCES.loading}`);
   });
 
-  it("GivenTheLoadRejects_WhenRendered_ThenTheFailedSentence", async () => {
-    const { node } = slot(
+  it("GivenTheLoadRejects_WhenRendered_ThenTheFailedSentenceInTheAvalancheView", async () => {
+    const { props } = slot(
       areas([area]),
       vi.fn(() => Promise.reject(new Error("boom"))),
     );
-    expect(await streamed(node)).toContain(SUMMARY_SENTENCES.failed);
+    expect(await streamed(<AiSummarySlot {...props} part="suggestions" />)).toContain(
+      SUMMARY_SENTENCES.failed,
+    );
   });
 });
 
@@ -274,7 +311,7 @@ describe("ForecastPage with the AI summary", () => {
   const reply = (body: unknown, status = 200) =>
     Promise.resolve(new Response(JSON.stringify(body), { status }));
 
-  async function render(savedLatitude: number) {
+  async function render(savedLatitude: number, view = "overview") {
     vi.stubEnv("MEDI_API_URL", "http://api:8080");
     const fetch = vi.fn((url: string) => {
       if (url.includes("/weather/forecast")) return reply(sampleForecast());
@@ -317,7 +354,7 @@ describe("ForecastPage with the AI summary", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const { prelude } = await prerender(
-        await ForecastPage({ searchParams: Promise.resolve(input) }),
+        await ForecastPage({ searchParams: Promise.resolve({ ...input, view }) }),
       );
       const text = plain(await new Response(prelude).text());
       return { text, urls: fetch.mock.calls.map(([url]) => url) };
@@ -332,12 +369,14 @@ describe("ForecastPage with the AI summary", () => {
     const { text, urls } = await render(39.11539);
     expect(urls).toContain("http://api:8080/areas/a1/summary");
     expect(text).toContain("Light snow overnight.");
-    expect(text).toContain("Suggestion, not safety guidance.");
-    expect(text).toContain("Snow by model");
+    expect(text).toContain("Next storm");
+    const own = await render(39.11539, "avalanche");
+    expect(own.urls).toContain("http://api:8080/areas/a1/summary");
+    expect(own.text).toContain("Suggestion, not safety guidance.");
   });
 
   it("GivenASavedArea_WhenThePageOpens_ThenWhatChrisTomerSaysWithItsLineInSources", async () => {
-    const { text, urls } = await render(39.11539);
+    const { text, urls } = await render(39.11539, "weather");
     expect(urls.filter((url) => url.endsWith("/areas/a1/video-summary"))).toHaveLength(1);
     expect(text).toContain("What Chris Tomer says");
     expect(text).toContain("Invented snow for the high country.");
@@ -350,7 +389,7 @@ describe("ForecastPage with the AI summary", () => {
     expect(urls.some((url) => url.includes("video-summary"))).toBe(false);
     expect(text).not.toContain("AI summary");
     expect(text).not.toContain("Tomer");
-    expect(text).toContain("Snow by model");
+    expect(text).toContain("Next storm");
   });
 });
 

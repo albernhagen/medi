@@ -11,7 +11,7 @@ import { SnowField } from "./charts";
 import { CHART_IDS } from "./hour-by-hour";
 import { sampleForecast } from "./sample";
 import { SnowTypeWord } from "./snow-type-word";
-import { StakeLinkProvider, useStakeLink } from "./stake-link";
+import { StakeLinkProvider } from "./stake-link";
 import { CARD_WIDTH, EDGE_ROOM, hourWords, xAt } from "./stake";
 import { buildForecastView } from "./view";
 
@@ -41,11 +41,6 @@ const WIDTH = 936;
 const LEFT = 100;
 
 let page = {} as FakePage;
-let pressDay: (date: string) => void = () => {};
-function Day() {
-  pressDay = useStakeLink()!.moveTo;
-  return null;
-}
 /** `beside` is another part of the page, next to the charts. */
 type Show = { phone?: boolean; elevation?: number; from?: number; beside?: ReactNode };
 const show = ({ phone = false, elevation = 11122, from = 0, beside }: Show = {}) =>
@@ -63,7 +58,6 @@ const show = ({ phone = false, elevation = 11122, from = 0, beside }: Show = {})
     } as typeof hourly;
     page.root.render(
       <StakeLinkProvider initialDate={null}>
-        <Day />
         <SnowField
           hourly={shown}
           days={view.fieldDays.slice(from / 24)}
@@ -368,13 +362,29 @@ describe("the slider, the day cards and what clears a pin", () => {
     expect(shown()).toBe(at(21));
   });
 
-  it("GivenAPin_WhenADayCardIsPressed_ThenThePinMovesThereEvenPastTheRange", async () => {
-    await show();
-    await click(X(30));
-    for (const day of [2, 4]) {
-      await act(async () => pressDay(hourly.times[day * 24]!.slice(0, 10)));
-      expect(shown()).toBe(at(day * 24 + 15));
-      expect(isPinned()).toBe(true);
+  // A slow test run outlasts the wait before the day is written, so the stand-in needs an address.
+  it("GivenTheStakeRestsOnAnotherDay_WhenTheDaySettles_ThenItGoesInTheForecastsAddressOnly", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const replaceState = vi.fn();
+      vi.stubGlobal("history", { replaceState });
+      await show();
+      await click(X(30));
+      act(() => void vi.advanceTimersByTime(1000));
+      // The stand-in's own address is not a forecast's.
+      expect(replaceState).not.toHaveBeenCalled();
+
+      vi.stubGlobal("location", { pathname: "/forecast", search: "?view=weather", hash: "" });
+      await click(X(60));
+      act(() => void vi.advanceTimersByTime(1000));
+      const day = hourly.times[60]!.slice(0, 10);
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+        null,
+        "",
+        `/forecast?view=weather&day=${day}`,
+      );
+    } finally {
+      vi.useRealTimers();
     }
   });
 

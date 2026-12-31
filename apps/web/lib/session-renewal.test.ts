@@ -157,6 +157,18 @@ describe("proxy with a refresh cookie", () => {
     expect(r.location).toBeNull();
     expect(r.forwarded).toContain(`medi_session=${FRESH}`);
     expect(r.session).toContain(FRESH);
+    expect(r.refresh).toContain(REFRESH);
+  });
+
+  it("GivenTheSessionIsAboutToEnd_WhenAServerActionIsSent_ThenNextJsIsntToldToRenderThePageAgain (MEDI-665)", async () => {
+    // With this header Next.js adds the page to the action's answer, and the open add-place sheet goes.
+    const marker = "x-middleware-set-cookie";
+    const action = { method: "POST", headers: { "next-action": "abc" }, session: idToken(120) };
+    for (const google of [renews, refused]) {
+      expect((await send("/forecast", google, action)).response.headers.has(marker)).toBe(false);
+    }
+    // A page load keeps it. If Next.js renames the header, this line fails.
+    expect((await send("/areas", renews)).response.headers.has(marker)).toBe(true);
   });
 
   it("GivenTimeLeft_WhenAPageIsOpened_ThenNothingIsRenewed", async () => {

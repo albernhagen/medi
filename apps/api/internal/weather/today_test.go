@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/types"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -241,13 +242,6 @@ func windowAnswer() *openmeteo.ForecastAPIResponse {
 	h.SnowfallGfsSeamless = hours(n, 0.2)
 	h.SnowfallGfsSeamless[30] = nil
 	h.SnowfallNcepAigfs025, h.WindGusts10MNcepAigfs025 = hours(n, 1.0), hours(n, 99)
-	// GEM's peak in the next 24 hours is 60 mph from the west at 20:00; ECMWF's first 40 is from the north.
-	*h.WindGusts10MGemSeamless[20] = 60
-	h.WindDirection10MGemSeamless = make([]*int, n)
-	west, north := 270, 0
-	h.WindDirection10MGemSeamless[20] = &west
-	h.WindDirection10MEcmwfIfs = make([]*int, n)
-	h.WindDirection10MEcmwfIfs[11] = &north
 	return r
 }
 
@@ -273,10 +267,6 @@ func TestGetToday_GivenModelsThatStopPartway_ThenEachWindowCountsOnlyTheModelsTh
 			t.Errorf("%s = %+v, want %v to %v from %d models", tc.name, tc.got, tc.low, tc.high, tc.models)
 		}
 	}
-	// The middle of GEM's 60 and ECMWF's 40, from between the west and the north.
-	if today.PeakGust == nil || today.PeakGust.Mph != 50 || today.PeakGust.DirectionDeg == nil || *today.PeakGust.DirectionDeg != 315 {
-		t.Errorf("peak gust = %+v", today.PeakGust)
-	}
 }
 
 func TestGetToday_GivenTheAnswerEndsBeforeAWindow_ThenThatWindowIsNil(t *testing.T) {
@@ -287,10 +277,6 @@ func TestGetToday_GivenTheAnswerEndsBeforeAWindow_ThenThatWindowIsNil(t *testing
 	// Two days of hours: the next 24 hours fit, 3 and 7 days don't.
 	if today.Next24h == nil || today.Next3d != nil || today.Next7d != nil {
 		t.Errorf("24h = %+v, 3d = %+v, 7d = %+v", today.Next24h, today.Next3d, today.Next7d)
-	}
-	// AIFS has no gusts; GEM 90 (at 06:00 tomorrow, inside the 24 hours), ECMWF 40, GFS 50. No directions.
-	if today.PeakGust == nil || today.PeakGust.Mph != 50 || today.PeakGust.DirectionDeg != nil {
-		t.Errorf("peak gust = %+v, want 50 with no direction", today.PeakGust)
 	}
 }
 
@@ -399,9 +385,47 @@ func TestGetToday_GivenOtherElevations_ThenTheirSnowIsWorkedOutFromTheSameForeca
 	up := today.AtElevations[0]
 	if up.Next24h == nil || up.Next24h.Low <= 0 || up.Next7d == nil || up.Next7d.High <= up.Next24h.High {
 		t.Errorf("12,000 ft = 24 h %+v, 7 days %+v: want the rain to fall as snow 2,000 ft up", up.Next24h, up.Next7d)
+	} else if r := up.Next7d; r.Average < r.Low || r.Average > r.High || r.LikelyLow < r.Low || r.LikelyHigh > r.High || r.LikelyHigh <= 0 {
+		t.Errorf("12,000 ft 7 days = %+v, want its own average and likely range", r)
 	}
 	if *fetcher.resp.Hourly.Temperature2MGemSeamless[0] != 35 {
 		t.Error("the stored answer was changed")
+	}
+}
+
+// Rain at 35°F at 10,000 ft with the freezing level at 11,000 ft: 2,000 ft up it is dry snow, below freezing.
+func TestGetToday_GivenAnotherElevation_ThenEveryValueThatDependsOnHeightIsForIt(t *testing.T) {
+	r := rainAnswer(8)
+	h, n := &r.Hourly, 8*24
+	h.PrecipitationGemSeamless, h.PrecipitationEcmwfIfs = hours(n, 0.02), hours(n, 0.02)
+	h.WindGusts10MGemSeamless, h.WindGusts10MEcmwfIfs = hours(n, 15), hours(n, 20)
+	h.FreezingLevelHeightGemSeamless, h.FreezingLevelHeightEcmwfIfs = hours(n, 11000), hours(n, 11000)
+	own := todayAtTenThousandFeet(t, r)
+	point := todayPoint
+	point.Elevation = types.NewElevationFromFeet(10000)
+	today, err := newTestToday(&fakeForecastCache{fresh: r}, &fakeFetcher{err: errors.New("must not be called")}).GetToday(point, 12000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := today.AtElevation(12000)
+	if up == nil || today.AtElevation(13000) != nil {
+		t.Fatalf("at 12,000 ft = %+v, at 13,000 ft = %+v; want only the one asked for", up, today.AtElevation(13000))
+	}
+	today.AtElevations = nil
+	if !reflect.DeepEqual(today, own) {
+		t.Errorf("asking for another elevation changed the place's own: %+v, was %+v", today, own)
+	}
+	if own.Snow == nil || !own.NoSnow() || own.Thaw == nil || !own.Thaw.Precipitation || own.GoodSnow != nil {
+		t.Fatalf("own = %+v; want rain, a thaw and no good snow", own)
+	}
+	if up.Snow == nil || up.NoSnow() || up.Thaw != nil {
+		t.Errorf("12,000 ft: snow %+v, thaw %+v; want snow today and no thaw", up.Snow, up.Thaw)
+	}
+	if up.GoodSnow == nil || up.GoodSnow.ElevationFt != 12000 || !near(up.GoodSnow.AverageInches, up.Next3d.Average) {
+		t.Errorf("12,000 ft good snow = %+v, 3 days %+v", up.GoodSnow, up.Next3d)
+	}
+	if *up.GustMph != *own.GustMph || !reflect.DeepEqual(up.FreezingToday, own.FreezingToday) || up.Date != own.Date {
+		t.Errorf("12,000 ft = %+v; want the place's own gust, freezing level and day", up)
 	}
 }
 

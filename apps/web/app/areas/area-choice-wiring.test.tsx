@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Coordinates } from "../../lib/coordinates";
@@ -6,27 +7,40 @@ import { MAP_ID, initialView, project, viewBox } from "./areas-map";
 import { AreasMap } from "./areas-map-view";
 import { AreasView } from "./areas-view";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
+import { BASE_MAP_UNAVAILABLE } from "./map-style";
+import { MAP_TAB_ID, PHONE_QUERY, VIEW_STORAGE_KEY } from "./phone-view";
 
-// Runs the effects and presses that tie the map's pins to the table's rows (MEDI-322). The repo has
-// no browser test tool, so React mounts the real page view on the stand-in for the DOM in fake-dom.ts.
+// Runs the effects and presses that tie the map's pins to the table's rows (MEDI-322). The
+// browser tests press nothing, so React mounts the real page view on the stand-in for the DOM in
+// fake-dom.ts.
 // The base map is replaced by a recorder; its own test is base-map-drawing.test.ts.
 
 const base = vi.hoisted(() => ({
   centred: [] as unknown[],
   onPin: (() => {}) as (id: string) => void,
+  onPick: (() => {}) as (point: { latitude: number; longitude: number }) => void,
+  onState: (() => {}) as (state: "ready" | "failed") => void,
+  attached: 0,
 }));
 // The line with the data's age reads the app router, which only Next.js mounts (MEDI-647).
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 vi.mock("./base-map", () => ({
-  keepBaseMap: () => ({
-    attach: (_container: unknown, on: { onPin: (id: string) => void }) => (base.onPin = on.onPin),
-    setAreas: () => {},
-    setPicked: () => {},
-    centre: (point: unknown) => base.centred.push(point),
-    zoom: () => false,
-    detach: () => {},
-  }),
+  keepBaseMap: (on: { onState: typeof base.onState }) => {
+    base.onState = on.onState;
+    return {
+      attach: (_container: unknown, on: Pick<typeof base, "onPin" | "onPick">) => {
+        base.attached++;
+        base.onPin = on.onPin;
+        base.onPick = on.onPick;
+      },
+      setAreas: () => {},
+      setPicked: () => {},
+      centre: (point: unknown) => base.centred.push(point),
+      zoom: () => false,
+      detach: () => {},
+    };
+  },
 }));
 
 const area = (id: string, name: string, at: Coordinates): ApiArea => ({
@@ -142,5 +156,223 @@ describe("the Areas map and table together (MEDI-322)", () => {
     expect(row("Alta")).toBeDefined();
     expect(base.centred).toHaveLength(1);
     expect(marked().rows).toEqual(["Rogers Pass"]);
+  });
+});
+
+describe("the Areas page on a phone (MEDI-649)", () => {
+  let stored: Map<string, string>;
+  /** Tells the map it has come onto the screen, as the browser does once the page shows it. */
+  let showOnScreen: () => void;
+
+  const button = (name: string) =>
+    find(`${name} button`, (n) => n.nodeName === "button" && n.textContent === name);
+  const shows = () =>
+    find("view", (n) => n.attributes.has("data-view")).attributes.get("data-view");
+  const pressedSwitch = () =>
+    ["List", "Map"].filter((name) => button(name).attributes.get("aria-pressed") === "true");
+  const cards = () =>
+    container
+      .all((n) => n.nodeName === "section")
+      .map((n) => n.attributes.get("aria-label"))
+      .filter((label) => label === "Marked area" || label === "Selected place");
+
+  /** Opens the page again, as a later visit on the same phone does. */
+  async function open(saved: readonly ApiArea[] = areas, node: ReactNode = page(saved)) {
+    await act(async () => root.unmount());
+    base.attached = 0;
+    ({ container, root, scrolls, press } = await mountOnFakeDom());
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === PHONE_QUERY,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+    });
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(seen: (entries: { isIntersecting: boolean }[]) => void) {
+          showOnScreen = () => seen([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    await act(async () => root.render(node));
+  }
+
+  beforeEach(async () => {
+    stored = new Map();
+    await open();
+  });
+
+  it("GivenNoChoice_WhenThePageOpens_ThenTheListShows", () => {
+    expect(shows()).toBe("list");
+    expect(pressedSwitch()).toEqual(["List"]);
+  });
+
+  it("GivenMapIsChosen_WhenThePageOpensAgain_ThenItOpensOnTheMap", async () => {
+    await press(button("Map"));
+    expect(shows()).toBe("map");
+    expect(stored.get(VIEW_STORAGE_KEY)).toBe("map");
+    await open();
+    expect(shows()).toBe("map");
+    expect(pressedSwitch()).toEqual(["Map"]);
+    await press(button("List"));
+    expect(stored.get(VIEW_STORAGE_KEY)).toBe("list");
+  });
+
+  it("GivenAnUnknownStoredValue_WhenThePageOpens_ThenTheListShows", async () => {
+    stored.set(VIEW_STORAGE_KEY, "sideways");
+    await open();
+    expect(shows()).toBe("list");
+  });
+
+  it("GivenBlockedStorage_WhenTheSwitchIsPressed_ThenItStillWorks", async () => {
+    const blocked = () => {
+      throw new Error("blocked");
+    };
+    vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked });
+    await press(button("Map"));
+    expect(shows()).toBe("map");
+    await press(button("List"));
+    expect(shows()).toBe("list");
+  });
+
+  it("GivenTheListShows_ThenTheMapHasNotStartedUntilItIsOnTheScreen", async () => {
+    expect(base.attached).toBe(0);
+    await press(button("Map"));
+    await act(async () => showOnScreen());
+    expect(base.attached).toBe(1);
+  });
+
+  it("GivenShowOnMapIsPressed_ThenTheMapShowsWithThePinMarkedAndTheChoiceIsNotKept", async () => {
+    await press(inRow("Rogers Pass", "button"));
+    expect(shows()).toBe("map");
+    expect(marked().pins).toEqual(["Rogers Pass"]);
+    expect(base.centred).toEqual([expect.objectContaining(ROGERS)]);
+    expect(scrolls.at(-1)).toEqual({ on: MAP_TAB_ID, options: { block: "start" } });
+    expect(document.activeElement).toBe(button("Map"));
+    expect(stored.has(VIEW_STORAGE_KEY)).toBe(false);
+  });
+
+  it("GivenAPinIsPressed_ThenItsCardLeadsBackToItsRow", async () => {
+    await press(button("Map"));
+    await press(pin("Rogers Pass"));
+    expect(cards()).toEqual(["Marked area"]);
+    scrolls.length = 0;
+    await press(button("Show in list"));
+    expect(shows()).toBe("list");
+    expect(marked().rows).toEqual(["Rogers Pass"]);
+    expect(scrolls).toEqual([
+      { on: row("Rogers Pass").textContent, options: { block: "center", behavior: "smooth" } },
+    ]);
+    expect(document.activeElement).toBe(inRow("Rogers Pass", "a"));
+  });
+
+  it("GivenAPlacesCardIsOpen_WhenAPinIsPressed_ThenOnlyTheAreasCardShows", async () => {
+    await act(async () => showOnScreen());
+    await act(async () => base.onPick(MESA));
+    expect(cards()).toEqual(["Selected place"]);
+    await act(async () => base.onPin("a2"));
+    expect(cards()).toEqual(["Marked area"]);
+  });
+
+  it("GivenTheBaseMapCantLoad_ThenThePlainMapKeepsItsPinsAndSaysSo", async () => {
+    await press(button("Map"));
+    await act(async () => showOnScreen());
+    await act(async () => base.onState("failed"));
+    expect(container.textContent).toContain(BASE_MAP_UNAVAILABLE);
+    expect(pin("Rogers Pass")).toBeDefined();
+  });
+
+  it("GivenNoAreas_ThenThereIsNoSwitch_AndTheFirstOneSavedKeepsTheMapOnScreen", async () => {
+    await open([]);
+    expect(container.all((n) => n.attributes.get("aria-label") === "View")).toEqual([]);
+    expect(container.all((n) => n.attributes.has("data-view"))).toEqual([]);
+    await act(async () => root.render(page(areas)));
+    expect(shows()).toBe("map");
+  });
+
+  it("GivenNoAreas_WhenARefreshDoesNotLoadTheList_ThenTheListShowsSayingSo", async () => {
+    await open([]);
+    await act(async () =>
+      root.render(
+        <AreasView result={{ ok: false }} fetchedAt="2026-12-30T16:05:00Z" map={<p>the map</p>} />,
+      ),
+    );
+    expect(shows()).toBe("list");
+  });
+
+  it.each([
+    ["didn't load", { ok: false } as const, "Your areas didn"],
+    [
+      "was rate limited",
+      { ok: false, failure: "rate_limited", retryAfterSeconds: 30 } as const,
+      "Try again",
+    ],
+  ])(
+    "GivenMapIsRemembered_WhenTheList %s_ThenTheListShowsSayingSo",
+    async (_case, result, says) => {
+      stored.set(VIEW_STORAGE_KEY, "map");
+      await open(
+        areas,
+        <AreasView result={result} fetchedAt="2026-12-30T16:05:00Z" map={<p>the map</p>} />,
+      );
+      expect(shows()).toBe("list");
+      expect(container.textContent).toContain(says);
+      expect(stored.get(VIEW_STORAGE_KEY)).toBe("map");
+      await press(button("Map"));
+      expect(shows()).toBe("map");
+    },
+  );
+
+  it("GivenMapIsRemembered_WhenADeleteNoticeWaits_ThenTheListShowsIt", async () => {
+    stored.set(VIEW_STORAGE_KEY, "map");
+    const left = JSON.stringify({ text: "Deleted Alta.", at: Date.now() });
+    const tab = new Map([["medi:areas-notice", left]]);
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => tab.get(key) ?? null,
+      setItem: (key: string, value: string) => void tab.set(key, value),
+      removeItem: (key: string) => void tab.delete(key),
+    });
+    await open();
+    expect(shows()).toBe("list");
+    expect(container.textContent).toContain("Deleted Alta.");
+    expect(stored.get(VIEW_STORAGE_KEY)).toBe("map");
+  });
+
+  it("GivenAPlacesCardIsOpen_WhenShowOnMapIsPressed_ThenTheAreasCardShows", async () => {
+    await press(button("Map"));
+    await act(async () => showOnScreen());
+    await act(async () => base.onPick(MESA));
+    expect(cards()).toEqual(["Selected place"]);
+    await press(button("List"));
+    await press(inRow("Rogers Pass", "button"));
+    expect(cards()).toEqual(["Marked area"]);
+  });
+
+  it("GivenAPhonesWidth_WhenStyled_ThenNothingPositionsTheAreaCellOfAStackedRow", () => {
+    // The stacked row is what the danger band runs down: its area cell has to stay unpositioned.
+    const css = readFileSync(new URL("./areas-phone.css", import.meta.url), "utf8");
+    const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const onTheCell = rules.filter(([, selectors]) =>
+      selectors!.split(",").some((selector) => selector.trim().endsWith(".col-area")),
+    );
+    expect(onTheCell.filter(([, , body]) => body!.includes("position:"))).toEqual([]);
+    const globals = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(globals).toMatch(/\.areas-table th\.col-area \{\s*position: static;/);
+  });
+
+  it("GivenAPhonesWidth_WhenStyled_ThenOneViewIsHiddenAndTheMapFitsTheScreen", () => {
+    const css = readFileSync(new URL("./areas-phone.css", import.meta.url), "utf8");
+    const [wide, phone] = css.split(`@media ${PHONE_QUERY} {`);
+    expect(wide).toMatch(/\.areas-view-switch,[^{]*\{\s*display: none;/);
+    expect(phone).toMatch(
+      /\[data-view="list"\] \.areas-map-column:not\(:has\(dialog\[open\]\)\),\s*\.areas-views\[data-view="map"\] \.areas-list \{\s*display: none;/,
+    );
+    expect(phone).toMatch(/\.map-frame-loading \{\s*height: min\(\s*320px,\s*calc\(100dvh - /);
   });
 });

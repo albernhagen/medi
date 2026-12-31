@@ -6,12 +6,23 @@ Watch it under Actions, [Deploy](https://github.com/albernhagen/medi/actions/wor
 
 ## Change the infrastructure
 
-1. Merge the PR. Its **Terraform plan** check shows the counts and the resources that would change, compared with the last apply. A PR that also changes a workflow can't be planned there.
-2. GitHub emails you that [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml) waits for you. The run's summary shows the plan against what is live. Press **Review deployments**, then **Approve and deploy**, or **Reject**. If a deploy is running, the apply waits for that one: usually under 25 minutes, 80 at most. Later deploys wait for the apply, 25 minutes at most. The step "Wait for a running deploy" shows which one it waits for.
+1. Approve the plan, if the PR changes a file under `infra/`. Its **Terraform plan** run waits for you at the `plan-approval` job. Read the PR's `infra/` changes first: the plan runs that code, which can read the Terraform state and your settings. Then open the run from the PR's checks, press **Review deployments**, tick `plan-approval` and press **Approve and deploy**. This deploys nothing. **Reject** means no plan. A new commit cancels the older run, and the new one asks again. A PR that changes only `firestore.rules` doesn't wait.
+2. Read the plan, then merge the PR. The **Terraform plan** run's summary shows the counts and the resources that would change, compared with the last apply. A PR that also changes a workflow can't be planned there.
+3. GitHub emails you that [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml) waits for you. The run's summary shows the plan against what is live. Press **Review deployments**, then **Approve and deploy**, or **Reject**. If a deploy is running, the apply waits for that one: usually under 25 minutes, 80 at most. Later deploys wait for the apply, 25 minutes at most. The step "Wait for a running deploy" shows which one it waits for.
 
 It applies only what you approved. If something changed in between, it stops and says so: run the workflow again. A plan that destroys something you didn't expect, or changes a Cloud Run service or job: reject it.
 
-An open approval holds back later applies, so reject one you don't want. A run from before a newer infrastructure change refuses to apply: approve the newest run instead. Why it works this way: [ADR-0124](../architecture/adr/0124-apply-terraform-from-github-after-andys-approval.md), [ADR-0112](../architecture/adr/0112-show-the-terraform-plan-on-prs.md).
+An open approval holds back later applies, so reject one you don't want. A run from before a newer infrastructure change refuses to apply: approve the newest run instead. Why it works this way: [ADR-0124](../architecture/adr/0124-apply-terraform-from-github-after-andys-approval.md), [ADR-0112](../architecture/adr/0112-show-the-terraform-plan-on-prs.md), [ADR-0255](../architecture/adr/0255-approve-a-terraform-plan-on-infra-prs.md).
+
+### Set up the plan approval (once)
+
+1. Open Settings, [Environments](https://github.com/albernhagen/medi/settings/environments).
+2. Press **New environment**, name it `plan-approval` and press **Configure environment**. If it is already listed, open it instead: GitHub makes it on the first run that names it.
+3. Tick **Required reviewers** and add yourself (`albernhagen`), nobody else.
+4. Leave **Prevent self-review** off.
+5. Press **Save protection rules**. Add no secrets or variables.
+
+Until this is done, a PR that changes `infra/` gets no plan.
 
 ## Change a setting
 

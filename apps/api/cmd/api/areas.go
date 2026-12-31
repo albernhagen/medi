@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"medi/internal/alerts"
 	"medi/internal/areas"
 	"medi/internal/auth"
 	"medi/internal/location"
@@ -34,6 +35,7 @@ const (
 	errorCodeTooManyElevations   = "too_many_elevations"
 	errorCodeInvalidElevationTag = "invalid_elevation_label"
 	errorCodeNoOwnElevation      = "no_own_elevation"
+	errorCodeNotAreaElevation    = "not_an_area_elevation"
 )
 
 // AreasService is what the areas routes need; *areas.Service satisfies it.
@@ -44,7 +46,10 @@ type AreasService interface {
 	Rename(ctx context.Context, userID, areaID, name string) (areas.Area, error)
 	Delete(ctx context.Context, userID, areaID string) error
 	SetElevations(ctx context.Context, userID, areaID string, elevations []areas.Elevation) (areas.Area, error)
+	SetDefaultElevation(ctx context.Context, userID, areaID string, feet float64) (areas.Area, error)
 	SuggestedElevations(ctx context.Context, userID, areaID string) ([]areas.Elevation, error)
+	SetAlerts(ctx context.Context, userID, areaID string, choices alerts.Changes) (areas.Area, error)
+	SetAllAlerts(ctx context.Context, userID string, choices alerts.Changes) ([]areas.Area, error)
 }
 
 // forecastPointLookup is what areaLocator needs; location.Service satisfies it.
@@ -122,7 +127,10 @@ type AreaResponse struct {
 	// the area is not linked to its place (placeId is empty), since its own elevation is not known. An
 	// elevation that no longer fits the limits for the place's elevation is left out.
 	Elevations []AreaElevation `json:"elevations"`
-	CreatedAt  time.Time       `json:"createdAt" example:"2026-12-26T09:00:00Z"`
+	// DefaultElevationFeet is the feet of the one of elevations that the Areas list and the daily email use
+	// (MEDI-652): the place's own until the user picks another. Null while elevations is empty.
+	DefaultElevationFeet *float64  `json:"defaultElevationFeet" example:"12518"`
+	CreatedAt            time.Time `json:"createdAt" example:"2026-12-26T09:00:00Z"`
 }
 
 // AreaElevation is one elevation followed at an area.
@@ -201,22 +209,31 @@ type CreateAreaRequest struct {
 	Elevations []AreaElevationRequest `json:"elevations"`
 }
 
-// RenameAreaRequest is the body of PATCH /areas/{id}.
-type RenameAreaRequest struct {
+// UpdateAreaRequest is the body of PATCH /areas/{id}: exactly one of its fields.
+type UpdateAreaRequest struct {
+	// Name is the area's new name.
 	Name *string `json:"name" example:"Mesa Lakes north"`
+	// DefaultElevationFeet is the feet, to the whole foot, of one of the area's elevations: the one the Areas
+	// list and the daily email use (MEDI-652). The place's own goes back to no choice.
+	DefaultElevationFeet *float64 `json:"defaultElevationFeet" example:"12518"`
 }
 
 func newAreaResponse(a areas.Area) AreaResponse {
+	var defaultFeet *float64
+	if len(a.Elevations) > 0 {
+		defaultFeet = &a.Elevations[a.DefaultElevation()].Feet
+	}
 	return AreaResponse{
-		ID:            a.ID,
-		Name:          a.Name,
-		Latitude:      a.Latitude,
-		Longitude:     a.Longitude,
-		PlaceName:     a.PlaceName,
-		PlaceID:       a.PlaceID,
-		ElevationFeet: a.ElevationFeet,
-		Elevations:    newAreaElevations(a.Elevations),
-		CreatedAt:     a.CreatedAt.UTC(),
+		DefaultElevationFeet: defaultFeet,
+		ID:                   a.ID,
+		Name:                 a.Name,
+		Latitude:             a.Latitude,
+		Longitude:            a.Longitude,
+		PlaceName:            a.PlaceName,
+		PlaceID:              a.PlaceID,
+		ElevationFeet:        a.ElevationFeet,
+		Elevations:           newAreaElevations(a.Elevations),
+		CreatedAt:            a.CreatedAt.UTC(),
 	}
 }
 
@@ -265,8 +282,16 @@ func (app *App) writeAreasError(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidElevation.Error(), Code: errorCodeInvalidElevation})
 	case errors.Is(err, areas.ErrInvalidElevationLabel):
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidElevationLabel.Error(), Code: errorCodeInvalidElevationTag})
+	case errors.Is(err, areas.ErrNotAreaElevation):
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrNotAreaElevation.Error(), Code: errorCodeNotAreaElevation})
 	case errors.Is(err, areas.ErrNoOwnElevation):
 		c.JSON(http.StatusConflict, ErrorResponse{Error: "this area's own elevation is not known yet; try again shortly", Code: errorCodeNoOwnElevation})
+	case errors.Is(err, alerts.ErrUnknownType):
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: alerts.ErrUnknownType.Error(), Code: errorCodeInvalidAlertType})
+	case errors.Is(err, alerts.ErrInvalidLevel):
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: alerts.ErrInvalidLevel.Error(), Code: errorCodeInvalidAlertLevel})
+	case errors.Is(err, alerts.ErrInvalidInches):
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: alerts.ErrInvalidInches.Error(), Code: errorCodeInvalidAlertInches})
 	case errors.Is(err, areas.ErrNotFound):
 		c.JSON(http.StatusNotFound, ErrorResponse{Error: areas.ErrNotFound.Error(), Code: errorCodeAreaNotFound})
 	case errors.Is(err, areas.ErrInvalidUser):
@@ -359,35 +384,44 @@ func (app *App) handleCreateArea(c *gin.Context) {
 	c.JSON(http.StatusCreated, newAreaResponse(created))
 }
 
-// handleRenameArea godoc
-// @Summary      Rename a saved area
-// @Description  Changes the name of one of the signed-in user's areas; nothing else can change, and the shared place keeps its own name. Another user's area answers 404, like a missing one.
+// handleUpdateArea godoc
+// @Summary      Rename a saved area or set its default elevation
+// @Description  Changes one thing about one of the signed-in user's areas: name, or defaultElevationFeet, the elevation the Areas list and the daily email use (MEDI-652). Send one of the two, not both. The shared place keeps its own name. defaultElevationFeet must be the feet, to the whole foot, of one of the area's elevations; any other changes nothing. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Accept       json
 // @Produce      json
 // @Param        Authorization  header    string             true  "Bearer <Firebase ID token>"
 // @Param        id             path      string             true  "Area ID"
-// @Param        area           body      RenameAreaRequest  true  "The new name"
+// @Param        area           body      UpdateAreaRequest  true  "The new name or default elevation"
 // @Success      200            {object}  AreaResponse
-// @Failure      400            {object}  ErrorResponse  "bad body (invalid_request) or name (invalid_name)"
+// @Failure      400            {object}  ErrorResponse  "bad body or both fields (invalid_request), bad or no name (invalid_name), or a default that is not one of the area's elevations (not_an_area_elevation)"
 // @Failure      401            {object}  ErrorResponse  "no valid token"
 // @Failure      404            {object}  ErrorResponse  "no such area for this user (code not_found)"
+// @Failure      409            {object}  ErrorResponse  "a default elevation for an area not linked to its place yet, so its own elevation is unknown (code no_own_elevation)"
 // @Failure      503            {object}  ErrorResponse  "the saved areas can't be changed (code areas_unavailable)"
 // @Router       /areas/{id} [patch]
-func (app *App) handleRenameArea(c *gin.Context) {
+func (app *App) handleUpdateArea(c *gin.Context) {
 	user, ok := areasUser(c)
 	if !ok {
 		return
 	}
-	var input RenameAreaRequest
+	var input UpdateAreaRequest
 	if !bindAreaBody(c, &input) {
 		return
 	}
-	if input.Name == nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidName.Error(), Code: errorCodeInvalidName})
+	var area areas.Area
+	var err error
+	switch {
+	case input.Name != nil && input.DefaultElevationFeet != nil:
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "send name or defaultElevationFeet, not both", Code: errorCodeInvalidRequest})
 		return
+	case input.DefaultElevationFeet != nil:
+		area, err = app.areasService.SetDefaultElevation(c.Request.Context(), user.UID, c.Param("id"), *input.DefaultElevationFeet)
+	case input.Name != nil:
+		area, err = app.areasService.Rename(c.Request.Context(), user.UID, c.Param("id"), *input.Name)
+	default:
+		err = areas.ErrInvalidName
 	}
-	area, err := app.areasService.Rename(c.Request.Context(), user.UID, c.Param("id"), *input.Name)
 	if err != nil {
 		app.writeAreasError(c, err)
 		return
@@ -420,7 +454,7 @@ func (app *App) handleDeleteArea(c *gin.Context) {
 
 // handleSetAreaElevations godoc
 // @Summary      Set the elevations followed at a saved area
-// @Description  Replaces the 1 to 3 elevations of one of the signed-in user's areas (MEDI-348). The first is always the place's own: it can be relabelled but not removed, and its feet are ignored. Each other must be 0 to 20,500 ft and within 6,000 ft of the place's own. When any entry is refused, nothing changes. Another user's area answers 404, like a missing one.
+// @Description  Replaces the 1 to 3 elevations of one of the signed-in user's areas (MEDI-348). The first is always the place's own: it can be relabelled but not removed, and its feet are ignored. Each other must be 0 to 20,500 ft and within 6,000 ft of the place's own. When any entry is refused, nothing changes. When the area's default elevation is not in the new list, the place's own is the default again. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Accept       json
 // @Produce      json

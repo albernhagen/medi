@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/alerts"
 	"medi/internal/areas"
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/firestorerest"
@@ -99,6 +100,39 @@ func TestEmulator_GivenCreatesAtOnce_ThenTheLimitHolds(t *testing.T) {
 	}
 	if len(list) > max {
 		t.Errorf("areas = %d, more than %d", len(list), max)
+	}
+}
+
+func TestEmulator_GivenAlertsSetOnOneThenAllAreas_ThenListFollows(t *testing.T) {
+	store := emulatorStore(t)
+	ctx := context.Background()
+	uid := testUser(t, store)
+	first, err := store.Create(ctx, uid, newArea("First", 0), areas.MaxAreas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(ctx, uid, newArea("Second", 0), areas.MaxAreas); err != nil {
+		t.Fatal(err)
+	}
+	one := alerts.Changes{alerts.Danger: {Email: ptr(true), Level: ptr(3)}}
+	if got, err := store.SetAlerts(ctx, uid, first.ID, one); err != nil || !reflect.DeepEqual(got.Alerts, one) {
+		t.Errorf("set one = %+v, %v", got.Alerts, err)
+	}
+	all := alerts.Changes{alerts.Snow: {Phone: ptr(true), Inches: ptr(12)}}
+	if _, err := store.SetAllAlerts(ctx, uid, all); err != nil {
+		t.Fatal(err)
+	}
+	list, err := store.List(ctx, uid)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	for _, a := range list {
+		if !reflect.DeepEqual(a.Alerts, all) {
+			t.Errorf("%s: alerts = %+v, want %+v", a.Name, a.Alerts, all)
+		}
+	}
+	if got, err := store.SetAlerts(ctx, uid, first.ID, alerts.Changes{}); err != nil || len(got.Alerts) != 0 {
+		t.Errorf("back to the defaults = %+v, %v", got.Alerts, err)
 	}
 }
 

@@ -120,15 +120,15 @@ func safeHref(attrs []html.Attribute) (string, bool) {
 		if a.Key != "href" {
 			continue
 		}
-		u := httpURL(a.Val)
+		u := HTTPURL(a.Val)
 		return u, u != ""
 	}
 	return "", false
 }
 
-// httpURL returns raw when it is an absolute http or https URL, else an empty string, so
+// HTTPURL returns raw when it is an absolute http or https URL, else an empty string, so
 // that a client can use the result as a link.
-func httpURL(raw string) string {
+func HTTPURL(raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
 		return ""

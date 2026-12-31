@@ -1,20 +1,61 @@
 "use client";
 // The Areas page map (MEDI-323): the shared zone map (zone-map.tsx) with the saved areas as pins.
 // Each pin carries its area's name and 7-day snow range; choosing one marks its table row, and
-// choosing a row marks its pin and centres the map (MEDI-322, area-choice.tsx).
-import { useMemo } from "react";
+// choosing a row marks its pin and centres the map (MEDI-322, area-choice.tsx). A phone doesn't show
+// the table with the map, so the marked pin has a card that leads back to its row (MEDI-649).
+import { useEffect, useMemo, useRef } from "react";
+import { Measure } from "../../components/measure";
 import type { Coordinates } from "../../lib/coordinates";
 import { useAreaChoice } from "./area-choice";
+import { areaForecastPath } from "./areas";
 import { MAP_ID, type ZonesResult } from "./areas-map";
 import { pinSnowText } from "./compare";
 import { useLoadedGlances, type Glances } from "./loaded-glances";
 import type { ZoneMapPin } from "./map-style";
+import { onPhone } from "./phone-view";
 import { ZoneMap, type Lookup, type SaveAction } from "./zone-map";
 
 /** A saved area on the map. */
 export interface MapPin extends Coordinates {
   id: string;
   name: string;
+}
+
+/** A phone's card for the marked area; areas-phone.css leaves it out on a wider screen. */
+function AreaPinCard({ pin }: { pin: ZoneMapPin }) {
+  const { choice, choose, show } = useAreaChoice();
+  const card = useRef<HTMLElement | null>(null);
+  // A press on a pin brings its card into view; it opens under the map.
+  useEffect(() => {
+    if (choice?.by !== "map" || choice.focus || !onPhone()) return;
+    card.current?.scrollIntoView({ block: "nearest" });
+  }, [choice]);
+  return (
+    <section ref={card} className="map-card area-pin-card" aria-label="Marked area">
+      <p className="map-card-name">{pin.name}</p>
+      {pin.snow ? (
+        <p>
+          <Measure text={`${pin.snow} of snow in 7 days`} />
+        </p>
+      ) : null}
+      <div className="map-card-actions">
+        <a className="map-open" href={areaForecastPath(pin)}>
+          Open forecast
+        </a>
+        <button
+          type="button"
+          className="button-quiet"
+          onClick={() => {
+            show("list");
+            // By "map", so the row scrolls into view once the list is back.
+            choose({ id: pin.id, by: "map", focus: true });
+          }}
+        >
+          Show in list
+        </button>
+      </div>
+    </section>
+  );
 }
 
 export function AreasMap({
@@ -56,6 +97,9 @@ export function AreasMap({
   }, [choice]);
   return (
     <ZoneMap
+      // A phone's List view asks for no tiles: the map starts once it is on the screen.
+      lazy
+      pinCard={chosen ? <AreaPinCard key={chosen.id} pin={chosen} /> : null}
       id={MAP_ID}
       heading={
         <h2 id={`${MAP_ID}-heading`} className="visually-hidden">
@@ -64,9 +108,19 @@ export function AreasMap({
       }
       shows="your areas and avalanche zones"
       help={
-        pins.length > 0
-          ? "Select a pin to mark its row in the table, or a row to find its pin. Select any other place to see its avalanche zone and danger. Drag to move the map."
-          : "Select a place on the map to see its avalanche zone and danger. Drag to move the map."
+        pins.length > 0 ? (
+          <>
+            <span className="map-help-wide">
+              Select a pin to mark its row in the table, or a row to find its pin.
+            </span>
+            <span className="map-help-phone">
+              Select a pin to see its area and go to its row in the list.
+            </span>{" "}
+            Select any other place to see its avalanche zone and danger. Drag to move the map.
+          </>
+        ) : (
+          "Select a place on the map to see its avalanche zone and danger. Drag to move the map."
+        )
       }
       status={chosen ? `${chosen.name} is marked on the map and in the table.` : null}
       pins={areaPins}

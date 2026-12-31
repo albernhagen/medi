@@ -138,6 +138,11 @@ type ModelProbabilities struct {
 	// each member before percentiles are taken.
 	SnowTotal          []Spread
 	PrecipitationTotal []Spread
+	// AdjustedSnowTotal and AdjustedPrecipitationTotal are the same running totals with each member's water
+	// multiplied by its parent model's factor first, from the members behind the days' adjusted chances
+	// (MEDI-633). Nil when no ensemble behind them has a factor.
+	AdjustedSnowTotal          []Spread
+	AdjustedPrecipitationTotal []Spread
 	// Gust is the hour's highest gust in mph, from the models that send gusts only.
 	Gust []Spread
 	Days []DayChances
@@ -485,8 +490,9 @@ type memberSeries struct {
 // takes percentiles and chances across members. Percentiles of hourly values are never added up.
 // snowRatios maps an hour's start in Unix seconds to its snow ratio; an hour it lacks uses DefaultSnowRatio.
 // Each member's Open-Meteo 7:1 snowfall is turned into snow at those ratios first (ADR-0109).
-// When fit is set, each day's adjusted snowfall and chances are worked out from members whose water was
-// first multiplied by their parent model's factor (MEDI-339); without one they equal the raw ones.
+// When fit is set, each day's adjusted snowfall and chances, and the adjusted running totals, are worked out
+// from members whose water was first multiplied by their parent model's factor (MEDI-339, MEDI-633). Without
+// one the days' equal the raw ones and there are no adjusted totals.
 func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPIResponse, snowRatios map[int64]float64, fit *StationFit) (*Probabilities, error) {
 	return computeProbabilitiesWith(point, resp, snowRatios, nil, fit)
 }
@@ -560,9 +566,11 @@ func computeProbabilitiesWith(point types.ForecastPoint, resp *openmeteo.Ensembl
 			continue // a model with no values is left out, never counted as 0
 		}
 		adjustedMembers, factor := members, 0.0
+		var adjustedGroups [][]memberSeries // nil without a factor
 		if fit != nil {
 			if f, ok := fit.Factors[ensembleParents[m.ID]]; ok && usableFactor(f) {
 				adjustedMembers, factor = build(f), f
+				adjustedGroups = [][]memberSeries{adjustedMembers}
 				adjusted++
 			} else {
 				result.Adjustment.ModelsWithoutFactor = append(result.Adjustment.ModelsWithoutFactor, m.ID)
@@ -570,13 +578,16 @@ func computeProbabilitiesWith(point types.ForecastPoint, resp *openmeteo.Ensembl
 		}
 		perModel = append(perModel, members)
 		adjustedPerModel = append(adjustedPerModel, adjustedMembers)
-		mp := summarize(m.ID, [][]memberSeries{members}, [][]memberSeries{adjustedMembers}, n, len(days))
+		mp := summarize(m.ID, [][]memberSeries{members}, adjustedGroups, n, len(days))
 		mp.Kind = m.Kind
 		mp.Factor = factor
 		result.Models = append(result.Models, mp)
 	}
 	if len(perModel) == 0 {
 		return nil, ErrNoEnsembleData
+	}
+	if adjusted == 0 {
+		adjustedPerModel = nil
 	}
 	result.Combined = summarize(EnsembleAll, perModel, adjustedPerModel, n, len(days))
 	if fit != nil {
@@ -692,7 +703,9 @@ func movedMemberSnowfall(snowfall, water []*float64, shift float64, hourTemps []
 
 // summarize takes percentiles and chances across groups of members. Each group is one model; every group
 // gets the same total weight, so a model with more members does not count for more. adjusted holds the same
-// members with their water adjusted, for the day's adjusted snowfall and chances.
+// members with their water adjusted, for the adjusted running totals, day snowfall and chances. It is nil when
+// no factor changes any of them: the day's adjusted numbers are then the raw ones, and there are no adjusted
+// totals.
 func summarize(model string, groups, adjusted [][]memberSeries, n, days int) ModelProbabilities {
 	mp := ModelProbabilities{
 		Model:              model,
@@ -717,10 +730,22 @@ func summarize(model string, groups, adjusted [][]memberSeries, n, days int) Mod
 		}
 		return out
 	}
+	snowTotal := func(m memberSeries) []*float64 { return m.snowTotal }
+	precipTotal := func(m memberSeries) []*float64 { return m.precipTotal }
+	if adjusted == nil {
+		adjusted = groups
+	} else {
+		mp.AdjustedSnowTotal = make([]Spread, n)
+		mp.AdjustedPrecipitationTotal = make([]Spread, n)
+		for i := 0; i < n; i++ {
+			mp.AdjustedSnowTotal[i] = spread(pickFrom(adjusted, i, snowTotal))
+			mp.AdjustedPrecipitationTotal[i] = spread(pickFrom(adjusted, i, precipTotal))
+		}
+	}
 	pick := func(i int, get func(memberSeries) []*float64) [][]float64 { return pickFrom(groups, i, get) }
 	for i := 0; i < n; i++ {
-		mp.SnowTotal[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.snowTotal }))
-		mp.PrecipitationTotal[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.precipTotal }))
+		mp.SnowTotal[i] = spread(pick(i, snowTotal))
+		mp.PrecipitationTotal[i] = spread(pick(i, precipTotal))
 		mp.Gust[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.gust }))
 	}
 	for d := 0; d < days; d++ {

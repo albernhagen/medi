@@ -33,6 +33,9 @@
 // area, once a day, in at most -awdb-cap AWDB calls (MEDI-344, ADR-0148). That step's failures are logged
 // and never change the exit code. Then it saves the snow water of the last days at every Alberta station, for
 // the season chart, in one call a station and 30 seconds at most (MEDI-496, ADR-0204), on the same terms.
+// Last it saves every zone's avalanche forecast as issued, in at most 150 calls and 3 minutes (MEDI-674,
+// ADR-0246), also on the same terms. With -avalanche-samples, demo- projects only, that step reads recorded
+// answers and calls neither avalanche.org nor Avalanche Canada.
 //
 // It prints how many emails it sent. A failure for one person is logged and the rest still get
 // theirs; the exit code is 1 when any failed or the run stopped early. A bad setting sends nothing,
@@ -111,7 +114,9 @@ type settings struct {
 	sendCap   int
 	// awdbCap is the most AWDB (SNOTEL) calls the measured water step makes a run.
 	awdbCap int
-	// userAgent is MEDI_APP_USERAGENT, sent to AWDB.
+	// avalancheSamples makes the avalanche history step read recorded answers; demo- only.
+	avalancheSamples bool
+	// userAgent is MEDI_APP_USERAGENT, sent to AWDB and the avalanche history's sources.
 	userAgent string
 	cutoff    time.Duration // MEDI_DIGEST_SCHEDULE_END, as time after midnight in Denver
 	logger    *slog.Logger
@@ -137,7 +142,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr, newService))
 }
 
-const usage = `usage: digest -project demo-<id> [-smtp 127.0.0.1:1025] [-from "Medi <digest@medi.local>"] [-send-cap 25] [-awdb-cap 10]
+const usage = `usage: digest -project demo-<id> [-smtp 127.0.0.1:1025] [-from "Medi <digest@medi.local>"] [-send-cap 25] [-awdb-cap 10] [-avalanche-samples]
        digest -project <real project id> [-send-cap 25] [-awdb-cap 10]
 a demo- project needs FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST; a real one needs MEDI_AUTH_PROJECTID,
 MEDI_RESEND_APIKEY, MEDI_DIGEST_FROM and MEDI_PUBLIC_URL; both need MEDI_APP_USERAGENT. MEDI_DIGEST_SCHEDULE_END
@@ -153,6 +158,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	from := flags.String("from", "Medi <digest@medi.local>", "the sender address, demo- projects only (a real project reads MEDI_DIGEST_FROM)")
 	sendCap := flags.Int("send-cap", digest.DefaultSendCap, fmt.Sprintf("the most emails one run sends, 1 to %d", digest.MaxRecipients))
 	awdbCap := flags.Int("awdb-cap", measuredwater.DefaultMaxCalls, fmt.Sprintf("the most SNOTEL (AWDB) calls the measured water step makes a run, 1 to %d", maxAWDBCalls))
+	avalancheSamples := flags.Bool("avalanche-samples", false, "save the avalanche history from recorded answers, demo- projects only; without it the step calls avalanche.org and Avalanche Canada")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -172,18 +178,19 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	real := projectName != "" && !strings.HasPrefix(projectName, "demo-")
 	portal, portalErr := portalOrigin(getenv("MEDI_PUBLIC_URL"), real)
 	s := settings{
-		project:   projectName,
-		real:      real,
-		firestore: strings.TrimSpace(getenv("FIRESTORE_EMULATOR_HOST")),
-		auth:      strings.TrimSpace(getenv("FIREBASE_AUTH_EMULATOR_HOST")),
-		portal:    portal,
-		smtp:      strings.TrimSpace(*smtpAddr),
-		from:      strings.TrimSpace(*from),
-		sendCap:   *sendCap,
-		awdbCap:   *awdbCap,
-		userAgent: strings.TrimSpace(getenv("MEDI_APP_USERAGENT")),
-		cutoff:    time.Duration(cutoff.Hour())*time.Hour + time.Duration(cutoff.Minute())*time.Minute,
-		logger:    slog.New(slog.NewTextHandler(stderr, nil)),
+		project:          projectName,
+		real:             real,
+		firestore:        strings.TrimSpace(getenv("FIRESTORE_EMULATOR_HOST")),
+		auth:             strings.TrimSpace(getenv("FIREBASE_AUTH_EMULATOR_HOST")),
+		portal:           portal,
+		smtp:             strings.TrimSpace(*smtpAddr),
+		from:             strings.TrimSpace(*from),
+		sendCap:          *sendCap,
+		awdbCap:          *awdbCap,
+		avalancheSamples: *avalancheSamples,
+		userAgent:        strings.TrimSpace(getenv("MEDI_APP_USERAGENT")),
+		cutoff:           time.Duration(cutoff.Hour())*time.Hour + time.Duration(cutoff.Minute())*time.Minute,
+		logger:           slog.New(slog.NewTextHandler(stderr, nil)),
 	}
 	if real {
 		s.smtp = ""
@@ -280,6 +287,8 @@ func modeProblem(s settings, given map[string]bool, getenv func(string) string) 
 		return "FIREBASE_AUTH_EMULATOR_HOST is set, but the project is a real one: unset it, or use a demo- project"
 	case given["smtp"]:
 		return "-smtp is for Mailpit with a demo- project; a real project sends through Resend"
+	case s.avalancheSamples:
+		return "-avalanche-samples is for a demo- project; a real project must not store recorded forecasts"
 	case given["from"]:
 		return "-from is for a demo- project; a real project reads MEDI_DIGEST_FROM"
 	case strings.TrimSpace(getenv("MEDI_AUTH_PROJECTID")) == "":
@@ -381,7 +390,8 @@ func newService(s settings) (runner, error) {
 	}
 	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, cond.locate).run,
 		snowWater: openSnowWater(s, a).run,
-		backfill:  openBackfill(s, a, cond.budget, cond.locate).run, logger: s.logger}, nil
+		backfill:  openBackfill(s, a, cond.budget, cond.locate).run,
+		avalanche: openAvalancheHistory(s, a).run, logger: s.logger}, nil
 }
 
 // openWater builds the measured water step over the real AWDB client, the forecasts' location lookup and
@@ -409,7 +419,7 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, digestOpenMeteoCap), time.Now, s.logger).
 		WithSharedTotal(firestoreopenmeteo.New(client))
 	// The area glance reads the forecast cache the weather service fills, as the API's Areas page
-	// does, so the overview table's snow and gust cost no Open-Meteo call of their own (MEDI-305).
+	// does, so the overview table's snow costs no Open-Meteo call of its own (MEDI-305).
 	answers := firestoreanswers.New(client)
 	forecastCache := weather.NewForecastCache(cfg, s.logger, budget, answers)
 	weatherSvc, err := weather.NewWeatherServiceWithCache(cfg, s.logger, forecastCache)
@@ -442,15 +452,16 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		Observations: avalanche.NewReportsService(s.logger, cfg.App.UserAgent, tzSvc),
 	}, time.Now)
 	return &forecasts{
-		locate: location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
-		build:  builder.Build,
-		// The email follows the place's own elevation only (MEDI-350 leaves it unchanged).
-		glance: func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
-		video:  videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
-		store:  store,
-		budget: budget,
-		now:    time.Now,
-		logger: s.logger,
+		locate:    location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
+		build:     builder.Build,
+		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
+		heights:   heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}.hold,
+		avalanche: avalancheSvc.GetForecast,
+		video:     videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
+		store:     store,
+		budget:    budget,
+		now:       time.Now,
+		logger:    s.logger,
 	}, avalancheLookup{avalancheSvc}, nil
 }
 

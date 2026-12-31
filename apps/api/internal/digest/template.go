@@ -83,16 +83,25 @@ type Forecast struct {
 	// does not have them.
 	Alerts     []Alert
 	AlertsNote string
-	// Outlook is the area's snow and gust for the overview table (MEDI-305); nil shows dashes.
+	// Outlook is the area's snow and its notes for the overview table (MEDI-305); nil shows dashes.
 	Outlook *Outlook
+	// DangerToday and DangerTomorrow are each day's highest danger for the overview table, 1 to 5; 0
+	// when the day has no current rating (MEDI-638).
+	DangerToday, DangerTomorrow int
 	// Warning is true when a warning is in effect, such as an avalanche center's warning notice. A
 	// weather alert of type warning counts too, whatever this says.
 	Warning bool
 }
 
-// Video is the stored summary of Chris Tomer's newest "Mountain Weather Update" video for one area.
+// Video is the stored summary of Chris Tomer's newest "Mountain Weather Update" video for one area. An
+// empty field but Takeaway is not shown.
 type Video struct {
-	Text string
+	Takeaway           string
+	Storms             []VideoStorm
+	Amounts            string
+	DependsOn          string
+	Changed            string
+	WindAndTemperature string
 	// URL is the video on YouTube.
 	URL         string
 	PublishedAt time.Time
@@ -100,19 +109,28 @@ type Video struct {
 	TimeZone string
 }
 
-// Outlook is the area glance's snow ranges and peak gust (MEDI-293), from the current hour. A nil
-// range or gust is missing and shows a dash.
+// VideoStorm is one storm he names: its dates and what he says of it.
+type VideoStorm struct{ When, What string }
+
+// Outlook is the area glance's snow over the next 24 hours, 3 days and 7 days, from the current hour,
+// with its notes (MEDI-293, MEDI-638). A nil span is missing and shows a dash.
 type Outlook struct {
 	Snow24h, Snow3d, Snow7d *SnowSpan
-	// GustMph is the middle of the models' highest gusts over the next 24 hours; GustFrom is where it
-	// comes from, such as "WNW", or empty.
-	GustMph  *float64
-	GustFrom string
+	// ThawNote is when rain or a thaw may come in the next 3 days, such as "Rain possible Thu afternoon";
+	// empty for none.
+	ThawNote string
+	// GoodSnow is why the next 3 days are good snow, such as "9″ of dry snow by Friday, light wind"; empty
+	// when they aren't.
+	GoodSnow string
 }
 
-// SnowSpan is the lowest and highest model's snow over a window, in inches.
+// SnowSpan is the models' snow over a window, in inches.
 type SnowSpan struct {
-	LowIn, HighIn float64
+	// AverageIn is the models' average, the table's main number; LikelyLowIn and LikelyHighIn are the
+	// likely range (25% to 75% of the models) under it.
+	AverageIn, LikelyLowIn, LikelyHighIn float64
+	// HighIn is the highest model, which the quiet-area rule reads.
+	HighIn float64
 }
 
 // Discussion is an NWS office's forecast discussion. Text is already reduced to plain text by the
@@ -269,7 +287,7 @@ const (
 	ecccURL      = "https://eccc-msc.github.io/open-data/licence/readme_en/"
 	summaryNote  = "Written by AI from the forecasts. Read the avalanche center's forecast before you go."
 	// moreNote follows the names of the areas with no room for a block.
-	moreNote = "Their rows above have today's danger, snow and gust. Open each in Medi for the rest."
+	moreNote = "Their rows above have today's danger and snow. Open each in Medi for the rest."
 	// quietRule follows the quiet areas' names: what makes an area quiet.
 	quietRule = "No warning or alert, danger 2 Moderate or lower or no rating, and under 1 inch of snow in the next 3 days."
 )
@@ -303,22 +321,59 @@ type rowView struct {
 	// links, so the page is the link that always works.
 	Link string
 	Name string
-	// Danger is today's highest rating, or "–" with no colour when there is none.
-	Danger bandView
-	// Snow24h, Snow3d and Snow7d are "lowest–highest" inches with the inch mark, such as "2–9″",
-	// or "–".
-	Snow24h, Snow3d, Snow7d string
-	// Gust is the peak gust in mph with its direction, such as "45 WNW", or "–".
-	Gust string
+	// Today and Tomorrow are each day's highest danger, such as "3 Considerable", or "–" when it has no
+	// current rating.
+	Today, Tomorrow string
+	// Edge is the colour of the row's left border: the danger colour of the higher of the two days, or
+	// the email's white ground when neither is rated.
+	Edge                    string
+	Snow24h, Snow3d, Snow7d snowView
 	// Warning is "Warning" when one is in effect, else the name of a watch or special bulletin, else empty.
 	Warning string
+	// Thaw is the rain or thaw note and GoodSnow the good-snow label's reason; empty for none.
+	Thaw, GoodSnow string
 }
+
+// snowView is one snow cell: the average, such as "6″", over the likely range, such as "5–8″". A missing
+// period is "–" with no range.
+type snowView struct{ Average, Likely string }
 
 // videoView is the video section, every string final.
 type videoView struct {
-	Text string
-	Note string // "Summarized by AI from his video of Wed Dec 30."
-	URL  string // empty for a bad link
+	Takeaway string
+	Lines    []videoLine
+	Note     string // "Summarized by AI from his video of Wed Dec 30."
+	URL      string // empty for a bad link
+}
+
+// videoLine is a label with its text, one line per storm under "Storms".
+type videoLine struct {
+	Label string
+	Items []string
+}
+
+// videoLines are the labelled lines with content, with the forecast page's labels in its order
+// (apps/web/app/forecast/video-summary.ts).
+func videoLines(v Video) []videoLine {
+	var storms []string
+	for _, s := range v.Storms {
+		storms = append(storms, clean(s.When)+": "+clean(s.What))
+	}
+	var out []videoLine
+	if len(storms) > 0 {
+		out = append(out, videoLine{"Storms", storms})
+	}
+	for _, l := range []struct{ label, text string }{
+		{"How much", v.Amounts},
+		{"How sure he is", v.DependsOn},
+		{"What changed", v.Changed},
+		{"Wind and temperature", v.WindAndTemperature},
+	} {
+		if text := clean(l.text); text != "" {
+			out = append(out, videoLine{l.label, []string{text}})
+		}
+	}
+	return out
 }
 
 // areaView is one area's short block, with Chris Tomer's summary (Video) after Summary.
@@ -364,7 +419,6 @@ type bandView struct {
 	Name    string // "above treeline"
 	Colour  string // empty for no rating
 	Outline bool   // Extreme gets an outline, as design.md asks in dark mode
-	level   int    // 1 to 5, or 0 for no rating
 }
 
 // Compose writes the digest for one person (MEDI-305, MEDI-472): an overview table with a row per
@@ -507,9 +561,9 @@ func areaOf(ar AreaForecast) areaView {
 	if s := clean(r.Summary); s != "" {
 		v.Summary, v.SummaryNote = s, summaryNote
 	}
-	if vid := r.Video; vid != nil && clean(vid.Text) != "" {
+	if vid := r.Video; vid != nil && clean(vid.Takeaway) != "" {
 		v.Video = &videoView{
-			Text: clean(vid.Text),
+			Takeaway: clean(vid.Takeaway), Lines: videoLines(*vid),
 			Note: "Summarized by AI from his video of " + vid.PublishedAt.In(location(vid.TimeZone)).Format("Mon Jan 2") + ".",
 			URL:  httpURL(vid.URL),
 		}
@@ -555,8 +609,8 @@ func canadian(r Forecast) bool {
 	return r.Town != nil || clean(r.TownNote) != ""
 }
 
-// sortByWeekSnow orders the areas by the most 7-day snow first: the highest model's total, then the
-// lowest's, then the name. Areas with no 7-day snow come last, by name.
+// sortByWeekSnow orders the areas by the most 7-day snow first: the average the table shows, then the
+// highest model's total, then the name. Areas with no 7-day snow come last, by name.
 func sortByWeekSnow(list []AreaForecast) {
 	week := func(ar AreaForecast) *SnowSpan {
 		if ar.Forecast.Failed || ar.Forecast.Outlook == nil {
@@ -571,10 +625,10 @@ func sortByWeekSnow(list []AreaForecast) {
 			return true
 		case a == nil && b != nil:
 			return false
+		case a != nil && a.AverageIn != b.AverageIn:
+			return a.AverageIn > b.AverageIn
 		case a != nil && a.HighIn != b.HighIn:
 			return a.HighIn > b.HighIn
-		case a != nil && a.LowIn != b.LowIn:
-			return a.LowIn > b.LowIn
 		}
 		return strings.ToLower(list[i].Area.Name) < strings.ToLower(list[j].Area.Name)
 	})
@@ -582,6 +636,9 @@ func sortByWeekSnow(list []AreaForecast) {
 
 // dash stands for a missing value in the overview table.
 const dash = "–"
+
+// ground is the email's background, for a row with no danger colour.
+const ground = "#FFFFFF"
 
 // rowOf is the area's row in the overview table.
 func rowOf(ar AreaForecast, area areaView) rowView {
@@ -592,26 +649,19 @@ func rowOf(ar AreaForecast, area areaView) rowView {
 			link = "#rest"
 		}
 	}
-	r := rowView{Link: link, Name: area.Name, Danger: bandView{Rating: dash},
-		Snow24h: dash, Snow3d: dash, Snow7d: dash, Gust: dash}
+	none := snowView{Average: dash}
+	r := rowView{Link: link, Name: area.Name, Today: dash, Tomorrow: dash, Edge: ground, Snow24h: none, Snow3d: none, Snow7d: none}
 	fc := ar.Forecast
 	if fc.Failed {
 		return r
 	}
-	top := 0
-	for _, b := range area.Bands {
-		if _, ok := danger[b.level]; ok && b.level > top {
-			top, r.Danger = b.level, b
-		}
+	r.Today, r.Tomorrow = dangerCell(fc.DangerToday), dangerCell(fc.DangerTomorrow)
+	if d, ok := danger[max(fc.DangerToday, fc.DangerTomorrow)]; ok {
+		r.Edge = d.colour
 	}
 	if o := fc.Outlook; o != nil {
 		r.Snow24h, r.Snow3d, r.Snow7d = snowCell(o.Snow24h), snowCell(o.Snow3d), snowCell(o.Snow7d)
-		if o.GustMph != nil {
-			r.Gust = fmt.Sprintf("%.0f", math.Round(*o.GustMph))
-			if w := clean(o.GustFrom); w != "" {
-				r.Gust += " " + w
-			}
-		}
+		r.Thaw, r.GoodSnow = clean(o.ThawNote), clean(o.GoodSnow)
 	}
 	warning := fc.Warning
 	for _, a := range fc.Alerts {
@@ -626,12 +676,20 @@ func rowOf(ar AreaForecast, area areaView) rowView {
 	return r
 }
 
-// snowCell is "lowest–highest" inches, such as "0.3–4″", or one number when they show the same.
-func snowCell(s *SnowSpan) string {
-	if s == nil {
+// dangerCell is a day's highest danger as number and word, or a dash when it isn't rated 1 to 5.
+func dangerCell(level int) string {
+	if _, ok := danger[level]; !ok {
 		return dash
 	}
-	return inchRange(inches(s.LowIn), inches(s.HighIn))
+	return bandOf(Band{Level: level}).Rating
+}
+
+// snowCell is the models' average with the likely range, such as "6″" and "5–8″".
+func snowCell(s *SnowSpan) snowView {
+	if s == nil {
+		return snowView{Average: dash}
+	}
+	return snowView{Average: inches(s.AverageIn) + inchMark, Likely: inchRange(inches(s.LikelyLowIn), inches(s.LikelyHighIn))}
 }
 
 // inchMark is the double prime the HTML part writes after inches, with no space (design.md, Numbers
@@ -669,11 +727,6 @@ func spokenInches(s string) string {
 		}
 		return n + " inches"
 	})
-}
-
-// hasInches is true when the text holds a value with the inch mark.
-func hasInches(s string) bool {
-	return inchWords.MatchString(s)
 }
 
 // inches shows snow in whole inches, a tenth under 1 inch, and 0 under a twentieth, so a cell stays
@@ -789,7 +842,6 @@ func bandOf(b Band) bandView {
 		v.Rating = fmt.Sprintf("%d %s", b.Level, d.word)
 		v.Colour = d.colour
 		v.Outline = b.Level == 5
-		v.level = b.Level
 	}
 	return v
 }
@@ -916,7 +968,7 @@ func httpURL(s string) string {
 // but for the overview table, which is one line per area; links follow on their own line.
 var textTemplate = texttemplate.Must(texttemplate.New("text").Funcs(texttemplate.FuncMap{
 	"straight": straightQuote,
-}).Parse(`Your Medi areas
+}).Parse(`{{define "snow"}}{{straight .Average}}{{if .Likely}} (likely {{straight .Likely}}){{end}}{{end}}Your Medi areas
 {{.Count}}
 
 ` + overviewTitle + `
@@ -924,7 +976,7 @@ var textTemplate = texttemplate.Must(texttemplate.New("text").Funcs(texttemplate
 {{range $i, $r := .Rows}}{{if $i}}
 {{end}}{{with $r}}
 {{.Name}}
-Danger today {{.Danger.Rating}}. Snow 24 h {{straight .Snow24h}}, 3 days {{straight .Snow3d}}, 7 days {{straight .Snow7d}}. Gust {{.Gust}}.{{if .Warning}} {{.Warning}}.{{end}}
+Danger today {{.Today}}, tomorrow {{.Tomorrow}}. Snow 24 h {{template "snow" .Snow24h}}, 3 days {{template "snow" .Snow3d}}, 7 days {{template "snow" .Snow7d}}.{{if .Warning}} {{.Warning}}.{{end}}{{if .Thaw}} {{.Thaw}}.{{end}}{{if .GoodSnow}} Good snow: {{straight .GoodSnow}}.{{end}}
 {{- end}}{{end}}
 {{- if .NotOut}}
 
@@ -987,7 +1039,15 @@ Summary
 {{- with .Video}}
 
 What Chris Tomer says
-{{.Text}}
+{{.Takeaway}}
+{{- range .Lines}}
+
+{{.Label}}
+{{- range .Items}}
+{{.}}
+{{- end}}
+{{- end}}
+
 {{.Note}}
 {{- if .URL}}
 Watch it on YouTube
@@ -1052,7 +1112,7 @@ Weather data by Open-Meteo.com, CC BY 4.0
 // The overview table's title and key, the same in both parts.
 const (
 	overviewTitle = "Overview, most snow in 7 days first"
-	overviewKey   = "Snow in inches for the next 24 hours, 3 days and 7 days, lowest to highest model. Peak gust in mph over the next 24 hours."
+	overviewKey   = "Snow in inches for the next 24 hours, 3 days and 7 days: the models' average, then the likely range (the middle half of the models). Danger is the day's highest at any elevation."
 )
 
 // Colours and sizes follow design.md: ink on a white ground, quiet text, 1 px rules, the danger
@@ -1060,11 +1120,11 @@ const (
 // inline because many email clients drop a style sheet. Nothing has a fixed width over 375 px, so
 // the email fits a phone; max-width only keeps lines short on a wide screen. The overview is a real
 // table with inline styles, which Gmail, Apple Mail and Outlook all keep, narrow enough for 320 px:
-// the numbers are short and every cell can wrap.
+// the numbers are short and every cell can wrap. The average is 16 px over a likely range at 14 px, and
+// the row's danger colour is its first cell's left border, as wide in every row so the names line up.
 var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate.FuncMap{
-	"hasInches": hasInches,
-	"spoken":    spokenInches,
-}).Parse(`{{define "snow"}}{{if hasInches .}}<span role="img" aria-label="{{spoken .}}">{{.}}</span>{{else}}{{.}}{{end}}{{end}}<!DOCTYPE html>
+	"spoken": spokenInches,
+}).Parse(`{{define "snow"}}<td align="right" style="padding:8px 4px">{{if .Likely}}<strong role="img" aria-label="{{spoken .Average}}" style="font-size:16px">{{.Average}}</strong><br><span role="img" aria-label="likely {{spoken .Likely}}" style="color:#55575C">{{.Likely}}</span>{{else}}{{.Average}}{{end}}</td>{{end}}{{define "danger"}}{{if eq . "` + dash + `"}}{{.}}{{else}}<strong style="font-weight:800">{{.}}</strong>{{end}}{{end}}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -1080,19 +1140,17 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 <p style="margin:0 0 8px;font-size:14px;color:#55575C">` + overviewKey + `</p>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;font-size:14px;line-height:1.35">
 <tr>
-<th scope="col" style="padding:6px 4px;text-align:left;color:#55575C">Area</th>
+<th scope="col" style="padding:6px 4px 6px 8px;border-left:6px solid ` + ground + `;text-align:left;color:#55575C">Area and danger</th>
 <th scope="col" style="padding:6px 4px;text-align:right;color:#55575C">24 h</th>
 <th scope="col" style="padding:6px 4px;text-align:right;color:#55575C">3 days</th>
 <th scope="col" style="padding:6px 4px;text-align:right;color:#55575C">7 days</th>
-<th scope="col" style="padding:6px 4px;text-align:right;color:#55575C">Gust</th>
 </tr>
 {{- range .Rows}}
-<tr style="border-top:1px solid #D5D6DA">
-<td style="padding:8px 4px;overflow-wrap:anywhere"><a href="{{.Link}}" style="color:#1747B5;font-weight:700">{{.Name}}</a><br>{{with .Danger}}{{if .Colour}}<span aria-hidden="true" style="display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;background:{{.Colour}};{{if .Outline}}border:1px solid #B6B8BE;{{end}}"></span><strong style="font-weight:800">{{.Rating}}</strong>{{else}}<span style="color:#55575C">{{.Rating}}</span>{{end}}{{end}}{{if .Warning}}<br><strong style="font-weight:800">{{.Warning}}</strong>{{end}}</td>
-<td align="right" style="padding:8px 4px">{{template "snow" .Snow24h}}</td>
-<td align="right" style="padding:8px 4px">{{template "snow" .Snow3d}}</td>
-<td align="right" style="padding:8px 4px">{{template "snow" .Snow7d}}</td>
-<td align="right" style="padding:8px 4px">{{.Gust}}</td>
+<tr valign="top" style="border-top:1px solid #D5D6DA">
+<td style="padding:8px 4px 8px 8px;border-left:6px solid {{.Edge}};overflow-wrap:anywhere"><a href="{{.Link}}" style="color:#1747B5;font-weight:700">{{.Name}}</a><br>Today {{template "danger" .Today}}<br>Tomorrow {{template "danger" .Tomorrow}}{{if .Warning}}<br><strong style="font-weight:800">{{.Warning}}</strong>{{end}}{{if .Thaw}}<br>{{.Thaw}}{{end}}{{if .GoodSnow}}<br><strong style="font-weight:800">Good snow:</strong> {{.GoodSnow}}{{end}}</td>
+{{template "snow" .Snow24h}}
+{{template "snow" .Snow3d}}
+{{template "snow" .Snow7d}}
 </tr>
 {{- end}}
 </table>
@@ -1149,8 +1207,11 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 {{- end}}
 {{- with .Video}}
 <h3 style="margin:16px 0 8px;font-size:18px">What Chris Tomer says</h3>
-<p style="margin:0">{{.Text}}</p>
-<p style="margin:4px 0 0;font-size:14px;color:#55575C">{{.Note}}{{if .URL}} <a href="{{.URL}}" style="color:#1747B5">Watch it on YouTube</a>{{end}}</p>
+<p style="margin:0;font-weight:600">{{.Takeaway}}</p>
+{{- range .Lines}}
+<p style="margin:8px 0 0"><strong style="font-weight:700">{{.Label}}</strong>{{range .Items}}<br>{{.}}{{end}}</p>
+{{- end}}
+<p style="margin:8px 0 0;font-size:14px;color:#55575C">{{.Note}}{{if .URL}} <a href="{{.URL}}" style="color:#1747B5">Watch it on YouTube</a>{{end}}</p>
 {{- end}}
 <h3 style="margin:16px 0 8px;font-size:18px">Weather</h3>
 {{- if .Weather}}

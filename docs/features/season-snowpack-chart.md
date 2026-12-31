@@ -2,11 +2,11 @@
 
 The forecast page says how this winter's snowpack compares with normal and draws the season's chart: the water in the snow climbing against the normal, over the range of past winters (MEDI-476). It works for US and Canadian points alike. The numbers come from `GET /snow/season` ([snowpack against normal](snowpack-normals.md)). They are snow water equivalent, the water held in the snow, never depth.
 
-One in, one out: the section adds one link, "Snowpack", to the "On this page" row and replaces nothing. The stations' 30-day depth charts stay, because depth has no published normal.
+One in, one out: the section added one link to the row of jumps the page had then and replaced nothing; it is now in the [Snowpack view](area-views.md). The stations' 30-day depth charts stay, because depth has no published normal.
 
 ## Product
 
-- **Near the top**, directly under "Right now": "Snowpack is 124% of normal at Red Mountain Pass, 0.5 miles away." It links to the section. There is no line while it loads, when it is too early in the season to compare, when no station is in range, or when the call fails.
+- **On Overview**, as its last line: "Snowpack is 124% of normal, 3 snow stations nearby". It links to the section, which names the station (MEDI-707). The count is there only when the page asked for the stations, which is for a US point. There is no line while it loads, when it is too early in the season to compare, when no station is in range, or when the call fails.
 - **"Snowpack this season"**, after "Nearby stations and places", full width:
   - "124% of normal", or "Too early to compare" when the normal is under 1 inch. Then "11.8″ of water in the snow on Tue, Dec 29. Normal for the date is 9.5″." and "47% of the usual peak, 25.0″ around April 25.", left out when the station has no usual peak.
   - The station with its network, distance and elevation, a link to its page, what the normal is made from ("Normal is the 1991 to 2020 median." for SNOTEL, "Normal is the median of 32 years on record." for British Columbia and Alberta), and that the figures are water, not depth, with why water is the smaller number.

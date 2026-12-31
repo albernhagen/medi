@@ -2,7 +2,7 @@
 // for as long as the model runs, like days 1 to 7, and nothing says snow is hidden past day 7.
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { DayStrip } from "./day-strip-view";
 import type { ApiForecast, HourlyForecast, Value } from "./forecast";
@@ -10,6 +10,12 @@ import { ForecastScreen, probabilityPanel } from "./forecast-screen";
 import { addDays } from "./long-range";
 import { sampleForecast, sampleProbabilities } from "./sample";
 import { buildForecastView } from "./view";
+
+// The area page's header and sub nav read the app router, which only Next.js mounts.
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {}, replace: () => {} }),
+}));
 
 /** What a sighted reader sees: the text without the words only screen readers get. */
 const visible = (html: string) =>
@@ -77,7 +83,9 @@ const ready = probabilityPanel(
 const failed: ProbabilityPanel = { status: "failed", message: "Medi couldn't load them." };
 
 const cards = (html: string) => html.split('<div class="day-card"').slice(1);
-const strip = renderToStaticMarkup(<DayStrip cards={view.dayCards} note={view.stripNote} />);
+const strip = renderToStaticMarkup(
+  <DayStrip cards={view.dayCards} sun={view.sunTimes} chosen={null} query="" />,
+);
 
 /** Words that would say snow is hidden, or worth less, past day 7. */
 const HIDDEN = /past day 7|chances only|forecast skill|chance unavailable|loading chance/i;

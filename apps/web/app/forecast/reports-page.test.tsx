@@ -71,7 +71,9 @@ async function render({
   vi.stubGlobal("fetch", fetch);
   vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    const page = await streamed(await ForecastPage({ searchParams: Promise.resolve(input) }));
+    const page = await streamed(
+      await ForecastPage({ searchParams: Promise.resolve({ ...input, view: "avalanche" }) }),
+    );
     return { page, text: plain(page), urls: fetch.mock.calls.map(([url]) => url) };
   } finally {
     vi.unstubAllEnvs();
@@ -173,11 +175,14 @@ describe("ForecastPage with public reports", () => {
     expect(plain(page)).toContain("3 - Considerable, Alpine");
   });
 
-  it("GivenACenterForecast_WhenThePageOpens_ThenTheReportsSitUnderItsHeadingOneLevelDown", async () => {
+  it("GivenACenterForecast_WhenThePageOpens_ThenTheReportsAreASectionOfTheirOwnAfterIt", async () => {
     const { page } = await render({ reports: () => reply({ reports: [report(1)], total: 1 }) });
     const section = reportsSection(page);
-    expect(section).toContain('<h3 id="reports-heading">Public reports nearby</h3>');
-    expect(section).toContain("<h4>Report 1</h4>");
+    expect(section).toContain('<h2 id="reports-heading">Public reports nearby</h2>');
+    expect(section).toContain("<h3>Report 1</h3>");
+    // Not behind "Read the full forecast" (MEDI-707).
+    const center = page.slice(page.lastIndexOf('<details class="read-more">'));
+    expect(center.slice(0, center.indexOf("</details>"))).not.toContain("Public reports nearby");
   });
 
   it.each([
@@ -186,8 +191,6 @@ describe("ForecastPage with public reports", () => {
   ])(
     "GivenACanadianPointWhere %s_WhenThePageOpens_ThenTheReportsStillShowUnderAHeadingOfTheirOwn",
     async (_name, avalanche) => {
-      // With no center text to sit inside, the reports show on their own (MEDI-290). They are
-      // headed h2 then, not h3, so the outline never jumps a level.
       const { page } = await render({
         reports: () => reply({ reports: [report(1)], total: 1 }),
         avalanche,

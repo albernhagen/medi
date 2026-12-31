@@ -59,7 +59,8 @@ import {
 import { LineSample, ModelKey } from "./model-key";
 import { nextTime, onMarker, type ChosenTime, type TimeEvent } from "./pinned-time";
 import { usePlotPointer } from "./plot-pointer";
-import { useStakeLink } from "./stake-link";
+import { HowToRead } from "./how-to-read";
+import { useStakeReport } from "./stake-link";
 import {
   endHour,
   endLabelBaselines,
@@ -78,7 +79,7 @@ import {
   chanceCellText,
   defaultRange,
   PHONE_QUERY,
-  rangeShowing,
+  firstRange,
   groupHeaders,
   nightsWithin,
   rangeHours,
@@ -110,7 +111,6 @@ import {
   SOLID_NOTES,
   midnightHours,
   solidLabelRight,
-  stakeHourOn,
   nowHour,
   readingsAt,
   sliderBox,
@@ -474,7 +474,8 @@ function Pole({ frame, y, top }: { frame: Frame; y: (v: number) => number; top: 
 /**
  * The snow total row. Chance bands, when given, sit behind the model lines; the models' own
  * shading and middle line then step aside, since bands and model shading never share a chart. The
- * scale takes in both layers, so ticking one on or off never rescales the row.
+ * scale takes in both layers, so ticking one on or off never rescales the row. It also draws the
+ * bands adjusted for terrain, in a row of their own without lines (MEDI-633).
  */
 function SnowChart({
   frame,
@@ -490,7 +491,7 @@ function SnowChart({
   lines: boolean;
   /** The bands to draw, or null when they are off or not loaded. */
   bands: (Band | null)[] | null;
-  /** The bands of the chosen ensemble, drawn or not, for the scale. */
+  /** The bands of the chosen ensemble, drawn or not, for the scale: raw and adjusted together. */
   bandsReady: (Band | null)[] | null;
 }) {
   const height = phone ? 230 : 300;
@@ -1547,6 +1548,7 @@ export function SnowField({
   startAsPhone = true,
   startWidth = PHONE_PLOT_WIDTH,
   startDays,
+  startDay = null,
   probabilities,
   startHidden = [],
   startClosed = DEFAULT_CLOSED,
@@ -1569,6 +1571,8 @@ export function SnowField({
    * the width: 3 days on phones, 7 above. Only tests pass this.
    */
   startDays?: RangeDays | undefined;
+  /** The day chosen in another view, which the first range shows (MEDI-706). */
+  startDay?: string | null;
   /**
    * The chart groups closed on the first render: snow depth unless a test says
    * otherwise. After it, the reader's saved choice replaces them. Only tests pass this.
@@ -1599,10 +1603,12 @@ export function SnowField({
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone, startWidth);
   // The range: the reader's saved choice once the browser has read it, else the width's default
-  // (MEDI-301). A pressed day card past the range also sets it, without saving it. Every chart, the day band and the slider take the range's first hours.
+  // (MEDI-301). A day chosen on Overview past the range also sets it, without saving it. Every chart, the day band and the slider take the range's first hours.
   const [savedRange, setSavedRange] = useState<RangeDays | null>(null);
   useEffect(() => {
-    setSavedRange(readRange(storage()));
+    const dates = days.map((d) => d.date);
+    // Once: after that the range is the reader's.
+    setSavedRange(firstRange(readRange(storage()), dates, startDay));
   }, []);
   const span = savedRange ?? startDays ?? defaultRange(phone);
   const dates = useMemo(() => days.map((d) => d.date), [days]);
@@ -1643,32 +1649,12 @@ export function SnowField({
     setClosed(readClosed(storage()));
   }, []);
   const toggleGroup = (id: ChartId) => setClosed(toggleClosed(closed, id, storage()));
-  const hoursRef = useRef<HTMLDivElement>(null);
-  // The 14-day strip marks the stake's day and moves the stake to 3 PM on a pressed day, when the
-  // charts' hours include it; either way the charts scroll into view (MEDI-298).
-  const link = useStakeLink();
+  // The stake's day goes in the address, so Overview marks it and the next view opens on it.
+  const report = useStakeReport();
   const stakeDate = hourly.times[hour]?.slice(0, 10) ?? null;
-  const report = link?.report;
-  const register = link?.register;
   useEffect(() => {
     report?.(stakeDate);
   }, [report, stakeDate]);
-  useEffect(
-    () =>
-      register?.((date) => {
-        // A day past the chosen range widens the charts for this visit; the saved choice stays.
-        const wider = rangeShowing(dates, span, date);
-        const shown = wider ?? span;
-        const times = allHours.times.slice(0, rangeHours(allHours.times, dates, shown));
-        const target = stakeHourOn(times, date);
-        if (target !== null) {
-          if (shown !== span) setSavedRange(shown);
-          send({ kind: "move", hour: target });
-        }
-        hoursRef.current?.scrollIntoView({ block: "start" });
-      }),
-    [register, send, allHours.times, dates, span],
-  );
   // Escape releases the pin from anywhere on the page, unless something else uses the key. A control
   // that closes with it calls preventDefault, and the window hears it after them. An open dialog
   // can't: that would stop the browser closing it, and the key may not land inside it.
@@ -1742,6 +1728,9 @@ export function SnowField({
   // The bands cover every hour the page has; the charts draw the range's.
   const snowReady = ensemble ? ensemble.snowTotal.slice(0, hours) : null;
   const gustReady = ensemble?.hasGust ? ensemble.gust.slice(0, hours) : null;
+  const adjustedReady = ensemble?.adjusted?.snowTotal.slice(0, hours) ?? null;
+  // The raw and the adjusted chart share one scale, so their bands compare by eye.
+  const snowScale = snowReady && adjustedReady ? [...snowReady, ...adjustedReady] : snowReady;
   const snowBands = bandsOn ? snowReady : null;
   const gustBands = bandsOn ? gustReady : null;
   const sliderId = useId();
@@ -1782,6 +1771,7 @@ export function SnowField({
     ? {
         snow: snowWords(ensemble.snowTotal[hour] ?? null),
         gust: gustWords(ensemble.gust[hour] ?? null),
+        adjusted: snowWords(ensemble.adjusted?.snowTotal[hour] ?? null),
       }
     : null;
   const modelsShown = someHidden ? "Models shown" : "All models";
@@ -1817,12 +1807,22 @@ export function SnowField({
         <h2 id="field-heading">Hour by hour</h2>
         <RangeChoice days={span} onChoose={chooseRange} />
       </div>
-      <p className="field-quiet">
-        Drag the snow stake to read every chart at that hour. Click or tap a chart to pin the time.
-      </p>
+      <HowToRead>
+        <p>
+          Drag the snow stake to read every chart at that hour. Click or tap a chart to pin the
+          time.
+        </p>
+        <p>{COARSE_NOTE}</p>
+        {ensemble ? (
+          <p>
+            Ensembles run on a coarse grid, about {ENSEMBLE_GRID_KM} km across, so they can miss
+            local mountain effects, such as snow a ridge squeezes out or blocks. The model lines
+            include finer-grid models.
+          </p>
+        ) : null}
+      </HowToRead>
       <div className="field-board">
         {shading ? <p className="field-quiet">{shading}</p> : null}
-        <p className="field-quiet coarse-note">{COARSE_NOTE}</p>
         {probabilities ? (
           <LayerControls
             panel={probabilities}
@@ -1832,9 +1832,8 @@ export function SnowField({
           />
         ) : null}
         {/* The hourly charts. The stake row and the model key stick to the top of the screen while
-          they scroll past, and let go after the last one (MEDI-282, MEDI-422). A day card scrolls
-          them into view (MEDI-298). */}
-        <div className="field-hours" ref={hoursRef}>
+          they scroll past, and let go after the last one (MEDI-282, MEDI-422). */}
+        <div className="field-hours">
           <div className="field-sticky">
             <Row
               className="row-slider"
@@ -2011,7 +2010,7 @@ export function SnowField({
               phone={phone}
               lines={linesOn}
               bands={snowBands}
-              bandsReady={snowReady}
+              bandsReady={snowScale}
             />
             {card(
               "snow",
@@ -2025,6 +2024,49 @@ export function SnowField({
               </>,
             )}
           </GroupRow>
+
+          {/* The bands behind the adjusted chances (MEDI-633). They open and close with the snow total,
+            and the raw bands above stay the main ones. */}
+          {adjustedReady && !closed.includes("snow") ? (
+            <Row
+              plot={plot}
+              reading={
+                <>
+                  <h3 className="row-heading">Snow total, adjusted for terrain</h3>
+                  {bandsOn && words ? (
+                    <p className="field-quiet band-reading">
+                      <Held longest={[`Likely ${LONGEST.snowSpan}`]}>
+                        <LikelyText words={words.adjusted} />
+                      </Held>
+                    </p>
+                  ) : (
+                    <p className="field-quiet">Chance bands are off.</p>
+                  )}
+                  <p className="field-quiet">
+                    From the same runs as the adjusted chances of snow by day. The model lines are
+                    not adjusted, so they are not drawn here.
+                  </p>
+                </>
+              }
+            >
+              <SnowChart
+                frame={frame}
+                hourly={shown}
+                phone={phone}
+                lines={false}
+                bands={bandsOn ? adjustedReady : null}
+                bandsReady={snowScale}
+              />
+              {bandsOn && words
+                ? card(
+                    "snow",
+                    <strong>
+                      <LikelyText words={words.adjusted} />
+                    </strong>,
+                  )
+                : null}
+            </Row>
+          ) : null}
 
           <GroupRow
             group={group("snowfall", "Snowfall per 6 hours")}
@@ -2218,14 +2260,6 @@ export function SnowField({
             </GroupRow>
           ) : null}
         </div>
-
-        {ensemble ? (
-          <p className="field-quiet">
-            Ensembles run on a coarse grid, about {ENSEMBLE_GRID_KM} km across, so they can miss
-            local mountain effects, such as snow a ridge squeezes out or blocks. The model lines
-            include finer-grid models.
-          </p>
-        ) : null}
       </div>
     </>
   );

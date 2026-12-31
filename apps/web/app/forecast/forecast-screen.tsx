@@ -12,15 +12,23 @@ import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
 import { RightNow } from "./right-now-view";
-import { OnThisPage } from "./on-this-page";
+import { AreaHead } from "./area-head";
+import { AreaNav } from "./area-nav";
+import "./area-nav.css";
+import { HowToRead } from "./how-to-read";
+import "./overview.css";
+import { chooseDay } from "./area-view";
+import { AREA_VIEWS, showsSection, type AreaView } from "./page-sections";
+import { SourcesDisclosure } from "./sources-disclosure";
 import { MoreForecasts, SourceLine } from "./sources-view";
 import { StakeLinkProvider } from "./stake-link";
+import { ViewLink } from "./view-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
 import { RANGES } from "./hour-by-hour";
 import { daysSpan, WATER_LABEL, WATER_NOTE } from "./snow-math";
 import { SnowTypeWord } from "./snow-type-word";
-import { snowTable, startHour } from "./stake";
+import { snowTable, stakeHourOn, startHour } from "./stake";
 import {
   factorLine,
   NO_ADJUSTMENT,
@@ -29,12 +37,6 @@ import {
 } from "./terrain-adjustment";
 import { length } from "../../lib/units";
 import { buildForecastView, PHONE_TABLE_DAYS, type ForecastView } from "./view";
-
-/**
- * Headings longer than this get a smaller size on phones, so a 40-character name fits two lines
- * at 360 px (MEDI-280). Shorter ones keep design.md's area name size.
- */
-export const LONG_NAME = 20;
 
 const OPEN_METEO_URL = "https://open-meteo.com/";
 const FORECAST_SOURCE = "The weather forecast";
@@ -135,9 +137,10 @@ export function FailureMessage({
 }
 
 /**
- * The two forecasters' sections (MEDI-290): what the avalanche center says, then what the weather
- * office says (or, for a Canadian point, the town forecast). Each streams in on its own. When
- * neither has anything to show the block is empty, and CSS hides it.
+ * The forecasters' words (MEDI-290): in the Avalanche view the AI suggestions, what the center says
+ * and the public reports; in the Weather view what the weather office says (or, for a Canadian point,
+ * the town forecast). Each streams in on its own. When none has anything to show the block is empty,
+ * and CSS hides it.
  */
 function Forecasters({
   avalancheText,
@@ -174,25 +177,50 @@ export function NoPointMessage({ badPoint }: { badPoint: boolean }) {
   return <EmptyState heading="Find a place">{SEARCH_HINT}</EmptyState>;
 }
 
+/** What the sub nav needs, the same in every state of the page. */
+interface AreaNavProps {
+  shown: AreaView;
+  tabs: readonly AreaView[];
+  query: string;
+  danger: ReactNode;
+}
+
+/** The footer: Sources, closed until asked for, then what always shows. */
+function Foot({ children, credit }: { children: ReactNode; credit?: ReactNode }) {
+  return (
+    <footer id="sources" className="forecast-foot">
+      <div className="forecast-wrap">
+        <SourcesDisclosure>{children}</SourcesDisclosure>
+        {credit}
+      </div>
+    </footer>
+  );
+}
+
 /**
- * The page frame for everything that isn't a forecast, in the forecast's order: a heading,
- * warnings, avalanche danger, the message, the forecasters' words and the sources.
+ * The page frame for everything that isn't a forecast, in the forecast's order: a heading, the sub
+ * nav when the point has views, warnings, avalanche danger, the message, the forecasters' words, the
+ * measured snow and the sources. The page passes only the parts of the view shown.
  */
 function Ask({
   children,
+  nav,
   dataAge,
   alerts,
   avalanche,
   avalancheText,
   discussion,
+  lower,
   sources,
 }: {
   children: ReactNode;
+  nav?: AreaNavProps;
   dataAge?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
   discussion?: ReactNode;
+  lower?: ReactNode;
   sources?: ReactNode;
 }) {
   return (
@@ -203,14 +231,28 @@ function Ask({
           {dataAge}
         </header>
       </div>
-      {alerts}
-      {avalanche ? <div className="forecast-wrap forecast-top">{avalanche}</div> : null}
-      {children}
-      <Forecasters avalancheText={avalancheText} discussion={discussion} />
+      {nav && nav.tabs.length > 1 ? (
+        <AreaNav
+          tabs={nav.tabs}
+          current={nav.shown}
+          query={nav.query}
+          danger={nav.danger}
+          name="Forecast"
+        />
+      ) : null}
+      <div className="area-view">
+        {alerts}
+        {avalanche ? <div className="forecast-wrap forecast-top">{avalanche}</div> : null}
+        {children}
+        <Forecasters avalancheText={avalancheText} discussion={discussion} />
+        {lower ? <div className="forecast-wrap forecast-lower">{lower}</div> : null}
+      </div>
       {sources ? (
-        <div className="forecast-wrap forecast-credit">
-          <ul className="sources">{sources}</ul>
-        </div>
+        <Foot>
+          <ul className="sources" aria-labelledby="sources-heading">
+            {sources}
+          </ul>
+        </Foot>
       ) : null}
     </main>
   );
@@ -235,10 +277,12 @@ export function probabilityPanel(
 
 /**
  * The stake's first hour: the last hour of the snowiest of the first 3 days, the shortest range, so
- * it is inside whichever range the reader has chosen (MEDI-301).
+ * it is inside whichever range the reader has chosen (MEDI-301). A day chosen in another view comes
+ * first (MEDI-706).
  */
-function fieldStart(view: ForecastView): number {
-  return startHour(view.hourly.times, view.fieldDays.slice(0, RANGES[0]));
+function fieldStart(view: ForecastView, day: string | null): number {
+  const chosen = day === null ? null : stakeHourOn(view.hourly.times, day);
+  return chosen ?? startHour(view.hourly.times, view.fieldDays.slice(0, RANGES[0]));
 }
 
 /**
@@ -248,15 +292,19 @@ function fieldStart(view: ForecastView): number {
  */
 function FieldSlot({
   view,
+  day,
   panel,
 }: {
   view: ForecastView;
+  /** The day chosen in another view, or null. */
+  day: string | null;
   panel?: Promise<ProbabilityPanel> | undefined;
 }) {
   const field = {
     hourly: view.hourly,
     days: view.fieldDays,
-    start: fieldStart(view),
+    start: fieldStart(view, day),
+    startDay: day,
     nights: view.nights,
     elevation: view.elevation,
   };
@@ -265,31 +313,14 @@ function FieldSlot({
   return <StreamedSnowField key={view.coordinates} {...field} panel={panel} />;
 }
 
-export function LiveForecast({
-  view,
-  dataAge,
-  elevationSwitch,
-  centerFact,
-  aiSummary,
-  saveArea,
-  snowpackLine,
-  nearby,
-  seasonSnowpack,
-  accuracy,
-  alerts,
-  avalanche,
-  avalancheText,
-  discussion,
-  sources,
-  probabilities,
-  rightNowStation,
-}: {
-  view: ForecastView;
-  dataAge?: ReactNode;
+/** What the page passes for a forecast: the parts of the view shown, and what every view has. */
+interface Parts {
+  /** Keeps this forecast as the last one opened (MEDI-645). */
+  remember?: ReactNode;
   elevationSwitch?: ReactNode;
-  centerFact?: ReactNode;
-  aiSummary?: ReactNode;
+  manage?: ReactNode;
   saveArea?: ReactNode;
+  aiSummary?: ReactNode;
   snowpackLine?: ReactNode;
   nearby?: ReactNode;
   seasonSnowpack?: ReactNode;
@@ -300,8 +331,42 @@ export function LiveForecast({
   discussion?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
-  rightNowStation?: ReactNode;
+  rightNowSnow?: ReactNode;
+}
+
+export function LiveForecast({
+  view,
+  now,
+  nav,
+  day,
+  remember,
+  elevationSwitch,
+  manage,
+  saveArea,
+  aiSummary,
+  snowpackLine,
+  nearby,
+  seasonSnowpack,
+  accuracy,
+  alerts,
+  avalanche,
+  avalancheText,
+  discussion,
+  sources,
+  probabilities,
+  rightNowSnow,
+}: Parts & {
+  view: ForecastView;
+  now: Date;
+  nav: AreaNavProps;
+  /** The day in the address, before it is checked against the forecast's. */
+  day: string | null;
 }) {
+  const { shown } = nav;
+  const chosen = chooseDay(
+    day,
+    view.fieldDays.map((d) => d.date),
+  );
   const table = snowTable(view.tableDays);
   // The field's bands. A rejected promise would reach the browser as an error, so it becomes a
   // failed panel here.
@@ -309,14 +374,17 @@ export function LiveForecast({
     (result) => probabilityPanel(result, view.hourly.times),
     () => probabilityPanel(null, view.hourly.times),
   );
-  const stakeDate = view.hourly.times[fieldStart(view)]?.slice(0, 10) ?? null;
+  const stakeDate = view.hourly.times[fieldStart(view, chosen)]?.slice(0, 10) ?? null;
   const byModel = (
-    <section className="by-model" aria-labelledby="by-model-heading">
+    <section id="by-model" className="by-model" aria-labelledby="by-model-heading">
       <h2 id="by-model-heading">Snow by model</h2>
+      <HowToRead>
+        <p>{WATER_NOTE} A dash means the model has no full day of data.</p>
+      </HowToRead>
       <table className="snow-table">
+        {/* The key to the table's two numbers, so it stays in view. */}
         <caption className="note quiet">
-          Each model&apos;s snow by day. Under it, in quiet text: {WATER_LABEL}. {WATER_NOTE} A dash
-          means the model has no full day of data.
+          Each model&apos;s snow by day. Under it, in quiet text: {WATER_LABEL}.
         </caption>
         <thead>
           <tr>
@@ -363,122 +431,120 @@ export function LiveForecast({
       </details>
     </section>
   );
-  // The order runs from decision to detail (MEDI-290; design.md, Layout): header, warnings, danger
-  // beside the next storm, the 14 days, the forecasters' words, the snow field, then the tables.
+  const danger = showsSection(shown, "avalanche") ? avalanche : null;
+  const storm = showsSection(shown, "snow") ? (
+    <section id="snow" className="next-storm" aria-labelledby="next-storm-heading">
+      <h2 id="next-storm-heading">Next storm</h2>
+      <p className="summary">
+        <Measure text={view.storm.headline} />
+      </p>
+      {view.storm.type ? (
+        <div className="storm-detail storm-type">
+          <SnowTypeWord type={view.storm.type} labelled />
+        </div>
+      ) : null}
+      {view.storm.detail ? <p className="storm-detail">{view.storm.detail}</p> : null}
+      {view.storm.more ? (
+        <p className="note quiet">
+          <Measure text={view.storm.more} />
+        </p>
+      ) : null}
+      {aiSummary}
+      <p className="link-line">
+        <ViewLink query={nav.query} view="weather" section="hourly">
+          Hour by hour, by elevation and by model
+        </ViewLink>
+      </p>
+    </section>
+  ) : null;
+  const modelTable = showsSection(shown, "by-model") ? byModel : null;
+  // Every view runs from decision to detail (MEDI-290, MEDI-707): warnings, the readings for now,
+  // danger beside the next storm, the 14 days, the snow field, the tables, the forecasters' words,
+  // then the lines to other views. page-sections.ts says which view has which section; the page
+  // passes null for the parts it streams in for other views.
   return (
     <main className="forecast">
+      {remember}
       <div className="forecast-wrap forecast-intro">
-        <header className="forecast-head">
-          <h1 className={view.name.length > LONG_NAME ? "name-long" : undefined}>{view.name}</h1>
+        <AreaHead
+          name={view.name}
+          facts={[
+            `${view.elevationApproximate ? "About " : ""}${view.elevationFeet} ft`,
+            ...(view.place ? [view.place] : []),
+          ]}
+          address={view.address}
+          loadedAt={now.toISOString()}
+          manage={manage}
+          save={saveArea}
+        >
           {elevationSwitch}
-          <p className="quiet head-facts">
-            {view.elevationApproximate ? "About " : ""}
-            {view.elevationFeet} ft{centerFact} · {view.address}
-          </p>
-          {dataAge}
-          {saveArea}
           {view.stale && view.fetched ? (
             <p className="note quiet">
               This data was fetched from Open-Meteo {view.fetched.text}, more than{" "}
               {FORECAST_CACHE_HOURS} hours ago. Medi couldn&apos;t get newer data.
             </p>
           ) : null}
-        </header>
-        <OnThisPage />
+        </AreaHead>
       </div>
+      <AreaNav
+        tabs={nav.tabs}
+        current={shown}
+        query={nav.query}
+        danger={nav.danger}
+        name={view.name}
+      />
 
-      <RightNow text={view.rightNow} station={rightNowStation} />
-      {snowpackLine}
+      <div className="area-view">
+        {alerts}
 
-      {alerts}
+        {shown === "overview" ? <RightNow readings={view.rightNow} snow={rightNowSnow} /> : null}
 
-      <div className="forecast-wrap forecast-top">
-        {avalanche}
-        <section id="snow" className="next-storm" aria-labelledby="next-storm-heading">
-          <h2 id="next-storm-heading">Next storm</h2>
-          <p className="summary">
-            <Measure text={view.storm.headline} />
-          </p>
-          {view.storm.type ? (
-            <div className="storm-detail storm-type">
-              <SnowTypeWord type={view.storm.type} labelled />
-            </div>
-          ) : null}
-          {view.storm.detail ? <p className="storm-detail">{view.storm.detail}</p> : null}
-          {view.storm.more ? (
-            <p className="note quiet">
-              <Measure text={view.storm.more} />
-            </p>
-          ) : null}
-          {aiSummary}
-        </section>
-      </div>
+        {danger || storm ? (
+          <div className="forecast-wrap forecast-top">
+            {danger}
+            {storm}
+          </div>
+        ) : null}
 
-      {/* The strip and the field share the stake: a day card moves it (MEDI-298). */}
-      <StakeLinkProvider initialDate={stakeDate}>
-        <div className="forecast-wrap forecast-days">
-          <DayStrip key={view.coordinates} cards={view.dayCards} note={view.stripNote} />
-        </div>
+        {showsSection(shown, "days") ? (
+          <div className="forecast-wrap forecast-days">
+            <DayStrip
+              cards={view.dayCards}
+              sun={view.sunTimes}
+              chosen={stakeDate}
+              query={nav.query}
+            />
+          </div>
+        ) : null}
+
+        {/* The day the stake is left on goes in the address, for the other views (MEDI-706). */}
+        {showsSection(shown, "hourly") ? (
+          <StakeLinkProvider key={view.coordinates} initialDate={stakeDate}>
+            <section id="hourly" className="snow-field" aria-labelledby="field-heading">
+              <div className="forecast-wrap">
+                {/* The field draws its own heading, with the choice of days beside it (MEDI-301). */}
+                <FieldSlot view={view} day={chosen} panel={panel} />
+              </div>
+            </section>
+          </StakeLinkProvider>
+        ) : null}
+
+        {modelTable || seasonSnowpack || nearby || accuracy ? (
+          <div className="forecast-wrap forecast-lower">
+            {modelTable}
+            {seasonSnowpack}
+            {nearby}
+            {accuracy}
+          </div>
+        ) : null}
 
         <Forecasters avalancheText={avalancheText} discussion={discussion} />
 
-        <section id="hourly" className="snow-field" aria-labelledby="field-heading">
-          <div className="forecast-wrap">
-            {/* The field draws its own heading, with the choice of days beside it (MEDI-301). */}
-            <FieldSlot view={view} panel={panel} />
-          </div>
-        </section>
-      </StakeLinkProvider>
-
-      <div className="forecast-wrap forecast-lower">
-        {byModel}
-        {nearby}
-        {seasonSnowpack}
-        {accuracy}
+        {snowpackLine}
       </div>
 
-      <footer id="sources" className="forecast-foot">
-        <div className="forecast-wrap">
-          <h2 id="sources-heading">Sources</h2>
-          <ul className="sources" aria-labelledby="sources-heading">
-            <li>
-              <a href={view.source.url} rel="noreferrer">
-                {view.source.name}
-              </a>
-              : {view.modelList} hourly forecasts.
-              {view.hasGem
-                ? " Where Canada's 2.5 km HRDPS model covers the point, GEM's first 40 hours or so come from it."
-                : null}
-            </li>
-            <li>
-              Snow: Medi works out each model&apos;s snow depth from its water, using{" "}
-              {view.hasNbm
-                ? "NBM's snow ratio in cold storms or one from the temperature"
-                : "a snow ratio from the temperature"}
-              , because Open-Meteo assumes 7 inches of snow to 1 of water.
-            </li>
-            <SourceLine lead="Each model's page" links={view.sourceLinks.models} />
-            <SourceLine
-              lead="This point on Open-Meteo"
-              links={view.sourceLinks.openMeteoPoint ? [view.sourceLinks.openMeteoPoint] : []}
-            />
-            <SourceLine
-              lead="Elevation"
-              links={view.sourceLinks.elevation ? [view.sourceLinks.elevation] : []}
-            />
-            {sources}
-          </ul>
-          <MoreForecasts links={view.sourceLinks.more} />
-          <p className="foot-quiet">
-            Forecast for {view.coordinates}, at {view.elevationApproximate ? "about " : ""}
-            {view.elevationFeet} ft. Times are in {view.timeZone}.
-          </p>
-          {view.elevationApproximate ? (
-            <p className="foot-quiet">
-              The elevation is from Open-Meteo&apos;s 90 m elevation model, because USGS didn&apos;t
-              answer. On steep ground it can be hundreds of feet off.
-            </p>
-          ) : null}
+      <Foot
+        credit={
           <p>
             Weather data by{" "}
             <a href={view.source.url} rel="noreferrer">
@@ -490,78 +556,102 @@ export function LiveForecast({
             </a>
             .
           </p>
-        </div>
-      </footer>
+        }
+      >
+        <ul className="sources" aria-labelledby="sources-heading">
+          <li>
+            <a href={view.source.url} rel="noreferrer">
+              {view.source.name}
+            </a>
+            : {view.modelList} hourly forecasts.
+            {view.hasGem
+              ? " Where Canada's 2.5 km HRDPS model covers the point, GEM's first 40 hours or so come from it."
+              : null}
+          </li>
+          <li>
+            Snow: Medi works out each model&apos;s snow depth from its water, using{" "}
+            {view.hasNbm
+              ? "NBM's snow ratio in cold storms or one from the temperature"
+              : "a snow ratio from the temperature"}
+            , because Open-Meteo assumes 7 inches of snow to 1 of water.
+          </li>
+          <SourceLine lead="Each model's page" links={view.sourceLinks.models} />
+          <SourceLine
+            lead="This point on Open-Meteo"
+            links={view.sourceLinks.openMeteoPoint ? [view.sourceLinks.openMeteoPoint] : []}
+          />
+          <SourceLine
+            lead="Elevation"
+            links={view.sourceLinks.elevation ? [view.sourceLinks.elevation] : []}
+          />
+          {sources}
+        </ul>
+        <MoreForecasts links={view.sourceLinks.more} />
+        <p className="foot-quiet">
+          Forecast for {view.coordinates}, at {view.elevationApproximate ? "about " : ""}
+          {view.elevationFeet} ft. Times are in {view.timeZone}.
+        </p>
+        {/* A saved area has its full address in Manage. */}
+        {manage ? null : <p className="foot-quiet">The place in full: {view.address}.</p>}
+        {view.elevationApproximate ? (
+          <p className="foot-quiet">
+            The elevation is from Open-Meteo&apos;s 90 m elevation model, because USGS didn&apos;t
+            answer. On steep ground it can be hundreds of feet off.
+          </p>
+        ) : null}
+      </Foot>
     </main>
   );
 }
 
 /**
- * What /forecast shows for one state. Split from the page so tests render it without the API.
- * `discussion` is the NWS discussion section, or a Canadian point's town forecast, which the page
- * streams in on its own. `alerts` (under the header) is the Canadian page's other streamed part;
- * `sources` is the streamed lines in Sources, each linking a source the page used (MEDI-425). `avalanche` (the danger section beside the summary) and
- * `avalancheText` (the center's words, before the weather office's) are the page's avalanche
- * forecast, from one call of their own. `probabilities` is the ensemble answer the snow field
- * waits for on its own. `saveArea` is the header's "Save this area" button (MEDI-97, MEDI-311), or
- * a saved area's Rename and Delete (MEDI-317).
- * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
- * only with a forecast, so the other states never ask for it. `nearby` is
- * "Nearby stations and places" under the snow by model table (MEDI-306); it too shows only with a
- * forecast. `snowpackLine` (under "Right now") and `seasonSnowpack` (after the nearby stations) are
- * this season's snow water against normal, for US and Canadian points (MEDI-476).
- * `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
- * with a forecast.
- * `dataAge` is when the page's data was loaded and the Refresh button (MEDI-647), under the
- * heading of a forecast and of one that didn't load.
- * `elevationSwitch` is a saved area's elevation switch and "Edit elevations" (MEDI-350).
- * `givenName` heads the page: the saved area's name or the link's (see headingName); `centerFact` is
- * the avalanche center and zone streamed into the quiet line under the heading. `rightNowStation` is
- * the station sentence streamed into the "Right now" line (MEDI-299); the line's weather part comes
- * from the view.
+ * What /forecast shows for one state, in one view (MEDI-706). Split from the page so tests render
+ * it without the API. `shown` is the view, `tabs` the views this point has and `query` the address's
+ * query, which every link between views keeps. `day` is the day chosen on the stake, from the
+ * address. `danger` is today's danger beside the Avalanche link. The page passes the parts it
+ * streams in for the view shown, and null for the rest:
+ * - `alerts`: on Overview a line for each warning in effect, in the Avalanche view the weather
+ *   warnings' full text.
+ * - `discussion` (Weather): the weather office's words or the town forecast, then what Chris Tomer
+ *   says.
+ * - `avalanche`: the danger, short on Overview and in full in the Avalanche view.
+ * - `avalancheText` (Avalanche): the AI suggestions, the center's words and the public reports.
+ * - `aiSummary`, `snowpackLine` and `rightNowSnow` (Overview): a saved area's AI summary (MEDI-186),
+ *   the season's percent of normal (MEDI-476) and the snow on the ground (MEDI-299).
+ * - `probabilities` (Weather): the ensemble answer the snow field waits for on its own.
+ * - `nearby` and `seasonSnowpack` (Snowpack): the stations and places (MEDI-306), and the season.
+ * - `accuracy` (History): the forecast accuracy table (MEDI-346).
+ * Every view has `sources`, the streamed lines in Sources for what it asked for (MEDI-425), and the
+ * header: `givenName` is the saved area's name or the link's (see headingName), `manage` a saved
+ * area's controls, `saveArea` the button for a place that isn't saved, `elevationSwitch` a saved
+ * area's elevations (MEDI-350). `dataAge` is the line with Refresh when there is no forecast.
+ * `remember` draws nothing; it keeps a forecast with data as the last one opened (MEDI-645).
  */
 export function ForecastScreen({
   state,
   now,
+  shown = "overview",
+  tabs = AREA_VIEWS,
+  query = "",
+  day = null,
+  danger = null,
   givenName = null,
   dataAge = null,
-  elevationSwitch = null,
-  centerFact = null,
-  aiSummary = null,
-  saveArea = null,
-  snowpackLine = null,
-  nearby = null,
-  seasonSnowpack = null,
-  accuracy = null,
-  alerts = null,
-  avalanche = null,
-  avalancheText = null,
-  discussion = null,
-  sources = null,
-  probabilities,
-  rightNowStation = null,
-}: {
+  ...parts
+}: Parts & {
   state: ForecastState;
   now: Date;
+  shown?: AreaView;
+  tabs?: readonly AreaView[];
+  query?: string;
+  day?: string | null;
+  danger?: ReactNode;
   givenName?: string | null;
   dataAge?: ReactNode;
-  elevationSwitch?: ReactNode;
-  centerFact?: ReactNode;
-  aiSummary?: ReactNode;
-  saveArea?: ReactNode;
-  snowpackLine?: ReactNode;
-  nearby?: ReactNode;
-  seasonSnowpack?: ReactNode;
-  accuracy?: ReactNode;
-  alerts?: ReactNode;
-  avalanche?: ReactNode;
-  avalancheText?: ReactNode;
-  discussion?: ReactNode;
-  sources?: ReactNode;
-  probabilities?: Promise<ProbabilityResult | null> | undefined;
-  rightNowStation?: ReactNode;
 }) {
-  const streamed = { dataAge, alerts, avalanche, avalancheText, discussion, sources };
+  const nav = { shown, tabs, query, danger };
+  const { alerts, avalanche, avalancheText, discussion, sources } = parts;
+  const streamed = { nav, dataAge, alerts, avalanche, avalancheText, discussion, sources };
   switch (state.status) {
     case "form":
       return (
@@ -582,8 +672,17 @@ export function ForecastScreen({
     case "ready": {
       const view = buildForecastView(state.forecast, now, givenName);
       if (!view.hasData) {
+        const { nearby, seasonSnowpack, accuracy } = parts;
+        const lower =
+          nearby || seasonSnowpack || accuracy ? (
+            <>
+              {seasonSnowpack}
+              {nearby}
+              {accuracy}
+            </>
+          ) : null;
         return (
-          <Ask {...streamed}>
+          <Ask {...streamed} lower={lower}>
             <EmptyState heading="No forecast data">
               No weather model has data for this point right now. Try again later, or try another
               point.
@@ -591,22 +690,7 @@ export function ForecastScreen({
           </Ask>
         );
       }
-      return (
-        <LiveForecast
-          view={view}
-          elevationSwitch={elevationSwitch}
-          centerFact={centerFact}
-          aiSummary={aiSummary}
-          saveArea={saveArea}
-          snowpackLine={snowpackLine}
-          nearby={nearby}
-          seasonSnowpack={seasonSnowpack}
-          accuracy={accuracy}
-          {...streamed}
-          probabilities={probabilities}
-          rightNowStation={rightNowStation}
-        />
-      );
+      return <LiveForecast view={view} now={now} nav={nav} day={day} {...parts} />;
     }
   }
 }

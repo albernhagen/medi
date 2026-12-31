@@ -1,6 +1,6 @@
 # Area elevations
 
-A saved area can follow up to three elevations of one place, and the forecast and chances routes can answer for any of them without asking Open-Meteo again (MEDI-348, [ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)). A tourer at Red Mountain Pass (11,018 ft) can follow the pass and the slope 1,500 ft above it. The API holds the elevations; the web's switch, editor and Areas table ranges are [forecast-elevations.md](forecast-elevations.md) (MEDI-350). Security notes: [area-elevations.md](../security/area-elevations.md).
+A saved area can follow up to three elevations of one place, and the forecast and chances routes can answer for any of them without asking Open-Meteo again (MEDI-348, [ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)). A tourer at Red Mountain Pass (11,018 ft) can follow the pass and the slope 1,500 ft above it. The API holds the elevations; the web's switch, editor and Areas table rows are [forecast-elevations.md](forecast-elevations.md) (MEDI-350). Security notes: [area-elevations.md](../security/area-elevations.md).
 
 One in, one out: adds a field to areas and two area routes. Nothing goes: the area's single `elevationFeet` stays, since it is the place's own elevation and the first entry of the list.
 
@@ -16,6 +16,17 @@ One in, one out: adds a field to areas and two area routes. Nothing goes: the ar
 - An area not yet linked to its place (its own elevation is not known) answers 409 `no_own_elevation`; the next read links it.
 - Reading an area not yet linked to its place gives an empty `elevations` list, never a first entry at 0 ft. The answer to the save itself is the one exception: it uses the location lookup's elevation, which the extra elevations were checked against.
 - An extra elevation is checked against the lookup's elevation when a new area is saved without a place ID. If the area is then linked to a place that was already there at another elevation, an extra that is now more than 6,000 ft from the place's own is left out of every answer, since the forecast route would refuse it. The stored list is not changed, and `PUT /areas/{id}/elevations` replaces it.
+
+### The default elevation
+
+One of an area's elevations is its default (MEDI-652, [ADR-0264](../architecture/adr/0264-default-elevation-per-area.md)): the one the Areas table's main row and the daily email use. One in, one out: it adds a field to areas and no route. It replaces the fixed rule that both always use the place's own elevation.
+
+- Every area answer has `defaultElevationFeet`, the feet of one of its `elevations`: the place's own until the user picks another. It is `null` while `elevations` is empty.
+- `PATCH /areas/{id}` with `{"defaultElevationFeet": 12518}` sets it, on the caller's own area only. Feet match to the whole foot. Sending the place's own goes back to the start.
+- An elevation the area doesn't follow is 400 `not_an_area_elevation`, and an area not yet linked to its place is 409 `no_own_elevation`. A body with both `name` and `defaultElevationFeet` is 400 `invalid_request`. Nothing changes in any of them.
+- When `PUT /areas/{id}/elevations` leaves the default out of the new list, the stored default is cleared and the place's own is used. Following that elevation again doesn't bring it back.
+- When the default can't be worked out for the point (over 6,000 ft from the elevation the lookup gives it), the glance and the email use the place's own.
+- The web shows the default in the Areas table. Picking it on the area's page is a later ticket.
 
 ### Suggested elevations
 
@@ -37,8 +48,9 @@ One in, one out: adds a field to areas and two area routes. Nothing goes: the ar
 
 ## Architecture
 
-- **Domain, areas** (`apps/api/internal/areas`): `Elevation`, `NormaliseElevations` (limits, labels, the place's own first), `Service.SetElevations` and `Service.SuggestedElevations`. Every read fills the first entry from the place's elevation. The `Store` port gains `SetElevations`.
-- **Adapters:** `internal/areas/firestoreareas` keeps `elevations` on the area document as an array of `{label, feet}` maps and replaces it with a masked patch. `internal/areas/areastest` has the in-memory version.
+- **Domain, areas** (`apps/api/internal/areas`): `Elevation`, `NormaliseElevations` (limits, labels, the place's own first), `Service.SetElevations` and `Service.SuggestedElevations`. Every read fills the first entry from the place's elevation. `Service.SetDefaultElevation` checks and stores the default, `Area.DefaultElevation` finds it in the list, and `WithOwnElevation` drops one that no longer fits. The `Store` port gains `SetElevations` and `SetDefaultElevation`.
+- **Adapters:** `internal/areas/firestoreareas` keeps `elevations` on the area document as an array of `{label, feet}` maps and replaces it with a masked patch. `defaultElevationFeet` is a number beside it, there only when the default isn't the place's own. `internal/areas/areastest` has the in-memory version.
 - **Domain, weather** (`apps/api/internal/weather/elevation.go`): `TemperatureShiftF`, `ValidElevation`, the snow share, `GetForecastAtElevation` and the column work (`derivedSnowColumns`), which builds new columns and never changes the cached answer. `ensemble.go` has `GetProbabilitiesAtElevation`, which moves each member's split. The ports `Service`, `ForecastSource` and `ProbabilityService` each gain the new method, and every fake is updated.
-- **Routes:** `cmd/api/areas.go` (`PUT /areas/{id}/elevations`, `GET /areas/{id}/elevations/suggested`), `cmd/api/weather.go` and `cmd/api/probabilities.go` (`elevationFeet`, `DerivedElevationInfo`).
-- **Tests:** `internal/weather/elevation_test.go` (the lapse rate, a 33°F rain hour becomes snow, a cold hour gets a higher ratio, water, wind, cloud and freezing level unchanged, one provider call at the place's own elevation, out of range, the cache unchanged, feels-like), `internal/weather/ensemble_test.go` (a rain member becomes snow up high with no new call), `internal/areas/areas_test.go`, `internal/areas/firestoreareas/firestoreareas_test.go`, `cmd/api/areas_test.go` and `cmd/api/elevation_test.go` (through the real caching client: one Open-Meteo call for the own and two derived answers).
+- **Email job:** `cmd/digest/areas.go` passes each area's default, and `cmd/digest/elevations.go` works the weather out at it from the forecast in memory ([daily digest](daily-digest.md)).
+- **Routes:** `cmd/api/areas.go` (`PATCH /areas/{id}`, `PUT /areas/{id}/elevations`, `GET /areas/{id}/elevations/suggested`), `cmd/api/weather.go` and `cmd/api/probabilities.go` (`elevationFeet`, `DerivedElevationInfo`).
+- **Tests:** `internal/weather/elevation_test.go` (the lapse rate, a 33°F rain hour becomes snow, a cold hour gets a higher ratio, water, wind, cloud and freezing level unchanged, one provider call at the place's own elevation, out of range, the cache unchanged, feels-like), `internal/weather/ensemble_test.go` (a rain member becomes snow up high with no new call), `internal/areas/areas_test.go`, `internal/areas/firestoreareas/firestoreareas_test.go`, `cmd/api/areas_test.go`, `cmd/api/areaglance_test.go` and `cmd/digest/elevations_test.go` (the default elevation), and `cmd/api/elevation_test.go` (through the real caching client: one Open-Meteo call for the own and two derived answers).

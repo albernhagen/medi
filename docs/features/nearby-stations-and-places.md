@@ -1,12 +1,12 @@
 # Nearby stations and places on the forecast page
 
-Each forecast page has a "Nearby stations and places" section under the snow by model table: a small map of the point, a table of up to 3 nearby snow stations with their measurements, and up to 5 nearby peaks, passes and ski areas, each with Save (MEDI-306).
+Each forecast page has a "Nearby stations and places" section in its Snowpack view, under "Snowpack this season": a table of up to 3 nearby snow stations with their measurements, a small map of the point, and up to 5 nearby peaks, passes and ski areas, each with Save (MEDI-306).
 
 One in, one out: the section replaces the page's single "Measured snow depth" section, whose 30-day chart now opens under each station's row. The new route `GET /places/around` replaces nothing: `GET /places/search` finds places by name, `GET /places/nearby` only lists places users saved within a mile, and neither can answer which named peaks are around a point.
 
 ## Product
 
-- The section shows on every page with a forecast, for US and Canadian points. "Stations" in the "On this page" row jumps to it.
+- The section shows on every page with a forecast, for US and Canadian points. It is in the page's [Snowpack view](area-views.md).
 - Its three parts load after the forecast, each on its own. A slow or failed part has its own sentence and never hides another.
 - **Map**, 360 px tall, with the point in the middle as a ringed dot:
   - Avalanche zones filled with today's danger colour, as on the [Areas map](areas-map.md), with the same key and credits.
@@ -59,7 +59,7 @@ To check it: `docker compose up --build`, sign in, open the forecast for Red Mou
 - **Section** (`nearby-section.tsx`): on the server, three Suspense boundaries over four answers: stations, places, avalanche zones and saved areas. The "Right now" line and Sources read the same stations answer.
 - **Presses** (`nearby-view.tsx`): the client components. `actions.ts` has the two server actions, `stationDepthAction` (`GET /snow/depth` at the station's own place; another station's days are never shown as its own) and `lookUpNearbyAction` (`GET /location/forecast-point`). Save opens the add-place sheet, or posts `saveAreaAction` without JavaScript.
 - **Shared map** (`apps/web/app/areas/zone-map.tsx`): the map itself, taken out of the Areas map so both pages use it.
-- **Requests:** the section adds two to the page (places and zones), shares the stations answer the page already asked for, and removes the depth request: 13 in all. A row's first opening and a press on an unnamed point make one each. See [rate limit](rate-limit.md).
+- **Requests:** the section is in the [Snowpack view](area-views.md), which makes 7 requests; three of them are for this section (stations, places and zones). A row's first opening and a press on an unnamed point make one each. See [rate limit](rate-limit.md).
 - Tests: `nearby.test.ts`, `nearby-page.test.tsx`, `nearby-view.test.tsx` (presses, on a stand-in for the DOM), `lib/nearby-places-client.test.ts`, `lib/snow-stations-client.test.ts`; in the API `internal/places/nearby_test.go`, `internal/providers/photon/client_test.go`, `cmd/api/placesaround_test.go`.
 - Checked in headless Firefox at 360 and 1280 px in both themes, with a fake API. That browser had no WebGL, so the station squares and open dots were seen on the plain map only.
 - Decision: [ADR-0206](../architecture/adr/0206-nearby-places-from-photon-reverse.md). Security: [nearby stations and places](../security/nearby-stations-and-places.md).

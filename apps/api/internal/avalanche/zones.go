@@ -321,7 +321,7 @@ func buildCanadaZoneRecords(areas *avcan.AreasResponse, products []avcan.PointFo
 		if centerID == "" {
 			centerID = ZoneSourceAvalancheCanada
 		}
-		link := httpURL(product.URL)
+		link := HTTPURL(product.URL)
 		if link == "" {
 			link = AvalancheCanadaURL
 		}
@@ -332,7 +332,7 @@ func buildCanadaZoneRecords(areas *avcan.AreasResponse, products []avcan.PointFo
 			}
 			level := DangerNone
 			for _, band := range []avcan.BandRating{d.Ratings.Alp, d.Ratings.Tln, d.Ratings.Btl} {
-				if l, _ := canadaBand(band); l > level {
+				if l, _ := CanadaBand(band); l > level {
 					level = l
 				}
 			}
@@ -375,7 +375,7 @@ func buildZoneRecords(layer *nac.MapLayerResponse) []zoneRecord {
 				CenterID:   p.CenterId,
 				Center:     p.Center,
 				Zone:       p.Name,
-				Link:       httpURL(p.Link),
+				Link:       HTTPURL(p.Link),
 				ValidUntil: parseLocalTime(p.EndDate, p.Timezone),
 				Polygons:   polygons,
 			},

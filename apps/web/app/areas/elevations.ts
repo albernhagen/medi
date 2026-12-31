@@ -45,6 +45,14 @@ export function elevationsOf(area: ApiArea | undefined): AreaElevation[] {
   return area?.elevations ?? [];
 }
 
+/** The place in an area's elevations of its default (MEDI-652): 0, the place's own, unless it has another. */
+export function savedDefaultIndex(area: ApiArea): number {
+  return Math.max(
+    0,
+    elevationsOf(area).findIndex((e) => e.feet === area.defaultElevationFeet),
+  );
+}
+
 /** "11,018 ft". */
 export function feetText(feet: number): string {
   return `${Math.round(feet).toLocaleString("en-US")} ft`;

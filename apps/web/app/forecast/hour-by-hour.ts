@@ -146,6 +146,20 @@ export function rangeShowing(dates: string[], current: RangeDays, date: string):
   return RANGES.find((days) => days >= current && at < days) ?? null;
 }
 
+/**
+ * The range the charts open with: the reader's saved one, widened when the day they chose in another
+ * view is past it (MEDI-706). Null leaves it to the screen's width, whose smallest range shows the
+ * day already.
+ */
+export function firstRange(
+  saved: RangeDays | null,
+  dates: string[],
+  day: string | null,
+): RangeDays | null {
+  const showing = day === null ? null : rangeShowing(dates, saved ?? RANGES[0], day);
+  return showing === null || showing === RANGES[0] ? saved : showing;
+}
+
 /** The stake's hour kept inside a range of `hours`: past its end, the range's last hour. */
 export function clampHour(hour: number, hours: number): number {
   return Math.max(0, Math.min(hour, hours - 1));

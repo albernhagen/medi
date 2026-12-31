@@ -1169,43 +1169,16 @@ function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
   } else if (value.snow != null) return undefined;
   const gustMph = value.gustMph == null ? null : amount(value.gustMph);
   if (gustMph === undefined) return undefined;
-  const next24h = nullable(value.next24h, snowRangeOf);
-  const next3d = nullable(value.next3d, snowRangeOf);
-  const next7d = nullable(value.next7d, snowRangeOf);
-  // An API from before these fields leaves them out: read that as no freezing level.
-  const freezingToday = nullable(value.freezingToday ?? null, freezingRangeOf);
-  const freezingTomorrow = nullable(value.freezingTomorrow ?? null, freezingRangeOf);
-  if (
-    next24h === undefined ||
-    next3d === undefined ||
-    next7d === undefined ||
-    freezingToday === undefined ||
-    freezingTomorrow === undefined
-  ) {
-    return undefined;
-  }
   return {
     status,
     snow,
     noSnow: value.noSnow === true,
     modelsDisagree: value.modelsDisagree === true,
     gustMph,
-    next24h,
-    next3d,
-    next7d,
-    freezingToday,
-    freezingTomorrow,
+    next24h: snowRangeOf(value.next24h),
+    next3d: snowRangeOf(value.next3d),
+    next7d: snowRangeOf(value.next7d),
   };
-}
-
-function freezingRangeOf(value: unknown): ApiGlanceWeather["freezingToday"] | undefined {
-  if (!isRecord(value)) return undefined;
-  const lowFt = finite(value.lowFt);
-  const highFt = finite(value.highFt);
-  const models = modelCount(value.models);
-  if (lowFt === undefined || highFt === undefined || models === undefined || lowFt > highFt)
-    return undefined;
-  return { lowFt, highFt, models };
 }
 
 /**
@@ -1216,29 +1189,29 @@ function nullable<T>(value: unknown, of: (v: unknown) => T | undefined): T | nul
   return value === undefined || value === null ? null : of(value);
 }
 
-/** How many models back a range: a whole number from 1 to 20. */
-function modelCount(value: unknown): number | undefined {
-  const n = finite(value);
-  return n !== undefined && Number.isInteger(n) && n >= 1 && n <= 20 ? n : undefined;
+/**
+ * A window's snow, or null when no model covers it or its average is missing or malformed: that cell
+ * shows a dash and the row still loads. A likely range that is off is left out alone.
+ */
+function snowRangeOf(value: unknown): ApiSnowRange | null {
+  if (!isRecord(value)) return null;
+  const average = amount(value.average);
+  if (average === undefined) return null;
+  const low = amount(value.likelyLow);
+  const high = amount(value.likelyHigh);
+  const likely = low === undefined || high === undefined || low > high ? null : { low, high };
+  return { average, likely, modelsSplit: value.modelsSplit === true };
 }
 
-function snowRangeOf(value: unknown): ApiSnowRange | undefined {
-  if (!isRecord(value)) return undefined;
-  const low = amount(value.low);
-  const high = amount(value.high);
-  const models = modelCount(value.models);
-  if (low === undefined || high === undefined || models === undefined || low > high)
-    return undefined;
-  return { low, high, models };
+/** A level on the danger scale, 1 to 5, or undefined. */
+function dangerLevelOf(value: unknown): number | undefined {
+  const n = finite(value);
+  return n !== undefined && Number.isInteger(n) && n >= 1 && n <= 5 ? n : undefined;
 }
 
 function bandDangersOf(value: unknown): ApiBandDangers | undefined {
   if (!isRecord(value)) return undefined;
-  const band = (v: unknown) =>
-    nullable(v, (x) => {
-      const n = finite(x);
-      return n !== undefined && Number.isInteger(n) && n >= 1 && n <= 5 ? n : undefined;
-    });
+  const band = (v: unknown) => nullable(v, dangerLevelOf);
   const above = band(value.above);
   const near = band(value.near);
   const below = band(value.below);
@@ -1246,7 +1219,7 @@ function bandDangersOf(value: unknown): ApiBandDangers | undefined {
   return { above, near, below };
 }
 
-/** Today's problem names: at most 10, each short text. Missing is an empty list. */
+/** The forecast's problem names: at most 10, each short text. Missing is an empty list. */
 function problemNamesOf(value: unknown): string[] | undefined {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.length > 10) return undefined;
@@ -1286,15 +1259,13 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
   ) {
     return undefined;
   }
-  const level = finite(value.level);
   const today = nullable(value.today, bandDangersOf);
   const tomorrow = nullable(value.tomorrow, bandDangersOf);
   const problems = problemNamesOf(value.problems);
   if (today === undefined || tomorrow === undefined || problems === undefined) return undefined;
   return {
     status: value.status as ApiGlanceAvalanche["status"],
-    level:
-      level !== undefined && Number.isInteger(level) && level >= 1 && level <= 5 ? level : null,
+    level: dangerLevelOf(value.level) ?? null,
     day: shortText(value.day ?? "", 20) ?? "",
     dayName: shortText(value.dayName ?? "", 40) || shortText(value.date ?? "", 20) || "",
     center: shortText(value.center ?? "", AREA_TEXT_MAX_CHARS) ?? "",
@@ -1319,9 +1290,21 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
   if (!weather || !avalanche || elevationFeet === undefined || station === undefined)
     return undefined;
   if (!elevations) return undefined;
-  // A malformed snowpack is dropped, never the row: it is the one part the table can do without.
+  // The parts the table can do without: a malformed one is dropped, never the row.
   const snowpack = nullable(body.snowpack, glanceSnowpackOf) ?? null;
-  return { elevationFeet, weather, avalanche, station, elevations, snowpack };
+  const reason = isRecord(body.goodSnow) ? shortText(body.goodSnow.reason)?.trim() : undefined;
+  const thaw = isRecord(body.thawNote) ? shortText(body.thawNote.text)?.trim() : undefined;
+  return {
+    elevationFeet,
+    weather,
+    avalanche,
+    station,
+    elevations,
+    snowpack,
+    goodSnow: reason ? { reason } : null,
+    thawNote: thaw ? { text: thaw } : null,
+    rowDanger: dangerLevelOf(body.rowDanger) ?? null,
+  };
 }
 
 /**
@@ -1384,11 +1367,13 @@ function glanceElevationsOf(value: unknown): ApiGlanceElevation[] | undefined {
   for (const item of value) {
     const elevation = areaElevationOf(item);
     if (!elevation || !isRecord(item)) return undefined;
-    const next24h = nullable(item.next24h, snowRangeOf);
-    const next3d = nullable(item.next3d, snowRangeOf);
-    const next7d = nullable(item.next7d, snowRangeOf);
-    if (next24h === undefined || next3d === undefined || next7d === undefined) return undefined;
-    out.push({ ...elevation, next24h, next3d, next7d });
+    out.push({
+      ...elevation,
+      ...(item.default === true ? { default: true } : {}),
+      next24h: snowRangeOf(item.next24h),
+      next3d: snowRangeOf(item.next3d),
+      next7d: snowRangeOf(item.next7d),
+    });
   }
   return out;
 }
@@ -1493,7 +1478,24 @@ export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undef
   const url = httpsUrl(body.video.url);
   const publishedAt = timeOrNull(body.video.publishedAt);
   if (!summary || title === undefined || !url || !publishedAt) return undefined;
-  return { summary, video: { title, url, publishedAt } };
+  // A line that is missing or odd drops only itself: the takeaway is still worth showing.
+  const line = (value: unknown) => shortText(value, SUMMARY_TEXT_MAX_CHARS) ?? "";
+  return {
+    summary,
+    storms: summaryListOf(body.storms, videoStormOf) ?? [],
+    amounts: line(body.amounts),
+    dependsOn: line(body.dependsOn),
+    changed: line(body.changed),
+    windAndTemperature: line(body.windAndTemperature),
+    video: { title, url, publishedAt },
+  };
+}
+
+function videoStormOf(value: unknown): ApiVideoSummary["storms"][number] | undefined {
+  if (!isRecord(value)) return undefined;
+  const when = shortText(value.when, SUMMARY_TEXT_MAX_CHARS);
+  const what = shortText(value.what, SUMMARY_TEXT_MAX_CHARS);
+  return when && what ? { when, what } : undefined;
 }
 
 /** One area from the API, which is untrusted input: every field checked, or undefined. */
@@ -1511,7 +1513,10 @@ export function toApiArea(value: unknown): ApiArea | undefined {
   if (typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt))) return undefined;
   const elevations = areaElevationsOf(value.elevations);
   if (!elevations) return undefined;
-  return { id, name, latitude, longitude, placeName, createdAt, elevations };
+  const area = { id, name, latitude, longitude, placeName, createdAt, elevations };
+  // Missing from an API before MEDI-652, and null for an area with no elevations yet.
+  const defaultElevationFeet = finite(value.defaultElevationFeet);
+  return defaultElevationFeet === undefined ? area : { ...area, defaultElevationFeet };
 }
 
 /**
@@ -2205,6 +2210,8 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
   const precipitationTotal = spreadsOf(hourly.precipitationTotal, hours);
   const gust = spreadsOf(hourly.gust, hours);
   if (!snowTotal || !precipitationTotal || !gust) return undefined;
+  // Bad adjusted bands are dropped on their own, like bad adjusted chances below (MEDI-633).
+  const adjustedSnowTotal = spreadsOf(hourly.adjustedSnowTotal, hours);
   const days: ApiProbabilityModel["daily"] = [];
   for (const [i, day] of daily.entries()) {
     if (!isRecord(day) || day.date !== dates[i]) return undefined;
@@ -2220,7 +2227,12 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
     id: value.id,
     name: value.name,
     members,
-    hourly: { snowTotal, precipitationTotal, gust },
+    hourly: {
+      snowTotal,
+      precipitationTotal,
+      gust,
+      ...(adjustedSnowTotal ? { adjustedSnowTotal } : {}),
+    },
     daily: days,
   };
   // The same limits as the forecast's factors: a bad one is no factor.

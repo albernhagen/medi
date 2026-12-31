@@ -150,20 +150,49 @@ export function TownForecastSlot({ result, zone, announce }: SlotProps) {
   );
 }
 
+/** Said when Environment Canada couldn't be asked: no warning on the page must not read as none. */
+export function AlertsUnchecked() {
+  return (
+    <p role="alert">
+      Medi couldn&apos;t check Environment Canada for weather alerts at this point, so there may be
+      alerts it can&apos;t show. Check{" "}
+      <a href={ECCC_HOME_URL} rel="noreferrer">
+        weather.gc.ca
+      </a>{" "}
+      before you go.
+    </p>
+  );
+}
+
 function AlertsFrame({ children }: { children: ReactNode }) {
   return (
-    <section className="forecast-wrap alerts" aria-labelledby="alerts-heading">
+    <section id="alerts" className="forecast-wrap alerts" aria-labelledby="alerts-heading">
       <h2 id="alerts-heading">Weather alerts</h2>
       {children}
     </section>
   );
 }
 
+/**
+ * One alert: its title, with the rest a press away, so a long warning doesn't push today's
+ * avalanche danger off the first screen (MEDI-706). Overview has only its title and how long it runs.
+ */
 function Alert({ alert, zone }: { alert: ApiAlert; zone: string }) {
   return (
     <li className="alert">
-      <p className="note">{alertTypeLabel(alert.type)}</p>
-      <h3>{alert.name}</h3>
+      <details>
+        <summary>
+          <span className="note">{alertTypeLabel(alert.type)}</span> <h3>{alert.name}</h3>
+        </summary>
+        <AlertText alert={alert} zone={zone} />
+      </details>
+    </li>
+  );
+}
+
+function AlertText({ alert, zone }: { alert: ApiAlert; zone: string }) {
+  return (
+    <div className="alert-text">
       <p className="note quiet">
         {alert.areas.length > 0 ? <>For {alert.areas.join("; ")}. </> : null}
         {alert.expiresAt
@@ -172,7 +201,7 @@ function Alert({ alert, zone }: { alert: ApiAlert; zone: string }) {
         {alert.publishedAt ? ` Issued ${formatTime(alert.publishedAt, zone)}.` : null}
       </p>
       <p className="quoted-text">{alert.text}</p>
-    </li>
+    </div>
   );
 }
 
@@ -184,14 +213,7 @@ export async function LiveAlerts({ result, zone }: { result: Result; zone: strin
   if (shown.kind === "failed") {
     return (
       <AlertsFrame>
-        <p role="alert">
-          Medi couldn&apos;t check Environment Canada for weather alerts at this point, so there may
-          be alerts it can&apos;t show. Check{" "}
-          <a href={ECCC_HOME_URL} rel="noreferrer">
-            weather.gc.ca
-          </a>{" "}
-          before you go.
-        </p>
+        <AlertsUnchecked />
       </AlertsFrame>
     );
   }
@@ -212,7 +234,7 @@ export async function LiveAlerts({ result, zone }: { result: Result; zone: strin
   );
 }
 
-/** The alerts, above the snow field, with a checking line until the API answers. */
+/** The alerts, first in the Avalanche view, with a checking line until the API answers. */
 export function AlertsSlot({ result, zone, announce }: SlotProps) {
   return (
     <Suspense

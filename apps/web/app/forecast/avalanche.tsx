@@ -1,5 +1,5 @@
 // The avalanche forecast on the forecast page (MEDI-102; design.md, Components): "Avalanche danger",
-// with the danger blocks and problem rows, beside the summary; and "What the avalanche center says",
+// with the warnings, the danger blocks and the problem rows; and "What the avalanche center says",
 // its bottom line with the rest behind "Read the full forecast" (MEDI-290). Server components.
 // The drawings are plain SVG with the meaning in text beside them, so they are hidden from screen
 // readers; each likelihood and size bar is one image with its own
@@ -13,10 +13,11 @@ import {
   AVALANCHE_CANADA_URL,
   AVALANCHE_ORG_URL,
   avalancheShown,
-  centerAndZone,
+  dangerLabel,
   dangerText,
   noRating,
   observationsLink,
+  todaysDanger,
   toProblems,
   warningsShown,
   zoneName,
@@ -66,7 +67,7 @@ export function DangerBlock({ rows }: { rows: DangerRow[] }) {
               {row.label}
             </span>
             <span className="visually-hidden">, </span>
-            <span className="danger-band quiet">{row.bandName}</span>
+            <span className="danger-band-name quiet">{row.bandName}</span>
           </li>
         ))}
       </ul>
@@ -204,7 +205,7 @@ export function CenterText({ html, label }: { html: string; label: string }) {
   );
 }
 
-// --- The danger section, beside the summary ("Next storm") ---
+// --- The danger section; Overview has a short one (overview-view.tsx) ---
 
 /** The section's frame: its id is what the Avalanche navigation item opens. */
 export function AvalancheFrame({ children }: { children: ReactNode }) {
@@ -245,7 +246,7 @@ function ZoneLine({ forecast }: { forecast: ApiAvalancheForecast }) {
  * Credit for an Avalanche Canada forecast: Avalanche Canada and the agency that issued it, as its
  * data sharing policy asks. avalanche.org's forecasts credit their center in the zone line.
  */
-function Credit({ forecast }: { forecast: ApiAvalancheForecast }) {
+export function Credit({ forecast }: { forecast: ApiAvalancheForecast }) {
   if (forecast.source.name === "avalanche.org") return null;
   const agency = forecast.center.name;
   const source = (
@@ -309,7 +310,7 @@ function DayDanger({
 }) {
   if (!rows && (hasWords(forecast.message) || hasWords(forecast.bottomLine))) {
     // A forecast that runs for months, rated only for its first days: no old day reads as today.
-    // Avalanche Canada puts what applies until then in the highlights, which show below.
+    // Avalanche Canada puts what applies until then in the highlights, in the center's text.
     return (
       <div className="danger-none-day">
         <p className="danger-level quiet">No rating for today</p>
@@ -350,6 +351,26 @@ function SingleRating({ row }: { row: DangerRow }) {
   );
 }
 
+/** In place of an expired forecast: since when there has been no new one, and where to look. */
+export function NoNewForecast({
+  forecast,
+  zone,
+}: {
+  forecast: ApiAvalancheForecast;
+  zone: string;
+}) {
+  return (
+    <p>
+      {noNewSince(dayIn(forecast.issuedAt, zone))}, so there is no danger rating to show. Check the
+      center:{" "}
+      <a href={forecast.forecastUrl} rel="noreferrer">
+        {forecast.center.name}
+      </a>
+      .
+    </p>
+  );
+}
+
 /** The danger section's content for each answer. None of the messages carries a danger colour. */
 export function AvalancheTop({
   shown,
@@ -366,8 +387,8 @@ export function AvalancheTop({
       const { forecast } = shown;
       return (
         <AvalancheFrame>
-          <ZoneLine forecast={forecast} />
           <Warnings forecast={forecast} />
+          <ZoneLine forecast={forecast} />
           <Times forecast={forecast} zone={zone} />
           <Credit forecast={forecast} />
           {shown.days.length === 0 ? (
@@ -399,8 +420,8 @@ export function AvalancheTop({
       const { forecast } = shown;
       return (
         <AvalancheFrame>
-          <ZoneLine forecast={forecast} />
           <Warnings forecast={forecast} />
+          <ZoneLine forecast={forecast} />
           <Times forecast={forecast} zone={zone} />
           <p className="row-heading">The zone&apos;s single rating</p>
           <SingleRating row={shown.overall} />
@@ -419,8 +440,8 @@ export function AvalancheTop({
       const { forecast } = shown;
       return (
         <AvalancheFrame>
-          <ZoneLine forecast={forecast} />
           <Warnings forecast={forecast} />
+          <ZoneLine forecast={forecast} />
           <Times forecast={forecast} zone={zone} />
           <p>
             {forecast.center.name} published a summary and gave no danger ratings. Its full text is
@@ -434,16 +455,9 @@ export function AvalancheTop({
       const { forecast } = shown;
       return (
         <AvalancheFrame>
-          <ZoneLine forecast={forecast} />
           <Warnings forecast={forecast} />
-          <p>
-            {noNewSince(dayIn(forecast.issuedAt, zone))}, so there is no danger rating to show.
-            Check the center:{" "}
-            <a href={forecast.forecastUrl} rel="noreferrer">
-              {forecast.center.name}
-            </a>
-            .
-          </p>
+          <ZoneLine forecast={forecast} />
+          <NoNewForecast forecast={forecast} zone={zone} />
         </AvalancheFrame>
       );
     }
@@ -528,36 +542,46 @@ async function LiveAvalancheTop({ result, zone, canadian, now }: SlotProps) {
   );
 }
 
-/** The danger section beside the summary, with a loading line until the API answers. */
-export function AvalancheSlot({ result, zone, canadian, now }: SlotProps) {
+/** The section while the API answers. */
+export function AvalancheLoading() {
   return (
-    <Suspense
-      fallback={
-        <AvalancheFrame>
-          <p className="note quiet" role="status">
-            Loading the avalanche forecast.
-          </p>
-        </AvalancheFrame>
-      }
-    >
-      <LiveAvalancheTop result={result} zone={zone} canadian={canadian} now={now} />
+    <AvalancheFrame>
+      <p className="note quiet" role="status">
+        Loading the avalanche forecast.
+      </p>
+    </AvalancheFrame>
+  );
+}
+
+/** The danger section, with a loading line until the API answers. */
+export function AvalancheSlot(props: SlotProps) {
+  return (
+    <Suspense fallback={<AvalancheLoading />}>
+      <LiveAvalancheTop {...props} />
     </Suspense>
   );
 }
 
-async function LiveCenterFact({ result }: { result: Result }) {
-  const fact = centerAndZone(await result.catch(() => null));
-  return fact ? <> · {fact}</> : null;
+async function LiveDanger({ result, now, zone }: Pick<SlotProps, "result" | "now" | "zone">) {
+  const level = todaysDanger(await result, { now, zone });
+  if (level === null) return null;
+  const [number, word] = dangerLabel(level).split(" ");
+  return (
+    <span className="area-nav-danger">
+      <span className="visually-hidden">, danger </span>
+      <span className={`danger-chip danger-swatch-${level}`}>{number}</span> {word}
+    </span>
+  );
 }
 
 /**
- * The center and zone in the quiet line under the heading (MEDI-280). Nothing shows until the
- * avalanche forecast loads, or when there is none, so the line never waits for it.
+ * Today's highest danger beside the sub nav's "Avalanche" (MEDI-706), so the link is named
+ * "Avalanche, danger 4 High". Nothing until the forecast loads, or without a current rating.
  */
-export function CenterFactSlot({ result }: { result: Result }) {
+export function DangerChipSlot(props: Pick<SlotProps, "result" | "now" | "zone">) {
   return (
     <Suspense fallback={null}>
-      <LiveCenterFact result={result} />
+      <LiveDanger {...props} />
     </Suspense>
   );
 }
@@ -654,10 +678,14 @@ function Observations({ forecast }: { forecast: ApiAvalancheForecast }) {
   );
 }
 
-/** The section's heading; its id is not a navigation target, the danger section's is. */
+/** The section's frame. Links to the avalanche forecast name the danger section, not this one. */
 function CenterSaysFrame({ children }: { children: ReactNode }) {
   return (
-    <section className="avalanche-text" aria-labelledby="avalanche-text-heading">
+    <section
+      id="avalanche-text"
+      className="avalanche-text"
+      aria-labelledby="avalanche-text-heading"
+    >
       <h2 id="avalanche-text-heading">What the avalanche center says</h2>
       {children}
     </section>
@@ -666,10 +694,9 @@ function CenterSaysFrame({ children }: { children: ReactNode }) {
 
 /**
  * "What the avalanche center says": the bottom line, then the rest of the center's text behind
- * "Read the full forecast", a native <details> that works without scripts. `more` is the page's
- * other avalanche text (CAIC's Regional Discussion, Avalanche Canada's public reports), which goes
- * inside that part. With no center text to show, `moreAlone` shows instead: the same text with its
- * sections headed h2, so the page's outline never jumps from h2 to h3.
+ * "Read the full forecast", a native <details> that works without scripts. `more` is CAIC's Regional
+ * Discussion, which goes inside that part. With no center text to show, `moreAlone` shows instead:
+ * the same text headed h2, so the page's outline never jumps from h2 to h3.
  */
 export function AvalancheDetails({
   shown,
@@ -685,7 +712,11 @@ export function AvalancheDetails({
   if (shown.kind === "link_only") {
     return (
       <>
-        <section className="avalanche-text" aria-label="Avalanche field reports">
+        <section
+          id="avalanche-text"
+          className="avalanche-text"
+          aria-label="Avalanche field reports"
+        >
           <Observations forecast={shown.forecast} />
         </section>
         {moreAlone}

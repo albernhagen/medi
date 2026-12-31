@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { ApiForecast } from "../forecast/forecast";
-import { fetchedTime, headingName } from "../forecast/view";
+import { fetchedTime } from "../forecast/view";
 import type { ShellArea } from "./area-header";
 import { LogoWordmark } from "../brand/logo";
 import { DASHBOARD_PATH } from "../sign-in/session";
@@ -9,14 +9,10 @@ import { PlaceSearch } from "./place-search";
 import { ThemeSwitch } from "./theme-switch";
 import { UseMyLocation } from "./use-my-location";
 
-/** The area header for a live forecast: the point's name and when its data was fetched. */
-export function shellArea(forecast: ApiForecast, givenName: string | null = null): ShellArea {
+/** The area header for a live forecast: when its data was fetched. */
+export function shellArea(forecast: ApiForecast): ShellArea {
   const fetched = fetchedTime(forecast);
-  return {
-    name: headingName(forecast.point, givenName),
-    asOf: fetched?.iso ?? null,
-    asOfText: fetched?.text ?? null,
-  };
+  return { asOf: fetched?.iso ?? null, asOfText: fetched?.text ?? null };
 }
 
 /** The header's search box and "Use my location", for signed-in pages (MEDI-310). */
