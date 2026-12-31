@@ -18,7 +18,10 @@ import {
 } from "./session";
 import { SignInView } from "./sign-in-view";
 
-const jar = vi.hoisted(() => ({ set: vi.fn() }));
+const jar = vi.hoisted(() => ({
+  set: vi.fn(),
+  get: vi.fn<(name: string) => { value: string } | undefined>(),
+}));
 vi.mock("next/headers", () => ({ cookies: async () => jar }));
 
 const NOW = 1_800_000_000;
@@ -94,12 +97,82 @@ describe("signInFlow", () => {
   });
 
   it("GivenASession_WhenSigningOut_ThenBothCookiesAreCleared", async () => {
-    await expect(signOut()).rejects.toMatchObject({ digest: expect.stringContaining("/sign-in") });
+    await expect(signOut(new FormData())).rejects.toMatchObject({
+      digest: expect.stringContaining("/sign-in"),
+    });
     const cleared = expect.objectContaining({ maxAge: 0, expires: new Date(0), path: "/" });
     expect(jar.set.mock.calls).toEqual([
       ["medi_session", "", cleared],
       ["medi_refresh", "", cleared],
     ]);
+  });
+});
+
+describe("signing out on a device with notifications on (MEDI-588)", () => {
+  const DEVICE = "a".repeat(64);
+  const form = (device: string) => {
+    const data = new FormData();
+    data.set("device", device);
+    return data;
+  };
+  /** Signs out with the session cookie `session`, and says what the API was asked before it ended. */
+  async function signOutWith(device: string, session: string | undefined, status = 204) {
+    const events: string[] = [];
+    jar.get.mockReturnValue(session ? { value: session } : undefined);
+    jar.set.mockReset().mockImplementation((name: string) => events.push(`clear ${name}`));
+    vi.stubEnv("MEDI_API_URL", "http://api:8080");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const { authorization } = init.headers as Record<string, string>;
+      events.push(`${init.method} ${url} ${authorization}`);
+      if (status === 0) throw new TypeError("fetch failed");
+      const body = status === 204 ? null : JSON.stringify({ code: "unauthenticated" });
+      return new Response(body, { status });
+    });
+    try {
+      await expect(signOut(form(device))).rejects.toMatchObject({
+        digest: expect.stringContaining("/sign-in?status=signed-out"),
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+    return events;
+  }
+  const cleared = ["clear medi_session", "clear medi_refresh"];
+  const removal = `DELETE http://api:8080/push/devices/${DEVICE} Bearer token-1`;
+
+  it("GivenTheDevicesId_ThenTheApiRemovesItBeforeTheSessionEnds", async () => {
+    expect(await signOutWith(DEVICE, "token-1")).toEqual([removal, ...cleared]);
+  });
+
+  it.each([
+    ["the API can't be reached", 0],
+    ["the API fails", 503],
+    ["the API refuses the session", 401],
+  ])("Given %s_ThenSignsOutAnyway", async (_name, status) => {
+    expect(await signOutWith(DEVICE, "token-1", status)).toEqual([removal, ...cleared]);
+  });
+
+  it.each([
+    ["no id", "", "token-1"],
+    ["an id that isn't one", "../areas/a1", "token-1"],
+    ["no session", DEVICE, undefined],
+  ])("Given %s_ThenOnlySignsOut", async (_name, device, session) => {
+    expect(await signOutWith(device, session)).toEqual(cleared);
+  });
+
+  it("GivenTheApiNeverAnswers_ThenItWaitsThreeSecondsAtMost", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    // restoreAllMocks in signOutWith would clear the calls, so they are kept as they come.
+    const waits: number[] = [];
+    timeout.mockImplementation((ms) => {
+      waits.push(ms);
+      return new AbortController().signal;
+    });
+    await signOutWith(DEVICE, "token-1");
+    expect(waits).toEqual([3_000]);
   });
 });
 

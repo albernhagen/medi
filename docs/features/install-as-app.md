@@ -18,7 +18,7 @@ Signed in, on a phone browser, the Areas page shows a short note with the steps 
 | Any other phone, or no prompt offered yet | "Open your browser's menu, then press Install app or Add to Home screen." |
 
 - **Dismiss** hides the note on that device for good.
-- **Install Medi on this phone**, in the footer by the Light and Dark switch, opens the same steps at any time, dismissed or not. MEDI-588 (turning on a phone's notifications) adds the steps to the [Alerts page](notifications-page.md) too.
+- **Install Medi on this phone**, in the footer by the Light and Dark switch, opens the same steps at any time, dismissed or not. On an iPhone or iPad the [Alerts page](notifications-page.md) has the steps too, because only the installed app gets [notifications](phone-notifications.md) there.
 - Say no to the browser's install window and the button gives way to the words until the browser offers again.
 - After an install from the browser, the note and the entry go. A later visit in the browser can show the note again, because a browser doesn't say that Medi is already installed; Dismiss ends that. An iPhone never says it installed anything, so in Safari the note stays until dismissed.
 - An iPad is wider than 700 px in most layouts, so it usually shows neither.
@@ -41,7 +41,7 @@ Open <https://medi.andybernhagen.com> first. Signed out, it shows the [marketing
   - Sign-in leads on to Areas or the page you came from. Already signed in, it also shows the logo and the page links.
 - Links to other sites, such as an avalanche center, are outside the app. The phone or browser opens them in its own view, with a way back.
 - The app has no reload button. The Areas and forecast pages have a Refresh button instead, and load their data again when you open the app and it is more than 15 minutes old ([refresh-page-data.md](refresh-page-data.md)).
-- It needs a connection. There are no offline pages or notifications.
+- It needs a connection. There are no offline pages. It can get [notifications](phone-notifications.md).
 
 To remove it, delete the icon as for any app.
 
