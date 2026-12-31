@@ -224,7 +224,8 @@ export default async function ForecastPage({
       danger={avalanche ? <DangerChipSlot result={avalanche} now={now} zone={zone} /> : null}
       givenName={givenName}
       remember={
-        ready && parsed.ok ? (
+        // Without the areas, a saved area would be kept as a bare point and outlive its delete.
+        ready && parsed.ok && areas?.ok ? (
           <RememberForecast {...parsed.coordinates} area={area?.id ?? null} elevation={elevation} />
         ) : null
       }
@@ -367,9 +368,11 @@ export default async function ForecastPage({
   );
   // No point in the address (a bad one says so instead): the browser picks where to go.
   if (state.status !== "form" || Object.keys(state.errors).length > 0) return screen;
-  const list = await loadSavedAreas();
-  const startAreas = list.ok
-    ? list.areas.map(({ id, name, latitude, longitude }) => ({ id, name, latitude, longitude }))
-    : null;
+  // Not awaited: a page that waits streams in behind loading.tsx, which needs JavaScript to show.
+  const startAreas = loadSavedAreas().then((list) =>
+    list.ok
+      ? list.areas.map(({ id, name, latitude, longitude }) => ({ id, name, latitude, longitude }))
+      : null,
+  );
   return <ForecastStart areas={startAreas}>{screen}</ForecastStart>;
 }

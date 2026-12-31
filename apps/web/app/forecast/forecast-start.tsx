@@ -12,17 +12,25 @@ export function ForecastStart({
   areas,
   children,
 }: {
-  /** The saved areas, or null when they couldn't be read. */
-  areas: readonly StartArea[] | null;
+  /** The saved areas, or null when they couldn't be read. It never rejects. */
+  areas: Promise<readonly StartArea[] | null>;
   children: ReactNode;
 }) {
   const router = useRouter();
   const [nowhere, setNowhere] = useState(false);
   useEffect(() => {
-    const path = startPath(readLastForecast(deviceStore()), areas);
-    // Replaced, not pushed, so Back returns to the page the reader came from.
-    if (path) router.replace(path);
-    else setNowhere(true);
+    let current = true;
+    void areas.then((list) => {
+      // The reader may have left while the areas were on their way.
+      if (!current) return;
+      const path = startPath(readLastForecast(deviceStore()), list);
+      // Replaced, not pushed, so Back returns to the page the reader came from.
+      if (path) router.replace(path);
+      else setNowhere(true);
+    });
+    return () => {
+      current = false;
+    };
   }, [areas, router]);
   if (nowhere) return children;
   return (

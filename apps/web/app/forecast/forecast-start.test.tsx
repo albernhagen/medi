@@ -1,11 +1,15 @@
 // What /forecast does with no point (MEDI-645): the page as the server renders it, mounted on a
 // stand-in for the browser, with the saved areas from the API and the last forecast in storage.
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import type { Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountOnFakeDom } from "../areas/fake-dom";
+import type { ForecastState } from "./forecast";
+import { ForecastScreen } from "./forecast-screen";
+import { ForecastStart } from "./forecast-start";
 import ForecastPage from "./page";
+import { RememberForecast } from "./remember-forecast";
 import { sampleForecast } from "./sample";
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: () => {} }));
@@ -13,6 +17,8 @@ vi.mock("next/navigation", async (actual) => ({
   ...(await actual<typeof import("next/navigation")>()),
   useRouter: () => router,
 }));
+// The sub nav measures the page as it scrolls, which the stand-in for the browser can't.
+vi.mock("./area-nav", () => ({ AreaNav: () => null, AreaLoadingHead: () => null }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => ({ name, value: "token-1" }) }),
 }));
@@ -64,7 +70,10 @@ async function open(areas: readonly object[] | null, stored: string | null = nul
     setItem: () => {},
   });
   root = dom.root;
-  await act(async () => dom.root.render(page));
+  await act(async () => {
+    dom.root.render(page);
+    await (page.props as ComponentProps<typeof ForecastStart>).areas;
+  });
   return dom.container;
 }
 
@@ -119,11 +128,22 @@ describe("/forecast with no place", () => {
     const html = renderToStaticMarkup(await render(AREAS));
     expect(/<noscript>.*Find a place.*<\/noscript>/.test(html)).toBe(true);
   });
+
+  // A page that waits for the areas streams behind loading.tsx, out of reach without JavaScript.
+  it("GivenTheAreasAreSlow_WhenRendered_ThenThePageDoesntWaitForThem", async () => {
+    vi.stubEnv("MEDI_API_URL", "http://api:8080");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    const page = await ForecastPage({ searchParams: Promise.resolve({}) });
+    expect(renderToStaticMarkup(page)).toContain("Find a place");
+  });
 });
 
 describe("/forecast with a place", () => {
   /** What the page at this address asks the browser to remember, or undefined. */
-  async function remembers(searchParams: Record<string, string>) {
+  async function remembers(searchParams: Record<string, string>, areasRead = true) {
     const mesa = {
       ...area("a1", "Mesa Lakes", 39.1),
       elevations: [
@@ -137,7 +157,9 @@ describe("/forecast with a place", () => {
       "fetch",
       vi.fn(async (url: string) => {
         const { pathname } = new URL(url);
-        if (pathname === "/areas") return new Response(JSON.stringify({ areas: [mesa] }));
+        if (pathname === "/areas" && areasRead) {
+          return new Response(JSON.stringify({ areas: [mesa] }));
+        }
         if (pathname === "/weather/forecast") return new Response(JSON.stringify(sampleForecast()));
         return new Response("{}", { status: 503 });
       }),
@@ -164,5 +186,61 @@ describe("/forecast with a place", () => {
       area: null,
       elevation: null,
     });
+  });
+
+  // Without the areas the page can't tell the point is saved, and would keep it as a bare point.
+  it("GivenTheAreasCantBeRead_WhenOpened_ThenRemembersNothingNew", async () => {
+    expect(await remembers(point, false)).toBeUndefined();
+  });
+});
+
+describe("the forecast screen", () => {
+  const forecast = sampleForecast();
+  const input = { latitude: "39.1", longitude: "-107.6" };
+  const last = { latitude: 39.1, longitude: -107.6, area: "a1", elevation: null };
+
+  /** What the screen in this state writes to the browser's storage. */
+  async function written(state: ForecastState) {
+    const dom = await mountOnFakeDom();
+    // Next's links read the browser's `self`.
+    vi.stubGlobal("self", globalThis);
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem });
+    root = dom.root;
+    await act(async () =>
+      dom.root.render(
+        <ForecastScreen
+          state={state}
+          now={new Date("2026-02-20T00:30:00Z")}
+          remember={<RememberForecast {...last} />}
+        />,
+      ),
+    );
+    return setItem.mock.calls;
+  }
+
+  it("GivenAForecastWithData_WhenShown_ThenItIsRemembered", async () => {
+    expect(await written({ status: "ready", input, forecast })).toEqual([
+      [KEY, JSON.stringify(last)],
+    ]);
+  });
+
+  it.each<[string, ForecastState]>([
+    [
+      "no data",
+      {
+        status: "ready",
+        input,
+        forecast: {
+          ...forecast,
+          models: [],
+          hourly: { times: [], models: [] },
+          daily: { dates: [], models: [] },
+        },
+      },
+    ],
+    ["that failed", { status: "failed", input, failure: "unavailable" }],
+  ])("GivenAForecast with %s_WhenShown_ThenNothingIsRemembered", async (_what, state) => {
+    expect(await written(state)).toEqual([]);
   });
 });
