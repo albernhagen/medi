@@ -25,6 +25,7 @@ Andy decided two things:
 - It runs like the first collector: a read of a point in or near Colorado starts it when the last collection is more than 30 minutes old, whoever asks. There is no clock-driven schedule yet.
 - A collection reads robots.txt and the newest page of 100. When that page holds no stored record, it reads up to 4 more pages until one does. Then it reads at most 5 pages of the backfill, back to October 1, 2010, the start of water year 2011. Requests are at least 2 seconds apart. Each page is stored, and the place written down, before the next one is asked for.
 - The feed can't be asked for days, and records move to later pages as new ones arrive. So records are saved by CAIC's ID, and each run starts the backfill at the page where the last one stopped.
+- One empty page doesn't end the history, because CAIC could send it by mistake. It counts as the end only when it is still empty at least a day later.
 - A 401, 403 or 429, or a robots.txt rule, sets `blockedAt` in the source's state. No process collects from CAIC again until a person clears it. The Regional Discussion comes from another CAIC host and keeps its own one-day pause.
 
 **Serving decides who sees them.**

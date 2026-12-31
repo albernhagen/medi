@@ -160,7 +160,8 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) avalanchelog.Sto
 		}
 		want := avalanchelog.State{CollectedAt: At, FailedAt: At.Add(time.Minute), BackfilledTo: "2026-11-26",
 			BackfillVersion: "1", GapFrom: "2026-12-01", GapTo: "2026-12-13", Lease: "x", LeaseUntil: At.Add(2 * time.Minute),
-			BlockedAt: At.Add(3 * time.Minute), BackfillPage: 41, GapPage: 4, GapSince: At.Add(-time.Hour)}
+			BlockedAt: At.Add(3 * time.Minute), BackfillPage: 41, GapPage: 4, GapSince: At.Add(-time.Hour),
+			EmptySince: At.Add(-time.Minute)}
 		for _, change := range []bool{true, false} {
 			err := s.UpdateState(ctx, "avcan", func(avalanchelog.State) (avalanchelog.State, bool) {
 				if change {

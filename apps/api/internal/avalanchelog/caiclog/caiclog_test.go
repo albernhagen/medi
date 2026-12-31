@@ -121,6 +121,14 @@ func TestPage_DropsAndKeepsAtTheLimits(t *testing.T) {
 			t.Errorf("%s: %+v, want kept %v", name, got, tc.kept)
 		}
 	}
+	// A page's days count the dropped records too: Medi may have stored one before.
+	rejected := good
+	rejected.ID, rejected.ObservedAt, rejected.Report = "newer", "2026-12-26T01:00:00Z", &caic.ObservationReport{Status: "rejected"}
+	older := good
+	older.ID, older.ObservedAt = "older", "2026-12-20T19:00:00Z"
+	if got := page(t, rejected, older); got.Newest != "2026-12-25" || got.Oldest != "2026-12-20" || len(got.Reports) != 1 {
+		t.Errorf("page = %+v, want it to go from the 20th to the dropped record of the 25th", got)
+	}
 	for name, change := range map[string]func(*caic.Observation){
 		"an ID with a slash": func(o *caic.Observation) { o.ID = "a/b" }, "no date": func(o *caic.Observation) { o.ObservedAt = "" },
 	} {

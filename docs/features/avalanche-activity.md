@@ -79,7 +79,11 @@ HTML entities are decoded and the text is kept as plain text. The day is the one
 2. The newest page. When it holds no record stored before, up to 4 more pages until one does. If none does, the next collection goes on from there.
 3. At most 5 pages of the backfill, back to October 1, 2010 (water year 2011). It starts with the page the last collection stopped at, because records move between pages.
 
-The place is written down after each page, so a collection that is cut short loses nothing. To read everything again after a wrong mapping is corrected, raise `pagesVersion` in `pages.go`.
+The place is written down after each page, so a collection that is cut short loses nothing.
+
+An empty page could be CAIC's mistake, so it keeps the place and ends that collection's reading. It counts as the end of the feed only when a collection at least a day later finds it empty too. The log then has `avalanche backfill ended at an empty page` or `avalanche gap ended at an empty page`, with the day reached. [The runbook](../runbooks/caic-readers.md#when-the-history-stops-early) says what to do when that is too early.
+
+To read everything again after a wrong mapping is corrected, raise `pagesVersion` in `pages.go`.
 
 **Removed records.** A stored record that a page shows as no longer approved is hidden. So is one missing from the days the newest page holds whole.
 
@@ -118,7 +122,7 @@ The place is written down after each page, so a collection that is cut short los
 | `sourceDay`, `cellDay`                | For queries: `avcan_2026-12-24`, and the whole degrees and day, `51_-118_2026-12-24`. CAIC's starts with `caic_`                |
 | `hash`, `collectedAt`, `removedAt`    | A hash of what the source said, when Medi last wrote it, and when the source was found to no longer have it                     |
 
-`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `lease` and `leaseUntil`. CAIC's also holds `blockedAt` and its place in the pages: `backfillPage`, `gapPage` and `gapSince`. Neither collection expires.
+`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `lease` and `leaseUntil`. CAIC's also holds `blockedAt` and its place in the pages: `backfillPage`, `gapPage`, `gapSince` and `emptySince`. Neither collection expires.
 
 ## Running it locally
 
@@ -134,7 +138,7 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:909
 
 They count as just collected, so the API doesn't ask the live site for 30 minutes. A later read does. With no internet, the made-up reports stay and are marked `stale`. With internet, the live reports come in and the made-up ones of the last 7 days are hidden as removed; run the command again to bring them back. The command also adds the made-up-data stack's test accounts.
 
-CAIC is not collected locally. In the made-up-data stack, `export MEDI_CAIC_COLLECT=true` before starting it collects three invented avalanches near Red Mountain Pass from the stand-in, and `owner@example.com` sees them. Don't turn it on in the normal stack: that reads CAIC's real site.
+CAIC is not collected locally. In the made-up-data stack, `export MEDI_CAIC_COLLECT=true` before starting it collects three invented avalanches near Red Mountain Pass from the stand-in, and `owner@example.com` sees them, marked `stale` for the first day. Don't turn it on in the normal stack: that reads CAIC's real site.
 
 The [browser tests](browser-tests.md) use their own stand-in API and don't reach this store.
 

@@ -299,11 +299,16 @@ func TestColoradosAvalanchesAnswerWhenCollected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored := avalanchelog.NewService(memorylog.New(), nil, avalanchelog.Options{Now: time.Now, Logger: quiet, CAIC: source,
+	now := time.Now()
+	stored := avalanchelog.NewService(memorylog.New(), nil, avalanchelog.Options{Now: func() time.Time { return now }, Logger: quiet, CAIC: source,
 		CollectCAIC: true, Pause: func(context.Context, time.Duration) error { return nil }})
-	found, err := stored.Near(t.Context(), 37.8986, -107.7123, 30, avalanchelog.Access{CAIC: true})
-	if err != nil || len(found.Reports) != 3 || found.Credits[0].Status != avalanchelog.StatusOK {
-		t.Errorf("%+v, %v", found, err)
+	// The stand-in has one page. The empty one after it counts as the end when it still is a day later.
+	for _, want := range []string{avalanchelog.StatusStale, avalanchelog.StatusOK} {
+		found, err := stored.Near(t.Context(), 37.8986, -107.7123, 30, avalanchelog.Access{CAIC: true})
+		if err != nil || len(found.Reports) != 3 || found.Credits[0].Status != want {
+			t.Errorf("want %s: %+v, %v", want, found, err)
+		}
+		now = now.Add(24 * time.Hour)
 	}
 }
 

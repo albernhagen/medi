@@ -18,6 +18,9 @@ const (
 	olderPages = 5
 	// pagedRetryAfter keeps a failing PagedSource to one try in the time a working one gets one collection.
 	pagedRetryAfter = freshFor
+	// emptyFor is how long a page must stay empty before it counts as the end of the feed. CAIC could answer
+	// with an empty page by mistake, and history taken as finished is never asked for again.
+	emptyFor = 24 * time.Hour
 	// PagesUntil is the first day of the history Medi wants from CAIC: the start of water year 2011.
 	PagesUntil = "2010-10-01"
 	// pagesVersion is raised to read the whole history of pages again, for example when a field was mapped
@@ -46,13 +49,23 @@ type Page struct {
 	IDs []string
 	// Unreadable is how many items could not be read.
 	Unreadable int
-	// Oldest is the day of the oldest item, dropped ones included; empty when no item has a day.
-	Oldest string
+	// Oldest and Newest are the days of the oldest and the newest item, dropped ones included; empty when no
+	// item has a day.
+	Oldest, Newest string
 }
 
-// last reports whether nothing Medi wants comes after the page.
-func (p Page) last() bool {
-	return len(p.IDs) == 0 && p.Unreadable == 0 || p.Oldest != "" && p.Oldest < PagesUntil
+func (p Page) empty() bool { return len(p.IDs) == 0 && p.Unreadable == 0 }
+
+// ends reports whether nothing Medi wants comes after the page: it goes back far enough, or it is empty and
+// was already empty emptyFor ago. It writes down when an empty page was first found.
+func (p Page) ends(at *State, now time.Time) bool {
+	if !p.empty() {
+		return p.Oldest != "" && p.Oldest < PagesUntil
+	}
+	if at.EmptySince.IsZero() {
+		at.EmptySince = now
+	}
+	return now.Sub(at.EmptySince) >= emptyFor
 }
 
 // readTo is the oldest day the pages so far hold whole: the page's oldest day may go on on the next page.
@@ -104,11 +117,11 @@ func (s *Service) collectPages(ctx context.Context, source PagedSource, lease st
 		if at.CollectedAt.IsZero() || at.BackfillVersion != pagesVersion {
 			// The backfill starts from this page, so there is nothing between them.
 			at.BackfillPage, at.BackfillVersion, at.BackfilledTo = 1, pagesVersion, first.readTo()
-			at.GapPage, at.GapTo, at.GapSince = 0, "", time.Time{}
+			at.GapPage, at.GapTo, at.GapSince, at.EmptySince = 0, "", time.Time{}, time.Time{}
 		} else if len(first.IDs) > 0 && !holdsOlder(first, stored, started) {
 			at.GapPage, at.GapTo = 1, first.readTo()
 			if at.GapSince.IsZero() {
-				at.GapSince = started
+				at.GapSince, at.EmptySince = started, time.Time{}
 			}
 		}
 		state = *at
@@ -156,7 +169,7 @@ func (s *Service) refused(id string, err error) error {
 
 // readOlderPages reads the gap's pages, then the backfill's. Each part starts with the last page it read
 // before: that page's reports may have moved since, to a later page or, when some were deleted, to an
-// earlier one.
+// earlier one. An empty page keeps the place and ends the collection's reading.
 func (s *Service) readOlderPages(ctx context.Context, source PagedSource, lease string, state State, started time.Time) error {
 	id := source.Info().ID
 	read := 1 // the last page this collection has read
@@ -170,18 +183,38 @@ func (s *Service) readOlderPages(ctx context.Context, source PagedSource, lease 
 			return false, err
 		}
 		read = number
+		before := state
 		s.opts.Logger.Info("avalanche backfill page", "source", id, "page", number, "to", page.Oldest,
 			"gap", !state.GapSince.IsZero(), "reports", len(page.Reports))
-		return s.update(id, lease, func(at *State) {
+		ok := s.update(id, lease, func(at *State) {
 			change(at, page, stored)
 			state = *at
-		}), nil
+		})
+		if !page.empty() {
+			return ok, nil
+		}
+		logger := s.opts.Logger.With("source", id, "page", number)
+		switch {
+		case state.BackfilledTo != before.BackfilledTo:
+			logger.Warn("avalanche backfill ended at an empty page", "reached", before.BackfilledTo)
+		case !state.GapSince.Equal(before.GapSince):
+			logger.Warn("avalanche gap ended at an empty page", "reached", before.GapTo)
+		default:
+			logger.Warn("avalanche page is empty; if it still is in a day, it counts as the end", "since", state.EmptySince)
+		}
+		return false, nil
 	}
 	for i := 1; i < recentPages && !state.GapSince.IsZero(); i++ {
 		ok, err := next(state.GapPage, func(at *State, page Page, stored map[string]Mark) {
-			if page.last() || holdsOlder(page, stored, at.GapSince) {
-				at.GapPage, at.GapTo, at.GapSince = 0, "", time.Time{}
+			if page.ends(at, started) || holdsOlder(page, stored, at.GapSince) {
+				at.GapPage, at.GapTo, at.GapSince, at.EmptySince = 0, "", time.Time{}, time.Time{}
 				return
+			}
+			if page.empty() {
+				return
+			}
+			if read > at.GapPage {
+				at.EmptySince = time.Time{}
 			}
 			at.GapPage = read
 			if to := page.readTo(); to != "" {
@@ -197,9 +230,19 @@ func (s *Service) readOlderPages(ctx context.Context, source PagedSource, lease 
 			return nil
 		}
 		ok, err := next(state.BackfillPage, func(at *State, page Page, _ map[string]Mark) {
-			at.BackfillPage = read
-			if page.last() {
-				at.BackfilledTo = PagesUntil
+			// EmptySince is the gap's while there is one.
+			if page.empty() && !at.GapSince.IsZero() {
+				return
+			}
+			ends := page.ends(at, started)
+			if !page.empty() {
+				if read > at.BackfillPage && at.GapSince.IsZero() {
+					at.EmptySince = time.Time{}
+				}
+				at.BackfillPage = read
+			}
+			if ends {
+				at.BackfilledTo, at.EmptySince = PagesUntil, time.Time{}
 			} else if to := page.readTo(); to != "" && (at.BackfilledTo == "" || to < at.BackfilledTo) {
 				at.BackfilledTo = to
 			}
@@ -237,10 +280,7 @@ func (s *Service) readPage(ctx context.Context, source PagedSource, number int, 
 	if page.Oldest == "" {
 		return page, map[string]Mark{}, nil
 	}
-	newest := page.Oldest
-	for _, r := range page.Reports {
-		newest = max(newest, r.ObservedOn)
-	}
+	newest := page.Newest
 	if number == 1 {
 		// A stored report may be dated up to a day ahead, and storePage looks for those that are gone.
 		newest = max(newest, day(now.AddDate(0, 0, 2)))

@@ -25,6 +25,16 @@ When CAIC's avalanche feed answers 401, 403 or 429, or its robots.txt disallows 
 4. Delete the field `blockedAt`. Change nothing else.
 5. Check: Medi tries again at the next request for avalanche activity near Colorado that comes at least 30 minutes after the last try. After it, `collectedAt` in the same document is new and `blockedAt` hasn't come back.
 
+## When the history stops early
+
+Medi reads CAIC's older avalanches page by page, back to October 1, 2010. In the API's log in [Cloud Logging](https://console.cloud.google.com/logs), `avalanche backfill page` has a `page` that goes up from one collection to the next. When it is done, `backfilledTo` in `avalancheSources/caic` is `2010-10-01`. If it isn't done and the page hasn't gone up for a day while people read points near Colorado, ask for a change.
+
+When a page is empty and still is a day later, Medi takes it as the end. The log then has `avalanche backfill ended at an empty page`, or `avalanche gap ended at an empty page` for recent days it was catching up on, and `reached` is the oldest day it read. If CAIC has avalanches from before that day:
+
+1. Open [Firestore](https://console.cloud.google.com/firestore), pick Medi's project, then the `(default)` database, the collection `avalancheSources` and the document `caic`.
+2. Delete the field `backfillVersion`. Change nothing else. The next collection starts again from the newest page. Stored avalanches stay.
+3. If it ends at about the same day again, CAIC has stopped giving older pages. Ask for a change.
+
 ## Stop collecting
 
 1. Ask for a change that sets `MEDI_CAIC_COLLECT` to `"false"` for the API in `infra/prod/services.tf`. It isn't a secret and has nothing to do with the list of accounts. To stop at once, before that is deployed, add a field `blockedAt` of type timestamp, with the time now, to `avalancheSources/caic` in Firestore.

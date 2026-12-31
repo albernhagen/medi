@@ -32,6 +32,8 @@ type fakePages struct {
 	robots   error
 	pageErrs map[int]error
 	odd      int
+	// empty are the pages it wrongly answers with nothing.
+	empty map[int]bool
 }
 
 const perPage = 2
@@ -51,9 +53,13 @@ func (f *fakePages) Page(_ context.Context, number int) (avalanchelog.Page, erro
 		return avalanchelog.Page{}, err
 	}
 	page := avalanchelog.Page{Unreadable: f.odd}
+	if f.empty[number] {
+		return page, nil
+	}
 	from := min((number-1)*perPage, len(f.reports))
 	for _, r := range f.reports[from:min(from+perPage, len(f.reports))] {
 		page.IDs, page.Oldest = append(page.IDs, r.SourceID), r.ObservedOn
+		page.Newest = max(page.Newest, r.ObservedOn)
 		if !f.dropped[r.SourceID] {
 			page.Reports = append(page.Reports, r)
 		}
@@ -121,6 +127,19 @@ func (p pagesSetup) collect(t *testing.T) string {
 	return p.source.takeAsked()
 }
 
+// readAll collects a history of at most 5 pages, and again a day later, when the empty page after it counts as
+// its end.
+func (p pagesSetup) readAll(t *testing.T) {
+	t.Helper()
+	p.near(t, avalanchelog.Access{})
+	p.clock.add(24 * time.Hour)
+	p.near(t, avalanchelog.Access{})
+	if state := p.state(t); state.BackfilledTo != avalanchelog.PagesUntil {
+		t.Fatalf("the backfill is not done: %+v", state)
+	}
+	p.source.takeAsked()
+}
+
 func (p pagesSetup) state(t *testing.T) avalanchelog.State {
 	t.Helper()
 	state, err := p.store.State(context.Background(), avalanchelog.Colorado)
@@ -147,6 +166,8 @@ func TestNear_GivenCAICsReports_ThenOnlyAReaderGetsThemTheirCountAndCredit(t *te
 	if p.stored(t) != 3 {
 		t.Error("nothing was collected for an account that may not see it: collecting must not depend on who asks")
 	}
+	// The page after the last is empty, and still is a day later: only then is the whole history read.
+	p.clock.add(24 * time.Hour)
 	found := p.near(t, reader)
 	if len(found.Reports) != 3 || len(found.Credits) != 1 || found.Credits[0].ID != "caic" || found.Credits[0].Status != avalanchelog.StatusOK {
 		t.Errorf("a reader got %+v", found)
@@ -194,12 +215,19 @@ func TestCollectPages_ReadsTheNewestPageThenFiveOlderAndGoesOnFromThere(t *testi
 	if got := p.collect(t); got != "robots - 1 - 6 - 7 - 8 - 9 - 10" {
 		t.Errorf("the second asked %q", got)
 	}
-	// The end is the first empty page.
 	if got := p.collect(t); got != "robots - 1 - 10 - 11 - 12 - 13 - 14" {
 		t.Errorf("the third asked %q", got)
 	}
 	if got := p.collect(t); got != "robots - 1 - 14 - 15 - 16" || p.stored(t) != 30 {
 		t.Errorf("the fourth asked %q; %d stored", got, p.stored(t))
+	}
+	// An empty page is the end only when it is still empty a day later.
+	if got := p.collect(t); got != "robots - 1 - 15 - 16" || p.state(t).BackfilledTo == avalanchelog.PagesUntil {
+		t.Errorf("after one empty page: %q, state %+v", got, p.state(t))
+	}
+	p.clock.add(24 * time.Hour)
+	if got := p.collect(t); got != "robots - 1 - 15 - 16" || p.state(t).BackfilledTo != avalanchelog.PagesUntil {
+		t.Errorf("a day later: %q, state %+v", got, p.state(t))
 	}
 	if got := p.collect(t); got != "robots - 1" {
 		t.Errorf("with the backfill done: %q", got)
@@ -207,6 +235,86 @@ func TestCollectPages_ReadsTheNewestPageThenFiveOlderAndGoesOnFromThere(t *testi
 	for _, d := range *p.pauses {
 		if d < 2*time.Second {
 			t.Fatalf("a pause of %s, want at least 2 seconds", d)
+		}
+	}
+}
+
+func TestCollectPages_GivenAPageWronglyEmpty_ThenTheBackfillGoesOnFromThere(t *testing.T) {
+	p := setupPages(daily(30, "2026-12-26"))
+	p.source.empty = map[int]bool{4: true}
+	p.near(t, avalanchelog.Access{})
+	if got, state := p.source.takeAsked(), p.state(t); got != "robots - 1 - 2 - 3 - 4" || state.BackfillPage != 3 ||
+		state.BackfilledTo != "2026-12-22" || state.EmptySince.IsZero() {
+		t.Fatalf("asked %q, state %+v", got, state)
+	}
+	if status := p.near(t, reader).Credits[0].Status; status != avalanchelog.StatusStale {
+		t.Errorf("status = %s with days still to read", status)
+	}
+	p.source.empty = nil
+	p.clock.add(24 * time.Hour)
+	if got := p.collect(t); got != "robots - 1 - 3 - 4 - 5 - 6 - 7" || !p.state(t).EmptySince.IsZero() {
+		t.Errorf("then %q, state %+v", got, p.state(t))
+	}
+	// Another one later has a day of its own.
+	p.source.empty = map[int]bool{8: true}
+	p.collect(t)
+	p.source.empty = nil
+	for range 3 {
+		p.collect(t)
+	}
+	if p.stored(t) != 30 {
+		t.Errorf("%d stored, want all 30", p.stored(t))
+	}
+}
+
+func TestCollectPages_GivenAPageOfAGapWronglyEmpty_ThenTheGapStaysOpen(t *testing.T) {
+	p := setupPages(daily(4, "2026-12-10"))
+	p.near(t, avalanchelog.Access{})
+	// The backfill found its own empty page more than a day ago. That says nothing about the gap's.
+	p.clock.add(24 * time.Hour)
+	p.source.takeAsked()
+	p.source.reports, p.source.empty = daily(20, "2026-12-26"), map[int]bool{3: true}
+	if got, state := p.collect(t), p.state(t); got != "robots - 1 - 2 - 3" || state.GapSince.IsZero() || state.GapPage != 2 {
+		t.Fatalf("asked %q, state %+v", got, state)
+	}
+	p.source.empty = nil
+	for range 3 {
+		p.collect(t)
+	}
+	if state := p.state(t); p.stored(t) != 20 || !state.GapSince.IsZero() {
+		t.Errorf("%d stored, state %+v", p.stored(t), state)
+	}
+
+	// A gap whose pages hold nothing stored before closes at the end of the feed.
+	p = setupPages(daily(2, "2026-10-10"))
+	p.near(t, avalanchelog.Access{})
+	p.source.reports = daily(6, "2026-12-26")
+	p.collect(t)
+	if p.state(t).GapSince.IsZero() {
+		t.Error("the gap closed at the first empty page")
+	}
+	p.clock.add(24 * time.Hour)
+	p.collect(t)
+	if state := p.state(t); !state.GapSince.IsZero() || p.stored(t) != 8 {
+		t.Errorf("a day later: %d stored, state %+v", p.stored(t), state)
+	}
+}
+
+func TestCollectPages_GivenEachCollectionIsCutShortAfterItsThirdPage_ThenTheBackfillStillAdvances(t *testing.T) {
+	p := setupPages(daily(30, "2026-12-26"))
+	pauses := 0
+	p.opts.Pause = func(context.Context, time.Duration) error {
+		if pauses++; pauses > 3 {
+			return context.DeadlineExceeded
+		}
+		return nil
+	}
+	p.Service = avalanchelog.NewService(p.store, nil, p.opts)
+	for _, want := range []int{3, 4, 5, 6} {
+		pauses = 0
+		p.collect(t)
+		if got := p.state(t).BackfillPage; got != want {
+			t.Fatalf("the backfill is at page %d, want %d", got, want)
 		}
 	}
 }
@@ -222,8 +330,7 @@ func TestCollectPages_StopsAtWaterYear2011(t *testing.T) {
 
 func TestCollectPages_GivenNothingStoredOnTheNewestPage_ThenItReadsOnUntilAStoredReport(t *testing.T) {
 	p := setupPages(daily(4, "2026-12-26"))
-	p.near(t, avalanchelog.Access{})
-	p.source.takeAsked()
+	p.readAll(t)
 	p.clock.add(6 * 24 * time.Hour)
 	p.source.reports = daily(10, "2027-01-01")
 	if got := p.collect(t); got != "robots - 1 - 2 - 3 - 4" || p.stored(t) != 10 {
@@ -239,8 +346,7 @@ func TestCollectPages_GivenNothingStoredOnTheNewestPage_ThenItReadsOnUntilAStore
 
 func TestCollectPages_GivenMoreThanFiveNewPages_ThenTheNextCollectionClosesTheGap(t *testing.T) {
 	p := setupPages(daily(4, "2026-11-20"))
-	p.near(t, avalanchelog.Access{})
-	p.source.takeAsked()
+	p.readAll(t)
 	p.source.reports = daily(40, "2026-12-26") // 32 of them new
 	if got := p.collect(t); got != "robots - 1 - 2 - 3 - 4 - 5" {
 		t.Fatalf("asked %q, want at most 5 recent pages", got)
@@ -342,6 +448,19 @@ func TestCollectPages_GivenAReportGoneOrNoLongerApproved_ThenItIsHidden(t *testi
 	p.collect(t)
 	if got := shownDays(); got != "26 24 23" {
 		t.Errorf("with a page partly unreadable: %q", got)
+	}
+}
+
+func TestCollectPages_GivenTheNewestReportOfAnOlderPageIsNoLongerApproved_ThenItIsHidden(t *testing.T) {
+	p := setupPages(daily(30, "2026-12-26"))
+	p.near(t, reader)
+	// The next collection starts with page 6 again: the 16th and the 15th.
+	p.source.dropped = map[string]bool{"2026-12-16": true}
+	p.collect(t)
+	for _, r := range p.near(t, reader).Reports {
+		if r.SourceID == "2026-12-16" {
+			t.Error("a report that is no longer approved is still shown")
+		}
 	}
 }
 

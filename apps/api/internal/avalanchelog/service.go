@@ -105,6 +105,9 @@ type State struct {
 	BackfillPage int
 	GapPage      int
 	GapSince     time.Time
+	// EmptySince is when a collection first found an empty page right after GapPage or, with no gap,
+	// BackfillPage. Zero when that page was not empty.
+	EmptySince time.Time
 }
 
 // Mark is what the store knows of a report without reading it whole.

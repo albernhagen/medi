@@ -96,7 +96,8 @@ func TestCAICAvalanches_GivenAReader_ThenRecordsLinksCountsAndCredit(t *testing.
 	if r := body.Reports[0]; r.Source != "caic" || r.URL != "https://avalanche.state.co.us/invented/2" || r.Date != "2026-12-25" || r.Incident || !body.Reports[1].Incident {
 		t.Errorf("reports = %+v", body.Reports)
 	}
-	if s := body.Sources; len(s) != 2 || s[1].ID != "caic" || s[1].Name != "Colorado Avalanche Information Center" || s[1].URL == "" || s[1].Status != "ok" {
+	// Stale, because the stand-in's second page is empty: that counts as the end only when it still is a day later.
+	if s := body.Sources; len(s) != 2 || s[1].ID != "caic" || s[1].Name != "Colorado Avalanche Information Center" || s[1].URL == "" || s[1].Status != "stale" {
 		t.Errorf("sources = %+v", s)
 	}
 	if got := w.Header().Get("Cache-Control"); got != "private, no-store" {

@@ -25,6 +25,13 @@ test.each(markdownIn("./"))("%s links only to risk files that exist", (name) => 
   expect(links.filter((path) => !existsSync(here(path)))).toEqual([]);
 });
 
+test("the risk of CAIC's avalanches is a file, not a table row", () => {
+  // The older risks on the page are still rows.
+  const page = read("./caic-regional-discussion.md");
+  expect(page).not.toMatch(/^\|\s*R-MEDI-691/m);
+  expect(page).toContain("](risks/R-MEDI-691.md)");
+});
+
 test.each([
   ["area-history", ["R-MEDI-683", "R-MEDI-683-2", "R-MEDI-683-3"]],
   ["admin-status", ["R-MEDI-609"]],

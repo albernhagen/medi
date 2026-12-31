@@ -120,6 +120,7 @@ func (s *Source) Page(ctx context.Context, number int) (avalanchelog.Page, error
 		if page.Oldest == "" || observedOn < page.Oldest {
 			page.Oldest = observedOn
 		}
+		page.Newest = max(page.Newest, observedOn)
 		if r, ok := toReport(id, observedOn, o); ok && !at.After(s.now().Add(maxAhead)) && observedOn >= avalanchelog.PagesUntil {
 			page.Reports = append(page.Reports, r)
 		} else {
