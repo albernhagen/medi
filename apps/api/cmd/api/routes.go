@@ -54,6 +54,7 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/weather/probabilities", app.handleGetWeatherProbabilities)
 	signedIn.GET("/weather/discussion", app.handleGetForecastDiscussion)
 	signedIn.GET("/weather/town-forecast", app.handleGetTownForecast)
+	signedIn.GET("/weather/alerts", app.handleGetWeatherAlerts)
 
 	// Measured snow depth at the nearest SNOTEL station (MEDI-191)
 	signedIn.GET("/snow/depth", app.handleGetSnowDepth)

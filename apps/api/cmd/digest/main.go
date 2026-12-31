@@ -424,6 +424,10 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 	if err != nil {
 		return nil, nil, err
 	}
+	usAlertSvc, err := weather.NewUSAlertService(cfg, s.logger)
+	if err != nil {
+		return nil, nil, err
+	}
 	tzSvc, err := timezone.NewService()
 	if err != nil {
 		return nil, nil, err
@@ -434,6 +438,7 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		Discussion:   weatherSvc,
 		Avalanche:    avalancheSvc,
 		TownForecast: townSvc,
+		USAlerts:     usAlertSvc,
 		Observations: avalanche.NewReportsService(s.logger, cfg.App.UserAgent, tzSvc),
 	}, time.Now)
 	return &forecasts{

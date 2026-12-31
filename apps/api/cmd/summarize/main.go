@@ -71,6 +71,10 @@ func openDeps(model string) (*deps, error) {
 	if err != nil {
 		return nil, err
 	}
+	usAlertSvc, err := weather.NewUSAlertService(cfg, logger)
+	if err != nil {
+		return nil, err
+	}
 	tzSvc, err := timezone.NewService()
 	if err != nil {
 		return nil, err
@@ -81,6 +85,7 @@ func openDeps(model string) (*deps, error) {
 		Discussion:   weatherSvc,
 		Avalanche:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
 		TownForecast: townSvc,
+		USAlerts:     usAlertSvc,
 		Observations: avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc),
 	}, time.Now)
 	client := anthropic.NewClient(logger, anthropic.Options{

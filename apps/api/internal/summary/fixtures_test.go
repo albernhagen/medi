@@ -31,7 +31,7 @@ var (
 	usNow = time.Date(2026, 2, 20, 12, 0, 0, 0, time.UTC)
 	// canadaNow is 2026-12-26 12:00 in Vancouver, inside the Avalanche Canada snapshot.
 	canadaNow = time.Date(2026, 12, 26, 20, 0, 0, 0, time.UTC)
-	// townNow is when the Environment Canada snapshot's alerts are still in effect.
+	// townNow is when the alerts in the Environment Canada and NWS fixtures are still in effect.
 	townNow = time.Date(2026, 12, 25, 20, 0, 0, 0, time.UTC)
 	// reportsNow keeps the Avalanche Canada public reports snapshot in range.
 	reportsNow = time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
@@ -124,6 +124,12 @@ func (f ecccFixture) GetCityPages(_, _, _, _ float64) (*eccc.CityPageResponse, e
 
 func (f ecccFixture) GetAlerts(_, _, _, _ float64) (*eccc.AlertResponse, error) { return f.alerts, nil }
 
+type nwsAlertsFixture struct{ resp *nws.AlertsAPIResponse }
+
+func (f nwsAlertsFixture) GetActiveAlerts(_, _ float64) (*nws.AlertsAPIResponse, error) {
+	return f.resp, nil
+}
+
 type reportsFixture struct{ list []avcan.Submission }
 
 func (f reportsFixture) GetSubmissions(_ string) ([]avcan.Submission, error) { return f.list, nil }
@@ -153,7 +159,10 @@ func usSources(t *testing.T) (Sources, *nwsFixture) {
 		forecast: loadJSON[nac.ForecastResponse](t, avalancheTestdata+"nac_forecast_response.json"),
 	}
 	av := avalanche.NewAvalancheServiceWithClock(discard(), nacSource, nacSource, nil, fixedZone("America/Denver"), clock(usNow))
-	return Sources{Forecast: w, Discussion: w, Avalanche: av}, nwsSource
+	alerts := weather.NewUSAlertServiceWithProvider(
+		nwsAlertsFixture{resp: loadJSON[nws.AlertsAPIResponse](t, weatherTestdata+"nws_alerts_response.json")},
+		fixedZone("America/Denver"), discard(), clock(townNow))
+	return Sources{Forecast: w, Discussion: w, Avalanche: av, USAlerts: alerts}, nwsSource
 }
 
 // canadaSources are the real services on the Rogers Pass snapshots.

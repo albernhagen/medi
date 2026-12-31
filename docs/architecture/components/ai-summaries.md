@@ -4,7 +4,7 @@ How Medi writes, checks, stores and serves the summary of an area's conditions.
 
 ## Input
 
-The `internal/summary` domain package gathers what the AI summary will read for one point into a bounded bundle: each model's snow, gusts and wind for today plus 2 days, the avalanche forecast, observations and the NWS discussion, or Environment Canada's town forecast and alerts for a Canadian point.
+The `internal/summary` domain package gathers what the AI summary will read for one point into a bounded bundle: each model's snow, gusts and wind for today plus 2 days, the avalanche forecast, observations and the NWS discussion and warnings, or Environment Canada's town forecast and alerts for a Canadian point.
 
 It reads the weather and avalanche services through its own ports, marks free text untrusted and cut, never includes CAIC's Regional Discussion, and gives each bundle a share key (forecast point and avalanche zone) and a content hash ([ADR-0074](../adr/0074-summary-input-bundle.md), [feature](../../features/summary-input-bundle.md)).
 

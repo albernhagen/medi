@@ -1672,6 +1672,66 @@
                 }
             }
         },
+        "/weather/alerts": {
+            "get": {
+                "description": "For a point in the US: the National Weather Service (NWS) warnings and watches in force there, warnings first, then the most severe. Each has the same shape as an Environment Canada alert in GET /weather/town-forecast. Advisories, statements, tests, and cancelled, ended or replaced messages are left out. An empty list means NWS answered and has none. 404 with code not_covered outside the US; 502 with code source_failed when the warnings could not be read, so whether there are any is unknown.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "weather"
+                ],
+                "summary": "Get the National Weather Service warnings and watches for a US point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 37.8986,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.7123,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.WeatherAlertsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/weather/discussion": {
             "get": {
                 "description": "Returns the latest National Weather Service Area Forecast Discussion for the office that covers a US point: office id, product name, issue time, the whole text unchanged, and a link to the original. 404 with code not_covered means NWS does not cover the point (Canada, other countries); 502 with code source_failed means NWS failed.",
@@ -4639,41 +4699,6 @@
                 }
             }
         },
-        "main.TownAlert": {
-            "type": "object",
-            "properties": {
-                "areas": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "eventEndsAt": {
-                    "type": "string"
-                },
-                "expiresAt": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "snowfall warning"
-                },
-                "publishedAt": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string",
-                    "example": "issued"
-                },
-                "text": {
-                    "type": "string"
-                },
-                "type": {
-                    "type": "string",
-                    "example": "warning"
-                }
-            }
-        },
         "main.TownAlertsPart": {
             "type": "object",
             "properties": {
@@ -4683,7 +4708,7 @@
                 "items": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/main.TownAlert"
+                        "$ref": "#/definitions/main.WeatherAlert"
                     }
                 },
                 "status": {
@@ -4868,6 +4893,92 @@
                 "to": {
                     "type": "string",
                     "example": "2026-12-29"
+                }
+            }
+        },
+        "main.WeatherAlert": {
+            "type": "object",
+            "properties": {
+                "areas": {
+                    "description": "Areas are the alert's areas that hold the point; from NWS, every area the message covers.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "avalanche": {
+                    "description": "Avalanche is true for an avalanche warning or watch, which GET /avalanche/forecast has too: show it once.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "eventEndsAt": {
+                    "description": "EventEndsAt is when the event is expected to end; null when the source gives no end.",
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "description": "ExpiresAt is when this message stops being valid, often before the event ends.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID is the source's own id for this message. An update is a new message with a new id.",
+                    "type": "string",
+                    "example": "urn:oid:2.49.0.1.840.0.0a1b.001.1"
+                },
+                "issuer": {
+                    "type": "string",
+                    "example": "NWS Grand Junction CO"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Winter Storm Warning"
+                },
+                "publishedAt": {
+                    "type": "string"
+                },
+                "replaces": {
+                    "description": "Replaces are the ids of the earlier messages this one updates; empty for a new alert, and always for\nEnvironment Canada, which gives none.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "severity": {
+                    "description": "Severity is extreme, severe, moderate or minor; null when the source gives none, as Environment Canada\ndoes.",
+                    "type": "string",
+                    "example": "severe"
+                },
+                "startsAt": {
+                    "description": "StartsAt is when the event starts, which may be later than now; null when unknown.",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is issued, or continued for an update.",
+                    "type": "string",
+                    "example": "issued"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "warning"
+                },
+                "url": {
+                    "description": "URL is the source's page for the point, which lists the alerts in force there.",
+                    "type": "string",
+                    "example": "https://forecast.weather.gov/MapClick.php?lat=37.8986\u0026lon=-107.7123"
+                }
+            }
+        },
+        "main.WeatherAlertsResponse": {
+            "type": "object",
+            "properties": {
+                "alerts": {
+                    "description": "Alerts is empty only when NWS answered and has none: a failed lookup is a 502.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.WeatherAlert"
+                    }
                 }
             }
         },

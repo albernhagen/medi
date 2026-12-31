@@ -1,0 +1,10 @@
+{
+  "method": "GET",
+  "url": "https://api.weather.gov/alerts/active?point=37.8986,-107.7123",
+  "query_parameters": {
+    "point": "37.8986,-107.7123"
+  },
+  "headers": {},
+  "body": null,
+  "notes": "NWS (National Weather Service) active alerts for a point near Red Mountain Pass, Colorado. The response beside this file is made up in the documented shape, not recorded: it has an updated warning beside the one it replaces, the same message twice, a cancelled, an ended and a test warning, an advisory, a watch that starts later and an avalanche warning. No key. API docs: https://www.weather.gov/documentation/services-web-api"
+}

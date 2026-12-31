@@ -183,3 +183,16 @@ func TestClient_GetAFD_Integration(t *testing.T) {
 
 	t.Log("✓ GetAreaForecastDiscussion API call successful, response structure valid")
 }
+
+// TestClient_GetActiveAlerts_Integration checks the live shape: GetActiveAlerts fails when the answer is not
+// a list of alerts. Whether the point has any depends on the day.
+func TestClient_GetActiveAlerts_Integration(t *testing.T) {
+	client := NewClient(slog.New(slog.DiscardHandler), "medi-integration-test")
+	resp, err := client.GetActiveAlerts(37.8986, -107.7123)
+	if err != nil {
+		t.Fatalf("Failed to get alerts: %v", err)
+	}
+	for _, f := range resp.Features {
+		t.Logf("%+v", f.Properties)
+	}
+}

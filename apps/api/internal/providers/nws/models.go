@@ -1,6 +1,9 @@
 package nws
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 type PointAPIResponse struct {
 	Context  []interface{} `json:"@context"`
@@ -62,4 +65,60 @@ type AFDAPIResponse struct {
 	ProductCode     string    `json:"productCode"`
 	ProductName     string    `json:"productName"`
 	ProductText     string    `json:"productText"`
+}
+
+// AlertsAPIResponse is the answer of /alerts/active: one GeoJSON feature per alert message.
+type AlertsAPIResponse struct {
+	Type     string         `json:"type"`
+	Features []AlertFeature `json:"features"`
+}
+
+// AlertFeature is one alert message. The geometry is not read: NWS has already matched the point.
+type AlertFeature struct {
+	Properties AlertProperties `json:"properties"`
+}
+
+// AlertProperties holds the fields Medi reads from an alert, named as in the Common Alerting Protocol. NWS
+// sends null for one it doesn't know, which leaves it empty.
+type AlertProperties struct {
+	// ID is the message's own id, "urn:oid:...". An update is a new message with a new id.
+	ID       string `json:"id"`
+	AreaDesc string `json:"areaDesc"`
+	Sent     string `json:"sent"`
+	Onset    string `json:"onset"`
+	// Expires is when the message stops being valid; Ends is when the event is expected to end.
+	Expires string `json:"expires"`
+	Ends    string `json:"ends"`
+	// Status is Actual for a real alert, else Exercise, System, Test or Draft.
+	Status string `json:"status"`
+	// MessageType is Alert, Update or Cancel.
+	MessageType string `json:"messageType"`
+	// Severity is Extreme, Severe, Moderate, Minor or Unknown.
+	Severity string `json:"severity"`
+	// Event is the alert's name, such as "Winter Storm Warning".
+	Event       string `json:"event"`
+	SenderName  string `json:"senderName"`
+	Description string `json:"description"`
+	Instruction string `json:"instruction"`
+	// References are the earlier messages this one replaces.
+	References []AlertReference `json:"references"`
+}
+
+// AlertReference names an earlier message.
+type AlertReference struct {
+	Identifier string `json:"identifier"`
+}
+
+// check returns an error for an answer that is not a readable list of alerts, so a change in the feed shows
+// as a failure and never as "no alerts".
+func (r *AlertsAPIResponse) check() error {
+	if r.Type != "FeatureCollection" || r.Features == nil {
+		return errors.New("the answer is not a list of alerts")
+	}
+	for _, f := range r.Features {
+		if f.Properties.ID == "" || f.Properties.Event == "" {
+			return errors.New("an alert has no id or no event name")
+		}
+	}
+	return nil
 }

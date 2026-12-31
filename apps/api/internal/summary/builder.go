@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"medi/internal/avalanche"
@@ -37,6 +38,12 @@ type TownForecastSource interface {
 	GetTownForecast(latitude, longitude float64) (*weather.TownForecastReport, error)
 }
 
+// AlertSource is the National Weather Service's warnings and watches for a US point. weather.USAlertService
+// satisfies it.
+type AlertSource interface {
+	GetAlerts(latitude, longitude float64) ([]weather.WeatherAlert, error)
+}
+
 // ObservationSource is the public reports near a point. avalanche.ReportsService satisfies it.
 type ObservationSource interface {
 	GetPublicReports(latitude, longitude float64) (*avalanche.PublicReports, error)
@@ -48,6 +55,7 @@ type Sources struct {
 	Discussion   DiscussionSource
 	Avalanche    AvalancheSource
 	TownForecast TownForecastSource
+	USAlerts     AlertSource
 	Observations ObservationSource
 }
 
@@ -129,7 +137,7 @@ func (b *Builder) Build(point types.ForecastPoint) (*Bundle, error) {
 	} else {
 		bundle.Discussion = b.discussion(lat, lon)
 		bundle.TownForecast = TownForecastSection{Missing: MissingNotCovered, Periods: []TownPeriod{}}
-		bundle.Alerts = AlertsSection{Missing: MissingNotCovered, Alerts: []Alert{}}
+		bundle.Alerts = b.usAlerts(lat, lon, bundle.Avalanche.Notices)
 		// avalanche.org has no observations Medi reads yet.
 		bundle.Observations = ObservationsSection{Missing: MissingNoSource, Reports: []Observation{}}
 	}
@@ -228,19 +236,51 @@ func (b *Builder) town(lat, lon float64) (TownForecastSection, AlertsSection) {
 		alerts.Missing = missingReason(r.AlertsErr)
 	} else {
 		for _, a := range r.Alerts {
-			if len(alerts.Alerts) == MaxAlerts {
-				break
-			}
-			alerts.Alerts = append(alerts.Alerts, Alert{
-				Type:        label(a.Type),
-				Name:        plainText(a.Name, MaxShortTextRunes),
-				Text:        plainText(a.Text, MaxAlertTextRunes),
-				PublishedAt: timePtrUTC(a.PublishedAt),
-				ExpiresAt:   timePtrUTC(a.ExpiresAt),
-			})
+			alerts.Alerts = addAlert(alerts.Alerts, a, a.ExpiresAt)
 		}
 	}
 	return town, alerts
+}
+
+// usAlerts returns the NWS warnings and watches. An avalanche one is left out when the avalanche forecast's
+// own notices already have it; when they don't, such as after a failed avalanche read, it stays.
+func (b *Builder) usAlerts(lat, lon float64, notices []NoticeText) AlertsSection {
+	s := AlertsSection{Alerts: []Alert{}}
+	if b.sources.USAlerts == nil {
+		s.Missing = MissingNoSource
+		return s
+	}
+	list, err := b.sources.USAlerts.GetAlerts(lat, lon)
+	if err != nil {
+		s.Missing = missingReason(err)
+		return s
+	}
+	for _, a := range list {
+		if a.Avalanche && slices.ContainsFunc(notices, func(n NoticeText) bool { return n.Kind == a.Type }) {
+			continue
+		}
+		// An NWS message often expires hours before the event ends, when the next one is due.
+		until := a.EventEndsAt
+		if until == nil {
+			until = a.ExpiresAt
+		}
+		s.Alerts = addAlert(s.Alerts, a, until)
+	}
+	return s
+}
+
+// addAlert adds an alert that lasts until the given time, unless the list is full.
+func addAlert(list []Alert, a weather.WeatherAlert, until *time.Time) []Alert {
+	if len(list) == MaxAlerts {
+		return list
+	}
+	return append(list, Alert{
+		Type:        label(a.Type),
+		Name:        plainText(a.Name, MaxShortTextRunes),
+		Text:        plainText(a.Text, MaxAlertTextRunes),
+		PublishedAt: timePtrUTC(a.PublishedAt),
+		ExpiresAt:   timePtrUTC(until),
+	})
 }
 
 func (b *Builder) observations(lat, lon float64) ObservationsSection {

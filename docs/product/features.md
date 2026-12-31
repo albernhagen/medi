@@ -5,6 +5,7 @@ Each feature has its own file under `docs/features/`. Everything runs only on th
 - **Forecast models:** Open-Meteo's GEM, ECMWF, GFS, NBM and AIFS. Only models that cover the point are shown.
 - **Probability view:** a Models/Probability switch in the snow field shows ensemble percentiles per hour and chances per day, from GFS, ECMWF and GEM ensembles.
 - **NWS forecast discussion:** for a US point, streamed into its own section.
+- **National Weather Service warnings:** for a US point, the warnings and watches in force, in the daily email and from the API. No page shows them yet.
 - **Environment Canada town forecast and alerts:** for a Canadian point, in place of the NWS discussion, plus a link to Avalanche Canada's Mountain Weather Forecast.
 - **Avalanche forecast:** for US points from avalanche.org, for Canadian points from Avalanche Canada. It shows the danger rating, problems and the center's text, and follows the center's publish and expiry times.
 - **Avalanche Canada public reports:** for a Canadian point, public reports within 50 km and 7 days, without the posters' names.

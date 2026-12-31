@@ -259,8 +259,54 @@ func TestForecastFromGivenAUSAreaThenTheDiscussionWithItsOffice(t *testing.T) {
 	if fc.Discussion == nil || fc.Discussion.OfficeID != "GJT" || fc.Discussion.Text != "Full text." || !fc.Discussion.IssuedAt.Equal(issued) {
 		t.Errorf("discussion = %+v", fc.Discussion)
 	}
-	if fc.Town != nil || len(fc.Alerts) != 0 {
-		t.Error("a US area has no town forecast or alerts")
+	if fc.Town != nil || len(fc.Alerts) != 0 || fc.AlertsNote != "" {
+		t.Error("a US area with no warning has no town forecast, alert or note")
+	}
+}
+
+func TestForecastFromGivenAUSWarningThenTheEmailShowsItAsACanadianOne(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionUS
+	b.Avalanche.Notices = nil
+	b.Alerts = summary.AlertsSection{Alerts: []summary.Alert{{Type: "warning", Name: &summary.Text{Text: "Winter Storm Warning"}, Text: &summary.Text{Text: "12 to 24 inches."}}}}
+	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{msg.Body, msg.HTML} {
+		if !strings.Contains(part, "Warning: Winter Storm Warning") || strings.Contains(part, "12 to 24 inches.") {
+			t.Errorf("want the warning's title and not its text:\n%s", part)
+		}
+	}
+}
+
+func TestForecastFromGivenUSWarningsFailedThenTheEmailSaysSo(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionUS
+	b.Alerts = summary.AlertsSection{Missing: summary.MissingSourceFailed}
+	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(msg.Body, "Medi could not read the National Weather Service's warnings this morning. Check weather.gov") {
+		t.Errorf("want a sentence that the warnings could not be read:\n%s", msg.Body)
+	}
+}
+
+// No read failed, but silence would be wrong too: the note keeps the area off the "Quiet today" line, whose
+// rule says "No warning or alert".
+func TestForecastFromGivenAPointNWSDoesNotCoverThenTheEmailSaysItWasNotChecked(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionUS
+	b.Alerts = summary.AlertsSection{Missing: summary.MissingNotCovered}
+	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{msg.Body, msg.HTML} {
+		if strings.Contains(part, "Medi could not read") || !strings.Contains(part, "Medi did not check weather warnings for this area") {
+			t.Errorf("want a sentence that the warnings were not checked, and no failed read:\n%s", part)
+		}
 	}
 }
 

@@ -513,10 +513,11 @@ func weatherSource(b *summary.Bundle) (name, url string) {
 	return "NWS forecast", fmt.Sprintf("https://forecast.weather.gov/MapClick.php?lat=%.4f&lon=%.4f", lat, lon)
 }
 
-// addForecastText adds the forecasters' own words. A US area gets its NWS office's discussion; a
-// Canadian area gets Environment Canada's town forecast and active alerts instead. The bundle has
+// addForecastText adds the forecasters' own words. Every area gets its weather alerts. A US area gets its
+// NWS office's discussion; a Canadian area gets Environment Canada's town forecast instead. The bundle has
 // already sanitized every text.
 func addForecastText(fc *digest.Forecast, b *summary.Bundle) {
+	addAlerts(fc, b)
 	if b.Region == summary.RegionCanada {
 		addCanada(fc, b)
 		return
@@ -538,8 +539,20 @@ func addCanada(fc *digest.Forecast, b *summary.Bundle) {
 	if fc.Town == nil {
 		fc.TownNote = "No Environment Canada town forecast could be read for this area."
 	}
+}
+
+// addAlerts adds the area's weather alerts, or one sentence when Medi doesn't have them: that never reads
+// as "no alerts". A point outside the US and Canada is in the US region too, and there no read failed.
+func addAlerts(fc *digest.Forecast, b *summary.Bundle) {
 	if b.Alerts.Missing != "" {
-		fc.AlertsNote = "Medi could not read Environment Canada's alerts this morning. Check weather.gc.ca before you go."
+		switch {
+		case b.Region == summary.RegionCanada:
+			fc.AlertsNote = "Medi could not read Environment Canada's alerts this morning. Check weather.gc.ca before you go."
+		case b.Alerts.Missing == summary.MissingNotCovered:
+			fc.AlertsNote = "Medi did not check weather warnings for this area, because it looks to be outside the United States."
+		default:
+			fc.AlertsNote = "Medi could not read the National Weather Service's warnings this morning. Check weather.gov before you go."
+		}
 		return
 	}
 	for _, a := range b.Alerts.Alerts {
