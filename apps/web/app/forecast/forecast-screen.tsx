@@ -513,14 +513,15 @@ export function LiveForecast({
  * `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
  * with a forecast.
  * `elevationSwitch` is a saved area's elevation switch and "Edit elevations" (MEDI-350).
- * `savedName` heads the page when it is a saved area (MEDI-280); `centerFact` is the avalanche
- * center and zone streamed into the quiet line under the heading. `rightNowStation` is the station
- * sentence streamed into the "Right now" line (MEDI-299); the line's weather part comes from the view.
+ * `givenName` heads the page: the saved area's name or the link's (see headingName); `centerFact` is
+ * the avalanche center and zone streamed into the quiet line under the heading. `rightNowStation` is
+ * the station sentence streamed into the "Right now" line (MEDI-299); the line's weather part comes
+ * from the view.
  */
 export function ForecastScreen({
   state,
   now,
-  savedName = null,
+  givenName = null,
   elevationSwitch = null,
   centerFact = null,
   aiSummary = null,
@@ -539,7 +540,7 @@ export function ForecastScreen({
 }: {
   state: ForecastState;
   now: Date;
-  savedName?: string | null;
+  givenName?: string | null;
   elevationSwitch?: ReactNode;
   centerFact?: ReactNode;
   aiSummary?: ReactNode;
@@ -575,7 +576,7 @@ export function ForecastScreen({
         </Ask>
       );
     case "ready": {
-      const view = buildForecastView(state.forecast, now, savedName);
+      const view = buildForecastView(state.forecast, now, givenName);
       if (!view.hasData) {
         return (
           <Ask {...streamed}>

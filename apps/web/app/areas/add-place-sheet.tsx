@@ -25,6 +25,7 @@ import {
   sharedPlacesAction,
 } from "./actions";
 import {
+  defaultPlaceId,
   ELEVATION_FAILED,
   ELEVATIONS_NOTE,
   firstElevations,
@@ -101,10 +102,13 @@ function Failed({ result, text }: { result: { ok: false } | RateLimited; text: s
 
 export function AddPlaceSheet({
   fields,
+  picked = false,
   onClose,
   actions = SERVER,
 }: {
   fields: SaveAreaFields;
+  /** The user picked the place by `fields.name`, so a shared place of another name isn't preselected. */
+  picked?: boolean;
   onClose: () => void;
   actions?: AddPlaceActions;
 }) {
@@ -130,7 +134,8 @@ export function AddPlaceSheet({
     { ok: false },
   );
   const places = shared?.ok ? shared.places : [];
-  const choice = chosen ?? places[0]?.id ?? NEW;
+  const first = defaultPlaceId(places, picked ? fields.name : null) ?? NEW;
+  const choice = chosen ?? first;
   const place = places.find((p) => p.id === choice);
   const at: Coordinates = place ?? point;
   const around = useAnswer<NearbyPlacesResult>(
@@ -191,7 +196,7 @@ export function AddPlaceSheet({
     if (step === 1) {
       setName(fields.name);
       setNameError(false);
-      setChosen(places[0]?.id ?? NEW);
+      setChosen(first);
       goTo(2);
     } else if (step === 2) {
       setTicked(new Set());
@@ -253,7 +258,7 @@ export function AddPlaceSheet({
         </p>
       ) : null}
       <p id={`${id}-name-note`} className="note quiet">
-        Everyone who uses Medi can see a new place&apos;s name.
+        Only you see this name. Others who use Medi see the place under its name on the map.
       </p>
     </div>
   );

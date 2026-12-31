@@ -18,16 +18,18 @@ export type SaveAreaFields = { name: string; latitude: string; longitude: string
 
 /**
  * For each Save button: the form's `onSubmit`, which opens the add-place sheet in place of posting,
- * and the sheet to put after the form.
+ * and the sheet to put after the form. `picked` is the sheet's (see AddPlaceSheet).
  */
-export function useAddPlaceSheet(fields: SaveAreaFields) {
+export function useAddPlaceSheet(fields: SaveAreaFields, picked = false) {
   const [open, setOpen] = useState(false);
   return {
     onSubmit: (event: FormEvent) => {
       event.preventDefault();
       setOpen(true);
     },
-    sheet: open ? <AddPlaceSheet fields={fields} onClose={() => setOpen(false)} /> : null,
+    sheet: open ? (
+      <AddPlaceSheet fields={fields} picked={picked} onClose={() => setOpen(false)} />
+    ) : null,
   };
 }
 
@@ -84,9 +86,17 @@ export function SaveAreaFormView({
   );
 }
 
-export function SaveAreaForm({ action, fields }: { action: Action; fields: SaveAreaFields }) {
+export function SaveAreaForm({
+  action,
+  fields,
+  picked = false,
+}: {
+  action: Action;
+  fields: SaveAreaFields;
+  picked?: boolean;
+}) {
   const [state, formAction, pending] = useActionState(action, SAVE_IDLE);
-  const { onSubmit, sheet } = useAddPlaceSheet(fields);
+  const { onSubmit, sheet } = useAddPlaceSheet(fields, picked);
   return (
     <>
       <SaveAreaFormView

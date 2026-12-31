@@ -57,6 +57,20 @@ export function nearbyChoices(places: readonly NearbyPlace[]): NearbyPlace[] {
     .slice(0, MAX_NEARBY);
 }
 
+/**
+ * The shared place the first step starts on, or null for a new one: the nearest. For a place the
+ * user picked by name, only the nearest of that name: a shared place goes by the location lookup's
+ * name, which on a pass is the road ("US 160"), and an area on it takes that name (MEDI-488).
+ */
+export function defaultPlaceId(
+  places: readonly SharedPlace[],
+  pickedName: string | null,
+): string | null {
+  const wanted = pickedName?.trim().toLowerCase();
+  const place = places.find((p) => wanted === undefined || p.name.toLowerCase() === wanted);
+  return place?.id ?? null;
+}
+
 /** "Red Mountain Pass, pass, 11,018 ft, 0.3 mi away", without a kind or elevation Medi doesn't know. */
 export function placeLine(place: {
   name: string;
@@ -153,9 +167,10 @@ export function readAddPlace(value: unknown): AddPlaceInput | null {
 
 /**
  * Saves the place, then each ticked place, as areas. A ticked place becomes the nearest shared
- * place within 1 mile that the user doesn't have yet, or a new one under its own name; one the user
- * already has isn't saved again. The place goes first, and nothing else is saved when it isn't. The
- * rest go one at a time: the API refuses one of two saves made at once for one user.
+ * place within 1 mile that the user doesn't have yet, or an area under its own name when there is
+ * none or it is at the very same point; one the user already has isn't saved again. The place goes
+ * first, and nothing else is saved when it isn't. The rest go one at a time: the API refuses one of
+ * two saves made at once for one user.
  */
 export async function addPlace(
   input: AddPlaceInput,
@@ -198,7 +213,10 @@ export async function addPlace(
     const shared = found?.ok ? found.places : [];
     const has = (at: Coordinates) => savedAt(taken, at) !== undefined;
     if (has(place) || shared.some((s) => s.distanceMiles < SAME_PLACE_MILES && has(s))) continue;
-    const reuse = shared.find((s) => !has(s));
+    const closest = shared.find((s) => !has(s));
+    // At the ticked place's own point, the API links the area to the shared place by itself, and
+    // without the id the area keeps the ticked name (MEDI-488).
+    const reuse = closest && !savedAt([closest], place) ? closest : undefined;
     const at = reuse ?? place;
     const result = await source.createArea({
       name: placeAreaName(at.name, at),

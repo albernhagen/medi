@@ -14,7 +14,7 @@ Covers the add-place sheet and its server actions in `apps/web/app/areas/actions
 - **Every value from the browser is checked twice.** Names, points, place ids, kinds and elevations are checked on the web server, then by the API. The user comes only from the token.
 - **The next page is Medi's own.** The redirect after a save is built from the saved area's checked id and point, never from an address the browser sent.
 - **Untrusted answers.** Shared places are named by other users. Each field is checked, at most 5 are kept, and React shows names as text.
-- **Users are told a name is shared.** The name field says everyone who uses Medi can see a new place's name.
+- **A typed name stays private.** It names only the user's own area. A new shared place takes the location lookup's name ([ADR-0217](../architecture/adr/0217-shared-places-take-the-lookups-name.md)), and the name field says so.
 - **Bounded work.** One save makes at most 18 API requests (8 ticked), each with a timeout. The 25-area cap and the per-user rate limit still hold.
 
 ## Open risks
