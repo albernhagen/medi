@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -193,5 +194,61 @@ func TestDiscussion_GivenNoLatitude_Then400(t *testing.T) {
 	app.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/avalanche/discussion?longitude=-106", nil))
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d", w.Code)
+	}
+}
+
+type stubDiscussionHistory struct {
+	saved avalanche.SavedDiscussion
+	reads []string
+}
+
+func (s *stubDiscussionHistory) Save(context.Context, []avalanche.SavedDiscussion) error { return nil }
+
+func (s *stubDiscussionHistory) Get(_ context.Context, regionID, date string) (avalanche.SavedDiscussion, bool, error) {
+	s.reads = append(s.reads, regionID+" "+date)
+	if regionID != s.saved.RegionID || date != s.saved.Date {
+		return avalanche.SavedDiscussion{}, false, nil
+	}
+	return s.saved, true, nil
+}
+
+// readSavedDiscussion asks for a saved copy as the signed-in email, or with no sign-in when it is empty.
+func readSavedDiscussion(owner, email, date string, history *stubDiscussionHistory) (avalanche.SavedDiscussion, bool, error) {
+	var logs bytes.Buffer
+	app := newDiscussionTestApp(owner, &stubAvalancheService{}, shownRegional(), &logs)
+	app.discussionHistory = history
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	if email != "" {
+		c.Request = c.Request.WithContext(auth.WithUser(c.Request.Context(), auth.User{UID: "u", Email: email}))
+	}
+	return app.savedDiscussion(c, "area-central", date)
+}
+
+func TestSavedDiscussion_GivenANamedAccount_ThenTheCopyOrNotFound(t *testing.T) {
+	history := &stubDiscussionHistory{saved: avalanche.SavedDiscussion{RegionID: "area-central", Date: "2026-12-25", Content: "<p>Invented.</p>"}}
+	got, found, err := readSavedDiscussion(testOwner, " Owner@Example.com ", "2026-12-25", history)
+	if err != nil || !found || got != history.saved {
+		t.Errorf("got %+v, %v, %v; want the copy", got, found, err)
+	}
+	if got, found, err := readSavedDiscussion(testOwner, testOwner, "2026-12-24", history); err != nil || found || got.Content != "" {
+		t.Errorf("got %+v, %v, %v; want not found", got, found, err)
+	}
+}
+
+func TestSavedDiscussion_GivenAnAccountNotNamed_ThenRefusedBeforeTheStoreIsRead(t *testing.T) {
+	history := &stubDiscussionHistory{saved: avalanche.SavedDiscussion{RegionID: "area-central", Date: "2026-12-25", Content: "<p>Invented.</p>"}}
+	for name, account := range map[string]struct{ owner, email string }{
+		"another account": {testOwner, "friend@example.com"},
+		"not signed in":   {testOwner, ""},
+		"no setting":      {"", testOwner},
+	} {
+		got, found, err := readSavedDiscussion(account.owner, account.email, "2026-12-25", history)
+		if !errors.Is(err, errNotCAICReader) || found || got != (avalanche.SavedDiscussion{}) {
+			t.Errorf("%s: got %+v, %v, %v; want refused", name, got, found, err)
+		}
+	}
+	if len(history.reads) != 0 {
+		t.Errorf("the store was read: %v", history.reads)
 	}
 }
