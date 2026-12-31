@@ -74,6 +74,7 @@ flowchart LR
   digest -->|HTTPS, User-Agent: forecasts| providers
   digest -->|HTTPS, real project only| resend[Resend]
   api -->|welcome emails, prod only| resend
+  api -->|phone notifications, encrypted and signed| pushservers[Push servers of Apple, Google, Mozilla and Microsoft]
   digest -->|real project only: Firestore, Identity Toolkit, service account token| gcp[Google Firestore, Firebase Auth, metadata server]
   videoforecast[videoforecast command] -->|newest video, API key| youtubeapi[YouTube Data API]
   videoforecast -->|transcript, API key| geminiapi[Gemini API]
