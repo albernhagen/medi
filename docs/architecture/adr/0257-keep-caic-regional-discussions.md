@@ -28,7 +28,8 @@ Area history (epic MEDI-673) will let a person open a past day. Medi keeps the d
 - About 3 more documents a day of a few kilobytes each. The text is fetched at most 24 times a day, so the writes stay far inside Firestore's free tier.
 - The page can take up to 5 seconds longer, at most once an hour, when Firestore is slow. The web server stops waiting for the discussion after 15 seconds.
 - A failed save is not tried again until the next fetch, so that date may have no copy.
-- Medi now holds CAIC's text for good, not for a day. Taking an account off the list also stops it reading saved copies. If CAIC objects, someone has to delete the collection by hand.
+- Medi now holds CAIC's text for good, not for a day. Taking an account off the list also stops it reading saved copies. If CAIC objects, someone has to stop the saving and delete the collection by hand ([runbook](../../runbooks/delete-caic-discussions.md)).
+- Nobody has checked that CAIC keeps a region's id the same from one issue to the next. Each copy also holds its date and title, and CAIC's title names the region, such as "Central Mountains". If an id changes, the History view can find the older copies by title and date.
 
 ## Alternatives considered
 

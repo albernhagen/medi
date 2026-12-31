@@ -15,7 +15,7 @@ On a forecast page whose avalanche forecast comes from the Colorado Avalanche In
 
 ## Setup
 
-Set `MEDI_CAIC_OWNEREMAIL` on the API to the sign-in emails that see the text, separated by commas, the owner's first, such as `owner@example.com,friend@example.com`. It has no default: unset, nobody sees the text and the API never asks CAIC's site. Emails are compared after trimming and lower-casing and never logged. The API refuses to start with more than 3, or with an entry that isn't one address. Being named here doesn't invite anyone: the account must also be on the [invite list](invites.md). To change it in prod, follow [the runbook](../runbooks/caic-readers.md). Without the setting no copies are saved or read; those already saved stay. In the compose stack, export it in your shell before `docker compose up`.
+Set `MEDI_CAIC_OWNEREMAIL` on the API to the sign-in emails that see the text, separated by commas, the owner's first, such as `owner@example.com,friend@example.com`. It has no default: unset, nobody sees the text and the API never asks CAIC's site. Emails are compared after trimming and lower-casing and never logged. The API refuses to start with more than 3, or with an entry that isn't one address. Being named here doesn't invite anyone: the account must also be on the [invite list](invites.md). To change it in prod, follow [the runbook](../runbooks/caic-readers.md). Without the setting no copies are saved or read; those already saved stay until someone [deletes them](../runbooks/delete-caic-discussions.md). In the compose stack, export it in your shell before `docker compose up`.
 
 ## Architecture
 

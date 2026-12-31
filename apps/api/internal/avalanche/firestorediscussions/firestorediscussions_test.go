@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -154,6 +155,22 @@ func TestSave_ThenGetReturnsTheCopyAndADateWithNoneIsNotFound(t *testing.T) {
 	if len(doc) != 7 || doc["regionId"]["stringValue"] != "area-central" || doc["date"]["stringValue"] != "2026-12-25" ||
 		doc["expiresAt"]["timestampValue"] != "2026-12-26T23:30:00Z" || doc["savedAt"]["timestampValue"] != "2026-12-26T00:30:00Z" {
 		t.Errorf("document = %v", doc)
+	}
+}
+
+// The runbook is the only way to delete the copies, so it must stop the saving first and name the real
+// collection.
+func TestRunbook_StopsSavingAndThenDeletesThisCollection(t *testing.T) {
+	raw, err := os.ReadFile("../../../../../docs/runbooks/delete-caic-discussions.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after, ok := strings.Cut(string(raw), "\n## Delete the copies\n")
+	if !ok || !strings.Contains(before, "\n## Stop saving\n") || !strings.Contains(before, "`medi-caic-owner-email`") {
+		t.Error("the runbook must stop the saving before it deletes the copies")
+	}
+	if !strings.Contains(after, "`"+firestorediscussions.Collection+"` collection") {
+		t.Errorf("the runbook must delete the %s collection", firestorediscussions.Collection)
 	}
 }
 

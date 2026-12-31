@@ -144,6 +144,18 @@ func TestLoad(t *testing.T) {
 			t.Errorf("Readers = %q", got)
 		}
 	})
+	t.Run("a single comma names no CAIC account, as docs/runbooks/delete-caic-discussions.md relies on", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		t.Setenv("MEDI_CAIC_OWNEREMAIL", ",")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.CAIC.Readers(); len(got) != 0 {
+			t.Errorf("Readers = %q, want nobody", got)
+		}
+	})
 	t.Run("CAIC accounts that are not up to 3 emails are refused without printing them", func(t *testing.T) {
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
 		for _, value := range []string{"not-an-address", "a@example.com,not-an-address", "a@example.com b@example.com",
