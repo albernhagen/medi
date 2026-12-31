@@ -11,6 +11,11 @@ vi.mock("next/headers", () => ({
       name === "medi_session" && session.token ? { name, value: session.token } : undefined,
   }),
 }));
+// The line with the data's age reads the app router, which only Next.js mounts (MEDI-647).
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {} }),
+}));
 
 const reply = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));

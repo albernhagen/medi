@@ -15,6 +15,9 @@ const base = vi.hoisted(() => ({
   centred: [] as unknown[],
   onPin: (() => {}) as (id: string) => void,
 }));
+// The line with the data's age reads the app router, which only Next.js mounts (MEDI-647).
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
 vi.mock("./base-map", () => ({
   keepBaseMap: () => ({
     attach: (_container: unknown, on: { onPin: (id: string) => void }) => (base.onPin = on.onPin),

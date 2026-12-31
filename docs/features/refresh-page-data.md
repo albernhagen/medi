@@ -1,0 +1,29 @@
+# Refresh a page's data
+
+The Areas page and the forecast page say when their data was loaded, have a Refresh button, and load their data again by themselves when someone comes back to them after more than 15 minutes (MEDI-647). Phones keep an [installed app](install-as-app.md)'s page alive for days and an iPhone's installed app has no way to reload, so last night's forecast used to still be there in the morning. It works the same in a browser tab.
+
+One in, one out: the line and its button replace the "Fetched 9:05 AM MST" line on the Areas page.
+
+## Product
+
+- **The line** is under the page's heading: "Updated 6:55 AM", "Updated yesterday 6:55 PM", or "Updated Mon, Dec 28, 6:55 PM" for older data, in the viewer's own time zone. It is when this page was loaded. The forecast page's header line, "Forecast as of", is something else: when Medi last got the weather from Open-Meteo, up to 3 hours earlier. On Areas the number of areas follows the time.
+- **Refresh** loads the page's data again. While it does, the button reads "Refreshing…" and a press does nothing.
+- **Coming back** to a page whose data is more than 15 minutes old loads it again, once. At 15 minutes or less nothing happens. A page that stays in view doesn't load again by itself.
+- **What stays:** the scroll position; the range of days, open and closed charts, hidden models, chance bands and ensemble; and the snow stake's date and hour. When that hour is no longer in the forecast, the stake goes where it starts on a new page. On Areas, the sort, the column group and the chosen area.
+- **An open form** (the add-place sheet, Rename, or Edit elevations) stops both. Refresh then says "Save or cancel the open form first." Closing the form doesn't start a reload.
+- **No connection:** the page stays as it is and says so. It loads once when the connection is back, if the page is still in view.
+- **A reload that failed** or met the [rate limit](rate-limit.md) shows the page's own message. The line then says "Tried 6:55 AM", the Refresh button stays, and nothing tries again by itself.
+- **After a new release of Medi**, the first reload is a full page load, because the browser needs the new code. The choices kept on the device stay; the scroll position and the stake's hour don't.
+
+To check it: open a forecast, move the stake, scroll down, and set the computer's clock 20 minutes ahead. Switch to another tab and back. The button says "Refreshing…" once, and the page doesn't move.
+
+## Architecture
+
+- **Rules** (`apps/web/app/reload/reload.ts`): `answerReload` decides from the data's age, an open form, a running reload, the connection and whether the page is in view. `loadedText` words the time. Plain functions.
+- **The line** (`app/reload/data-age.tsx`, `DataAge`): a client component. It listens to `visibilitychange`, `pageshow` and `online`, and calls Next.js's `router.refresh()` in a React transition, so the old page stays, with its scroll position and component state, until all the new data is in. That wait also covers the parts that stream in late.
+- **Before a refresh** it asks for `/icon.svg` (a `HEAD` request, no API call), because Next.js answers a refresh that can't be sent by leaving for the browser's error page.
+- **Open forms** (`app/reload/open-forms.ts`): each form that holds typing calls `useOpenForm`. A new form of that kind must too.
+- **The stake** (`app/forecast/charts.tsx`, `hourAfterReload` in `stake.ts`): the charts count hours from the first one, which moves to another day overnight, so the stake is moved to the same date and hour.
+- The server renders the time in UTC and says so, since it doesn't know the viewer's zone; the browser replaces it. Without JavaScript the button is hidden.
+- A reload makes the same API requests as opening the page ([rate-limit.md](rate-limit.md)).
+- Tests: `app/reload/reload.test.ts` (the rules and the words), `app/reload/data-age.test.tsx` (events, presses, forms, connection, with a stand-in for the router), `app/forecast/reloaded-charts.test.tsx` (the charts' choices and the stake). The scroll position has no automated test: the repo has no browser test tool.

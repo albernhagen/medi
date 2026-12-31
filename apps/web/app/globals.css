@@ -3382,6 +3382,29 @@ body:has(.sign-in-door) {
   color: var(--color-text);
 }
 
+/* When the page's data was loaded, with the Refresh button beside it (MEDI-647). A note, such as
+   that there is no connection, takes a line of its own; an empty one takes no room. */
+.data-age {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-4);
+}
+
+.data-age .data-age-note {
+  flex-basis: 100%;
+}
+
+.data-age .data-age-note:not(:empty) {
+  margin-top: var(--space-2);
+}
+
+/* As a disabled button, but it keeps the keyboard's place while the page refreshes. */
+.data-age button[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.7;
+}
+
 .area-edit,
 .area-confirm {
   display: grid;
@@ -3517,10 +3540,6 @@ main.areas {
     padding-inline: var(--space-1);
     overflow-y: auto;
   }
-}
-
-.areas-lead {
-  margin: var(--space-2) 0 0;
 }
 
 .areas-sentence {
@@ -3830,7 +3849,8 @@ main.areas {
 
 /* The buttons need JavaScript: without it every column shows, in the table's own scrolling box. */
 @media (scripting: none) {
-  .show-on-map {
+  .show-on-map,
+  .data-age button {
     display: none;
   }
 

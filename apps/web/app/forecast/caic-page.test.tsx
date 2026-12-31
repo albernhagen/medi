@@ -11,6 +11,11 @@ vi.mock("next/headers", () => ({
       name === "medi_session" && session.token ? { name, value: session.token } : undefined,
   }),
 }));
+// The line with the data's age reads the app router, which only Next.js mounts (MEDI-647).
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {} }),
+}));
 
 // Grand Mesa: the sample's avalanche.org forecast is CAIC's.
 const input = { latitude: "39.11539", longitude: "-107.65840" };

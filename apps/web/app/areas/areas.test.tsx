@@ -198,9 +198,7 @@ describe("shownArea and savedNameFor", () => {
 describe("SavedAreas", () => {
   it("GivenAreas_WhenRendered_ThenEachRowShowsItsNameAndLinksToItsForecast", () => {
     const bare = { ...mesa, id: "a2", name: "Skyway", placeName: "", latitude: 39.05 };
-    const html = renderToStaticMarkup(
-      <SavedAreas fetchedAt={FETCHED} result={{ ok: true, areas: [mesa, bare] }} />,
-    );
+    const html = renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [mesa, bare] }} />);
     // Each row's name links to its forecast, carrying the area's id.
     expect(html).toContain(
       '<a class="area-name" href="/forecast?latitude=39.11539&amp;longitude=-107.6584&amp;area=a1">Mesa Lakes</a>',
@@ -208,14 +206,11 @@ describe("SavedAreas", () => {
     expect(html).toContain(
       '<a class="area-name" href="/forecast?latitude=39.05&amp;longitude=-107.6584&amp;area=a2">Skyway</a>',
     );
-    expect(plain(html)).toContain("2 of 25 areas.");
     expect(html).not.toContain("No areas yet");
   });
 
   it("GivenNoAreas_WhenRendered_ThenTheEmptyStateSaysToSearchForAPlace", () => {
-    const text = plain(
-      renderToStaticMarkup(<SavedAreas fetchedAt={FETCHED} result={{ ok: true, areas: [] }} />),
-    );
+    const text = plain(renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [] }} />));
     expect(text).toContain("No areas yet");
     expect(text).toContain(
       "Search for a place at the top of the page, then press Save this area on its forecast.",
@@ -226,15 +221,13 @@ describe("SavedAreas", () => {
   it("GivenAnyResult_WhenRendered_ThenTheStatusLineIsThereToAnnounceADelete", () => {
     // Deleting the last area swaps the list for the empty state; its status line must survive.
     for (const result of [{ ok: true, areas: [mesa] }, { ok: true, areas: [] }, { ok: false }]) {
-      const html = renderToStaticMarkup(
-        <SavedAreas fetchedAt={FETCHED} result={result as AreasResult} />,
-      );
+      const html = renderToStaticMarkup(<SavedAreas result={result as AreasResult} />);
       expect(html).toContain('<p class="area-notice" role="status">');
     }
   });
 
   it("GivenTheAreasDidntLoad_WhenRendered_ThenSaysSoAndNotThatThereAreNone", () => {
-    const html = renderToStaticMarkup(<SavedAreas fetchedAt={FETCHED} result={{ ok: false }} />);
+    const html = renderToStaticMarkup(<SavedAreas result={{ ok: false }} />);
     expect(plain(html)).toContain("Your areas didn&#x27;t load");
     expect(html).toContain('role="alert"');
     expect(html).not.toContain("No areas yet");
@@ -251,9 +244,7 @@ describe("SavedAreas", () => {
 
   it("GivenAreas_WhenRendered_ThenThePageHasNoRenameOrDeleteOfItsOwn", () => {
     // They are on each area's forecast page (MEDI-317); the Areas page keeps only the status line.
-    const html = renderToStaticMarkup(
-      <SavedAreas fetchedAt={FETCHED} result={{ ok: true, areas: [mesa] }} />,
-    );
+    const html = renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [mesa] }} />);
     expect(html).not.toMatch(/<button[^>]*>(?:Rename|Delete)/);
     expect(html).not.toContain("<details");
     expect(plain(html)).not.toMatch(/Rename|Delete/);

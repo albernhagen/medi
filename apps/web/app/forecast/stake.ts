@@ -42,6 +42,16 @@ export function startHour(times: string[], days: SnowDay[]): number {
   return Math.max(0, last);
 }
 
+/**
+ * Where the stake goes when the page's data is loaded again (MEDI-647): the hours may start on
+ * another day, so it stays on `time`, its date and hour, while the new hours have it. Else `start`,
+ * the hour a new page opens on.
+ */
+export function hourAfterReload(time: string | undefined, times: string[], start: number): number {
+  const same = time === undefined ? -1 : times.indexOf(time);
+  return same === -1 ? start : same;
+}
+
 /** The hour a day card moves the stake to: 3 PM local (MEDI-298). */
 export const CARD_HOUR = 15;
 
