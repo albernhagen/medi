@@ -8,7 +8,7 @@ Use the switch on Medi's Admin page. It needs no deploy ([ADR-0239](../architect
 
 1. Open Areas, then "Admin". Only the owner sees that link.
 2. Find the person under "Invited". If they aren't there, invite them first ([invites](../features/invites.md)).
-3. Press "CAIC's full Regional Discussion: off". Read the question, then press "Turn on". They see the text within a minute.
+3. Press "CAIC's full Regional Discussion and Colorado's reported avalanches: off". Read the question, then press "Turn on". They see the text within a minute.
 4. To stop, press the same switch again. They get only the link within a minute.
 
 If the page says the limit is 3 people, turn someone else off first. A person shown as "on. The server's settings decide this." has no switch: change them with the setting below.

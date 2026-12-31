@@ -88,6 +88,9 @@ const streamed = async (page: () => Promise<React.ReactNode>) => {
 };
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
 
+/** What the CAIC switch says it turns on. */
+const CAIC_SHOWS = "CAIC's full Regional Discussion and Colorado's reported avalanches";
+
 const PAGES = [
   ["/admin", AdminPage],
   ["/invites", InvitesPage],
@@ -115,16 +118,16 @@ describe("AdminPage", () => {
     const text = plain(html);
     expect(text).toContain("3 people are invited. Days are in UTC.");
     expect(text).toContain(
-      "before@example.comNo record yet of when they last used MediCAIC&#x27;s full Regional Discussion for before@example.com: off",
+      "before@example.comNo record yet of when they last used MediCAIC&#x27;s full Regional Discussion and Colorado&#x27;s reported avalanches for before@example.com: off",
     );
     expect(text).toContain(
-      "friend@example.comHasn&#x27;t used Medi yetCAIC&#x27;s full Regional Discussion for friend@example.com: on",
+      "friend@example.comHasn&#x27;t used Medi yetCAIC&#x27;s full Regional Discussion and Colorado&#x27;s reported avalanches for friend@example.com: on",
     );
     expect(html.match(/role="switch"/g)).toHaveLength(2);
     expect(text).toContain("Send welcome again to friend@example.com");
     expect(text).toContain("Remove friend@example.com");
     expect(text).toContain(
-      "owner@example.comLast used Medi Dec 31, 2026CAIC&#x27;s full Regional Discussion: on. The server&#x27;s settings decide this.This is you.",
+      "owner@example.comLast used Medi Dec 31, 2026CAIC&#x27;s full Regional Discussion and Colorado&#x27;s reported avalanches: on. The server&#x27;s settings decide this.This is you.",
     );
     expect(text).not.toContain("Remove owner@example.com");
   });
@@ -390,16 +393,18 @@ describe("the Invites section's rows", () => {
   it("GivenTheSwitchIsOff_WhenPressed_ThenItAsksWithCaicsTermsBeforeAnythingChanges", async () => {
     expect(caicSwitch().attributes.get("aria-checked")).toBe("false");
     await page.press(caicSwitch());
-    expect(page.container.textContent).toContain("CAIC's terms prohibit automated reading");
+    expect(page.container.textContent).toContain(
+      "CAIC's terms prohibit automated reading, so showing its full Regional Discussion and Colorado's reported avalanches to friend@example.com",
+    );
     expect(asked).toEqual([]);
-    const cancel = "Cancel turning on CAIC's full Regional Discussion for friend@example.com";
+    const cancel = `Cancel turning on ${CAIC_SHOWS} for friend@example.com`;
     expect(focused()).toBe(cancel);
     await page.press(button(cancel));
     expect(focused()).toBe(caicSwitch().textContent);
     expect(asked).toEqual([]);
 
     await page.press(caicSwitch());
-    await page.press(button("Turn on CAIC's full Regional Discussion for friend@example.com"));
+    await page.press(button(`Turn on ${CAIC_SHOWS} for friend@example.com`));
     expect(asked).toEqual(["on"]);
     expect(page.container.textContent).toContain("They can read it.");
     expect(page.container.textContent).not.toContain("prohibit");
@@ -407,7 +412,7 @@ describe("the Invites section's rows", () => {
 
   it.each([
     ["resend", "Send welcome again to other@example.com", "resend"],
-    ["switch off", "CAIC's full Regional Discussion for other@example.com: on", "off"],
+    ["switch off", `${CAIC_SHOWS} for other@example.com: on`, "off"],
   ])(
     "GivenAQuestionOpenOnOneRow_WhenAnotherRowRuns %s_ThenTheQuestionStaysAndFocusDoesntJumpToIt",
     async (_name, label, ran) => {
@@ -445,7 +450,7 @@ describe("the Invites section's rows", () => {
   it("GivenTheSettingNamesThePerson_WhenShown_ThenOnWithTheReasonAndNoSwitch", async () => {
     await act(async () => page.root.render(view(["friend@example.com"], "setting")));
     expect(page.container.textContent).toContain(
-      "CAIC's full Regional Discussion: on. The server's settings decide this.",
+      `${CAIC_SHOWS}: on. The server's settings decide this.`,
     );
     expect(() => caicSwitch()).toThrow("no switch");
   });
