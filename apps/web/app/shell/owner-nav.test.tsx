@@ -259,6 +259,23 @@ describe("the room kept for the Admin item", () => {
   });
 
   it.each([
+    ["the owner", owner, AdminNavItem, OWNER_MARK],
+    ["another account", other, NavSlot, OTHER_MARK],
+  ])(
+    "Given %s with no mark yet_WhenTheAnswerArrives_ThenTheBrowserIsToldWhoItIs",
+    async (_name, me, Item, mark) => {
+      stubApi(me);
+      // The HTML doesn't show a client component's props, so resolve what streams in by hand.
+      const boundary = (await ownerNavItem()) as ReactElement<{ children: ReactElement<object> }>;
+      const { type, props } = boundary.props.children;
+      const answer = type as (p: object) => Promise<ReactElement<{ remember: string | null }>>;
+      const item = await answer(props);
+      expect(item.type).toBe(Item);
+      expect(item.props.remember).toBe(mark);
+    },
+  );
+
+  it.each([
     ["AdminNavItem", "no account to remember", AdminNavItem, null, "", ""],
     ["AdminNavItem", "the owner's account", AdminNavItem, OWNER_MARK, "", OWNER_MARK],
     ["NavSlot", "another account", NavSlot, OTHER_MARK, "", OTHER_MARK],
@@ -319,8 +336,11 @@ describe("the mark set at sign-in", () => {
     const nonce = createHash("sha256").update("raw-nonce").digest("hex");
     const google = jwt({ iss: "https://accounts.google.com", aud: "client", nonce });
     vi.stubGlobal("fetch", (url: string) => {
-      if (url.includes("oauth2.googleapis.com")) return reply({ id_token: google });
-      if (url.includes("identitytoolkit")) return reply({ idToken: jwt({ sub: "owner-uid" }) });
+      const { hostname } = new URL(url);
+      if (hostname === "oauth2.googleapis.com") return reply({ id_token: google });
+      if (hostname === "identitytoolkit.googleapis.com") {
+        return reply({ idToken: jwt({ sub: "owner-uid" }) });
+      }
       return owner();
     });
     const { NextRequest } = await import("next/server");
