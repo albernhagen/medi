@@ -16,7 +16,7 @@ One in, one out: adds a switch and an editor to the forecast header, and an `ele
 
 ### What the choice changes
 
-- Reloads, for that elevation: the "Right now" line, the storm headline, the 14-day strip, the hour by hour charts and their chances, and the snow by model table. The API works them out from the forecast at the place's own elevation; Medi makes no Open-Meteo call for the other elevation.
+- Reloads, for that elevation: the "Right now" line, the storm headline, the 14-day strip, the hour by hour charts and their chances, and the snow by model table. The API works them out from the forecast at the place's own elevation; Medi makes no Open-Meteo call for the other elevation. A higher elevation never shows less snow than a lower one (MEDI-815).
 - Leaves as they are: the avalanche danger, the forecasters' words, the stations and their distance and height against the place's own elevation, and the AI summary.
 - The danger drawing marks the band the chosen elevation sits in only when the center gives band elevations. No center Medi reads gives them today, so it marks nothing.
 - While a derived elevation is shown, a quiet line under the switch gives the API's note: "Worked out from the forecast at 11,018 ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation, because the models can't tell them apart." When the API sends no note, Medi writes the same sentence without the last clause.

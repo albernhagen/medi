@@ -1567,6 +1567,9 @@ describe("ForecastPage at another elevation (MEDI-350)", () => {
     expect(page).toContain('area=mesa1&amp;elevation=12000&amp;view=weather" aria-current="page"');
     expect(page).toContain("Worked out from the forecast at 10,536 ft.");
     expect(page).toContain("Water and wind are the same at every elevation");
+    // "How snow is worked out" says NBM's snow is changed from the place's own (MEDI-815).
+    expect(page).toContain("NBM&#x27;s snow starts from NBM&#x27;s own at 10,536 ft");
+    expect(page).not.toContain("Medi doesn&#x27;t change it");
   });
 
   it("GivenNoElevationOrOneTheAreaDoesntFollow_WhenTheForecastLoads_ThenThePlacesOwn", async () => {

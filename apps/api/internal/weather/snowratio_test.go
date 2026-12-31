@@ -325,12 +325,12 @@ func TestSnowRatios_GivenUpperAirThatIsMissingOrNoWarmer_ThenTheTemperaturesRati
 func TestFallbackSnowRatio_NeverDropsMoreThanTheFitSawAndStaysBetween5And25(t *testing.T) {
 	aloft := airAloft{temperature: []*float64{ptr(40)}, wind: []*float64{ptr(150)}}
 	// A cold pool at -20°F under warm wind.
-	if got := fallbackSnowRatio(-20, aloft, 0); !nearly(got, 15-maxWarmWindRatioLoss, 1e-9) {
+	if got := fallbackSnowRatio(-20, aloft.ratioLoss(0, -20)); !nearly(got, 15-maxWarmWindRatioLoss, 1e-9) {
 		t.Errorf("ratio = %v, want 15 less the most it can lose", got)
 	}
 	for surface := -40.0; surface <= 60; surface++ {
 		for _, a := range []airAloft{aloft, {}} {
-			if got := fallbackSnowRatio(surface, a, 0); got < 5 || got > 25 {
+			if got := fallbackSnowRatio(surface, a.ratioLoss(0, surface)); got < 5 || got > 25 {
 				t.Errorf("%v°F: ratio = %v, want 5 to 25", surface, got)
 			}
 		}

@@ -155,6 +155,7 @@ describe("snowMathParagraphs", () => {
       ["nbm", "nbm", "temperature", "temperature"],
       daysSpan(7),
       true,
+      null,
     );
     expect(paragraphs[0]).toMatch(/^Snow is water times a snow ratio/);
     expect(paragraphs[1]).toBe(
@@ -170,20 +171,37 @@ describe("snowMathParagraphs", () => {
   });
 
   it("GivenOneSourceAndOneRatio_WhenExplained_ThenSaysItOnce", () => {
-    const [, , , where] = snowMathParagraphs([12], ["default"], daysSpan(1), true);
+    const [, , , where] = snowMathParagraphs([12], ["default"], daysSpan(1), true, null);
     expect(where).toBe(
       "Over the next day, the ratio came from a default of 12, where no model had a temperature for 1 hour. It is 12 every hour.",
     );
   });
 
   it("GivenAnApiWithNoSource_WhenExplained_ThenSaysItDidNotSay", () => {
-    const [, , , where] = snowMathParagraphs([null, null], [null, null], daysSpan(7), true);
+    const [, , , where] = snowMathParagraphs([null, null], [null, null], daysSpan(7), true, null);
     expect(where).toBe("Over the next 7 days, the forecast didn't say where the ratio came from.");
   });
 
   it("GivenNoNbm_WhenExplained_ThenDoesNotNameNbm", () => {
-    const paragraphs = snowMathParagraphs([9], ["temperature"], daysSpan(7), false);
+    const paragraphs = snowMathParagraphs([9], ["temperature"], daysSpan(7), false, null);
     expect(paragraphs.join(" ")).not.toContain("NBM");
+  });
+
+  it("GivenAForecastAtAnotherElevation_WhenExplained_ThenNbmsRatioAndSnowAreSaidToBeChangedFromThePlaces", () => {
+    const paragraphs = snowMathParagraphs(
+      [16.8, 15],
+      ["nbm", "temperature"],
+      daysSpan(7),
+      true,
+      11087,
+    );
+    expect(paragraphs[3]).toBe(
+      "Over the next 7 days, the ratio came from NBM's own ratio at 11,087 ft, changed for the temperature at this elevation, in 6-hour blocks cold and wet enough to trust it (28°F or colder, at least 0.05″ of water) for 1 hour and the models' middle temperature and the wind above the ground for 1 hour. It runs from 15 to 17.",
+    );
+    expect(paragraphs[4]).toBe(
+      "NBM's snow starts from NBM's own at 11,087 ft, and Medi changes it for the temperature at this elevation. Every other model's snow is the snow part of its water times the hour's ratio.",
+    );
+    expect(paragraphs.join(" ")).not.toContain("Medi doesn't change it");
   });
 
   it("HasItsTitle", () => {

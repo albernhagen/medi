@@ -265,7 +265,7 @@ func unavailableChances() ChanceAdjustment {
 
 // GetProbabilitiesAtElevation reads the same ensembles as GetProbabilities, at the point's own elevation,
 // and the forecast worked out at elevationFeet. Ensemble members send no temperature, so each hour's
-// snow share moves with that forecast's median temperature (movedSnowShare) and its snow ratio is that
+// snow share moves with that forecast's median temperature (snowShareChange) and its snow ratio is that
 // forecast's. Without that forecast the chances can't be moved, so the call fails.
 func (s *probabilityService) GetProbabilitiesAtElevation(point types.ForecastPoint, elevationFeet float64) (*Probabilities, error) {
 	own := point.Elevation.Feet
@@ -679,10 +679,10 @@ func scaled(column []*float64, factor float64) []*float64 {
 	return out
 }
 
-// movedMemberSnowfall is one member's Open-Meteo 7:1 snowfall with each hour's snow share moved by shift
-// °F, in a new slice, so convertSnowfall can turn it into snow as before. The share at the member's own
-// elevation is its snow water (snowfall over 7) over its water; the temperature there is the hour's
-// median at the other elevation less shift. An hour with no water or no temperature keeps its snowfall.
+// movedMemberSnowfall is one member's Open-Meteo 7:1 snowfall with its rain or snow split moved by shift °F
+// (movedOpenMeteoSnowfall), in a new slice, so convertSnowfall can turn it into snow as before. The temperature
+// at the member's own elevation is the hour's median at the other one less shift. An hour with no temperature
+// keeps its snowfall.
 func movedMemberSnowfall(snowfall, water []*float64, shift float64, hourTemps []float64) []*float64 {
 	out := make([]*float64, len(snowfall))
 	for i, v := range snowfall {
@@ -690,11 +690,10 @@ func movedMemberSnowfall(snowfall, water []*float64, shift float64, hourTemps []
 			continue
 		}
 		moved := *v
-		w, ok := valueAt(water, i)
-		if ok && w > 0 && i < len(hourTemps) && !math.IsNaN(hourTemps[i]) {
-			share := min(1, *v/OpenMeteoSnowRatio/w)
-			to := hourTemps[i]
-			moved = movedSnowShare(share, to-shift, to) * w * OpenMeteoSnowRatio
+		if i < len(hourTemps) && !math.IsNaN(hourTemps[i]) {
+			w, _ := valueAt(water, i)
+			gained, kept := snowShareChange(hourTemps[i]-shift, hourTemps[i])
+			moved = movedOpenMeteoSnowfall(*v, w, gained, kept)
 		}
 		out[i] = &moved
 	}
