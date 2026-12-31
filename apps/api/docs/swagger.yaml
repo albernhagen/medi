@@ -66,6 +66,10 @@ definitions:
       id:
         example: 0d6f1c2e-1111-4a5b-9c1d-000000000001
         type: string
+      incident:
+        description: Incident is true when the source marked the report as an accident
+          or a close call. Only CAIC does.
+        type: boolean
       killed:
         type: integer
         x-nullable: true
@@ -4650,14 +4654,16 @@ paths:
       - areas
   /avalanche/activity:
     get:
-      description: Returns the avalanches and field reports within 50 km of a point
+      description: 'Returns the avalanches and field reports within 50 km of a point
         over the last 7 or 30 days, newest first, at most 200, with counts over all
-        of them and each source's credit and status. It is served from Medi's own
+        of them and each source''s credit and status. It is served from Medi''s own
         store, which is collected again when it is more than 30 minutes old; when
         that fails the stored reports come back with the source marked stale. The
-        only source today is Avalanche Canada's public reports, so a point far from
-        Canada has none. 503 with code store_unavailable means the store can't be
-        read.
+        sources are Avalanche Canada''s public reports and, in and near Colorado,
+        the avalanches reported to CAIC. Only the accounts that may read CAIC''s Regional
+        Discussion get CAIC''s: for any other account they are not in the reports,
+        the counts or the sources. 503 with code store_unavailable means the store
+        can''t be read.'
       parameters:
       - description: Latitude in decimal degrees
         example: 51.3014

@@ -53,7 +53,7 @@ func TestEmulator_ServesTheSamplesAndDeniesClients(t *testing.T) {
 	now := func() time.Time { return avalanchelogtest.At }
 	service := avalanchelog.NewService(firestorelog.New(client), []avalanchelog.Source{avcanlog.New(avcanlogtest.Samples{Now: now}, now)},
 		avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler)})
-	found, err := service.Near(context.Background(), 51.3014, -117.52, 30)
+	found, err := service.Near(context.Background(), 51.3014, -117.52, 30, avalanchelog.Access{})
 	if err != nil {
 		t.Fatal(err)
 	}
