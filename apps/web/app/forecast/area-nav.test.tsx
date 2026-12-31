@@ -184,7 +184,7 @@ describe("the chosen day", () => {
       const view = buildForecastView(sampleForecast(), new Date("2026-02-20T00:30:00Z"));
       await act(async () =>
         page.root.render(
-          <DayStrip cards={view.dayCards} note="" chosen={chosen} query="latitude=39.1" />,
+          <DayStrip cards={view.dayCards} sun={null} chosen={chosen} query="latitude=39.1" />,
         ),
       );
       return page.container.all((n) => n.attributes.get("class") === "day-card-press");

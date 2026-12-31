@@ -7,6 +7,7 @@ import {
   avalancheShown,
   noRating,
   toProblems,
+  zoneName,
   type ApiAvalancheForecast,
   type AvalancheResult,
   type AvalancheShown,
@@ -23,6 +24,7 @@ import {
 } from "./overview";
 import { AlertsUnchecked } from "./town";
 import { alertsShown, type TownForecastResult } from "./town-forecast";
+import { formatTime } from "./view";
 import { ViewLink } from "./view-link";
 
 // --- Warnings ---
@@ -134,6 +136,21 @@ export function WarningsSlot({
 
 // --- Danger ---
 
+/** Whose forecast it is: the center, its zone, how long it runs and the original, in one line. */
+function CenterLine({ forecast, zone }: { forecast: ApiAvalancheForecast; zone: string }) {
+  const name = zoneName(forecast);
+  return (
+    <p className="note quiet zone-name">
+      {forecast.center.name}
+      {name ? ` · ${name}` : null}.
+      {forecast.expiresAt ? ` Expires ${formatTime(forecast.expiresAt, zone)}.` : null}{" "}
+      <a href={forecast.forecastUrl} rel="noreferrer">
+        Original forecast
+      </a>
+    </p>
+  );
+}
+
 /** A band's danger in one row: the number on its colour, the word, then the band. */
 function DangerLevel({ row }: { row: DangerRow }) {
   return (
@@ -216,6 +233,7 @@ export function DangerSummary({
       const { forecast, days } = shown;
       return (
         <AvalancheFrame>
+          <CenterLine forecast={forecast} zone={zone} />
           {days.length === 0 ? (
             <NoDays forecast={forecast} text={text} />
           ) : (
@@ -239,6 +257,7 @@ export function DangerSummary({
       const { forecast, overall } = shown;
       return (
         <AvalancheFrame>
+          <CenterLine forecast={forecast} zone={zone} />
           <ul className="short-bands">
             <DangerLevel row={overall} />
           </ul>
@@ -256,6 +275,7 @@ export function DangerSummary({
       const { forecast } = shown;
       return (
         <AvalancheFrame>
+          <CenterLine forecast={forecast} zone={zone} />
           <p>
             {forecast.center.name} published a summary and gave no danger ratings. Its full text is
             under {text}, in the Avalanche view.

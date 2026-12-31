@@ -33,7 +33,7 @@ The web server shows the answer in two of a saved area's views: the summary besi
 
 - Every field from the API is checked again in `toApiSummary` (statuses, bands, lengths, dates), and a failed check shows "didn't load". A `forecastUrl` that isn't http or https is dropped on its own, and the summary still shows (MEDI-668).
 - The summary, reasons, watch items and gaps are React text, never HTML, so markup that got past the API's check still shows as plain characters. A test renders an `<img onerror>` summary and finds no tag.
-- The label "Suggestion, not safety guidance" and its link text are fixed in code. The link is the API's `forecastUrl`, or without one the page's avalanche forecast URL; both are http or https only, because some centers' own pages are still http.
+- The label "Suggestion, not safety guidance" and its link text are fixed in code, and go with the text in both views. The link is the API's `forecastUrl`, or without one the page's avalanche forecast URL; both are http or https only, because some centers' own pages are still http.
 - When the page's avalanche forecast has expired, the screen hides the summary and suggestions even if the API sent them. When the page shows no rated elevation band from the center (failed lookup, link only, text summary, no rating), it hides the ride and avoid lists.
 
 ## Credentials

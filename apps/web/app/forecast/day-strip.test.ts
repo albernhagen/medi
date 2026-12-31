@@ -6,7 +6,7 @@ import {
   skyOf,
   snowBar,
   snowRangeText,
-  stripNote,
+  sunTimes,
   toDayCards,
   STRIP_DAYS,
 } from "./day-strip";
@@ -261,21 +261,19 @@ describe("sky word", () => {
   });
 });
 
-describe("strip note", () => {
-  it("GivenTodaysSunriseAndSunset_WhenWritten_ThenTheyShareTheSentence", () => {
-    expect(stripNote(sample, NOW, "America/Denver")).toBe(
-      "Later days have fewer models, so their range narrows because models drop out, not because they agree; today the sun rises at 7:02 AM and sets at 5:48 PM.",
+describe("today's sun", () => {
+  it("GivenTodaysSunriseAndSunset_WhenWritten_ThenTheyAreOneSentence", () => {
+    expect(sunTimes(sample, NOW, "America/Denver")).toBe(
+      "Today the sun rises at 7:02 AM and sets at 5:48 PM.",
     );
   });
 
-  it("GivenNoSunTimesForToday_WhenWritten_ThenOnlyTheRangeSentence", () => {
+  it("GivenNoSunTimesForToday_WhenWritten_ThenThereIsNoSentence", () => {
     const later = new Date("2026-03-30T12:00:00Z");
-    expect(stripNote(sample, later, "America/Denver")).toBe(
-      "Later days have fewer models, so their range narrows because models drop out, not because they agree.",
-    );
+    expect(sunTimes(sample, later, "America/Denver")).toBeNull();
     const { sunrise: _rise, ...daily } = sample.daily;
     void _rise;
-    expect(stripNote({ ...sample, daily }, NOW, "America/Denver")).not.toContain("sun rises");
+    expect(sunTimes({ ...sample, daily }, NOW, "America/Denver")).toBeNull();
   });
 
   it("GivenATimeAndAZone_WhenRead_ThenItIsLocal", () => {

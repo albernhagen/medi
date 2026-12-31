@@ -6,7 +6,7 @@ One in, one out: the strip replaces the "Snow by day" row that sat at the top of
 
 ## Product
 
-- Heading "14 days, day by day", then a closed "How to read this" (MEDI-707) with one sentence: later days have fewer models, so their range narrows because models drop out, not because they agree. When the API sent today's sunrise and sunset, the same sentence ends with them: "today the sun rises at 7:02 AM and sets at 5:48 PM."
+- Heading "14 days, day by day", then a closed "How to read this" (MEDI-707) with one sentence: later days have fewer models, so their range narrows because models drop out, not because they agree. When the API sent today's sunrise and sunset, a quiet line under it, always in view, says "Today the sun rises at 7:02 AM and sets at 5:48 PM."
 - One card per day, up to the first 14 dates: 7 across above 1000 px, 5 from 701 to 1000 px. At 700 px and narrower, one row per day at least 48 px tall: weekday and date, the snow range over its bar, the sky word, then high and low (MEDI-707). A row leaves out the snow type, gusts and model count.
 - Each card shows:
   - weekday and date, "Fri Feb 20";
@@ -25,7 +25,7 @@ One in, one out: the strip replaces the "Snow by day" row that sat at the top of
 
 ## Architecture
 
-- `apps/web/app/forecast/day-strip.ts` (no React, no clock): `toDayCards` builds the cards from the API's per-model daily values (`partial`, `snowfall`, `high`, `low`, `maxWindGust`) and the point's hourly `conditions.weatherCode`; `daySky`, `snowRangeText`, `snowBar` and `stripNote` hold the rules. Tested in `day-strip.test.ts`.
+- `apps/web/app/forecast/day-strip.ts` (no React, no clock): `toDayCards` builds the cards from the API's per-model daily values (`partial`, `snowfall`, `high`, `low`, `maxWindGust`) and the point's hourly `conditions.weatherCode`; `daySky`, `snowRangeText`, `snowBar` and `sunTimes` hold the rules. Tested in `day-strip.test.ts`.
 - `apps/web/app/forecast/stake.ts`: `stakeHourOn` picks the hour a chosen day puts the stake on, or null for a day past the charts.
 - `apps/web/app/forecast/stake-link.tsx`: the snow field reports which date its stake is on, and the provider writes a changed day to the address with `history.replaceState`, 200 ms after it settles. The server passes the first date (the address's, else the stake's own) to the field and to the strip.
 - `apps/web/app/forecast/day-strip-view.tsx`: draws the strip. A link can't hold a button, so the day's link holds the date and the snow and CSS stretches it over the card, with the word above it; the rest of the day (sky, temperatures, gusts, models) is that link's description for screen readers.

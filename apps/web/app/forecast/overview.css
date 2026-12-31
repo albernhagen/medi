@@ -167,6 +167,7 @@
     line-height: 44px;
   }
 
+  .day-strip > .sun-times,
   .day-strip > .day-cards {
     grid-column: 1 / -1;
   }

@@ -215,6 +215,30 @@ describe("Overview", () => {
     expect(danger).not.toContain("<svg");
   });
 
+  it.each([
+    ["a full forecast", {}],
+    ["one rating", { linkOnly: true, overallDanger: { level: 3, rating: "considerable" } }],
+    ["a text summary", { kind: "summary" }],
+  ])("GivenACurrentForecast_ThenItsCenterZoneExpiryAndOriginalAreNamed (%s)", async (_, change) => {
+    const body = sampleAvalancheBody();
+    const forecast = { ...body, zone: { ...body.zone, name: "Grand Mesa" }, ...change };
+    const answers = { "/avalanche/forecast": () => reply(forecast) };
+    const html = section(await open("overview", answers), "avalanche");
+    expect(plain(html)).toContain(
+      "Avalanche dangerColorado Avalanche Information Center · Grand Mesa. " +
+        "Expires Fri, Feb 20, 4:30 PM MST. Original forecast",
+    );
+    expect(html).toContain(
+      '<a href="https://avalanche.state.co.us/?lat=39.11539&amp;lng=-107.6584" rel="noreferrer">Original forecast</a>',
+    );
+  });
+
+  it("GivenTodaysSunTimes_ThenTheyShowOutsideTheClosedExplanation", async () => {
+    const days = section(await open("overview"), "days");
+    const inView = days.replace(/<details class="how-to-read">[^]*?<\/details>/, "");
+    expect(plain(inView)).toContain("Today the sun rises at 7:02 AM and sets at 5:48 PM.");
+  });
+
   it("GivenNoData_ThenThePartIsLeftOutWithNoDashOrEmptyHeading", async () => {
     const { conditions: _conditions, ...bare } = sampleForecast();
     void _conditions;

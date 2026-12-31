@@ -18,7 +18,7 @@ The sections show in the order listed (MEDI-707).
 
 - **Overview is short** (MEDI-707): the day's answer in about three phone screens. Each part ends in a link to the view with the detail. A part with no data is left out, with no dash and no empty heading.
   - **Warnings:** a line each: the warning's name in bold, how long it runs, then "Read the warning", which opens its full text in the Avalanche view. The API sends no end time for an avalanche warning, so its line gives the forecast's.
-  - **Danger:** today and tomorrow side by side, each band a numbered chip in its danger colour, the word and the band. Then a line for each problem: name, likelihood, size and the slopes it is on, at any elevation. No drawings.
+  - **Danger:** one quiet line with the center, its zone, when the forecast expires and a link to the original. Then today and tomorrow side by side, each band a numbered chip in its danger colour, the word and the band. Then a line for each problem: name, likelihood, size and the slopes it is on, at any elevation. No drawings.
   - **Next storm:** the headline and detail, then a saved area's [AI summary](ai-summary.md) as one paragraph.
 - **How to read this** (MEDI-707): the paragraphs that explain a section are in one closed disclosure at its top. What names a colour, a line or a number stays in view.
 - **Address:** `/forecast?latitude=…&longitude=…&view=weather`. No `view`, or one Medi doesn't know, opens Overview. Changing view keeps everything else in the address: the area, the elevation, the name and the chosen day.

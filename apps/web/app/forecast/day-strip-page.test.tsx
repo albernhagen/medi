@@ -39,9 +39,9 @@ describe("the 14-day strip on the forecast page", () => {
     expect(cards(html)).toHaveLength(forecast.daily.dates.length);
     // After the danger and the storm.
     expect(html.indexOf('class="next-storm"')).toBeLessThan(html.indexOf('class="day-strip"'));
-    // What explains it is closed, above the days.
+    // What explains it is closed, above the days; the sun's times stay in view.
     expect(strip(html)).toMatch(
-      /<h2 [^>]*>[^<]*<\/h2><details class="how-to-read"><summary>How to read this<\/summary><div class="how-to-read-body"><p>Later days have fewer models, so their range narrows because models drop out, not because they agree; today the sun rises at 7:02 AM and sets at 5:48 PM\.<\/p><\/div><\/details><ol/,
+      /<h2 [^>]*>[^<]*<\/h2><details class="how-to-read"><summary>How to read this<\/summary><div class="how-to-read-body"><p>Later days have fewer models, so their range narrows because models drop out, not because they agree\.<\/p><\/div><\/details><p class="note quiet sun-times">Today the sun rises at 7:02 AM and sets at 5:48 PM\.<\/p><ol/,
     );
   });
 
@@ -100,7 +100,7 @@ describe("the 14-day strip on the forecast page", () => {
   it("GivenTheStakeOnAnotherDay_WhenTheStripShows_ThenThatDaysCardIsMarked", () => {
     const view = buildForecastView(forecast, NOW);
     const html = renderToStaticMarkup(
-      <DayStrip cards={view.dayCards} note={view.stripNote} chosen="2026-02-22" query="" />,
+      <DayStrip cards={view.dayCards} sun={view.sunTimes} chosen="2026-02-22" query="" />,
     );
     const pressed = cards(html).filter(isMarked);
     expect(pressed).toHaveLength(1);

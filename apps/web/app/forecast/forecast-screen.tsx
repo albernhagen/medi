@@ -510,7 +510,7 @@ export function LiveForecast({
           <div className="forecast-wrap forecast-days">
             <DayStrip
               cards={view.dayCards}
-              note={view.stripNote}
+              sun={view.sunTimes}
               chosen={stakeDate}
               query={nav.query}
             />

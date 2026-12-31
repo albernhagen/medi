@@ -3,7 +3,7 @@
 // 700 px and rows on a phone: the same markup, laid out by overview.css.
 import type { CSSProperties } from "react";
 import { Measure } from "../../components/measure";
-import type { DayCard } from "./day-strip";
+import { STRIP_NOTE, type DayCard } from "./day-strip";
 import { HowToRead } from "./how-to-read";
 import { SnowTypeWord } from "./snow-type-word";
 import { ViewLink } from "./view-link";
@@ -90,12 +90,13 @@ function Card({ card, chosen, query }: { card: DayCard; chosen: boolean; query: 
 
 export function DayStrip({
   cards,
-  note,
+  sun,
   chosen,
   query,
 }: {
   cards: DayCard[];
-  note: string;
+  /** Today's sunrise and sunset, or null without them. */
+  sun: string | null;
   /** The day the snow stake is on, which is marked. */
   chosen: string | null;
   /** The address's query, which each day's link keeps. */
@@ -106,8 +107,9 @@ export function DayStrip({
     <section id="days" className="day-strip" aria-labelledby="day-strip-heading">
       <h2 id="day-strip-heading">14 days, day by day</h2>
       <HowToRead>
-        <p>{note}</p>
+        <p>{STRIP_NOTE}</p>
       </HowToRead>
+      {sun ? <p className="note quiet sun-times">{sun}</p> : null}
       <ol className="day-cards">
         {cards.map((card) => (
           <li key={card.date}>

@@ -56,6 +56,25 @@ function MadeAt({ shown }: { shown: Extract<SummaryShown, { kind: "summary" }> }
   return parts.length ? <>{parts.join(" ")}</> : null;
 }
 
+/** The fixed label with the center's forecast, then when the summary was made: in both views. */
+function Label({ shown }: { shown: Extract<SummaryShown, { kind: "summary" }> }) {
+  const { center, url } = shown.label;
+  const text = `Read the full forecast from ${center}`;
+  return (
+    <>
+      {SUGGESTION_LABEL}{" "}
+      {url ? (
+        <a href={url} rel="noreferrer">
+          {text}
+        </a>
+      ) : (
+        text
+      )}
+      . <MadeAt shown={shown} />
+    </>
+  );
+}
+
 /** Overview's quiet paragraph, or nothing without a summary: the Avalanche view says why. */
 export function AiParagraph({ shown }: { shown: SummaryShown }) {
   if (shown.kind !== "summary") return null;
@@ -63,7 +82,7 @@ export function AiParagraph({ shown }: { shown: SummaryShown }) {
     <p className="quiet ai-paragraph">
       <strong>AI summary</strong> {shown.text}{" "}
       <span className="note">
-        <MadeAt shown={shown} />
+        <Label shown={shown} />
       </span>
     </p>
   );
@@ -99,15 +118,7 @@ export function AiSuggestions({ shown }: { shown: SummaryShown }) {
             <p className="note">Gaps in the data: {shown.gaps.join("; ")}.</p>
           ) : null}
           <p className="note quiet">
-            {SUGGESTION_LABEL}{" "}
-            {shown.label.url ? (
-              <a href={shown.label.url} rel="noreferrer">
-                Read the full forecast from {shown.label.center}
-              </a>
-            ) : (
-              <>Read the full forecast from {shown.label.center}</>
-            )}
-            . <MadeAt shown={shown} />
+            <Label shown={shown} />
           </p>
         </Frame>
       );

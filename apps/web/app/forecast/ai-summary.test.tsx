@@ -99,7 +99,7 @@ describe("the AI summary on the area page", () => {
   it("GivenAReadySummary_WhenShown_ThenOverviewHasTheParagraphAndAvalancheTheRest", () => {
     const { paragraph, section } = view(ok());
     expect(paragraph).toBe(
-      "AI summary Light snow overnight. Moderate danger above treeline. Made Sun, Dec 27, 7:00 AM MST.",
+      "AI summary Light snow overnight. Moderate danger above treeline. Suggestion, not safety guidance. Read the full forecast from Colorado Avalanche Information Center. Made Sun, Dec 27, 7:00 AM MST.",
     );
     expect(section).not.toContain("Light snow overnight.");
     const at = ["Ride", "Avoid", "Watch:", "Gaps", "Suggestion, not"].map((w) =>
@@ -109,9 +109,13 @@ describe("the AI summary on the area page", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
-  it("GivenNoSuggestions_WhenShown_ThenAvalancheHasNoEmptySection", () => {
-    const { paragraph, section } = view(ok({ ride: [], avoid: [], watch: [], gaps: [] }));
+  it("GivenNoSuggestions_WhenShown_ThenOverviewStillHasTheLabelAndAvalancheNoEmptySection", () => {
+    const { html, paragraph, section } = view(ok({ ride: [], avoid: [], watch: [], gaps: [] }));
     expect(paragraph).toContain("Light snow overnight.");
+    expect(paragraph).toContain(
+      "Suggestion, not safety guidance. Read the full forecast from Colorado Avalanche Information Center.",
+    );
+    expect(html).toContain('<a href="https://avalanche.state.co.us/forecasts/" rel="noreferrer">');
     expect(section).toBe("");
   });
 
