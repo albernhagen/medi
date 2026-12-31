@@ -410,9 +410,25 @@ func TestParse_TheTakeaway(t *testing.T) {
 		answer, want string
 		bad          bool
 	}{
-		"plain":                     {answer: good, want: wanted().Takeaway},
-		"in a code fence":           {answer: "```json\n" + good + "\n```", want: wanted().Takeaway},
-		"not covered":               {answer: `{"covered": false, "takeaway": "Nothing.", "amounts": "8 inches."}`, want: ""},
+		"plain":           {answer: good, want: wanted().Takeaway},
+		"in a code fence": {answer: "```json\n" + good + "\n```", want: wanted().Takeaway},
+		"not covered":     {answer: `{"covered": false, "takeaway": "Nothing.", "amounts": "8 inches."}`, want: ""},
+		"confidence, then colder": {
+			answer: takeawayOnly("He has a high degree of confidence, colder Sunday."),
+			want:   "He has a high degree of confidence, colder Sunday.",
+		},
+		"confidence, then temperatures": {
+			answer: takeawayOnly("a fair degree of confidence, temperatures drop Friday"),
+			want:   "a fair degree of confidence, temperatures drop Friday",
+		},
+		"certainty, then warmer": {
+			answer: takeawayOnly("A degree of certainty, warmer Sunday."),
+			want:   "A degree of certainty, warmer Sunday.",
+		},
+		"uncertainty, then cooling": {
+			answer: takeawayOnly("A degree of uncertainty, cooling Friday."),
+			want:   "A degree of uncertainty, cooling Friday.",
+		},
 		"not covered, no takeaway":  {answer: `{"covered": false}`, want: ""},
 		"a worked-out date":         {answer: takeawayOnly("Snow Dec 31 to Jan 1, and on January 3rd."), want: "Snow Dec 31 to Jan 1, and on January 3rd."},
 		"thousands":                 {answer: takeawayOnly("Winds near 10,000 feet."), want: "Winds near 10,000 feet."},
@@ -795,6 +811,12 @@ func TestUnspoken_AmountsInWords(t *testing.T) {
 		{"a high degree of confidence", "A degree colder.", "a degree"},
 		{"some snow", "A degree of warming.", "a degree"},
 		{"some snow", "A degree of extra warming.", "a degree"},
+		{"some snow", "A degree of extra warmth.", "a degree"},
+		{"some snow", "He has a high degree of confidence, colder Sunday.", ""},
+		{"some snow", "a fair degree of confidence, temperatures drop Friday", ""},
+		{"some snow", "A degree of certainty, warmer Sunday.", ""},
+		{"some snow", "A degree of uncertainty, cooling Friday.", ""},
+		{"a high degree of confidence, colder Sunday", "A degree colder.", "a degree"},
 		{"some snow", "The third storm brings inches, and the second half brings feet.", ""},
 		{"some snow", "Half the storms bring feet.", ""},
 	} {
