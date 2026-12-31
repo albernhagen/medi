@@ -25,6 +25,7 @@ Weather warning: Winter Storm Warning, from Wed Dec 30, 5:00 PM MST until Fri Ja
 
 - The National Weather Service's warnings in the US and Environment Canada's in Canada, also one that starts later. Watches, advisories and statements are not warnings. Avalanche warnings have their own alert.
 - Once per warning. An update that extends, rewords or lowers it is not told. One that raises its level is: the severity in the US (minor to extreme), the colour in Canada (yellow, orange, red).
+- In the US, a message that only cancels a warning, or says that it has run out or was replaced by another kind, is not told.
 - A warning under another name, such as a Blizzard Warning in place of a Winter Storm Warning, is another warning.
 - The message has the source's title for it, the times and who it is from, and never its text. The area's page in Medi has that for Canada, and the daily email for both.
 - In Canada, a second storm's warning of the same kind within a day of the first is told, also at a lower colour, only if a check runs while Environment Canada still marks it as new. After that Medi takes it for the first one.
@@ -46,6 +47,6 @@ All in `apps/api`:
 - `internal/alerts/alertcheck/weather.go`: `DueSnow` and `DueWeatherWarnings`, pure functions. How a warning is told apart from its updates is in [ADR-0335](../architecture/adr/0335-snow-and-weather-warning-alerts.md). `run.grown` in `alertcheck.go` compares the snow with what the day's last record holds.
 - `internal/alerts/alertjob`: `savedSnow` reads the saved forecast; `warnings.go` asks the country's weather service and keeps its warnings.
 - `cmd/digest/snowforecasts.go`: saves the forecasts the snow alert reads.
-- `internal/weather`: `SnowRange.Median`; `EventNumber` on a US alert; `CanadianAlertService`, Environment Canada's alerts without the town forecast, from the same cache code; and `Kind`, `Colour` and `Level` on an alert.
+- `internal/weather`: `SnowRange.Median`; `Event` on a US alert (the event's number, whether the message is its first or only ends it, and since when it is known); `CanadianAlertService`, Environment Canada's alerts without the town forecast, from the same cache code; and `Kind`, `Colour` and `Level` on an alert.
 
 Tests: `alertcheck/weather_check_test.go` (both rules, step by step over days), `alertjob/warnings_test.go` (each country's sample answer), `alertjob_test.go` (the whole check), `cmd/digest/snowforecasts_test.go` (a forecast is saved with the daily email off), `cmd/alerts/main_test.go` (which hosts it asks).

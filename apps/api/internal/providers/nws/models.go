@@ -115,6 +115,7 @@ type AlertParameters struct {
 // AlertReference names an earlier message.
 type AlertReference struct {
 	Identifier string `json:"identifier"`
+	Sent       string `json:"sent"`
 }
 
 // check returns an error for an answer that is not a readable list of alerts, so a change in the feed shows

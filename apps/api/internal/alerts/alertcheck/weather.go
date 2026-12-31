@@ -36,12 +36,14 @@ type WeatherWarning struct {
 	// Event is the source's own number for the event, the same in every message about it for as long as it lasts,
 	// though used again a year later. Empty when the source gives none.
 	Event string
+	// EventSince is when the earliest message known about that event was sent; nil when it isn't known.
+	EventSince *time.Time
 	// Kind names the kind of event the same way in every message about it.
 	Kind string
 	// Level is how bad the source says it is, from 1 to maxWarningLevel; 0 when it doesn't say.
 	Level int
-	// NewAt is when the source published it, for a source that doesn't link its messages but marks this one as
-	// new; nil for an update.
+	// NewAt is when the source published it, when it marks this message as the warning's first; nil for an update,
+	// and when the source links its messages but gave no event number.
 	NewAt *time.Time
 	// Name is the source's own title, such as "Winter Storm Warning".
 	Name string
@@ -86,7 +88,7 @@ func DueWeatherWarnings(choices alerts.Choices, list []WeatherWarning, now time.
 		e := Event{Type: alerts.WeatherWarning, Text: warningText(w, zone), Credit: w.Credit}
 		switch {
 		case w.Event != "":
-			numbered(&e, w, now)
+			numbered(&e, w, now.In(zone))
 		case w.ID != "":
 			linked(&e, w)
 		default:
@@ -97,17 +99,27 @@ func DueWeatherWarnings(choices alerts.Choices, list []WeatherWarning, now time.
 	return out
 }
 
-// numbered names a warning by its event's number and the month, since the numbers start again each year. It is
-// recorded in each month it holds, and is old news when that was done this month or the last. It needs no chain
-// of messages, which can break: a day's messages come and go between two mornings' checks.
-func numbered(e *Event, w WeatherWarning, now time.Time) {
-	named := func(level int, month time.Time) string {
-		return strings.Join([]string{"event", strconv.Itoa(level), month.Format("2006-01"), w.Event}, "/")
+// numbered names a warning by its event's number and the year the event began, since the numbers start again each
+// year. It needs no chain of messages, which can break: a day's messages come and go between two mornings' checks.
+// For the same reason an update after New Year may no longer show that its event began the year before. So the
+// number is also recorded on each day the warning holds, and an update is old news when that was done today or
+// yesterday. An event's first message never is by the day alone: last year's event may just have had its number.
+func numbered(e *Event, w WeatherWarning, day time.Time) {
+	named := func(level int, when string) string {
+		return strings.Join([]string{"event", strconv.Itoa(level), when, w.Event}, "/")
 	}
-	month := time.Date(now.UTC().Year(), now.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
-	e.ID = named(w.Level, month)
-	e.Seen = e.ID
-	for _, when := range []time.Time{month, month.AddDate(0, -1, 0)} {
+	since := day
+	if w.EventSince != nil {
+		since = *w.EventSince
+	}
+	year := since.UTC().Format("2006")
+	today, yesterday := day.Format(time.DateOnly), day.AddDate(0, 0, -1).Format(time.DateOnly)
+	e.ID, e.Seen = named(w.Level, year), named(w.Level, today)
+	told := []string{year} // first, so that one read settles a warning told before
+	if w.NewAt == nil {
+		told = append(told, today, yesterday)
+	}
+	for _, when := range told {
 		for _, level := range sameOrWorse(w.Level) {
 			e.ToldBy = append(e.ToldBy, named(level, when))
 		}

@@ -41,7 +41,7 @@ func (s warnings) Warnings(latitude, longitude float64) ([]alertcheck.WeatherWar
 	}
 	var out []alertcheck.WeatherWarning
 	for _, a := range list {
-		if !strings.EqualFold(a.Type, "warning") || a.Avalanche {
+		if !strings.EqualFold(a.Type, "warning") || a.Avalanche || a.Event.Over {
 			continue
 		}
 		w := alertcheck.WeatherWarning{Level: a.Level(), Name: a.Name, StartsAt: a.StartsAt, EndsAt: a.EventEndsAt}
@@ -56,7 +56,11 @@ func (s warnings) Warnings(latitude, longitude float64) ([]alertcheck.WeatherWar
 				w.Name += " (" + a.Colour + ")"
 			}
 		} else {
-			w.ID, w.Replaces, w.Event, w.Kind, w.Source = a.ID, a.Replaces, a.EventNumber, a.Name, "the National Weather Service"
+			w.ID, w.Replaces, w.Kind, w.Source = a.ID, a.Replaces, a.Name, "the National Weather Service"
+			w.Event, w.EventSince = a.Event.Number, a.Event.Since
+			if a.Event.New {
+				w.NewAt = a.PublishedAt
+			}
 		}
 		out = append(out, w)
 	}

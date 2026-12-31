@@ -33,10 +33,8 @@ type WeatherAlert struct {
 	// Replaces are the ids of the earlier messages this one updates, so a caller that already told someone
 	// about one of them need not do so again. Environment Canada gives none.
 	Replaces []string
-	// EventNumber is NWS's own number for the event, such as "KGJT.WS.W.0012" (office, kind, warning, number). It
-	// is the same in every message about the event, and starts again each year. Empty when NWS gives none, and
-	// from Environment Canada.
-	EventNumber string
+	// Event is the event NWS's codes name. Empty when there are none, and from Environment Canada.
+	Event NWSEvent
 	// Type is warning, watch, advisory or statement. From NWS only warnings and watches are kept.
 	Type string
 	Name string
@@ -68,6 +66,21 @@ type WeatherAlert struct {
 	// Avalanche marks an avalanche warning or watch. The avalanche forecast shows the same one from the
 	// avalanche center, so a caller that shows both must drop this one.
 	Avalanche bool
+}
+
+// NWSEvent is a warning's event, as far as the codes in one message tell.
+type NWSEvent struct {
+	// Number is NWS's own, such as "KGJT.WS.W.0012" (office, kind, warning, number). It is the same in every
+	// message about the event, and the numbers start again each year.
+	Number string
+	// New marks the event's first message.
+	New bool
+	// Over marks a message that only ends the event: cancelled, expired or replaced by another kind. NWS can send
+	// one before the event's end time.
+	Over bool
+	// Since is when the earliest message known about the event was sent: this one when New, else also those it
+	// replaces. nil when there is no Number or no readable time.
+	Since *time.Time
 }
 
 // Level is how bad the source says the event is, so that two messages from one source about it can be compared:
@@ -184,7 +197,7 @@ func mapNWSAlerts(latitude, longitude float64, resp *nws.AlertsAPIResponse, now 
 		}
 		a := WeatherAlert{
 			ID:          p.ID,
-			EventNumber: nwsEventNumber(p.Parameters.VTEC),
+			Event:       nwsEvent(p),
 			Type:        kind,
 			Name:        p.Event,
 			Text:        nwsAlertText(p),
@@ -231,17 +244,39 @@ func mapNWSAlerts(latitude, longitude float64, resp *nws.AlertsAPIResponse, now 
 	return alerts
 }
 
-// vtecEvent matches a VTEC code whose event goes on: not one cancelled, expired or replaced by another kind.
-var vtecEvent = regexp.MustCompile(`^/[OTEX]\.(?:NEW|CON|EXT|EXA|EXB|ROU|COR)\.([A-Z]{4}\.[A-Z]{2}\.W\.[0-9]{4})\.`)
+// vtecWarning matches the VTEC code of a warning: what the message does to the event, and the event's number.
+var vtecWarning = regexp.MustCompile(`^/[OTEX]\.(NEW|CON|EXT|EXA|EXB|ROU|COR|CAN|EXP|UPG)\.([A-Z]{4}\.[A-Z]{2}\.W\.[0-9]{4})\.`)
 
-// nwsEventNumber is the warning's event in its VTEC codes, or "" when there is none that can be read.
-func nwsEventNumber(codes []string) string {
-	for _, code := range codes {
-		if m := vtecEvent.FindStringSubmatch(code); m != nil {
-			return m[1]
+// nwsEvent is the warning's event in the message's VTEC codes: the first that goes on, or else the first that is
+// over. It is empty when no code can be read.
+func nwsEvent(p nws.AlertProperties) NWSEvent {
+	var e NWSEvent
+	for _, code := range p.Parameters.VTEC {
+		m := vtecWarning.FindStringSubmatch(code)
+		if m == nil {
+			continue
+		}
+		over := m[1] == "CAN" || m[1] == "EXP" || m[1] == "UPG"
+		if !over || e.Number == "" {
+			e = NWSEvent{Number: m[2], New: m[1] == "NEW", Over: over}
+		}
+		if !over {
+			break
 		}
 	}
-	return ""
+	if e.Number == "" {
+		return e
+	}
+	e.Since = timePtr(p.Sent)
+	if e.New {
+		return e // what it replaces is another event, such as the watch before it
+	}
+	for _, r := range p.References {
+		if sent := timePtr(r.Sent); sent != nil && (e.Since == nil || sent.Before(*e.Since)) {
+			e.Since = sent
+		}
+	}
+	return e
 }
 
 // isActual is false for NWS's test and exercise messages. A message with no status counts as real.

@@ -78,7 +78,7 @@ func TestWarnings_GivenEachCountrysAnswer_ThenItsWarningsAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i := range got {
-			for _, v := range []**time.Time{&got[i].NewAt, &got[i].StartsAt, &got[i].EndsAt} {
+			for _, v := range []**time.Time{&got[i].NewAt, &got[i].EventSince, &got[i].StartsAt, &got[i].EndsAt} {
 				if *v != nil {
 					*v = at(t, (*v).UTC().Format(time.RFC3339))
 				}
@@ -88,7 +88,7 @@ func TestWarnings_GivenEachCountrysAnswer_ThenItsWarningsAlone(t *testing.T) {
 	}
 	const oid = "urn:oid:2.49.0.1.840.0."
 	if got, want := read("America/Denver", 37.9, -107.7), []alertcheck.WeatherWarning{{
-		ID: oid + "storm2.001.1", Replaces: []string{oid + "storm0.001.1", oid + "storm1.001.1"}, Event: "KGJT.WS.W.0012", Kind: "Winter Storm Warning", Level: 3,
+		ID: oid + "storm2.001.1", Replaces: []string{oid + "storm0.001.1", oid + "storm1.001.1"}, Event: "KGJT.WS.W.0012", EventSince: at(t, "2026-12-24T20:00:00Z"), Kind: "Winter Storm Warning", Level: 3,
 		Name: "Winter Storm Warning", Source: "the National Weather Service", StartsAt: at(t, "2026-12-26T00:00:00Z"), EndsAt: at(t, "2026-12-27T12:00:00Z"),
 	}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("US: got  %+v\nwant %+v", got, want)
@@ -120,4 +120,32 @@ func TestWarnings_GivenAnUpdateOrAFailure_ThenNotNewAndNeverAnEmptyList(t *testi
 			t.Errorf("%s: %v, %v", name, got, err)
 		}
 	}
+}
+
+// Until the event's end time NWS can list a message that only cancels the warning or says it runs out. Told, it
+// would read as a new warning.
+func TestWarnings_GivenAMessageThatOnlyEndsTheWarning_ThenItIsLeftOut(t *testing.T) {
+	sent := time.Date(2026, 12, 25, 16, 0, 0, 0, time.UTC)
+	for action, want := range map[string]*alertcheck.WeatherWarning{
+		"NEW": {NewAt: &sent}, "CON": {}, "CAN": nil, "EXP": nil, "UPG": nil,
+	} {
+		answer := &nws.AlertsAPIResponse{Features: []nws.AlertFeature{{Properties: nws.AlertProperties{
+			ID: "B", Event: "Winter Storm Warning", MessageType: "Update", Sent: sent.Format(time.RFC3339), Ends: "2026-12-26T00:00:00Z",
+			References: []nws.AlertReference{{Identifier: "A"}},
+			Parameters: nws.AlertParameters{VTEC: []string{"/O." + action + ".KGJT.WS.W.0012.000000T0000Z-261226T0000Z/"}},
+		}}}}
+		us := weather.NewUSAlertServiceWithProvider(nwsAnswer{answer}, fixedZone("America/Denver"), slog.New(slog.DiscardHandler), func() time.Time { return sent })
+		got, err := warnings{us: us}.Warnings(37.9, -107.7)
+		if err != nil || len(got) != 0 && want == nil {
+			t.Errorf("%s: %+v, %v", action, got, err)
+		} else if want != nil && (len(got) != 1 || got[0].Event != "KGJT.WS.W.0012" || !reflect.DeepEqual(got[0].NewAt, want.NewAt)) {
+			t.Errorf("%s: %+v", action, got)
+		}
+	}
+}
+
+type nwsAnswer struct{ resp *nws.AlertsAPIResponse }
+
+func (a nwsAnswer) GetActiveAlerts(float64, float64) (*nws.AlertsAPIResponse, error) {
+	return a.resp, nil
 }

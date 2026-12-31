@@ -71,10 +71,10 @@ func TestGetAlerts_GivenAnUpdatedWarningAndOthers_ThenEachInForceComesOnce(t *te
 	}
 	storm.PublishedAt, storm.StartsAt, storm.ExpiresAt, storm.EventEndsAt = nil, nil, nil, nil
 	want := WeatherAlert{
-		ID:          "urn:oid:2.49.0.1.840.0.storm2.001.1",
-		Replaces:    []string{"urn:oid:2.49.0.1.840.0.storm0.001.1", "urn:oid:2.49.0.1.840.0.storm1.001.1"},
-		EventNumber: "KGJT.WS.W.0012",
-		Type:        "warning", Name: "Winter Storm Warning", Status: "continued", Severity: "severe",
+		ID:       "urn:oid:2.49.0.1.840.0.storm2.001.1",
+		Replaces: []string{"urn:oid:2.49.0.1.840.0.storm0.001.1", "urn:oid:2.49.0.1.840.0.storm1.001.1"},
+		Event:    NWSEvent{Number: "KGJT.WS.W.0012", Since: at("2026-12-24T13:00:00-07:00")},
+		Type:     "warning", Name: "Winter Storm Warning", Status: "continued", Severity: "severe",
 		Text: "* WHAT...Heavy snow. Total accumulations 12 to 24 inches.\n\n* WHEN...From 5 PM this afternoon to 5 AM MST Sunday." +
 			"\n\nIf you must travel, keep an extra flashlight, food, and water in your vehicle.",
 		Areas:  []string{"Northwest San Juan Mountains", "Southwest San Juan Mountains"},
@@ -93,22 +93,41 @@ func TestGetAlerts_GivenAnUpdatedWarningAndOthers_ThenEachInForceComesOnce(t *te
 	}
 }
 
-func TestNWSEventNumber_GivenTheEventCodes_ThenTheWarningThatGoesOn(t *testing.T) {
+func TestNWSEvent_GivenTheEventCodes_ThenTheWarningThatGoesOnFirst(t *testing.T) {
 	const when = ".000000T0000Z-261227T1200Z/"
 	for name, c := range map[string]struct {
 		codes []string
-		want  string
+		want  NWSEvent
 	}{
-		"none":                       {nil, ""},
-		"unreadable":                 {[]string{"", "WS.W.0012", "/00000.0.ER.000000T0000Z/"}, ""},
-		"new":                        {[]string{"/O.NEW.KGJT.WS.W.0012" + when}, "KGJT.WS.W.0012"},
-		"extended, the same number":  {[]string{"/O.EXT.KGJT.WS.W.0012" + when}, "KGJT.WS.W.0012"},
-		"in place of a watch":        {[]string{"/O.UPG.KGJT.WS.A.0007" + when, "/O.NEW.KGJT.WS.W.0012" + when}, "KGJT.WS.W.0012"},
-		"in place of a lower kind":   {[]string{"/O.CAN.KGJT.WS.W.0012" + when, "/O.NEW.KGJT.BZ.W.0002" + when}, "KGJT.BZ.W.0002"},
-		"a watch has no use for one": {[]string{"/O.CON.KGJT.WS.A.0007" + when}, ""},
+		"none":                       {nil, NWSEvent{}},
+		"unreadable":                 {[]string{"", "WS.W.0012", "/00000.0.ER.000000T0000Z/"}, NWSEvent{}},
+		"new":                        {[]string{"/O.NEW.KGJT.WS.W.0012" + when}, NWSEvent{Number: "KGJT.WS.W.0012", New: true}},
+		"extended, the same number":  {[]string{"/O.EXT.KGJT.WS.W.0012" + when}, NWSEvent{Number: "KGJT.WS.W.0012"}},
+		"in place of a watch":        {[]string{"/O.UPG.KGJT.WS.A.0007" + when, "/O.NEW.KGJT.WS.W.0012" + when}, NWSEvent{Number: "KGJT.WS.W.0012", New: true}},
+		"in place of a lower kind":   {[]string{"/O.CAN.KGJT.WS.W.0012" + when, "/O.NEW.KGJT.BZ.W.0002" + when}, NWSEvent{Number: "KGJT.BZ.W.0002", New: true}},
+		"goes on, another cancelled": {[]string{"/O.CON.KGJT.WS.W.0012" + when, "/O.CAN.KGJT.BZ.W.0002" + when}, NWSEvent{Number: "KGJT.WS.W.0012"}},
+		"only cancelled":             {[]string{"/O.CAN.KGJT.WS.W.0012" + when}, NWSEvent{Number: "KGJT.WS.W.0012", Over: true}},
+		"only expired":               {[]string{"/O.EXP.KGJT.WS.W.0012" + when}, NWSEvent{Number: "KGJT.WS.W.0012", Over: true}},
+		"only replaced":              {[]string{"/O.UPG.KGJT.WS.W.0012" + when}, NWSEvent{Number: "KGJT.WS.W.0012", Over: true}},
+		"a watch has no use for one": {[]string{"/O.CON.KGJT.WS.A.0007" + when}, NWSEvent{}},
 	} {
-		if got := nwsEventNumber(c.codes); got != c.want {
-			t.Errorf("%s: %q, want %q", name, got, c.want)
+		if got := nwsEvent(nws.AlertProperties{Parameters: nws.AlertParameters{VTEC: c.codes}}); got != c.want {
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
+		}
+	}
+}
+
+func TestNWSEvent_GivenTheMessagesItReplaces_ThenSinceTheEarliestOfTheEvent(t *testing.T) {
+	const sent, before, first = "2027-01-01T04:00:00-07:00", "2026-12-31T04:00:00-07:00", "2026-12-30T04:00:00-07:00"
+	for name, c := range map[string]struct{ action, sent, want string }{
+		"an update":                          {"CON", sent, first},
+		"an update with no time":             {"CON", "", first},
+		"a new one in place of an old watch": {"NEW", sent, sent},
+	} {
+		p := nws.AlertProperties{Sent: c.sent, References: []nws.AlertReference{{Sent: before}, {Sent: first}, {Sent: "?"}, {}},
+			Parameters: nws.AlertParameters{VTEC: []string{"/O." + c.action + ".KGJT.WS.W.0012.000000T0000Z-270102T1200Z/"}}}
+		if got := nwsEvent(p); got.Since == nil || got.Since.Format(time.RFC3339) != c.want {
+			t.Errorf("%s: since %v, want %s", name, got.Since, c.want)
 		}
 	}
 }

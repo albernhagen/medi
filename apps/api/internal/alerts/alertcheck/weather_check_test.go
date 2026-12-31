@@ -260,6 +260,43 @@ func TestRun_GivenANumberedEventWhoseMessagesAreNoLongerLinked_ThenOnceUntilItIs
 	})
 }
 
+// The numbers start again each year, so January's first blizzard warning can have the number of December's.
+func TestRun_GivenLastYearsEventNumberAgain_ThenTheNewWarningIsTold(t *testing.T) {
+	morning := func(day int) time.Time { return at(7, 0).AddDate(0, 0, day) } // 0 is 30 December
+	event := func(since time.Time, isNew bool) []alertcheck.WeatherWarning {
+		w := usWarning(since.Format(time.RFC3339), 3)
+		w.Event, w.EventSince = "KGJT.BZ.W.0001", &since
+		if isNew {
+			w.NewAt = &since
+		}
+		return []alertcheck.WeatherWarning{w}
+	}
+	december, january := morning(-2).Add(-time.Hour), morning(10).Add(-time.Hour)
+	checkWarnings(t, []warningStep{
+		{"28 December", morning(-2), event(december, true), once},
+		{"9 January, new", morning(10), event(january, true), once},
+		{"the same", morning(10).Add(time.Hour), event(january, true), none},
+		{"updated", morning(11), event(january, false), none},
+		{"updated after days without a check", morning(20), event(morning(18), false), none},
+	})
+	checkWarnings(t, []warningStep{
+		{"28 December", morning(-2), event(december, true), once},
+		{"9 January, first seen as an update", morning(10), event(january, false), once},
+	})
+	newYear := morning(2).Add(-time.Hour) // 1 January
+	checkWarnings(t, []warningStep{
+		{"30 December", morning(0), event(december, false), once},
+		{"31 December", morning(1), event(december, false), none},
+		{"1 January, the start no longer known", morning(2), event(newYear, false), none},
+		{"2 January, the same", morning(3), event(newYear, false), none},
+		{"3 January, this year's first", morning(4), event(morning(4), true), once},
+	})
+	checkWarnings(t, []warningStep{
+		{"30 December", morning(0), event(december, true), once},
+		{"1 January, after a day without a check", morning(2), event(december, false), none},
+	})
+}
+
 func TestRun_GivenAnEnvironmentCanadaWarning_ThenOnceUntilItIsWorseOrNew(t *testing.T) {
 	first, second, third := at(6, 30), at(8, 0).AddDate(0, 0, 3), at(8, 0).AddDate(0, 0, 4)
 	one := func(level int, newAt *time.Time) []alertcheck.WeatherWarning {
