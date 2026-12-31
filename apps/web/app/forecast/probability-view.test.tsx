@@ -35,9 +35,11 @@ const field = (
   panel: ProbabilityPanel | undefined,
   choices: Partial<ChartChoices> = {},
   phone = true,
+  width?: number,
 ) =>
   renderToStaticMarkup(
     <SnowField
+      startWidth={width}
       startClosed={[]}
       hourly={view.hourly}
       days={view.fieldDays}
@@ -166,7 +168,7 @@ describe("chance bands and model lines", () => {
     expect(linesOnly).not.toContain("Likely");
     expect(linesOnly).toContain("(dotted)");
     // The card beside the stake says the same.
-    const card = field(ready, {}, false).split('<div class="stake-card"')[1]!;
+    const card = field(ready, {}, false, 936).split('<div class="stake-card"')[1]!;
     expect(visible(card)).toContain(likely);
   });
 

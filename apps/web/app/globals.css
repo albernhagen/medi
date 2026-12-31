@@ -1245,6 +1245,38 @@ button:disabled {
   white-space: nowrap;
 }
 
+/* "Pinned" and its Release button (MEDI-622), under the date and time, or beside them on a phone.
+   Without a pin they are laid out but unseen, so pinning never changes the block's height. */
+.stake-when {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.stake-pin {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--on-field-quiet);
+  font-size: var(--text-sm);
+}
+
+.stake-pin.off {
+  visibility: hidden;
+}
+
+.stake-pin button {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--on-field-quiet);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--on-field);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 /* 701 to 1000 px: the reading column is 176 px, so the date and time drop the weekday. The day
    band under the slider still names the day. */
 @media (min-width: 701px) and (max-width: 1000px) {
@@ -1253,9 +1285,16 @@ button:disabled {
   }
 }
 
-/* On a phone the pinned block is a third of the screen, so it is kept short: the date and time
-   alone. The "Snow stake hour" label stays for screen readers, as the slider's. */
+/* On a phone the pinned block is a third of the screen, so it is kept short: the date and time on
+   one 44 px line with Release. The "Snow stake hour" label stays for screen readers, as the
+   slider's. */
 @media (max-width: 700px) {
+  .stake-when {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--space-2);
+  }
+
   .field-sticky .row-heading {
     position: absolute;
     width: 1px;
@@ -1701,7 +1740,7 @@ button:disabled {
   stroke-width: 1;
 }
 
-/* The current hour, dotted so it never reads as the stake's solid line. */
+/* The current hour, dotted so it never reads as the stake's line, dashed or solid. */
 .plot .now-line {
   stroke: var(--on-field);
   stroke-width: 1.5;
@@ -1787,9 +1826,15 @@ button:disabled {
   stroke-dasharray: 6 4;
 }
 
+/* Dashed while the stake follows the pointer, solid while its time is pinned (MEDI-622). */
 .plot .stake-line {
   stroke: var(--on-field);
   stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.plot .stake-line.pinned {
+  stroke-dasharray: none;
 }
 
 .plot .pole rect {

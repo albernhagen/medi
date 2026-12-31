@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toHourly, toSnowDays, type SnowDay } from "./forecast";
+import { CHART_IDS } from "./hour-by-hour";
+import { NAME_ROOM } from "./model-lines";
 import { sampleForecast, withRunEnding } from "./sample";
 import {
   dayCells,
@@ -21,15 +23,10 @@ import {
   startHour,
   thumbCentre,
   xAt,
+  CARD_GAP,
   CARD_WIDTH,
   cardBox,
-  FREEZING_LABEL_WIDTH,
-  SCALE_LABEL_WIDTH,
-  labelSide,
-  labelSpan,
-  coveredSpans,
-  FREEZING_LEFT_X,
-  LABEL_INSET,
+  EDGE_ROOM,
   SOLID_NOTES,
   solidLabelRight,
   dotOrder,
@@ -421,89 +418,69 @@ describe("stake card", () => {
     expect(dotOrder(models).map((m) => m.name)).toEqual(["c", "b", "a", "d"]);
   });
 
-  it("GivenAnyHour_WhenPlaced_ThenTheCardStaysInsideTheChart", () => {
-    for (const width of [437, 1000]) {
-      for (let x = 0; x <= width; x += 1) {
-        const box = cardBox(x, width);
-        const left = "left" in box ? box.left : width - box.right - CARD_WIDTH;
-        expect(left).toBeGreaterThanOrEqual(0);
-        expect(left + CARD_WIDTH).toBeLessThanOrEqual(width);
+  // The charts at 360, 701 and 1280 px screens. The last is the widest they get.
+  const WIDTHS = [328, 437, 936];
+  const HOURS = 168;
+  /** The px the card covers at an hour, or null when the chart has none. */
+  const covered = (hour: number, width: number, room: { left: number; right: number }) => {
+    const box = cardBox(xAt(hour, width, HOURS), width, room);
+    if (!box) return null;
+    const left = "left" in box ? box.left : width - box.right - CARD_WIDTH;
+    return [left, left + CARD_WIDTH] as const;
+  };
+
+  it.each(CHART_IDS)(
+    "GivenThe_%s_Chart_WhenTheStakeIsAtAnyHour_ThenTheCardClearsTheLabelsAtBothEdges",
+    (id) => {
+      const room = EDGE_ROOM[id];
+      for (const width of WIDTHS) {
+        const spans = Array.from({ length: HOURS }, (_, h) => covered(h, width, room));
+        // A card at every hour or at none.
+        expect(new Set(spans.map((s) => s !== null)).size).toBe(1);
+        expect(spans[0] !== null).toBe(width === 936);
+        for (const [hour, span] of spans.entries()) {
+          if (!span) continue;
+          expect(span[0]).toBeGreaterThanOrEqual(room.left);
+          expect(span[1]).toBeLessThanOrEqual(width - room.right);
+          // Never over the stake itself.
+          const stake = xAt(hour, width, HOURS);
+          expect(Math.max(span[0] - stake, stake - span[1])).toBeGreaterThan(CARD_GAP - 0.01);
+        }
       }
+    },
+  );
+
+  it("GivenTheFirstMiddleAndLastHour_WhenPlaced_ThenTheCardIsRightRightAndLeftOfTheStake", () => {
+    const place = (hour: number) => cardBox(xAt(hour, 936, HOURS), 936, EDGE_ROOM.snow);
+    expect(place(0)).toEqual({ left: 14 });
+    expect(place(84)).toEqual({ left: 468 + 14 });
+    // The last hour is among the scale's labels, so the card stops at them, not at the stake.
+    expect(place(167)).toEqual({ right: EDGE_ROOM.snow.right });
+    // The same on the left, where the temperature's scale is.
+    expect(cardBox(0, 936, EDGE_ROOM.temperature)).toEqual({ left: EDGE_ROOM.temperature.left });
+  });
+
+  it("GivenTheScaleLabelsOnTheRight_WhenTheStakeNearsThem_ThenTheCardChangesSidesBeforeThem", () => {
+    const room = { left: 0, right: 62 };
+    // 936 - 62 - 190 - 14: the last px with room on the right.
+    expect(cardBox(670, 936, room)).toEqual({ left: 684 });
+    expect(cardBox(671, 936, room)).toEqual({ right: 279 });
+  });
+
+  it("GivenAChartWidth_WhenItIsJustWideEnough_ThenItHasACardAndOnePxLessHasNone", () => {
+    const room = { left: 60, right: 40 };
+    expect(cardBox(0, 508, room)).not.toBeNull();
+    for (const x of [0, 250, 506]) expect(cardBox(x, 507, room)).toBeNull();
+  });
+
+  it("GivenTheChartsWithLineNames_WhenTheirRoomIsKept_ThenItHoldsAName", () => {
+    for (const id of ["snow", "temperature", "freezing", "wind", "depth"] as const) {
+      expect(EDGE_ROOM[id].right).toBeGreaterThanOrEqual(NAME_ROOM);
     }
   });
 });
 
-describe("labels at the last hour", () => {
-  const hours = 168;
-  const last = (width: number) => xAt(hours - 1, width, hours);
-
-  it("GivenStakeAtLastHourOn1280_WhenPlacingScaleLabels_ThenTheyMoveToTheLeftEdgeClearOfTheCard", () => {
-    const width = 1280;
-    const side = labelSide(last(width), width, SCALE_LABEL_WIDTH, "right", true);
-    expect(side).toBe("left");
-    const box = cardBox(last(width), width);
-    const cardLeft = "left" in box ? box.left : width - box.right - CARD_WIDTH;
-    expect(4 + SCALE_LABEL_WIDTH).toBeLessThanOrEqual(cardLeft);
-  });
-
-  it("GivenStakeAtLastHourOn360_WhenPlacingFreezingLabel_ThenItMovesLeftOfTheDots", () => {
-    expect(labelSide(last(328), 328, FREEZING_LABEL_WIDTH, "right", false)).toBe("left");
-  });
-
-  it("GivenStakeMidChart_WhenPlacingScaleLabels_ThenTheyKeepTheirSide", () => {
-    expect(labelSide(100, 328, SCALE_LABEL_WIDTH, "right", false)).toBe("right");
-    expect(labelSide(100, 328, SCALE_LABEL_WIDTH, "left", false)).toBe("left");
-  });
-
-  it("GivenStakeAtEveryHour_WhenPlacingLabels_ThenNothingCoversThemWhileAnEdgeIsFree", () => {
-    const overlaps = (span: [number, number], covered: [number, number][]) =>
-      covered.some(([a, b]) => span[1] > a && span[0] < b);
-    let moved = 0;
-    for (const [width, card] of [
-      [328, false],
-      [1000, true],
-    ] as const) {
-      // Each label with the spot it is drawn at on the left edge: the freezing label starts
-      // past the scale's label, so its check must use that span, not the edge's.
-      for (const [labelWidth, leftX] of [
-        [SCALE_LABEL_WIDTH, LABEL_INSET],
-        [FREEZING_LABEL_WIDTH, FREEZING_LEFT_X],
-      ] as const) {
-        for (let h = 0; h < hours; h += 1) {
-          const x = xAt(h, width, hours);
-          const covered = coveredSpans(x, width, card);
-          const side = labelSide(x, width, labelWidth, "right", card, leftX);
-          const free = (["left", "right"] as const).filter(
-            (s) => !overlaps(labelSpan(s, width, labelWidth, leftX), covered),
-          );
-          // While either edge is free, the chosen one is free: a labelSide that ignored the stake
-          // or the card (always "right") fails here at the last hours.
-          if (free.length > 0) {
-            expect(overlaps(labelSpan(side, width, labelWidth, leftX), covered)).toBe(false);
-          }
-          // The preferred edge is kept whenever it is free.
-          if (free.includes("right")) expect(side).toBe("right");
-          else if (side === "left") moved += 1;
-        }
-      }
-    }
-    // The label really does move at some hours, so the check above is not empty.
-    expect(moved).toBeGreaterThan(0);
-  });
-
-  it("GivenStakeNearX130OnAWideChart_WhenFreezingLabelPrefersLeft_ThenItDoesNotLandOnTheStake", () => {
-    // Drawn at FREEZING_LEFT_X the label covers [70,170], which holds the stake; checked from
-    // LABEL_INSET it would cover [4,104] and wrongly pass.
-    expect(labelSide(130, 1000, FREEZING_LABEL_WIDTH, "left", false, FREEZING_LEFT_X)).toBe(
-      "right",
-    );
-    expect(labelSide(130, 1000, FREEZING_LABEL_WIDTH, "left", false)).toBe("left");
-  });
-
-  it("GivenTheFreezingLabelOnTheLeft_WhenPlaced_ThenItStartsPastTheScaleLabel", () => {
-    expect(FREEZING_LEFT_X).toBeGreaterThanOrEqual(LABEL_INSET + SCALE_LABEL_WIDTH);
-  });
-
+describe("the snow total's note", () => {
   it("GivenTheSolidNotes_WhenReworded_ThenTheirMeasuredWidthsMustBeUpdated", () => {
     // Widths are measured text widths. A new wording needs a new measurement (see stake.ts).
     expect(SOLID_NOTES).toEqual([
@@ -514,15 +491,14 @@ describe("labels at the last hour", () => {
     for (const note of SOLID_NOTES) expect(note.width).toBeGreaterThan(note.text.length * 5.5);
   });
 
-  it("GivenStakeAtLastHour_WhenPlacingTheSolidNote_ThenItClearsTheStakeAndStaysTallEnough", () => {
+  it("GivenShadingThatGrows_WhenPlacingTheSolidNote_ThenItIsTheRightmostSpotTallEnough", () => {
+    const hours = 168;
     const width = 1280;
     const xs = Array.from({ length: hours }, (_, i) => xAt(i, width, hours));
     // Shading grows to the right, so the note must slide right until it is tall enough.
     const heights = xs.map((_, i) => (i < 100 ? 10 : 60));
-    const stake = last(width);
-    const right = solidLabelRight(xs, heights, 215, 28, stake);
-    expect(right).not.toBeNull();
-    expect(right! + 0).toBeLessThan(stake - 7);
+    const right = solidLabelRight(xs, heights, 215, 28);
+    expect(right).toBe(xs.at(-1)! - 10);
     const left = right! - 215;
     xs.forEach((x, j) => {
       if (x >= left && x <= right!) expect(heights[j]).toBeGreaterThanOrEqual(28);
@@ -531,7 +507,7 @@ describe("labels at the last hour", () => {
 
   it("GivenShadingTooShortEverywhere_WhenPlacingTheSolidNote_ThenThereIsNone", () => {
     const xs = [0, 100, 200, 300];
-    expect(solidLabelRight(xs, [5, 5, 5, 5], 80, 28, 300)).toBeNull();
-    expect(solidLabelRight(xs, [null, null, null, null], 80, 28, 300)).toBeNull();
+    expect(solidLabelRight(xs, [5, 5, 5, 5], 80, 28)).toBeNull();
+    expect(solidLabelRight(xs, [null, null, null, null], 80, 28)).toBeNull();
   });
 });

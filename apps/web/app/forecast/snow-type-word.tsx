@@ -29,7 +29,10 @@ export function SnowTypeWord({
     if (!open) return;
     const close = () => setShown("no");
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key !== "Escape") return;
+      // The key is used, so it doesn't also release the charts' pinned time.
+      e.preventDefault();
+      close();
     };
     // A press outside: a phone's browser may never have focused the word, so blur isn't enough.
     const onPress = (e: PointerEvent) => {
