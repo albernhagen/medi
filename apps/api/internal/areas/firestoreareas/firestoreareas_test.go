@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -606,6 +607,26 @@ func TestSetAlerts_GivenAnArea_ThenOnlyTheChangesAreStoredOnItsDocument(t *testi
 			t.Errorf("%s is left after the delete", name)
 		}
 	}
+}
+
+// The list of what Medi stores must say that an area's document also holds the person's alert choices.
+func TestDataDoc_GivenTheAreaDocument_ThenItsLineListsTheAlertChoices(t *testing.T) {
+	raw, err := os.ReadFile("../../../../../docs/architecture/data.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if !strings.HasPrefix(line, "- `users/{uid}/areas/{areaId}`") {
+			continue
+		}
+		for _, want := range []string{"`alertChoices`", "ADR-0250"} {
+			if !strings.Contains(line, want) {
+				t.Errorf("the area document's line does not name %s", want)
+			}
+		}
+		return
+	}
+	t.Error("no line for the area document")
 }
 
 func TestCreate_GivenAlerts_ThenTheyAreReadBack(t *testing.T) {
