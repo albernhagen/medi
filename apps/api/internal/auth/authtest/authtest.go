@@ -11,8 +11,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"time"
+
+	"medi/internal/auth"
 )
 
 // ProjectID is the project the test tokens are made for.
@@ -87,27 +90,54 @@ func part(v any) string {
 }
 
 // Invites is a fake auth.InviteList: the emails in it are invited, compared as stored. Set Err to
-// make every lookup fail. Calls counts lookups. Safe for one goroutine at a time.
+// make every lookup fail and MarkErr every MarkUsed. Calls counts lookups. Safe for one goroutine at a
+// time, but MarkUsed may run beside it, as auth.Service calls it.
 type Invites struct {
-	Emails map[string]bool
-	Err    error
-	Calls  int
+	Emails  map[string]bool
+	Err     error
+	MarkErr error
+	Calls   int
+
+	mu    sync.Mutex
+	days  map[string]string
+	marks []string
 }
 
 // NewInvites returns a fake list of these emails, normalised the way auth.NewService asks.
 func NewInvites(emails ...string) *Invites {
-	list := &Invites{Emails: map[string]bool{}}
+	list := &Invites{Emails: map[string]bool{}, days: map[string]string{}}
 	for _, e := range emails {
 		list.Emails[e] = true
 	}
 	return list
 }
 
-// IsInvited reports whether the email is in the list, or Err.
-func (f *Invites) IsInvited(_ context.Context, email string) (bool, error) {
+// Find returns the email's entry with the day MarkUsed stored, or Err.
+func (f *Invites) Find(_ context.Context, email string) (auth.Invite, bool, error) {
 	f.Calls++
-	if f.Err != nil {
-		return false, f.Err
+	if f.Err != nil || !f.Emails[email] {
+		return auth.Invite{}, false, f.Err
 	}
-	return f.Emails[email], nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return auth.Invite{Email: email, LastUsedOn: f.days[email]}, true, nil
+}
+
+// MarkUsed stores the day, or returns MarkErr. It never adds to Emails.
+func (f *Invites) MarkUsed(_ context.Context, email, day string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.marks = append(f.marks, email+" "+day)
+	if f.MarkErr != nil {
+		return f.MarkErr
+	}
+	f.days[email] = day
+	return nil
+}
+
+// Marks returns every MarkUsed call so far, as "email day".
+func (f *Invites) Marks() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.marks)
 }

@@ -3,9 +3,15 @@
 // docs/features/invites.md.
 import { testAccountEmail } from "../sign-in/session";
 
-/** The invited emails in alphabetical order, and the owner's own, which can't be removed. */
+/**
+ * One person on the list and the UTC day they last used Medi ("2026-12-31"). With no day, `notUsedYet`
+ * means Medi has kept it since they were invited; without that either, there is no record.
+ */
+export type InvitedPerson = { email: string; lastUsedOn: string | null; notUsedYet: boolean };
+
+/** Everyone invited, in the emails' alphabetical order, and the owner's email, which can't be removed. */
 export type InvitesResult =
-  | { ok: true; emails: string[]; owner: string }
+  | { ok: true; people: InvitedPerson[]; owner: string }
   | { ok: false; failure: "not_owner" | "unavailable" };
 
 /** What came of the welcome email. The invite stands whatever it is. */
@@ -87,6 +93,15 @@ export async function removePerson(email: unknown, source: InvitesSource): Promi
   const result = await source.removeInvite(email);
   if (!result.ok) return failed(result.failure);
   return { ok: true, message: `Removed ${email}. They lose access within a minute.` };
+}
+
+/** "Last used Medi Dec 31, 2026", "Hasn't used Medi yet", or that there is no record. */
+export function lastUsedText({ lastUsedOn, notUsedYet }: InvitedPerson): string {
+  if (lastUsedOn) {
+    const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+    return `Last used Medi ${day.format(new Date(`${lastUsedOn}T00:00:00Z`))}`;
+  }
+  return notUsedYet ? "Hasn't used Medi yet" : "No record yet of when they last used Medi";
 }
 
 /** "1 person is invited." */

@@ -1,9 +1,12 @@
 package auth_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rsa"
 	"errors"
+	"log/slog"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,6 +18,8 @@ import (
 )
 
 var now = time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+
+var quiet = slog.New(slog.DiscardHandler)
 
 func signedVerifier(t *testing.T) *auth.Verifier {
 	t.Helper()
@@ -165,7 +170,7 @@ func TestInviteID_GivenTheSameEmailInAnyCaseOrSpacing_ThenTheSameSHA256Hex(t *te
 }
 
 func TestServiceMe_GivenATokenForAnInvitedOrUninvitedEmail_ThenUserOrNotInvited(t *testing.T) {
-	svc := auth.NewService(signedVerifier(t), authtest.NewInvites("friend@example.com"), func() time.Time { return now })
+	svc := auth.NewService(signedVerifier(t), authtest.NewInvites("friend@example.com"), func() time.Time { return now }, quiet)
 	if user, err := svc.Me(context.Background(), authtest.Signed(authtest.Claims("Friend@Example.com", now))); err != nil || user.Email != "Friend@Example.com" {
 		t.Errorf("invited: user = %+v, err = %v", user, err)
 	}
@@ -180,7 +185,7 @@ func TestServiceMe_GivenATokenForAnInvitedOrUninvitedEmail_ThenUserOrNotInvited(
 func TestServiceMe_GivenTheListCantBeRead_ThenInvitesUnavailable(t *testing.T) {
 	list := authtest.NewInvites("friend@example.com")
 	list.Err = errors.New("connection refused")
-	svc := auth.NewService(signedVerifier(t), list, func() time.Time { return now })
+	svc := auth.NewService(signedVerifier(t), list, func() time.Time { return now }, quiet)
 	if _, err := svc.Me(context.Background(), authtest.Signed(authtest.Claims("friend@example.com", now))); !errors.Is(err, auth.ErrInvitesUnavailable) {
 		t.Errorf("err = %v, want ErrInvitesUnavailable", err)
 	}
@@ -189,7 +194,7 @@ func TestServiceMe_GivenTheListCantBeRead_ThenInvitesUnavailable(t *testing.T) {
 func TestServiceMe_GivenAnEmailRemoved_ThenRefusedWithin60Seconds(t *testing.T) {
 	clock := now
 	list := authtest.NewInvites("friend@example.com")
-	svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return clock })
+	svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return clock }, quiet)
 	token := authtest.Unsigned(authtest.Claims("friend@example.com", now))
 	if _, err := svc.Me(context.Background(), token); err != nil {
 		t.Fatal(err)
@@ -209,7 +214,7 @@ func TestServiceMe_GivenAnEmailRemoved_ThenRefusedWithin60Seconds(t *testing.T) 
 func TestServiceMe_GivenANo_ThenAsksOnceIn5SecondsAndANewInviteWorksAfterThat(t *testing.T) {
 	clock := now
 	list := authtest.NewInvites()
-	svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return clock })
+	svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return clock }, quiet)
 	token := authtest.Unsigned(authtest.Claims("friend@example.com", now))
 	for range 20 {
 		if _, err := svc.Me(context.Background(), token); !errors.Is(err, auth.ErrNotInvited) {
@@ -232,16 +237,18 @@ type gatedInvites struct {
 	gate  chan struct{}
 }
 
-func (g *gatedInvites) IsInvited(ctx context.Context, _ string) (bool, error) {
+func (g *gatedInvites) Find(ctx context.Context, _ string) (auth.Invite, bool, error) {
 	g.calls.Add(1)
 	<-g.gate
-	return ctx.Err() == nil, ctx.Err()
+	return auth.Invite{}, ctx.Err() == nil, ctx.Err()
 }
+
+func (g *gatedInvites) MarkUsed(context.Context, string, string) error { return nil }
 
 func TestServiceMe_GivenRequestsTogether_WhenTheFirstHangsUp_ThenOneLookupServesThemAll(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		list := &gatedInvites{gate: make(chan struct{})}
-		svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return now })
+		svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return now }, quiet)
 		token := authtest.Unsigned(authtest.Claims("friend@example.com", now))
 		first, hangUp := context.WithCancel(context.Background())
 		defer hangUp()
@@ -272,7 +279,7 @@ func TestServiceMe_GivenRequestsTogether_WhenTheFirstHangsUp_ThenOneLookupServes
 func TestServiceMe_GivenAnOutageAfterAYes_ThenTheYesStillCountsUntilItExpires(t *testing.T) {
 	clock := now
 	list := authtest.NewInvites("friend@example.com")
-	svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return clock })
+	svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return clock }, quiet)
 	token := authtest.Unsigned(authtest.Claims("friend@example.com", now))
 	if _, err := svc.Me(context.Background(), token); err != nil {
 		t.Fatal(err)
@@ -285,6 +292,107 @@ func TestServiceMe_GivenAnOutageAfterAYes_ThenTheYesStillCountsUntilItExpires(t 
 	if _, err := svc.Me(context.Background(), token); !errors.Is(err, auth.ErrInvitesUnavailable) {
 		t.Errorf("after expiry: err = %v, want ErrInvitesUnavailable", err)
 	}
+}
+
+func TestServiceMe_GivenRequestsAllDay_ThenTheUTCDayIsStoredOnceADay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// 18:30 on December 24 in Denver is already December 25 in UTC.
+		clock := time.Date(2026, 12, 24, 18, 30, 0, 0, time.FixedZone("MST", -7*3600))
+		list := authtest.NewInvites("friend@example.com")
+		svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return clock }, quiet)
+		token := authtest.Unsigned(authtest.Claims("Friend@Example.com", now))
+		for range 20 { // 20 requests, 5 minutes apart
+			if _, err := svc.Me(context.Background(), token); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			clock = clock.Add(5 * time.Minute)
+		}
+		want := []string{"friend@example.com 2026-12-25"}
+		if got := list.Marks(); !slices.Equal(got, want) || list.Calls != 20 {
+			t.Errorf("writes = %v after %d lookups, want %v after 20", got, list.Calls, want)
+		}
+		clock = clock.Add(24 * time.Hour)
+		if _, err := svc.Me(context.Background(), token); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := list.Marks(); !slices.Equal(got, append(want, "friend@example.com 2026-12-26")) {
+			t.Errorf("writes = %v, want one more the next day", got)
+		}
+	})
+}
+
+func TestServiceMe_GivenNobodyLetIn_ThenNoDayIsStored(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		list := authtest.NewInvites("friend@example.com")
+		svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return now }, quiet)
+		_, _ = svc.Me(context.Background(), "nope")
+		_, _ = svc.Me(context.Background(), authtest.Unsigned(authtest.Claims("stranger@example.com", now)))
+		list.Err = errors.New("down")
+		_, _ = svc.Me(context.Background(), authtest.Unsigned(authtest.Claims("friend@example.com", now)))
+		synctest.Wait()
+		if got := list.Marks(); len(got) != 0 {
+			t.Errorf("writes = %v, want none", got)
+		}
+	})
+}
+
+func TestServiceMe_GivenTheDayCantBeStored_ThenThePersonIsLetInAndNoEmailIsLogged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		clock := now
+		logs := &bytes.Buffer{}
+		list := authtest.NewInvites("friend@example.com")
+		list.MarkErr = errors.New("firestore answered Unavailable")
+		svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return clock }, slog.New(slog.NewTextHandler(logs, nil)))
+		token := authtest.Unsigned(authtest.Claims("friend@example.com", now))
+		for range 2 {
+			if user, err := svc.Me(context.Background(), token); err != nil || user.Email != "friend@example.com" {
+				t.Errorf("user = %+v, err = %v, want the user", user, err)
+			}
+			synctest.Wait()
+			clock = clock.Add(auth.InviteCacheTTL)
+		}
+		if got := len(list.Marks()); got != 2 {
+			t.Errorf("tries = %d, want 2: a failed write is tried again at the next lookup", got)
+		}
+		if text := logs.String(); !strings.Contains(text, "firestore answered Unavailable") ||
+			strings.Contains(text, "@") || strings.Contains(text, auth.InviteID("friend@example.com")) {
+			t.Errorf("log = %q, want the failure without the person", text)
+		}
+	})
+}
+
+// slowMarks never finishes storing a day until gate is closed.
+type slowMarks struct {
+	*authtest.Invites
+	gate chan struct{}
+}
+
+func (s slowMarks) MarkUsed(ctx context.Context, email, day string) error {
+	<-s.gate
+	return s.Invites.MarkUsed(ctx, email, day)
+}
+
+func TestServiceMe_GivenASlowWrite_ThenNobodyWaitsForItAndAHangUpDoesntStopIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		list := slowMarks{authtest.NewInvites("friend@example.com"), make(chan struct{})}
+		svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return now }, quiet)
+		ctx, hangUp := context.WithCancel(context.Background())
+		// Were the write waited for, this would never return and synctest would report a deadlock.
+		if _, err := svc.Me(ctx, authtest.Unsigned(authtest.Claims("friend@example.com", now))); err != nil {
+			t.Fatal(err)
+		}
+		if got := list.Marks(); len(got) != 0 {
+			t.Errorf("writes = %v before the slow one finished", got)
+		}
+		hangUp()
+		close(list.gate)
+		synctest.Wait()
+		if got := list.Marks(); len(got) != 1 {
+			t.Errorf("writes = %v, want one", got)
+		}
+	})
 }
 
 type keysFunc func(string) (*rsa.PublicKey, error)

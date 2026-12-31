@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"cloud.google.com/go/firestore/apiv1/firestorepb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -22,7 +25,7 @@ const friend = "friend@example.com"
 
 // fakeDocuments is the collection in memory.
 type fakeDocuments struct {
-	docs map[string]invite
+	docs map[string]map[string]any
 	err  error // when set, every call returns it
 	ids  []string
 	// deadline is how long the last call was allowed.
@@ -37,24 +40,37 @@ func (f *fakeDocuments) call(ctx context.Context, id string) error {
 	return f.err
 }
 
-func (f *fakeDocuments) exists(ctx context.Context, id string) (bool, error) {
+func (f *fakeDocuments) get(ctx context.Context, id string) (map[string]any, bool, error) {
 	if err := f.call(ctx, id); err != nil {
-		return false, err
+		return nil, false, err
 	}
-	_, ok := f.docs[id]
-	return ok, nil
+	data, ok := f.docs[id]
+	return data, ok, nil
 }
 
-func (f *fakeDocuments) set(ctx context.Context, id string, inv invite) error {
-	if err := f.call(ctx, id); err != nil {
+func (f *fakeDocuments) create(ctx context.Context, id string, inv invite) error {
+	if _, ok, err := f.get(ctx, id); err != nil {
 		return err
+	} else if ok {
+		return status.Errorf(codes.AlreadyExists, "%q already exists", id)
 	}
-	f.docs[id] = inv
+	f.docs[id] = map[string]any{"email": inv.Email, "addedAt": inv.AddedAt, "lastUsedOn": inv.LastUsedOn}
+	return nil
+}
+
+func (f *fakeDocuments) update(ctx context.Context, id, field string, value any) error {
+	data, ok, err := f.get(ctx, id)
+	if err != nil {
+		return err
+	} else if !ok {
+		return status.Errorf(codes.NotFound, "%q not found", id)
+	}
+	data[field] = value
 	return nil
 }
 
 func (f *fakeDocuments) remove(ctx context.Context, id string) error {
-	if ok, err := f.exists(ctx, id); err != nil {
+	if _, ok, err := f.get(ctx, id); err != nil {
 		return err
 	} else if !ok {
 		return status.Errorf(codes.NotFound, "%q not found", id)
@@ -63,16 +79,16 @@ func (f *fakeDocuments) remove(ctx context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeDocuments) emails(ctx context.Context, limit int) ([]string, error) {
+func (f *fakeDocuments) list(ctx context.Context, limit int) ([]map[string]any, error) {
 	if err := f.call(ctx, ""); err != nil {
 		return nil, err
 	}
-	var out []string
-	for _, inv := range f.docs {
+	var out []map[string]any
+	for _, data := range f.docs {
 		if len(out) == limit {
 			break
 		}
-		out = append(out, inv.Email)
+		out = append(out, data)
 	}
 	return out, nil
 }
@@ -80,23 +96,23 @@ func (f *fakeDocuments) emails(ctx context.Context, limit int) ([]string, error)
 var added = time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
 
 func newFake() (*fakeDocuments, *Store) {
-	f := &fakeDocuments{docs: map[string]invite{}}
+	f := &fakeDocuments{docs: map[string]map[string]any{}}
 	return f, &Store{docs: f, now: func() time.Time { return added.Add(300 * time.Millisecond) }}
 }
 
-func TestStore_GivenAddThenRemove_ThenIsInvitedFollows(t *testing.T) {
+func TestStore_GivenAddThenRemove_ThenFindFollows(t *testing.T) {
 	f, store := newFake()
 	ctx := context.Background()
-	if ok, err := store.IsInvited(ctx, friend); err != nil || ok {
+	if _, ok, err := store.Find(ctx, friend); err != nil || ok {
 		t.Fatalf("before add: ok = %v, err = %v", ok, err)
 	}
 	if err := store.Add(ctx, " Friend@Example.com "); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.docs[auth.InviteID(friend)]; got != (invite{Email: friend, AddedAt: added}) {
+	if got := f.docs[auth.InviteID(friend)]; got["email"] != friend || got["addedAt"] != added {
 		t.Errorf("docs = %v, want the normalised email and the time under its hash", f.docs)
 	}
-	if ok, err := store.IsInvited(ctx, friend); err != nil || !ok {
+	if _, ok, err := store.Find(ctx, friend); err != nil || !ok {
 		t.Errorf("after add: ok = %v, err = %v", ok, err)
 	}
 	if emails, err := store.List(ctx); err != nil || len(emails) != 1 || emails[0] != friend {
@@ -105,7 +121,7 @@ func TestStore_GivenAddThenRemove_ThenIsInvitedFollows(t *testing.T) {
 	if removed, err := store.Remove(ctx, friend); err != nil || !removed {
 		t.Errorf("remove: removed = %v, err = %v", removed, err)
 	}
-	if ok, err := store.IsInvited(ctx, friend); err != nil || ok {
+	if _, ok, err := store.Find(ctx, friend); err != nil || ok {
 		t.Errorf("after remove: ok = %v, err = %v", ok, err)
 	}
 	if removed, err := store.Remove(ctx, friend); err != nil || removed {
@@ -136,13 +152,14 @@ func TestStore_GivenAFailure_ThenAnErrorWithoutTheEmailOrItsHash(t *testing.T) {
 			f, store := newFake()
 			f.err = failure
 			ctx := context.Background()
-			ok, isInvited := store.IsInvited(ctx, friend)
+			_, ok, find := store.Find(ctx, friend)
 			removed, remove := store.Remove(ctx, friend)
 			_, list := store.List(ctx)
 			if ok || removed {
 				t.Errorf("ok = %v, removed = %v, want false", ok, removed)
 			}
-			for call, err := range map[string]error{"IsInvited": isInvited, "Remove": remove, "List": list, "Add": store.Add(ctx, friend)} {
+			for call, err := range map[string]error{"Find": find, "Remove": remove, "List": list, "Add": store.Add(ctx, friend),
+				"MarkUsed": store.MarkUsed(ctx, friend, "2026-12-31")} {
 				if err == nil {
 					t.Errorf("%s: err = nil", call)
 				} else if strings.Contains(err.Error(), "friend") || strings.Contains(err.Error(), auth.InviteID(friend)) {
@@ -153,15 +170,117 @@ func TestStore_GivenAFailure_ThenAnErrorWithoutTheEmailOrItsHash(t *testing.T) {
 	}
 }
 
+// One document in each state the Admin page tells apart.
+func TestPeople_GivenEachKindOfDocument_ThenTheDayNotYetOrNoRecord(t *testing.T) {
+	for name, tc := range map[string]struct {
+		data map[string]any
+		want auth.Invite
+	}{
+		"used":                         {map[string]any{"lastUsedOn": "2026-12-30"}, auth.Invite{LastUsedOn: "2026-12-30"}},
+		"invited since, not used":      {map[string]any{"lastUsedOn": ""}, auth.Invite{NotUsedYet: true}},
+		"invited before the day field": {map[string]any{}, auth.Invite{}},
+		"not a day":                    {map[string]any{"lastUsedOn": "yesterday"}, auth.Invite{}},
+		"not text":                     {map[string]any{"lastUsedOn": 20261230}, auth.Invite{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, store := newFake()
+			tc.data["email"], tc.want.Email = friend, friend
+			f.docs[auth.InviteID(friend)] = tc.data
+			if people, err := store.People(context.Background()); err != nil || len(people) != 1 || people[0] != tc.want {
+				t.Errorf("People = %+v, %v, want %+v", people, err, tc.want)
+			}
+			if got, ok, err := store.Find(context.Background(), friend); err != nil || !ok || got != tc.want {
+				t.Errorf("Find = %+v, %v, %v, want %+v", got, ok, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestMarkUsed_GivenAnInvite_ThenOnlyTheDayChangesAndAddingAgainKeepsIt(t *testing.T) {
+	f, store := newFake()
+	ctx := context.Background()
+	if err := store.Add(ctx, friend); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := store.Find(ctx, friend); err != nil || got != (auth.Invite{Email: friend, NotUsedYet: true}) {
+		t.Errorf("a new invite = %+v, %v, want not used yet", got, err)
+	}
+	if err := store.MarkUsed(ctx, friend, "2026-12-31"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Add(ctx, friend); err != nil {
+		t.Errorf("adding again: err = %v", err)
+	}
+	want := map[string]any{"email": friend, "addedAt": added, "lastUsedOn": "2026-12-31"}
+	if got := f.docs[auth.InviteID(friend)]; !maps.Equal(got, want) {
+		t.Errorf("document = %v, want %v", got, want)
+	}
+}
+
+func TestMarkUsed_GivenSomeoneRemovedMeanwhile_ThenAnErrorAndTheyStayRemoved(t *testing.T) {
+	f, store := newFake()
+	ctx := context.Background()
+	if err := store.Add(ctx, friend); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Remove(ctx, friend); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkUsed(ctx, friend, "2026-12-31"); err == nil {
+		t.Error("err = nil")
+	}
+	if len(f.docs) != 0 {
+		t.Errorf("documents = %v, want none", f.docs)
+	}
+}
+
+// Through Google's client: the write carries the day alone, and Firestore's own condition that the document
+// exists.
+func TestMarkUsed_GivenGooglesClient_ThenTheWriteAsksForAnExistingDocumentAndOneField(t *testing.T) {
+	var writes []*firestorepb.Write
+	host := invitestest.Start(t, &invitestest.Server{
+		Invited:    func() []string { return []string{friend} },
+		LastUsedOn: "2026-12-30",
+		OnCommit:   func(req *firestorepb.CommitRequest) { writes = append(writes, req.GetWrites()...) },
+	}, http.NotFoundHandler())
+	store, err := New(Options{ProjectID: "demo-medi", EmulatorHost: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	want := auth.Invite{Email: friend, LastUsedOn: "2026-12-30"}
+	if got, ok, err := store.Find(ctx, friend); err != nil || !ok || got != want {
+		t.Errorf("Find = %+v, %v, %v, want %+v", got, ok, err, want)
+	}
+	if people, err := store.People(ctx); err != nil || len(people) != 1 || people[0] != want {
+		t.Errorf("People = %+v, %v, want %+v", people, err, want)
+	}
+	// The fake answers every write as if the document had just gone.
+	if err := store.MarkUsed(ctx, friend, "2026-12-31"); err == nil || err.Error() != "firestore answered NotFound" {
+		t.Errorf("MarkUsed: err = %v, want NotFound", err)
+	}
+	if len(writes) != 1 {
+		t.Fatalf("writes = %v, want one", writes)
+	}
+	w := writes[0]
+	if !w.GetCurrentDocument().GetExists() {
+		t.Errorf("condition = %v, want that the document exists", w.GetCurrentDocument())
+	}
+	if paths := w.GetUpdateMask().GetFieldPaths(); !slices.Equal(paths, []string{"lastUsedOn"}) ||
+		len(w.GetUpdate().GetFields()) != 1 || w.GetUpdate().GetFields()["lastUsedOn"].GetStringValue() != "2026-12-31" {
+		t.Errorf("write = %v, want lastUsedOn alone", w)
+	}
+}
+
 func TestList_GivenMoreThanTheMost_ThenAnError(t *testing.T) {
 	f, store := newFake()
 	for i := range MaxListed {
-		f.docs[fmt.Sprint(i)] = invite{}
+		f.docs[fmt.Sprint(i)] = nil
 	}
 	if emails, err := store.List(context.Background()); err != nil || len(emails) != 3000 {
 		t.Errorf("at the most: %d emails, err = %v", len(emails), err)
 	}
-	f.docs["one more"] = invite{}
+	f.docs["one more"] = nil
 	if _, err := store.List(context.Background()); err == nil {
 		t.Error("over the most: err = nil")
 	}
@@ -185,10 +304,10 @@ func TestNew_GivenAnEmulatorHost_ThenTheClientReadsItAsAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if ok, err := store.IsInvited(ctx, friend); err != nil || !ok {
+	if _, ok, err := store.Find(ctx, friend); err != nil || !ok {
 		t.Errorf("invited: ok = %v, err = %v", ok, err)
 	}
-	if ok, err := store.IsInvited(ctx, "other@example.com"); err != nil || ok {
+	if _, ok, err := store.Find(ctx, "other@example.com"); err != nil || ok {
 		t.Errorf("not invited: ok = %v, err = %v", ok, err)
 	}
 	if emails, err := store.List(ctx); err != nil || len(emails) != 1 || emails[0] != friend {
@@ -204,8 +323,8 @@ func TestStore_GivenNoDatabase_ThenAnErrorNotNotInvited(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ok, err := store.IsInvited(context.Background(), friend); ok || (err != nil) != missing {
-			t.Errorf("no database %v: IsInvited = %v, %v", missing, ok, err)
+		if _, ok, err := store.Find(context.Background(), friend); ok || (err != nil) != missing {
+			t.Errorf("no database %v: Find = %v, %v", missing, ok, err)
 		}
 		if removed, err := store.Remove(context.Background(), friend); removed || (err != nil) != missing {
 			t.Errorf("no database %v: Remove = %v, %v", missing, removed, err)

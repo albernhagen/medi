@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"medi/internal/auth"
 	"medi/internal/auth/authtest"
 	"medi/internal/config"
 	"medi/internal/digest/resendmail"
@@ -22,6 +23,7 @@ import (
 // memoryInvites is the invite list the page changes.
 type memoryInvites struct {
 	emails []string
+	days   map[string]string
 	err    error
 }
 
@@ -37,7 +39,14 @@ func (m *memoryInvites) Remove(_ context.Context, email string) (bool, error) {
 	return true, m.err
 }
 
-func (m *memoryInvites) List(context.Context) ([]string, error) { return slices.Clone(m.emails), m.err }
+func (m *memoryInvites) People(context.Context) ([]auth.Invite, error) {
+	var people []auth.Invite
+	for _, email := range m.emails {
+		// One person in each state: used, not used yet, and no record.
+		people = append(people, auth.Invite{Email: email, LastUsedOn: m.days[email], NotUsedYet: strings.HasPrefix(email, "new@")})
+	}
+	return people, m.err
+}
 
 // newInvitesTestApp signs in owner@example.com and friend@example.com; owner names the owner setting.
 func newInvitesTestApp(t *testing.T, owner string, store *memoryInvites) (*App, *bytes.Buffer) {
@@ -92,7 +101,7 @@ func TestInvites_GivenAnyoneButTheOwner_Then403AndNothingChanges(t *testing.T) {
 }
 
 func TestInvites_GivenTheOwner_ThenListsAddsAndRemoves(t *testing.T) {
-	store := &memoryInvites{emails: []string{"owner@example.com"}}
+	store := &memoryInvites{emails: []string{"owner@example.com", "before@example.com"}, days: map[string]string{"owner@example.com": "2026-12-25"}}
 	app, logs := newInvitesTestApp(t, "owner@example.com", store)
 
 	w := callAs(app, "owner@example.com", http.MethodPost, "/invites", `{"email":"New@Example.com"}`)
@@ -103,16 +112,17 @@ func TestInvites_GivenTheOwner_ThenListsAddsAndRemoves(t *testing.T) {
 	}
 
 	w = callAs(app, "owner@example.com", http.MethodGet, "/invites", "")
-	var list InvitesResponse
-	_ = json.Unmarshal(w.Body.Bytes(), &list)
-	if w.Code != http.StatusOK || !slices.Equal(list.Emails, []string{"new@example.com", "owner@example.com"}) || w.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("list: status %d, body %s", w.Code, w.Body)
+	want := `{"people":[{"email":"before@example.com","notUsedYet":false},{"email":"new@example.com","notUsedYet":true},` +
+		`{"email":"owner@example.com","lastUsedOn":"2026-12-25","notUsedYet":false}],` +
+		`"emails":["before@example.com","new@example.com","owner@example.com"],"owner":"owner@example.com"}`
+	if w.Code != http.StatusOK || w.Body.String() != want || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("list: status %d, body %s, want %s", w.Code, w.Body, want)
 	}
 
 	if w = callAs(app, "owner@example.com", http.MethodPost, "/invites/remove", `{"email":"new@example.com"}`); w.Code != http.StatusNoContent {
 		t.Fatalf("remove: status %d, body %s", w.Code, w.Body)
 	}
-	if !slices.Equal(store.emails, []string{"owner@example.com"}) {
+	if !slices.Equal(store.emails, []string{"owner@example.com", "before@example.com"}) {
 		t.Errorf("emails = %v", store.emails)
 	}
 	if strings.Contains(logs.String(), "@") {

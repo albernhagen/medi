@@ -3405,6 +3405,11 @@ body:has(.sign-in-door) {
   overflow-wrap: anywhere;
 }
 
+.invite-used {
+  margin: 0;
+  padding-bottom: var(--space-2);
+}
+
 .invite-own {
   margin: 0;
   padding-bottom: var(--space-4);

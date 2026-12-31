@@ -4,7 +4,13 @@
 // list; a refused address shows under its field.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { MAX_EMAIL_LENGTH } from "../sign-in/session";
-import { inviteCount, type InviteOutcome, type InvitesResult } from "./invites";
+import {
+  inviteCount,
+  lastUsedText,
+  type InvitedPerson,
+  type InviteOutcome,
+  type InvitesResult,
+} from "./invites";
 
 /** The server actions, passed in so tests can fake them. */
 export type InviteActions = {
@@ -21,7 +27,7 @@ const NO_ANSWER: InviteOutcome = {
 type Busy = { what: keyof InviteActions; email: string };
 
 function InviteRow({
-  email,
+  person,
   own,
   busy,
   confirming,
@@ -30,7 +36,7 @@ function InviteRow({
   onResend,
   onRemove,
 }: {
-  email: string;
+  person: InvitedPerson;
   own: boolean;
   busy: Busy | null;
   confirming: boolean;
@@ -39,6 +45,7 @@ function InviteRow({
   onResend: () => void;
   onRemove: () => void;
 }) {
+  const { email } = person;
   const cancel = useRef<HTMLButtonElement>(null);
   const ask = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
@@ -53,6 +60,7 @@ function InviteRow({
   return (
     <li>
       <p className="invite-email">{email}</p>
+      <p className="muted invite-used">{lastUsedText(person)}</p>
       {own ? (
         <p className="muted invite-own">This is you.</p>
       ) : confirming ? (
@@ -124,7 +132,7 @@ export function InvitesView({
 
   // Once a removed person's row has gone, focus goes to the list's heading, not to the page's top.
   useEffect(() => {
-    if (removed === null || (result.ok && result.emails.includes(removed))) return;
+    if (removed === null || (result.ok && result.people.some((p) => p.email === removed))) return;
     heading.current?.focus();
     setRemoved(null);
   }, [removed, result]);
@@ -196,21 +204,24 @@ export function InvitesView({
       </p>
       {result.ok ? (
         <>
-          <p className="muted">{inviteCount(result.emails.length)}</p>
+          <p className="muted">{inviteCount(result.people.length)} Days are in UTC.</p>
           <ul className="area-list" aria-label="Invited people">
-            {result.emails.map((email) => (
-              <InviteRow
-                key={email}
-                email={email}
-                own={email === result.owner}
-                busy={busy}
-                confirming={confirming === email}
-                onAsk={() => setConfirming(email)}
-                onCancel={() => setConfirming(null)}
-                onResend={async () => setNotice((await run("resend", email)).message)}
-                onRemove={() => remove(email)}
-              />
-            ))}
+            {result.people.map((person) => {
+              const { email } = person;
+              return (
+                <InviteRow
+                  key={email}
+                  person={person}
+                  own={email === result.owner}
+                  busy={busy}
+                  confirming={confirming === email}
+                  onAsk={() => setConfirming(email)}
+                  onCancel={() => setConfirming(null)}
+                  onResend={async () => setNotice((await run("resend", email)).message)}
+                  onRemove={() => remove(email)}
+                />
+              );
+            })}
           </ul>
         </>
       ) : (

@@ -55,19 +55,42 @@ type Options struct {
 type invite struct {
 	Email   string    `firestore:"email"`
 	AddedAt time.Time `firestore:"addedAt"`
+	// LastUsedOn is written empty, which says "not used yet". A document from before MEDI-608 has no such
+	// field, which says "no record" (ADR-0229).
+	LastUsedOn string `firestore:"lastUsedOn"`
+}
+
+// lastUsedOn is the field MarkUsed changes: the UTC day the person last used Medi.
+const lastUsedOn = "lastUsedOn"
+
+// toInvite reads a document. A missing or odd field reads as an empty email or as no record, so one bad
+// document doesn't stop everyone's list.
+func toInvite(data map[string]any) auth.Invite {
+	var inv auth.Invite
+	inv.Email, _ = data["email"].(string)
+	day, ok := data[lastUsedOn].(string)
+	inv.NotUsedYet = ok && day == ""
+	if _, err := time.Parse(time.DateOnly, day); err == nil {
+		inv.LastUsedOn = day
+	}
+	return inv
 }
 
 // documents is what the Store needs from the collection. Its errors carry gRPC status codes, as the
 // client's do.
 type documents interface {
-	// exists says whether there is such a document. Any failure is an error, one with NotFound too: that
-	// is Firestore's answer when the database itself is missing.
-	exists(ctx context.Context, id string) (bool, error)
-	set(ctx context.Context, id string, inv invite) error
+	// get returns the document's fields and whether there is such a document. Any failure is an error, one
+	// with NotFound too: that is Firestore's answer when the database itself is missing.
+	get(ctx context.Context, id string) (map[string]any, bool, error)
+	// create returns AlreadyExists, and changes nothing, when there is such a document.
+	create(ctx context.Context, id string, inv invite) error
+	// update sets one field and leaves the others. It returns NotFound, and makes nothing, when there is
+	// no such document.
+	update(ctx context.Context, id, field string, value any) error
 	// remove returns NotFound when there is no such document, or no such database.
 	remove(ctx context.Context, id string) error
-	// emails returns the email of at most limit documents.
-	emails(ctx context.Context, limit int) ([]string, error)
+	// list returns the fields toInvite reads, of at most limit documents.
+	list(ctx context.Context, limit int) ([]map[string]any, error)
 }
 
 // Store reads and changes the invite list.
@@ -111,23 +134,39 @@ func New(opts Options) (*Store, error) {
 	return &Store{docs: collection{client.Collection(Collection)}, now: now}, nil
 }
 
-// IsInvited reports whether the email has an invite document. Any answer but found or not found
-// is an error, so the caller fails closed.
-func (s *Store) IsInvited(ctx context.Context, email string) (bool, error) {
+// Find returns the email's invite and whether there is one. Any answer but found or not found is an
+// error, so the caller fails closed.
+func (s *Store) Find(ctx context.Context, email string) (auth.Invite, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	ok, err := s.docs.exists(ctx, auth.InviteID(email))
-	return ok && err == nil, codeOnly(err)
+	data, ok, err := s.docs.get(ctx, auth.InviteID(email))
+	if err != nil || !ok {
+		return auth.Invite{}, false, codeOnly(err)
+	}
+	return toInvite(data), true, nil
 }
 
-// Add writes the email's invite document, replacing one that is already there.
+// MarkUsed stores the UTC day the person last used Medi on their document. For someone with no document
+// it is an error and makes none, so a person removed a moment before stays removed.
+func (s *Store) MarkUsed(ctx context.Context, email, day string) error {
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	return codeOnly(s.docs.update(ctx, auth.InviteID(email), lastUsedOn, day))
+}
+
+// Add writes the email's invite document. One that is already there stays as it is, so the day the person
+// last used Medi isn't lost.
 func (s *Store) Add(ctx context.Context, email string) error {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	return codeOnly(s.docs.set(ctx, auth.InviteID(email), invite{
+	err := s.docs.create(ctx, auth.InviteID(email), invite{
 		Email:   auth.NormaliseEmail(email),
 		AddedAt: s.now().UTC().Truncate(time.Second),
-	}))
+	})
+	if status.Code(err) == codes.AlreadyExists {
+		return nil
+	}
+	return codeOnly(err)
 }
 
 // Remove deletes the email's invite document. It reports false when there was none.
@@ -138,22 +177,39 @@ func (s *Store) Remove(ctx context.Context, email string) (bool, error) {
 	err := s.docs.remove(ctx, id)
 	if status.Code(err) == codes.NotFound {
 		// No such document, or no such database: only the first is "not invited".
-		_, err = s.docs.exists(ctx, id)
+		_, _, err = s.docs.get(ctx, id)
 		return false, codeOnly(err)
 	}
 	return err == nil, codeOnly(err)
 }
 
-// List returns every invited email, or an error when there are more than MaxListed.
-func (s *Store) List(ctx context.Context) ([]string, error) {
+// People returns every invite, or an error when there are more than MaxListed.
+func (s *Store) People(ctx context.Context) ([]auth.Invite, error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	emails, err := s.docs.emails(ctx, MaxListed+1)
+	docs, err := s.docs.list(ctx, MaxListed+1)
 	if err != nil {
 		return nil, codeOnly(err)
 	}
-	if len(emails) > MaxListed {
+	if len(docs) > MaxListed {
 		return nil, fmt.Errorf("more than %d invites: refusing to read further", MaxListed)
+	}
+	people := make([]auth.Invite, len(docs))
+	for i, data := range docs {
+		people[i] = toInvite(data)
+	}
+	return people, nil
+}
+
+// List is People's emails, for the digest and the invite command.
+func (s *Store) List(ctx context.Context) ([]string, error) {
+	people, err := s.People(ctx)
+	if err != nil {
+		return nil, err
+	}
+	emails := make([]string, len(people))
+	for i, person := range people {
+		emails[i] = person.Email
 	}
 	return emails, nil
 }
