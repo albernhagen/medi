@@ -150,6 +150,21 @@ describe("the strip's layout", () => {
     expect(rule("", ".day-card")).toContain("overflow-wrap: anywhere");
   });
 
+  // Overview is held to 1,600 px at 1280 px wide (MEDI-707), and a line of their own would break that.
+  it("GivenSunTimesAbove1000Px_WhenLaidOut_ThenTheyShareTheHeadingsLineAndAddNoHeight", () => {
+    const from = overview.indexOf("@media (min-width: 1001px)");
+    const wide = overview.slice(from, overview.indexOf("\n}\n", from));
+    expect(from).toBeGreaterThan(overview.indexOf("@media (min-width: 701px)"));
+    expect(rule("", ".forecast .day-strip:has(> .sun-times)", wide)).toContain(
+      "grid-template-columns: auto minmax(0, 1fr) auto;",
+    );
+    const sun = rule("", ".forecast .day-strip > .sun-times", wide);
+    expect(sun).toContain("grid-column: 3;");
+    // As tall as the heading's line, so the row doesn't grow.
+    expect(rule("", ".day-strip > h2", overview)).toContain("line-height: 44px");
+    expect(sun).toContain("line-height: 44px");
+  });
+
   it("GivenACard_WhenLaidOut_ThenItIsAtLeast44PxTallWithAPressedBorderInTheLinkColour", () => {
     expect(rule("", ".day-card")).toContain("min-height: 44px");
     expect(rule("", '.day-card:has(> [aria-current="true"])')).toContain(

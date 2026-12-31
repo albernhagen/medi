@@ -17,6 +17,7 @@ One in, one out: the sub nav replaces the "On this page" row of jumps (MEDI-431)
 The sections show in the order listed (MEDI-707).
 
 - **Overview is short** (MEDI-707): the day's answer in about three phone screens. Each part ends in a link to the view with the detail. A part with no data is left out, with no dash and no empty heading.
+  - **Height:** at most 1,600 px at 1280 px wide and 3,000 px at 390 px. A made-up Red Mountain Pass with an avalanche warning, 14 days, today's sun times and a three-sentence AI summary measures 1,563 px and 2,839 px. A part added here needs its height won back.
   - **Warnings:** a line each: the warning's name in bold, how long it runs, then "Read the warning", which opens its full text in the Avalanche view. The API sends no end time for an avalanche warning, so its line gives the forecast's.
   - **Danger:** one quiet line with the center, its zone, when the forecast expires and a link to the original. Then today and tomorrow side by side, each band a numbered chip in its danger colour, the word and the band. Then a line for each problem: name, likelihood, size and the slopes it is on, at any elevation. No drawings.
   - **Next storm:** the headline and detail, then a saved area's [AI summary](ai-summary.md) as one paragraph.
