@@ -14,7 +14,9 @@ One in, one out: adds no screen, setting, store or endpoint. It replaces opening
 | US forecast       | `/forecast` at Red Mountain Pass, Colorado   | Light and dark | `forecast-us`, `forecast-us-dark` |
 | Canadian forecast | `/forecast` at Rogers Pass, British Columbia | Light          | `forecast-canada`                 |
 
-Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`): 16 screenshots a run, named `<screen>-<size>.png`.
+Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`), and its screenshot is named `<screen>-<size>.png`.
+
+The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light and dark at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`. A run saves 36 in all.
 
 On the phone, Areas shows its list or its map ([List and Map switch](areas-dashboard.md)). The test presses Map, checks that the map loads, then goes back to List for the screenshot.
 

@@ -3553,10 +3553,10 @@ a.button-quiet {
 /* The comparison table (MEDI-318): one row per area on the ground, a 1 px rule between rows, as
    the snow by model table. Every cell holds three lines, and so does a loading row's placeholder,
    so rows keep their height when they stream in. A danger colour shows only beside a rating's
-   number and word (design.md, Avalanche danger). Where seven columns don't fit, the Area column
-   stays, with the danger in it, and the Snow and Snowpack buttons choose the other columns. On a
-   phone each row stacks: the area across the row, then its numbers under their headings. So neither
-   a 360 px screen nor the table beside the map scrolls (MEDI-637). */
+   number and word (design.md, Avalanche danger). The buttons above the table choose the columns
+   beside Area and, in a wide table, Danger; a narrow one has the danger under the area's name
+   (MEDI-641). On a phone each row stacks: the area across the row, then its numbers under their
+   headings. So neither a 360 px screen nor the table beside the map scrolls (MEDI-637). */
 /* The Areas page is a table and a map, so it gets a wider column than a reading page. Its
    sentences keep a reading width. */
 main.areas {
@@ -3577,7 +3577,7 @@ main.areas {
 }
 
 @media (min-width: 1001px) {
-  /* Room for the map as well as the seven columns. */
+  /* Room for the map as well as the danger, snow and snowpack columns. */
   main.areas {
     max-width: calc(76rem + 420px + 2 * var(--space-8));
     padding-inline: var(--space-8);
@@ -3617,7 +3617,7 @@ main.areas {
 }
 
 .areas-groups {
-  display: none;
+  display: flex;
   margin-top: var(--space-6);
 }
 
@@ -3702,6 +3702,14 @@ main.areas {
 
 .sort-mark {
   min-width: 1em;
+}
+
+/* A wide table has room for Snowpack beside the Snow group. */
+.areas-table:not([data-group="snow"]) .col-snow,
+.areas-table:not([data-group="weather"]) .col-weather,
+.areas-table:not([data-group="wind"]) .col-wind,
+.areas-table:not([data-group="snow"], [data-group="snowpack"]) .col-snowpack {
+  display: none;
 }
 
 /* Words stay whole: a name or a station breaks between words, and only a single word too long for
@@ -3803,13 +3811,13 @@ main.areas {
   padding-left: calc(var(--space-3) + var(--space-6));
 }
 
-.snow-average {
+.cell-main {
   font-weight: 700;
 }
 
 /* Numbers stay whole: "10–18″" never breaks, and neither does a column's heading. A station's name
    under a number may wrap. */
-.snow-likely,
+.cell-part,
 .areas-table .sort-button,
 .areas-table td.col-snow,
 .areas-table td.col-snowpack {
@@ -3901,7 +3909,7 @@ main.areas {
   width: 55%;
 }
 
-/* All seven columns show: tighter sides, so the danger column's one-line ratings don't make the
+/* The danger, snow and snowpack columns all show: tighter sides, so the danger column's one-line ratings don't make the
    table scroll (MEDI-614). */
 @container (min-width: 1041px) {
   .areas-table th,
@@ -3911,17 +3919,12 @@ main.areas {
 }
 
 @container (max-width: 1040px) {
-  .areas-groups {
-    display: flex;
-  }
-
-  .areas-table .area-danger {
+  .areas-table:not([data-group="safety"]) .area-danger {
     display: grid;
   }
 
-  .areas-table .col-safety,
-  .areas-table:not([data-group="snowpack"]) .col-snowpack,
-  .areas-table:not([data-group="snow"]) .col-snow {
+  .areas-table:not([data-group="safety"]) .col-safety,
+  .areas-table:not([data-group="snowpack"]) .col-snowpack {
     display: none;
   }
 }
@@ -3953,8 +3956,27 @@ main.areas {
     border-bottom: 1px solid var(--rule);
   }
 
-  .areas-table[data-group="snowpack"] tr {
+  .areas-table:is([data-group="safety"], [data-group="snowpack"]) tr {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The last is wider, for "9,000–10,200". */
+  .areas-table[data-group="weather"] tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.3fr);
+  }
+
+  .areas-table[data-group="wind"] tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* The sort mark goes under a heading too wide to have it beside. */
+  .areas-table .sort-button {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .areas-table .sort-mark:empty {
+    display: none;
   }
 
   .areas-table tbody tr:last-child {
@@ -3988,8 +4010,9 @@ main.areas {
   }
 }
 
-/* The buttons need JavaScript: without it every column shows. A row that stacks gives its five
-   number columns two lines; a wider table scrolls in its own box. */
+/* The buttons need JavaScript: without it every column shows, and each weather and wind heading has
+   its group's name. A row that stacks puts its number columns three to a line, with weather and wind
+   each starting a new one; a wider table scrolls in its own box. */
 @media (scripting: none) {
   .show-on-map,
   .refresh-button {
@@ -4000,8 +4023,19 @@ main.areas {
     display: none !important;
   }
 
-  .areas-table :is(.col-snowpack, .col-snow) {
+  .areas-table :is(.col-snowpack, .col-snow, .col-weather, .col-wind) {
     display: table-cell !important;
+  }
+
+  .areas-table :is(.col-snow + .col-weather, .col-weather + .col-wind) {
+    grid-column-start: 1;
+  }
+
+  .areas-table .heading-group {
+    position: static;
+    width: auto;
+    height: auto;
+    clip: auto;
   }
 
   .areas-table[data-group] tr {

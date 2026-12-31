@@ -439,8 +439,10 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - **Snow:** the models' average in bold, then "likely 4–8″" and "Models split" in quiet text. The 7-day bar is the likely range in the link colour on a rule-coloured track, on one scale for every row.
 - **Danger:** a numbered chip in the danger colour beside the word, a line each for today and tomorrow, which never wraps. A 6 px band in the higher day's colour runs down the row's leading edge, only on a row that also has a number and word. In dark, Extreme's chip and band both have its outline.
 - **Good snow:** a tag filled with the link colour, never a danger colour, with its reason beside it. Never at High or Extreme danger.
-- **Other elevations:** a text button in the link colour, at least 44 px tall, opens a table row for each, indented under the area. A column that doesn't vary by elevation says "same" in quiet text.
-- **Narrow:** in a table of 1040 px and narrower the danger sits under the area's name. At 728 px and narrower the area spans the row, with its numbers in columns under it.
+- **Weather and wind (MEDI-641):** as snow: the main number in bold ("21° / 9°", "gusts 32 mph W, 2 PM"), its likely range under it in quiet text. The sky word is above the temperatures and the average wind last, in quiet text. No danger colours.
+- **Column buttons (MEDI-641):** Snow, Safety, Weather, Wind and Snowpack in one joined row, the chosen one filled with the link colour. On a phone they share the width at 14 px.
+- **Other elevations:** a text button in the link colour, at least 44 px tall, opens a table row for each, indented under the area. A column that doesn't vary by elevation says "same" in quiet text; one the API works out only for the main row has a dash.
+- **Narrow:** in a table of 1040 px and narrower the danger sits under the area's name, or in its own column with Safety chosen. At 728 px and narrower the area spans the row, with its numbers in columns under it.
 
 **Data age and Refresh (MEDI-647)**
 
