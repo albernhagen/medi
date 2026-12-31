@@ -20,7 +20,7 @@ async function Answer({ token, slot }: { token: string | undefined; slot: ReactN
 
 /**
  * What goes after the navigation's last item on a signed-in page. Its room is there from the first
- * paint unless this browser knows the account isn't the owner, so Forecast and Areas don't move when
+ * paint unless this browser knows the account isn't the owner, so the other items don't move when
  * the item arrives. It stays empty when the check fails.
  */
 export async function ownerNavItem(): Promise<ReactNode> {
