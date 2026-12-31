@@ -67,3 +67,6 @@ next-env.d.ts
 e2e-screenshots/
 test-results/
 .andy/deploy-choices.json
+
+# Project baseline (andy-intelligence)
+.andy/deploy-done.json
