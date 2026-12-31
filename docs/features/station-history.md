@@ -1,6 +1,6 @@
 # Station history by day
 
-`snowpack.HistoryService` answers what the snow station near a point measured each day of a date range (MEDI-682). It is the data behind the History view planned in MEDI-673. No route or page uses it yet, so nobody sees a change.
+`snowpack.HistoryService` answers what the snow station near a point measured each day of a date range (MEDI-682). It is the data behind the History view planned in MEDI-673. [`GET /history`](area-history.md) uses it; no page does yet, so nobody sees a change.
 
 One in, one out: this adds no screen, link, setting, data store or endpoint, and replaces nothing. The 30-day depth chart ([measured snow depth](measured-snow-depth.md)) stays until the History view exists.
 

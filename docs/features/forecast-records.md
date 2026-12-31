@@ -4,7 +4,7 @@ MEDI-343, [ADR-0167](../architecture/adr/0167-daily-forecast-records.md). Weathe
 
 ## Product
 
-No user-visible change. Once a day Medi writes down what each weather model forecast for every saved area it has a fresh forecast for, so that later tickets can compare it with what was measured and say which models do well where. Each record also keeps that day's wind, temperature, rain and freezing level, for the area history planned in epic MEDI-673. Saved forecasts are deleted after a day; these records stay.
+No user-visible change. Once a day Medi writes down what each weather model forecast for every saved area it has a fresh forecast for, so that later tickets can compare it with what was measured and say which models do well where. Each record also keeps that day's wind, temperature, rain and freezing level, for area history: [`GET /history`](area-history.md) reads it. Saved forecasts are deleted after a day; these records stay.
 
 ## How it works
 

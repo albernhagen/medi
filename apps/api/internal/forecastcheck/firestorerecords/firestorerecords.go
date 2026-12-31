@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"medi/internal/firestorerest"
@@ -165,6 +166,74 @@ func (s *Store) WaterAhead(ctx context.Context, latE2, lonE2 int64, issueDates [
 			}
 		}
 		out[d] = byModel
+	}
+	return out, nil
+}
+
+// dayPage is how many records one query of DaysZero returns. It asks for about a tenth of each record, so a
+// page of full ones stays under firestorerest.MaxBodyBytes.
+const dayPage = 25
+
+// DaysZero returns what each model forecast for the issue date itself, by issue date and then Medi's model ID,
+// for the issue dates from one to another, both included. The point is in hundredths of a degree. A date with
+// no record, and a model with no value for it, have no key.
+func (s *Store) DaysZero(ctx context.Context, latE2, lonE2 int64, from, to string) (map[string]map[string]forecastcheck.DayZero, error) {
+	var paths []string
+	for _, m := range weather.AllModels {
+		at := "models." + m.ID
+		paths = append(paths, at+".waterIn.`0`", at+".snowIn.`0`", at+".today")
+	}
+	docs, err := s.client.Range(ctx, Collection, documentID(latE2, lonE2, from), documentID(latE2, lonE2, to), dayPage, paths...)
+	if err != nil {
+		return nil, err
+	}
+	type double struct {
+		Value *float64 `json:"doubleValue"`
+	}
+	type doubles struct {
+		Map struct {
+			Fields map[string]double `json:"fields"`
+		} `json:"mapValue"`
+	}
+	out := make(map[string]map[string]forecastcheck.DayZero, len(docs))
+	prefix := documentID(latE2, lonE2, "")
+	for _, doc := range docs {
+		var fields struct {
+			Models struct {
+				Map struct {
+					Fields map[string]struct {
+						Map struct {
+							Fields struct {
+								WaterIn doubles `json:"waterIn"`
+								SnowIn  doubles `json:"snowIn"`
+								Today   doubles `json:"today"`
+							} `json:"fields"`
+						} `json:"mapValue"`
+					} `json:"fields"`
+				} `json:"mapValue"`
+			} `json:"models"`
+		}
+		if err := json.Unmarshal(doc.Fields, &fields); err != nil {
+			return nil, fmt.Errorf("firestorerecords: %s could not be read", doc.ID)
+		}
+		byModel := map[string]forecastcheck.DayZero{}
+		for model, m := range fields.Models.Map.Fields {
+			today := m.Map.Fields.Today.Map.Fields
+			day := forecastcheck.DayZero{
+				WaterIn: m.Map.Fields.WaterIn.Map.Fields["0"].Value, SnowIn: m.Map.Fields.SnowIn.Map.Fields["0"].Value,
+				DayWeather: weather.DayWeather{GustMph: today["gustMph"].Value, WindMph: today["windMph"].Value,
+					LowF: today["lowF"].Value, HighF: today["highF"].Value, RainIn: today["rainIn"].Value,
+					FreezingLowFt: today["freezingLowFt"].Value, FreezingHighFt: today["freezingHighFt"].Value},
+			}
+			if from := today["windFromDeg"].Value; from != nil {
+				degrees := int(*from)
+				day.WindFromDeg = &degrees
+			}
+			if day != (forecastcheck.DayZero{}) {
+				byModel[model] = day
+			}
+		}
+		out[strings.TrimPrefix(doc.ID, prefix)] = byModel
 	}
 	return out, nil
 }

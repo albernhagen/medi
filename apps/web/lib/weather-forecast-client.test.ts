@@ -367,7 +367,7 @@ describe("getWeatherProbabilities", () => {
     const { fetch, api } = client(() => json(probabilitiesBody()));
     expect(await api.getWeatherProbabilities(coords)).toEqual({
       ok: true,
-      probabilities: sampleProbabilities(),
+      probabilities: { ...sampleProbabilities(), fetchedAt: "2026-02-19T23:30:00Z" },
     });
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe("http://api:8080/weather/probabilities?latitude=39.11539&longitude=-107.6584");

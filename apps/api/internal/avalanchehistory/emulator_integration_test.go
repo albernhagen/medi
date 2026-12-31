@@ -39,7 +39,7 @@ func TestEmulator_StoresTheSamplesOnceAndDeniesClients(t *testing.T) {
 	store := firestorehistory.New(client, time.Now)
 	service := avalanchehistory.NewService(sources.NewCanada(sources.Recorded{}), sources.NewUS(sources.Recorded{}), store,
 		slog.New(slog.DiscardHandler), avalanchehistory.Options{Pause: time.Nanosecond, Now: func() time.Time { return sources.SampleTime }})
-	for _, want := range []avalanchehistory.Report{{Stored: 6, Calls: 5}, {AlreadyStored: 6, Calls: 4}} {
+	for _, want := range []avalanchehistory.Report{{Stored: 6, TilesStored: 23, Calls: 6}, {AlreadyStored: 6, Calls: 5}} {
 		if got, err := service.Run(ctx); err != nil || got != want {
 			t.Fatalf("report = %+v, err = %v; want %+v", got, err, want)
 		}
@@ -49,6 +49,19 @@ func TestEmulator_StoresTheSamplesOnceAndDeniesClients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	read, err := store.ZoneDays(ctx, "CA", records[0].CenterID, records[0].ZoneID, records[0].ValidDay, records[0].ValidDay)
+	if err != nil || len(read) != 1 || read[0].BottomLine != records[0].BottomLine {
+		t.Errorf("the first record reads back as %+v, %v", read, err)
+	}
+	// A point on Rogers Pass, inside Glacier's zone.
+	tiles, err := store.Tiles(ctx, "CA", 51.3, -117.52, "2026-12-01", "2026-12-31")
+	if err != nil || len(tiles) != 1 {
+		t.Fatalf("tiles = %+v, %v", tiles, err)
+	}
+	if zone, ok := tiles[0].Find(51.3, -117.52); !ok || zone.CenterID != "parks-glacier" {
+		t.Errorf("the zone = %s %s, %v", zone.CenterID, zone.ZoneID, ok)
+	}
+
 	changed := records[0]
 	changed.BottomLine = "rewritten"
 	if created, err := store.Create(ctx, changed); err != nil || created {

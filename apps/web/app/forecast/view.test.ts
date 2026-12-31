@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ApiForecast } from "./forecast";
 import { sampleForecast } from "./sample";
-import {
-  buildForecastView,
-  FIELD_DAYS,
-  fullAddress,
-  headingName,
-  knownZone,
-  TABLE_DAYS,
-} from "./view";
+import { buildForecastView, FIELD_DAYS, fullAddress, headingName, TABLE_DAYS } from "./view";
+import { knownZone } from "./time-text";
 
 /** Sixteen days of one model, as the API returns by default. */
 function sixteenDays(): ApiForecast {

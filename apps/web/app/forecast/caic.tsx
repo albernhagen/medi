@@ -9,7 +9,8 @@ import { ErrorState, TooManyRequestsState } from "../../components/states";
 import { CenterText } from "./avalanche";
 import { CAIC_URL, caicShown, type CaicDiscussionResult, type CaicShown } from "./caic-discussion";
 import { hasWords } from "./center-html";
-import { formatTime } from "./view";
+import { dated } from "./freshness";
+import { FreshnessLine } from "./freshness-line";
 
 type Result = Promise<CaicDiscussionResult | null>;
 
@@ -60,9 +61,12 @@ export function CaicDiscussion({
       return (
         <CaicFrame top={top}>
           <p className="note quiet">
-            {discussion.title}. Word for word from the {CAIC}. Issued{" "}
-            {formatTime(discussion.issuedAt, zone)}.{" "}
-            <SiteLink>Original on CAIC&apos;s site</SiteLink>
+            {discussion.title}. Word for word from the {CAIC}.{" "}
+            <FreshnessLine
+              what="Issued"
+              at={dated("avalanche", discussion.issuedAt, zone, discussion.expiresAt)}
+            />
+            . <SiteLink>Original on CAIC&apos;s site</SiteLink>
           </p>
           {hasWords(discussion.content) ? (
             <div className="full-text center-text">

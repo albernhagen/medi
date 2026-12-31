@@ -53,13 +53,9 @@ export const viewport: Viewport = {
   ],
 };
 
-// `area` is the @area slot: the area header on /forecast, empty on every other page. The header's
-// search box and page links show only with a session cookie; signed out, they lead nowhere
-// (MEDI-310, MEDI-413).
-export default async function RootLayout({
-  children,
-  area,
-}: Readonly<{ children: ReactNode; area?: ReactNode }>) {
+// The header's search box and page links show only with a session cookie; signed out, they lead
+// nowhere (MEDI-310, MEDI-413).
+export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   const signedIn = await hasSession();
   // The owner's Admin item streams in; nothing here waits to learn who the owner is (MEDI-639).
   const lastNavItem = signedIn ? await ownerNavItem() : null;
@@ -90,7 +86,6 @@ export default async function RootLayout({
       </head>
       <body>
         <AppShell
-          areaHeader={area}
           search={signedIn ? <ShellSearch /> : null}
           nav={signedIn ? <Nav last={lastNavItem} /> : null}
           themeSwitch={signedIn ? <ThemeSwitch /> : null}

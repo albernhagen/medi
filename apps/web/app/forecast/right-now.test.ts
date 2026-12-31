@@ -174,6 +174,7 @@ describe("conditionsNow and rightNowReadings", () => {
 describe("snowReading", () => {
   const station: ApiStationReading = {
     date: "2026-12-28",
+    readingAt: "2026-12-29T08:00:00Z",
     depthInches: 43.2,
     newSnow24hInches: 0.6,
   };

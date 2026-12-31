@@ -194,6 +194,21 @@ describe("chance bands and model lines", () => {
     expect(plain(row(html, "Chance of snow by day"))).toContain("From the GFS ensemble.");
   });
 
+  it("GivenChancesFromAnotherTime_WhenOverAnHourApart_ThenTheirOwnTimeShows", () => {
+    // The sample forecast is from 5:00 PM MST.
+    const from = (fetchedAt: string) => {
+      const probabilities = { ...sampleProbabilities(forecast), fetchedAt };
+      const zone = view.timeZone;
+      return plain(
+        field(
+          probabilityPanel({ ok: true, probabilities }, view.hourly.times, view.forecastAt, zone),
+        ),
+      );
+    };
+    expect(from("2026-02-19T21:00:00Z")).toContain("Chances from Thu, Feb 19, 2:00 PM MST");
+    expect(from("2026-02-19T23:30:00Z")).not.toContain("Chances from");
+  });
+
   it("GivenTheChances_WhenReady_ThenThreeRowsOf1612InchesHaveACellPerDayAlignedWithTheDayBand", () => {
     const html = field(ready);
     const rows = html.slice(html.indexOf('class="chance-rows"'));

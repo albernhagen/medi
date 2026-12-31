@@ -1,7 +1,7 @@
-// Entry point for /forecast and its area header: reads the point from the address and asks the Go
+// Entry point for /forecast: reads the point from the address and asks the Go
 // API from the Next.js server, never from the browser (ADR-0032). MEDI_API_URL has no NEXT_PUBLIC_
 // prefix, so Next.js never puts it in the browser bundle. React's `cache` shares one answer between
-// the page and the area header slot within a request, so a page view calls each endpoint once.
+// the page and its title within a request, so a page view calls each endpoint once.
 //
 // Every API route but the health checks needs a sign-in (ADR-0062). The session cookie is read once
 // per request and its token sent on every call. With no cookie, or when the API answers 401 (the
@@ -75,7 +75,7 @@ export function linkNameInput(params: SearchParams): string | null {
 }
 
 /**
- * The user's saved areas, read once per request for the page, its title and its area header.
+ * The user's saved areas, read once per request for the page and its title.
  * It never rejects: when they can't be read, the page shows as it would for an unsaved point.
  */
 export const loadSavedAreas = cache((): Promise<AreasResult> => savedAreasQuietly());
