@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AreasPage from "../areas/page";
 import ForecastPage from "../forecast/page";
 import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
+import SignInPage from "../sign-in/page";
 import { SignInView } from "../sign-in/sign-in-view";
 import type { KeepPage } from "./keep-page";
 
@@ -11,7 +12,7 @@ import type { KeepPage } from "./keep-page";
 // recorded by a stand-in for that part, over a stand-in for the API.
 
 type Kept = Parameters<typeof KeepPage>[0];
-const seen = vi.hoisted(() => ({ kept: [] as unknown[], token: "" }));
+const seen = vi.hoisted(() => ({ kept: [] as unknown[], token: "", account: "" }));
 vi.mock("./keep-page", () => ({
   KeepPage: (props: object) => {
     seen.kept.push(props);
@@ -21,6 +22,7 @@ vi.mock("./keep-page", () => ({
 }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => ({ name: "medi_session", value: seen.token }) }),
+  headers: async () => new Headers({ "x-medi-account": seen.account }),
 }));
 vi.mock("next/navigation", async (actual) => ({
   ...(await actual<typeof import("next/navigation")>()),
@@ -54,6 +56,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   seen.kept = [];
   seen.token = TOKEN;
+  seen.account = "ann";
   asked = [];
   answers = {
     "/areas": () => reply({ areas: [AREA] }),
@@ -105,6 +108,32 @@ describe("the Areas page", () => {
   it("GivenNoRowLoaded_ThenTheEarlierCopyStays_ButADeletedAreaStillGoes", async () => {
     answers["/areas/a1/glance"] = () => reply({}, 502);
     expect(await areas()).toMatchObject({ facts: null, areas: ["a1"] });
+  });
+
+  // The API answers 200 for a row whose sources failed.
+  it.each([
+    [{ weather: { status: "daily_limit" }, avalanche: { status: "no_zone" } }, false],
+    [{ weather: { status: "failed" }, avalanche: { status: "rated", level: 3 } }, false],
+    [{ weather: { status: "ok" }, avalanche: { status: "failed" } }, false],
+    [{ weather: { status: "not_covered" }, avalanche: { status: "no_zone" } }, true],
+  ])("GivenEveryRowIs %o_ThenItReplacesTheEarlierCopy: %s", async (glance, replaces) => {
+    answers["/areas/a1/glance"] = () => reply(glance);
+    expect((await areas())?.facts).toEqual(replaces ? { loadedAt: NOW } : null);
+  });
+
+  it.each([
+    ["ok", true],
+    ["not_covered", false],
+  ])("GivenOneRowFailedAndTheOtherIs %s_ThenItReplaces: %s", async (status, replaces) => {
+    answers["/areas"] = () => reply({ areas: [AREA, { ...AREA, id: "a2" }] });
+    answers["/areas/a1/glance"] = () => reply({ ...GLANCE, weather: { status: "daily_limit" } });
+    answers["/areas/a2/glance"] = () => reply({ ...GLANCE, weather: { status } });
+    expect((await areas())?.facts).toEqual(replaces ? { loadedAt: NOW } : null);
+  });
+
+  it("GivenNoAreas_ThenTheEmptyListIsKept", async () => {
+    answers["/areas"] = () => reply({ areas: [] });
+    expect(await areas()).toMatchObject({ facts: { loadedAt: NOW }, areas: [] });
   });
 
   it("GivenATokenThatNamesNoOne_ThenNothingIsKept", async () => {
@@ -164,4 +193,20 @@ describe("the sign-in page", () => {
     const html = await new Response((await prerender(page)).prelude).text();
     expect(html.includes("<i>forget</i>")).toBe(forgets);
   });
+
+  it.each([
+    ["a renewal that didn't answer", "", "unknown", false],
+    ["no session at all", "", "none", true],
+    ["a session the API refused", TOKEN, "ann", true],
+  ])(
+    "Given %s_ThenItDeletesThemOnlyWhenTheSessionEnded",
+    async (_name, token, account, forgets) => {
+      Object.assign(seen, { token, account });
+      answers["/me"] = () => reply({ code: "unauthenticated" }, 401);
+      const page = await SignInPage({ searchParams: Promise.resolve({ next: "/areas" }) });
+      const html = await new Response((await prerender(page)).prelude).text();
+      expect(html).toContain("Sign in");
+      expect(html.includes("<i>forget</i>")).toBe(forgets);
+    },
+  );
 });

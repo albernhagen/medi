@@ -261,6 +261,26 @@ export function reachedDailyLimit(results: readonly GlanceResult[]): boolean {
   return results.some((r) => r.ok && r.glance.weather.status === "daily_limit");
 }
 
+type LoadedRow = Extract<GlanceResult, { ok: true }>;
+
+/** Whether a row's forecasts came back. The API answers 200 for a row whose sources failed. */
+const rowLoaded = (row: GlanceResult): row is LoadedRow =>
+  row.ok &&
+  !["failed", "daily_limit"].includes(row.glance.weather.status) &&
+  row.glance.avalanche.status !== "failed";
+
+/**
+ * Whether an Areas page may replace the installed app's kept copy (MEDI-651): a row loaded with its
+ * numbers, or no row failed. A place no model covers has no numbers, so it can't stand in for rows
+ * that failed.
+ */
+export function worthKeeping(rows: readonly GlanceResult[]): boolean {
+  const loaded = rows.filter(rowLoaded);
+  return (
+    loaded.length === rows.length || loaded.some(({ glance }) => glance.weather.status === "ok")
+  );
+}
+
 /** The page's one sentence at the daily limit (design.md, Tone: what happened and what to do next). */
 export const DAILY_LIMIT_MESSAGE =
   "Today's snow and wind can't be shown: Medi has used its weather data for the day. They come back after midnight UTC. Avalanche danger still shows.";

@@ -9,7 +9,9 @@ import { contentSecurityPolicy, NONCE_HEADER, newNonce } from "./lib/content-sec
 import { renewFirebaseTokens } from "./lib/auth-client";
 import { accountMark } from "./app/shell/nav-slot";
 import {
+  ACCOUNT_HEADER,
   REFRESH_COOKIE,
+  RENEWAL_WAITING,
   renewalBudget,
   renewedSession,
   sessionCookies,
@@ -23,7 +25,8 @@ import {
 } from "./app/sign-in/session";
 
 const CSP = "content-security-policy";
-const ACCOUNT_HEADER = "x-medi-account";
+/** On an answer whose request got a new session from Firebase, so the session hasn't ended. */
+const RENEWED_HEADER = "x-medi-renewed";
 
 const logRenewal = (message: string) => console.error(`[session] ${message}`);
 
@@ -39,18 +42,20 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     if (value) request.cookies.set(name, value);
     else request.cookies.delete(name);
   }
-  const response = route(request, nonce, policy);
+  // For the service worker, which keeps one account's pages on the device (ADR-0334), and the sign-in
+  // page. The worker can't read the cookies, and no page reads the refresh cookie (ADR-0223).
+  const session = request.cookies.get(SESSION_COOKIE)?.value;
+  const noSession = request.cookies.has(REFRESH_COOKIE) ? RENEWAL_WAITING : "none";
+  const account = session ? accountMark(session) : noSession;
+  const response = route(request, nonce, policy, account);
   for (const { name, value, options } of changed) response.cookies.set(name, value, options);
   // Next.js reads this internal header as "the action changed a cookie" and renders the page again in
   // the action's answer. That would take the add-place sheet away (ADR-0248). The browser still gets
   // both cookies, and the action reads the new ones from the request.
   if (isAction(request)) response.headers.delete("x-middleware-set-cookie");
   response.headers.set(CSP, policy);
-  // For the service worker, which keeps one account's pages on the device (ADR-0334): a hash of the
-  // user's id, as in the navigation's cookie, or "none". It can't read the session cookie itself.
-  const session = request.cookies.get(SESSION_COOKIE)?.value;
-  const account = session ? accountMark(session) : "none";
   if (account) response.headers.set(ACCOUNT_HEADER, account);
+  if (session && changed.length > 0) response.headers.set(RENEWED_HEADER, "1");
   return response;
 }
 
@@ -87,14 +92,22 @@ async function renew(request: NextRequest): Promise<ReturnType<typeof sessionCoo
   return session === undefined ? [] : sessionCookies(session, mode.kind === "emulator");
 }
 
-function route(request: NextRequest, nonce: string, policy: string): NextResponse {
+function route(
+  request: NextRequest,
+  nonce: string,
+  policy: string,
+  account: string | null,
+): NextResponse {
   // Next.js reads the nonce from the request's policy and puts it on its own scripts; the root
-  // layout reads NONCE_HEADER for its theme script. Both overwrite anything the browser sent.
+  // layout reads NONCE_HEADER for its theme script. All three overwrite anything the browser sent.
   const headers = new Headers(request.headers);
   headers.set(CSP, policy);
   headers.set(NONCE_HEADER, nonce);
-  // The public page is the same for everyone (ADR-0243), so no cookie reaches it or its layout.
-  if (request.nextUrl.pathname === PUBLIC_PAGE) headers.delete("cookie");
+  headers.set(ACCOUNT_HEADER, account ?? "");
+  // The public page is the same for everyone (ADR-0243), so nothing about the visitor reaches it.
+  if (request.nextUrl.pathname === PUBLIC_PAGE) {
+    for (const name of ["cookie", ACCOUNT_HEADER]) headers.delete(name);
+  }
   const next = () => NextResponse.next({ request: { headers } });
 
   // A form's server action checks the session itself and answers in its own format, which a

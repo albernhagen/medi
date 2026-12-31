@@ -12,6 +12,6 @@ Covers the web portal as a whole (`apps/web`). Each feature on it has its own fi
   - Every page sends an enforced content security policy with a per-request script nonce, and the browser's two outside data hosts are the map tile host `tiles.openfreemap.org` and the terrain tile host `elevation-tiles-prod.s3.amazonaws.com`, which learn only the viewer's IP address and tile addresses (ADR-0169, ADR-0180, `content-security-policy.md`, R-MEDI-516 in `areas-map.md`)
   - Avalanche center HTML parsed into React elements, never set as HTML (`avalanche-forecast-page.md`)
   - Sign-in: `sign-in.md`
-  - Every answer but the built files names its session's account in `x-medi-account`: a hash of the user ID, or `none` (ADR-0334). The same hash is already in the page and the navigation's cookie. The service worker reads it to delete another session's kept pages (`install-as-app.md`)
+  - Every answer but the built files names its session's account in `x-medi-account`: a hash of the user ID, `none`, or `unknown` when the session couldn't be renewed just now (ADR-0334). `x-medi-renewed: 1` says the session was renewed for that answer. The same hash is already in the page and the navigation's cookie. The service worker reads it to delete another session's kept pages (`install-as-app.md`)
   - Signed-in forecast: `signed-in-api.md`
   - Areas dashboard and its add form: `areas-dashboard.md`

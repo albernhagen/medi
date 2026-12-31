@@ -6,7 +6,7 @@ import { AREA_LIMIT } from "../app/areas/areas";
 
 // The pages public/sw.js keeps for when there is no connection (MEDI-651, ADR-0334): the script itself,
 // run as the browser runs it, on stand-ins for the network, the browser's store and the clock. Making
-// the copy needs a real page: e2e/offline-pages.spec.ts.
+// the copy is in kept-pages.test.ts, and all of it in a browser in e2e/offline-pages.spec.ts.
 
 const SITE = "https://medi.example.com";
 const SCRIPT = readFileSync(join(import.meta.dirname, "../public/sw.js"), "utf8");
@@ -82,6 +82,7 @@ function browser() {
     self,
     caches,
     URL,
+    Request,
     Response,
     Date,
     Intl,
@@ -359,6 +360,7 @@ describe("whose pages are kept", () => {
     ["another account", "/areas", "bob"],
     ["a session the API refused", "/sign-in?next=%2Fareas", "ann"],
     ["someone sent to sign-in with a reason", "/sign-in?status=not-invited", "ann"],
+    ["a reason, whatever a renewal said", "/sign-in?status=not-invited&next=%2Fareas", "unknown"],
   ])("Given%s_WhenAPageOrItsDataLoads_ThenAllIsDeletedFirst", async (_name, path, account) => {
     app.setNetwork(() => page(account));
     await app.open(path);
@@ -376,6 +378,11 @@ describe("whose pages are kept", () => {
       page("ann"),
       new Response("bad gateway", { status: 502 }),
       from("/areas", new Response(), "opaqueredirect"),
+      // Firebase didn't renew the session this time: it may go on.
+      page("unknown"),
+      from("/sign-in?next=%2Fareas", page("unknown")),
+      // It did a moment later, on the way to sign-in.
+      from("/sign-in?next=%2Fareas", page("ann", "live", { "x-medi-renewed": "1" })),
     ]) {
       app.setNetwork(() => answer);
       await app.open("/areas");
@@ -402,6 +409,52 @@ describe("whose pages are kept", () => {
     await vi.advanceTimersByTimeAsync(3_000);
     expect(app.kept()).toEqual([]);
     expect(app.told).toEqual(["medi-kept-pages-gone"]);
+  });
+
+  const redirect = () => from("/areas", new Response(), "opaqueredirect");
+  /** What Next.js sends when the API refuses the session after the page's first part has gone out. */
+  const inPage = (to: string) => `<main>Loading</main><script>"NEXT_REDIRECT;replace;${to};307;"`;
+  /** Opens Areas with its first answer after 8 seconds, and any later one at once. */
+  const openLate = async (first: Response, then: () => Response = () => new Response()) => {
+    let asked = 0;
+    app.setNetwork(() =>
+      asked++ ? then() : new Promise((resolve) => setTimeout(() => resolve(first), 8_000)),
+    );
+    app.asked.length = 0;
+    const opening = app.opening("/areas");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await (await opening).text()).toContain("areas copy");
+    await vi.advanceTimersByTimeAsync(3_000);
+  };
+
+  it.each([
+    ["no session", redirect, () => from("/sign-in?next=%2Fareas", page("none"))],
+    ["a session the API refused", redirect, () => from("/sign-in?next=%2Fareas", page("ann"))],
+    [
+      "a refusal after the page began",
+      () => page("ann", inPage("/sign-in?status=not-invited\\u0026next=%2Fareas")),
+      undefined,
+    ],
+    [
+      "a redirect, then that",
+      redirect,
+      () => from("/areas", page("ann", inPage("/sign-in?next=%2Fareas"))),
+    ],
+  ])("GivenALateAnswerThatLeadsToSignInFor %s_ThenTheCopiesGo", async (_name, first, then) => {
+    await openLate(first(), then);
+    expect(app.kept()).toEqual([]);
+    expect(app.told).toEqual(["medi-kept-pages-gone"]);
+  });
+
+  it("GivenALateRedirectThatIsNotToSignIn_OrAFailedRenewal_ThenTheCopiesStay", async () => {
+    await openLate(redirect(), () => from("/areas", page("ann")));
+    expect(app.asked).toEqual(["/areas", "/areas"]);
+    await openLate(redirect(), () => from("/sign-in?next=%2Fareas", page("unknown")));
+    // An ordinary late page is not asked for again.
+    await openLate(page("ann"));
+    expect(app.asked).toEqual(["/areas"]);
+    expect(app.kept()).toHaveLength(2);
+    expect(app.told).toEqual([]);
   });
 });
 

@@ -14,6 +14,7 @@ import { KeptPage } from "../shell/kept-page";
 import { StreamedDailyLimitNotice } from "./area-glance";
 import { AreasMapLoading, AreasMapSlot } from "./areas-map-slot";
 import { AreasView } from "./areas-view";
+import { worthKeeping } from "./glance";
 import { areaGlances, avalancheZones, withAreas } from "./load";
 
 export const metadata: Metadata = { title: "Areas | Medi" };
@@ -45,10 +46,7 @@ export default async function AreasPage() {
         <KeptPage
           parts={parts}
           facts={{ loadedAt: Date.parse(fetchedAt) }}
-          // A list with no row that loaded doesn't replace a copy that has them.
-          worthKeeping={async () =>
-            parts.length === 0 || (await Promise.all(parts)).some((glance) => glance.ok)
-          }
+          worthKeeping={async () => worthKeeping(await Promise.all(parts))}
           areas={result.areas.map(({ id }) => id)}
         />
       ) : null}

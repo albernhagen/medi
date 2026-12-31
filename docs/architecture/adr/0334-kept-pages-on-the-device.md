@@ -20,7 +20,7 @@ Two things make a plain copy of the server's answer a poor thing to keep. Most n
 - **It is a still copy:** no scripts of Medi's, no map, no controls that need Medi. The one script it gets is the service worker's own.
 - **The network comes first, always.** The copy shows only when the network fails, or hasn't started to answer in 5 seconds. With no copy, a failed network gets Medi's own page; a slow one is waited for.
 - **What can go out of date is marked by the server** with its valid time (`components/until-expiry.tsx`). The copy keeps those parts apart, and the worker puts each in only while its time hasn't passed.
-- **Pages belong to one session.** `proxy.ts` names the session's account on each answer (`x-medi-account`: the hash of the user ID the navigation already uses, or `none`). The worker compares it before it hands the answer on, and deletes everything kept when it differs. Sign-out deletes everything too. After 30 days, when a session without use ends, a copy is no longer shown.
+- **Pages belong to one session.** `proxy.ts` names the session's account on each answer (`x-medi-account`: the hash of the user ID the navigation already uses, or `none`). The worker compares it before it hands the answer on, and deletes everything kept when it differs. When Firebase didn't answer a renewal the header says `unknown`, and the copies stay: that session may go on. Sign-out deletes everything too. After 30 days, when a session without use ends, a copy is no longer shown.
 - **Only the installed app keeps pages,** not a browser tab: at most the 25 areas a person can save, each with the views opened, and one Areas page.
 
 ## Alternatives

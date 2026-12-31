@@ -30,6 +30,7 @@ function StatusMessage({ status }: { status: SignInStatus }) {
 
 export function SignInView({
   me,
+  waiting = false,
   status,
   mode,
   signIn,
@@ -37,6 +38,8 @@ export function SignInView({
   next = null,
 }: {
   me: MeAnswer;
+  /** There is no session now, but the next request may renew it. */
+  waiting?: boolean;
   status: SignInStatus | null;
   /** How this server signs people in (session.ts signInMode): the Auth emulator, Google, or not set up. */
   mode: SignInMode["kind"];
@@ -72,8 +75,8 @@ export function SignInView({
 
   return (
     <main className="sign-in sign-in-door">
-      {/* An API that can't be reached doesn't say the session has ended. */}
-      {me.kind === "unavailable" ? null : <ForgetKeptPages />}
+      {/* An API or a renewal that didn't answer doesn't say the session has ended. */}
+      {me.kind === "unavailable" || waiting ? null : <ForgetKeptPages />}
       <LogoPlate />
       <h1>Sign in</h1>
       <p className="muted">

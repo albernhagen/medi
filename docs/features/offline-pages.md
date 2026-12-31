@@ -13,9 +13,9 @@ One in, one out: it replaces the phone's own error screen for Areas and saved ar
 - **Avalanche danger:** once the center's forecast is past its valid time, the copy shows "No new avalanche forecast since Mon, Dec 28" and no rating, colour, center's text or AI summary. That happens on a page already open, too. An avalanche warning stays, as it does on the live page: it can outlast the forecast.
 - **A page not loaded on this device before** shows Medi's own "No connection" page, with a link to the kept Areas page. The Forecast link opens the last forecast loaded.
 - **When the connection is back** the live page loads by itself, or press **Try again**.
-- **Sign out deletes every copy.** So does a session that ends, another account signing in, and 30 days. Deleting an area deletes its copies when Areas next loads.
+- **Sign out deletes every copy.** So does a session that ends, another account signing in, and 30 days. When Medi can't reach Google to renew the sign-in, the copies stay: the session hasn't ended. Deleting an area deletes its copies when Areas next loads.
 
-A forecast isn't replaced by one that didn't load: neither when the weather forecast failed nor when the avalanche forecast did. Areas isn't replaced when the list, or every row in it, failed.
+A forecast isn't replaced by one that didn't load: neither when the weather forecast failed nor when the avalanche forecast did. Areas isn't replaced when the list failed, or when no row has its numbers because the weather or avalanche forecast failed or Medi reached its weather data limit for the day.
 
 ### Check it on a phone
 
@@ -29,10 +29,11 @@ A forecast isn't replaced by one that didn't load: neither when the weather fore
 
 All in `apps/web`. No API change and no new package.
 
-- **Server:** `app/shell/kept-page.tsx` waits for everything the page streams in, then sends the client part last. The page says what the copy is (`facts`) and whether it is worth keeping. `proxy.ts` puts `x-medi-account` on every answer.
+- **Server:** `app/shell/kept-page.tsx` waits for everything the page streams in, then sends the client part last. The page says what the copy is (`facts`) and whether it is worth keeping. `proxy.ts` puts `x-medi-account` on every answer: the account's hash, `none` without a session, or `unknown` when only the refresh cookie is there because the renewal didn't answer. `x-medi-renewed` marks an answer whose request just got a new session, so a visit to sign-in then doesn't mean the API refused it.
 - **Page:** `app/shell/keep-page.tsx` waits a second for React to draw the last parts, then `lib/kept-pages.ts` makes the copy (`copyPage`) and posts it to the worker. `LEFT_OUT` lists what a copy leaves out. A browser tab posts only the saved areas' ids, because on Android it shares its store with the installed app.
 - **Valid times:** `components/until-expiry.tsx` marks what goes when the avalanche forecast ends, with the sentence that takes its place. The copy holds each marked part apart from the page's text.
 - **Worker:** `public/sw.js` stores the copies with the styles and fonts they use, in one cache, `medi-kept-1`, and answers page requests. It looks at three kinds of request: pages, the app's own data loads (only to notice that a session ended) and built files. It leaves Google's sign-in routes alone.
 - **Which copy:** an address with a point needs a copy for that point; the area's id picks between two areas there. A view or an elevation the address names must match. With no view named, Overview, else the newest view kept. `/forecast` with no point is the newest forecast.
+- **An answer after a kept page showed:** nobody opens it, so the worker looks at where it leads. It follows a redirect once, and reads the page for Next.js's own redirect to sign-in, which is how `/areas` and `/forecast` answer when the API refuses the session.
 - **Order:** work on the store runs one piece at a time, and an answer asked for before a sign-out is ignored after it.
-- Tests: `lib/kept-pages-worker.test.ts` (the real worker on a stand-in network, store and clock), `lib/kept-pages.test.ts` (what the page sends), `app/shell/kept-page.test.tsx` (which loads are kept), `proxy.test.ts` (the header), `e2e/offline-pages.spec.ts` (all of it in a real browser).
+- Tests: `lib/kept-pages-worker.test.ts` (the real worker on a stand-in network, store and clock), `lib/kept-pages.test.ts` (what the page sends), `app/shell/kept-page.test.tsx` (which loads are kept), `app/shell/keep-page.test.tsx` (when), `proxy.test.ts` (the header), `e2e/offline-pages.spec.ts` (all of it in a real browser).

@@ -22,14 +22,14 @@ Never kept: the session or refresh token (HttpOnly cookies that no script can re
 
 ## Mitigations in place
 
-- **Kept pages go with the session.** Sign out deletes them all. So does the first answer from Medi that shows no session, a session the API refused, or another account, before that answer shows. A page that was still loading at sign-out isn't kept afterwards. A copy still on screen reloads and is gone.
+- **Kept pages go with the session.** Sign out deletes them all. So does the first answer from Medi that shows no session, a session the API refused, or another account, before that answer shows. An answer that comes after a kept page showed counts too: the worker follows its redirect once to see whether it ends at sign-in. A renewal Google didn't answer is not an ended session, so the copies stay until an answer says (at most 30 days from when each was loaded). A page that was still loading at sign-out isn't kept afterwards. A copy still on screen reloads and is gone.
 - **Kept pages end with the session even offline.** One loaded 30 days ago or more is never shown: a session without use ends then.
 - **One account at a time.** The worker keeps a page only when it comes from the account the last answer named.
 - **Only the installed app keeps pages.** A browser tab, such as one on a shared computer, stores none.
 - **A kept page can't act.** It has none of Medi's scripts and no way to send a form. Its own policy allows one script with a fresh nonce, Medi's styles, and requests to Medi only. So markup that got into a page can't run from the copy either.
 - **No old danger rating.** When the avalanche forecast's valid time passes, the worker leaves out its ratings, colours, text and the AI summary before the page shows, and the page's script removes them if it was already open. A part whose valid time is unknown is never shown.
 - **Capped.** At most 25 areas, one Areas page, and 8 million characters a page. A deleted area's copies go when Areas next loads.
-- **No extra requests.** The copy is made from the page on screen. Keeping one asks only for Medi's own styles and fonts, which need no session.
+- **No extra requests.** The copy is made from the page on screen. Keeping one asks only for Medi's own styles and fonts, which need no session. Following a late redirect is one request, made only to check the session.
 - **Nothing private in the open files.** The manifest and icons are the same for everyone and hold only what the public sign-in page shows. They take no input: no query, cookie or header changes them.
 - **Exact addresses.** `OPEN_PATHS` names each one, with no prefix. `apps/web/proxy.test.ts` walks `app/`, special files included, and fails when any other address answers without a session.
 - **No work per request.** The PNGs are drawn when the image is built, so asking for them in a loop costs what any static file does.

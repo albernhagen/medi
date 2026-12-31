@@ -3,7 +3,7 @@
 // show them when there is no connection (MEDI-651, ADR-0334). Anyone can read this file, so it holds no
 // data. The browser runs it as it is, with no build step. Its tests are
 // app/notifications/service-worker.test.ts and lib/kept-pages-worker.test.ts.
-/* global self, URL, caches, fetch, Response, AbortSignal, setTimeout, crypto, document, location, clearTimeout */
+/* global self, URL, caches, fetch, Request, Response, AbortSignal, setTimeout, crypto, document, location, clearTimeout */
 
 // --- Notifications ---
 
@@ -109,20 +109,24 @@ async function keptAccount() {
 
 /**
  * Compares an answer from Medi with whose pages are kept, before the answer shows. proxy.ts names the
- * session's account in a header, "none" without a session. Sign-in with a `next` or `status` is where
- * Medi sends someone whose session the API refused, whatever the cookie says.
+ * session's account in a header, "none" without a session, and "unknown" when it couldn't be renewed
+ * just now, which says nothing. Sign-in with a `next` or `status` is where Medi sends someone whose
+ * session the API refused, whatever the cookie says. With a `next`, someone whose renewal failed a
+ * moment ago lands there too. `address` is where the answer led.
  */
 async function checkSession(response, address, asked) {
   if (response.type === "opaqueredirect" || asked !== round) return;
   const account = response.headers.get("x-medi-account");
-  const { pathname, searchParams } = new URL(response.url || address);
+  const { pathname, searchParams } = new URL(address);
+  const goesOn = account === "unknown" || response.headers.has("x-medi-renewed");
   const refused =
-    pathname === "/sign-in" && (searchParams.has("next") || searchParams.has("status"));
+    pathname === "/sign-in" &&
+    (searchParams.has("status") || (searchParams.has("next") && !goesOn));
   const kept = await keptAccount();
   if (kept === undefined) return;
   if (refused || account === "none") {
     if (kept !== null) await forget();
-  } else if (account && account !== kept) {
+  } else if (account && account !== "unknown" && account !== kept) {
     if (kept !== null) await forget();
     await (await caches.open(STORE)).put(SESSION, json({ account }));
   }
@@ -374,12 +378,31 @@ ${link}<p><a href="">Try again</a></p></main></body></html>`,
 async function ask(request) {
   const asked = round;
   const response = await fetch(request);
-  await inTurn(() => checkSession(response, request.url, asked)).catch(() => {});
+  await inTurn(() => checkSession(response, response.url || request.url, asked)).catch(() => {});
   return response;
+}
+
+/** How Next.js writes a redirect into a page it had already begun to send. */
+const IN_PAGE_SIGN_IN = /NEXT_REDIRECT;\w+;(\/sign-in\?\w+=)/;
+
+/**
+ * Finds out where an answer leads that came after a kept page showed. The browser never opens it, so
+ * it doesn't go on to sign-in when the session has ended, and the answer's own address doesn't say it.
+ */
+async function followLate(network, address, asked) {
+  let answer = await network;
+  if (answer.type === "opaqueredirect") {
+    answer = await ask(new Request(address, { cache: "no-store" }));
+  }
+  const signIn = IN_PAGE_SIGN_IN.exec(await answer.text())?.[1];
+  if (signIn) {
+    await inTurn(() => checkSession(answer, `${self.location.origin}${signIn}`, asked));
+  }
 }
 
 /** The network's page. A kept one only when the network fails or hasn't answered in 5 seconds. */
 async function openPage(event) {
+  const asked = round;
   const network = ask(event.request);
   // Its answer still says whose session it is after a kept page showed.
   event.waitUntil(network.catch(() => {}));
@@ -390,7 +413,10 @@ async function openPage(event) {
   const page = choose(pages, new URL(event.request.url));
   const kept = page && (await show(page, first === "slow").catch(() => undefined));
   const none = () => missing(pages.find(({ area }) => !area));
-  if (kept) return kept;
+  if (kept) {
+    event.waitUntil(followLate(network, event.request.url, asked).catch(() => {}));
+    return kept;
+  }
   return first === "slow" ? network.catch(none) : none();
 }
 
