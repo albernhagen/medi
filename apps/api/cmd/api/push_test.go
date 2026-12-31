@@ -131,7 +131,7 @@ func TestPush_GivenADeviceIsAddedAndTested_ThenOneEncryptedSignedRequestReachesI
 	if claims := requests[0].Token(t, key.PublicKey); claims["sub"] != "https://medi.example.com" {
 		t.Errorf("claims = %v", claims)
 	}
-	if got := browser.Decrypt(t, requests[0].Body); !strings.Contains(got, `"web_push":8030`) || !strings.Contains(got, `"navigate":"https://medi.example.com/"`) {
+	if got := browser.Decrypt(t, requests[0].Body); !strings.Contains(got, `"web_push":8030`) || !strings.Contains(got, `"navigate":"https://medi.example.com/areas"`) {
 		t.Errorf("payload = %s", got)
 	}
 	if list := f.devices(t); len(list) != 1 || list[0].LastSuccessAt == nil {

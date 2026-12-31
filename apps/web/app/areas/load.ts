@@ -10,6 +10,7 @@ import type { AvalancheZonesSource, PlaceLookupSource, ZonesResult } from "./are
 import type { ElevationsSource } from "./elevations";
 import type { NearbyPlacesSource } from "../forecast/nearby";
 import type { AlertChoicesSource } from "../notifications/alerts";
+import type { DevicesSource } from "../notifications/devices";
 import type { SharedPlacesSource } from "./add-place";
 import type { GlanceResult, GlanceSource } from "./glance";
 
@@ -26,11 +27,13 @@ export type AreasApi = AreasSource &
   PlaceLookupSource &
   SharedPlacesSource &
   NearbyPlacesSource &
-  AlertChoicesSource;
+  AlertChoicesSource &
+  DevicesSource;
 
-/** The API client for the session's user. */
-export function areasApi(token: string): AreasApi {
+/** The API client for the session's user. `limits` shortens a wait. */
+export function areasApi(token: string, limits: { devicesTimeoutMs?: number } = {}): AreasApi {
   return createMediApiClient({
+    ...limits,
     baseUrl: process.env.MEDI_API_URL,
     audience: process.env.MEDI_API_AUDIENCE,
     fetch: (url, init) => fetch(url, init),

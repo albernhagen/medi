@@ -39,6 +39,10 @@ function routes(dir = join(import.meta.dirname, "app"), path = ""): string[] {
   });
 }
 
+/** The files under public/, each served at its own name. */
+const publicFiles = () =>
+  readdirSync(join(import.meta.dirname, "public")).map((file) => `/${file}`);
+
 const OPEN = [
   "/app-icons/icon-192.png",
   "/app-icons/icon-512.png",
@@ -51,12 +55,13 @@ const OPEN = [
   "/sign-in",
   "/sign-in/callback",
   "/sign-in/google",
+  "/sw.js",
   "/welcome",
 ];
 
 describe("proxy", () => {
   it("GivenNoSession_WhenAnyRouteIsOpened_ThenOnlyTheOpenListAnswers", async () => {
-    const all = routes();
+    const all = [...routes(), ...publicFiles()];
     expect(all).toEqual(expect.arrayContaining(["/", "/areas", "/forecast", "/search", ...OPEN]));
     const open: string[] = [];
     for (const path of all) if (!(await visit(path)).headers.has("location")) open.push(path);
@@ -94,6 +99,10 @@ describe("proxy", () => {
     "/app-icons/icon-192.png/other",
     "/apple-icon/other",
     "/manifest.json",
+    // Only the service worker's own script, not what is next to it (ADR-0303).
+    "/sw.js/other",
+    "/sw.js.map",
+    "/maplibre-gl-worker.mjs",
   ])("GivenNoSession_When%sIsOpened_ThenGoesToSignIn", async (path) => {
     const response = await visit(path);
     expect(response.status).toBe(307);

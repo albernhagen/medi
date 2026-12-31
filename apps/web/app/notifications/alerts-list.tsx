@@ -5,7 +5,14 @@
 // at a time, in order, and a change made while another waits replaces it: each save sends all of an
 // area's choices, so only the newest one matters. alerts-session.ts holds the choices and runs the
 // saves, so they are still right after Back. The rules and sentences are in alerts.ts.
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from "react";
 import { Measure } from "../../components/measure";
 import { length, spokenLengths } from "../../lib/units";
 import { dangerLabel, type DangerLevel } from "../areas/areas-map";
@@ -19,6 +26,7 @@ import {
   type SaveOutcome,
 } from "./alerts";
 import { sessionFor, type AreaAlerts, type Note } from "./alerts-session";
+import { HasDevice } from "./devices-section";
 
 /** The server actions the list calls, passed in from the server. */
 export interface AlertActions {
@@ -105,6 +113,7 @@ function AreaRow({
 }) {
   const panel = `alerts-panel-${id}`;
   const words = `alerts-words-${id}`;
+  const phoneHint = useContext(HasDevice) === false ? `alerts-phone-${id}` : undefined;
   return (
     <li id={`alerts-${id}`}>
       <h2>
@@ -125,6 +134,11 @@ function AreaRow({
       <div id={panel} hidden={!open}>
         <fieldset className="alerts-choices" disabled={copying}>
           <legend className="visually-hidden">Alerts for {name}</legend>
+          {phoneHint ? (
+            <p id={phoneHint} className="muted alerts-phone-hint">
+              To use Phone, turn on notifications on a phone first.
+            </p>
+          ) : null}
           {ALERTS.map((alert) => (
             <AlertRow
               key={alert.type}
@@ -132,6 +146,7 @@ function AreaRow({
               type={alert.type}
               name={alert.name}
               choices={choices}
+              phoneHint={phoneHint}
               onChange={onChange}
             />
           ))}
@@ -157,12 +172,15 @@ function AlertRow({
   type,
   name,
   choices,
+  phoneHint,
   onChange,
 }: {
   id: string;
   type: AlertType;
   name: string;
   choices: AlertChoices;
+  /** The id of the line that says no device is on, while none is. */
+  phoneHint: string | undefined;
   onChange: (next: AlertChoices) => void;
 }) {
   const set = (part: object) => onChange({ ...choices, [type]: { ...choices[type], ...part } });
@@ -176,6 +194,7 @@ function AlertRow({
           <input
             type="checkbox"
             checked={choices[type][channel]}
+            aria-describedby={channel === "phone" ? phoneHint : undefined}
             onChange={(event) => set({ [channel]: event.target.checked })}
           />
           {channel === "email" ? "Email" : "Phone"}

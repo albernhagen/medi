@@ -52,6 +52,12 @@ function storedDismissal(): boolean {
   }
 }
 
+/** Medi was opened from its own icon. */
+export const isStandalone = (): boolean =>
+  window.matchMedia(STANDALONE_QUERY).matches ||
+  // iPhones before iOS 17 say it only here.
+  (navigator as Navigator & { standalone?: boolean }).standalone === true;
+
 /** The view as text, so React sees no change while the answer stays the same. */
 function snapshot(): string {
   const { prompt, installed, dismissed } = state();
@@ -60,9 +66,7 @@ function snapshot(): string {
       userAgent: navigator.userAgent,
       maxTouchPoints: navigator.maxTouchPoints,
       phone: window.matchMedia(PHONE_QUERY).matches,
-      standalone:
-        window.matchMedia(STANDALONE_QUERY).matches ||
-        (navigator as Navigator & { standalone?: boolean }).standalone === true,
+      standalone: isStandalone(),
       installed,
       dismissed: dismissed || storedDismissal(),
       hasPrompt: prompt !== null,

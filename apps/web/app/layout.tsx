@@ -5,6 +5,12 @@ import type { ReactNode } from "react";
 import { NONCE_HEADER } from "../lib/content-security-policy";
 import { GROUND, THEME_SCRIPT } from "../lib/theme";
 import "./globals.css";
+import {
+  addDeviceAction,
+  loadDevicesAction,
+  removeDeviceAction,
+} from "./notifications/device-actions";
+import { KeepDevice } from "./notifications/keep-device";
 import { hasSession } from "./search/load";
 import { AppShell, ShellSearch } from "./shell/app-shell";
 import { installScript } from "./shell/install";
@@ -93,6 +99,11 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         >
           {children}
         </AppShell>
+        {signedIn ? (
+          <KeepDevice
+            actions={{ load: loadDevicesAction, add: addDeviceAction, remove: removeDeviceAction }}
+          />
+        ) : null}
       </body>
     </html>
   );
