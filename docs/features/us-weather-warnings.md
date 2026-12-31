@@ -21,7 +21,7 @@
 | Point outside the US and its territories                                 | 404    | `{"error": "...", "code": "not_covered"}`; NWS not called                                       |
 | NWS failed, timed out, sent something unusable, or the daily cap is used | 502    | `{"error": "... could not be read: whether there are any is unknown", "code": "source_failed"}` |
 
-In the email a failed read shows as "Medi could not read the National Weather Service's warnings this morning. Check weather.gov before you go." In the summary input the alerts section is marked missing.
+In the email a failed read shows as "Medi could not read the National Weather Service's warnings this morning. Check weather.gov before you go." A point outside the US and Canada is not a failed read: the email says "Medi did not check weather warnings for this area, because it looks to be outside the United States." In the summary input the alerts section is marked missing.
 
 ## Architecture
 

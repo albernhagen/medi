@@ -541,13 +541,17 @@ func addCanada(fc *digest.Forecast, b *summary.Bundle) {
 	}
 }
 
-// addAlerts adds the area's weather alerts, or one sentence when they could not be read: that never reads
-// as "no alerts".
+// addAlerts adds the area's weather alerts, or one sentence when Medi doesn't have them: that never reads
+// as "no alerts". A point outside the US and Canada is in the US region too, and there no read failed.
 func addAlerts(fc *digest.Forecast, b *summary.Bundle) {
 	if b.Alerts.Missing != "" {
-		fc.AlertsNote = "Medi could not read the National Weather Service's warnings this morning. Check weather.gov before you go."
-		if b.Region == summary.RegionCanada {
+		switch {
+		case b.Region == summary.RegionCanada:
 			fc.AlertsNote = "Medi could not read Environment Canada's alerts this morning. Check weather.gc.ca before you go."
+		case b.Alerts.Missing == summary.MissingNotCovered:
+			fc.AlertsNote = "Medi did not check weather warnings for this area, because it looks to be outside the United States."
+		default:
+			fc.AlertsNote = "Medi could not read the National Weather Service's warnings this morning. Check weather.gov before you go."
 		}
 		return
 	}

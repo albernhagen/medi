@@ -10,6 +10,7 @@ import (
 	"medi/internal/summary"
 	"medi/internal/summary/summarytest"
 	"medi/internal/types"
+	"medi/internal/weather"
 )
 
 // fakeAvalanche is the avalanche service for one point.
@@ -18,6 +19,11 @@ type fakeAvalanche struct{ f *avalanche.AvalancheForecast }
 func (a fakeAvalanche) GetForecast(float64, float64) (*avalanche.AvalancheForecast, error) {
 	return a.f, nil
 }
+
+// noWarnings is NWS with no warning out, so the email has no "Alerts" heading.
+type noWarnings struct{}
+
+func (noWarnings) GetAlerts(float64, float64) ([]weather.WeatherAlert, error) { return nil, nil }
 
 // caicForecast is a current CAIC forecast at summarytest.ContractNow with every text field set, some
 // of them carrying HTML and a script.
@@ -50,7 +56,7 @@ func caicForecast() *avalanche.AvalancheForecast {
 
 func buildBundle(t *testing.T, f *avalanche.AvalancheForecast) *summary.Bundle {
 	t.Helper()
-	b, err := summary.NewBuilder(summary.Sources{Avalanche: fakeAvalanche{f}}, func() time.Time { return summarytest.ContractNow }).
+	b, err := summary.NewBuilder(summary.Sources{Avalanche: fakeAvalanche{f}, USAlerts: noWarnings{}}, func() time.Time { return summarytest.ContractNow }).
 		Build(types.ForecastPoint{Coordinates: types.Coords{Latitude: 37.8989, Longitude: -107.7128}, TimeZone: "America/Denver"})
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +108,7 @@ func TestDigestGivenAScriptInTheForecastThenItIsStrippedBeforeTheHTML(t *testing
 		t.Fatal(err)
 	}
 	for _, part := range []string{msg.HTML, msg.Body} {
-		for _, bad := range []string{"script", "alert(", "steal"} {
+		for _, bad := range []string{"script", "alert", "steal"} {
 			if strings.Contains(strings.ToLower(part), bad) {
 				t.Fatalf("a part has %q:\n%s", bad, part)
 			}

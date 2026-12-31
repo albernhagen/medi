@@ -293,6 +293,23 @@ func TestForecastFromGivenUSWarningsFailedThenTheEmailSaysSo(t *testing.T) {
 	}
 }
 
+// No read failed, but silence would be wrong too: the note keeps the area off the "Quiet today" line, whose
+// rule says "No warning or alert".
+func TestForecastFromGivenAPointNWSDoesNotCoverThenTheEmailSaysItWasNotChecked(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionUS
+	b.Alerts = summary.AlertsSection{Missing: summary.MissingNotCovered}
+	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{msg.Body, msg.HTML} {
+		if strings.Contains(part, "Medi could not read") || !strings.Contains(part, "Medi did not check weather warnings for this area") {
+			t.Errorf("want a sentence that the warnings were not checked, and no failed read:\n%s", part)
+		}
+	}
+}
+
 func TestForecastFromGivenACanadianAreaThenTownForecastAndAlertsNotADiscussion(t *testing.T) {
 	b := redMountainBundle()
 	b.Region = summary.RegionCanada

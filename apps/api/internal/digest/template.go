@@ -80,7 +80,8 @@ type Forecast struct {
 	// TownNote is one sentence when a Canadian area has no town forecast.
 	TownNote string
 	// Alerts are the active weather alerts, most severe first: Environment Canada's for a Canadian area,
-	// the NWS warnings and watches for a US one. AlertsNote is one sentence when they could not be read.
+	// the NWS warnings and watches for a US one. AlertsNote is one sentence when Medi
+	// does not have them.
 	Alerts     []Alert
 	AlertsNote string
 	// Outlook is the area's snow and gust for the overview table (MEDI-305); nil shows dashes.
