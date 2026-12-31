@@ -4,6 +4,7 @@ package invitestest
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -29,6 +30,8 @@ type Server struct {
 	Invited func() []string
 	// LastUsedOn, when set, is the day on every invite.
 	LastUsedOn string
+	// ReadsCAIC is the owner's CAIC choice on every invite.
+	ReadsCAIC bool
 	// OnCommit, when set, gets every write.
 	OnCommit func(*firestorepb.CommitRequest)
 	// NoDatabase makes every call fail as Firestore does when the project has no database.
@@ -86,6 +89,9 @@ func (s *Server) document(name, email string) *firestorepb.Document {
 	if s.LastUsedOn != "" {
 		fields["lastUsedOn"] = &firestorepb.Value{ValueType: &firestorepb.Value_StringValue{StringValue: s.LastUsedOn}}
 	}
+	if s.ReadsCAIC {
+		fields["readsCaicDiscussion"] = &firestorepb.Value{ValueType: &firestorepb.Value_BooleanValue{BooleanValue: true}}
+	}
 	return &firestorepb.Document{Name: name, CreateTime: now, UpdateTime: now, Fields: fields}
 }
 
@@ -126,7 +132,7 @@ func (s *Server) BatchGetDocuments(req *firestorepb.BatchGetDocumentsRequest, ou
 	return nil
 }
 
-// RunQuery answers the list of invites.
+// RunQuery answers the list of invites, with only the fields the query selects.
 func (s *Server) RunQuery(req *firestorepb.RunQueryRequest, out firestorepb.Firestore_RunQueryServer) error {
 	if err := s.check(out.Context()); err != nil {
 		return err
@@ -135,9 +141,14 @@ func (s *Server) RunQuery(req *firestorepb.RunQueryRequest, out firestorepb.Fire
 	if len(from) != 1 || from[0].GetCollectionId() != "invites" {
 		return status.Error(codes.InvalidArgument, "not a query of the invites")
 	}
+	selected := map[string]bool{}
+	for _, field := range req.GetStructuredQuery().GetSelect().GetFields() {
+		selected[field.GetFieldPath()] = true
+	}
 	for i, email := range s.Invited() {
-		if err := out.Send(&firestorepb.RunQueryResponse{ReadTime: timestamppb.Now(),
-			Document: s.document(req.GetParent()+"/invites/"+strconv.Itoa(i), email)}); err != nil {
+		doc := s.document(req.GetParent()+"/invites/"+strconv.Itoa(i), email)
+		maps.DeleteFunc(doc.Fields, func(field string, _ *firestorepb.Value) bool { return !selected[field] })
+		if err := out.Send(&firestorepb.RunQueryResponse{ReadTime: timestamppb.Now(), Document: doc}); err != nil {
 			return err
 		}
 	}

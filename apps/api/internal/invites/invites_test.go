@@ -17,7 +17,9 @@ import (
 type fakeStore struct {
 	emails []string
 	days   map[string]string
+	caic   map[string]bool
 	adds   int
+	lists  int
 	err    error
 }
 
@@ -39,15 +41,25 @@ func (f *fakeStore) Remove(_ context.Context, email string) (bool, error) {
 		return false, nil
 	}
 	f.emails = slices.Delete(f.emails, at, at+1)
+	delete(f.caic, email)
 	return true, nil
 }
 
 func (f *fakeStore) People(context.Context) ([]auth.Invite, error) {
+	f.lists++
 	var people []auth.Invite
 	for _, email := range f.emails {
-		people = append(people, auth.Invite{Email: email, LastUsedOn: f.days[email]})
+		people = append(people, auth.Invite{Email: email, LastUsedOn: f.days[email], ReadsCAIC: f.caic[email]})
 	}
 	return people, f.err
+}
+
+func (f *fakeStore) SetReadsCAIC(_ context.Context, email string, on bool) error {
+	if f.caic == nil {
+		f.caic = map[string]bool{}
+	}
+	f.caic[email] = on
+	return nil
 }
 
 type fakeMailer struct {
@@ -176,7 +188,7 @@ func TestRemove_GivenTheOwnersOwnEmail_ThenRefusesAndChangesNothing(t *testing.T
 
 func TestList_GivenInvites_ThenAlphabeticalEachWithTheirOwnDay(t *testing.T) {
 	s, _ := newTestService(&fakeStore{emails: []string{"b@example.com", "a@example.com"}, days: map[string]string{"b@example.com": "2026-12-30"}}, nil)
-	want := []auth.Invite{{Email: "a@example.com"}, {Email: "b@example.com", LastUsedOn: "2026-12-30"}}
+	want := []Person{{auth.Invite{Email: "a@example.com"}, CAICOff}, {auth.Invite{Email: "b@example.com", LastUsedOn: "2026-12-30"}, CAICOff}}
 	if people, err := s.List(context.Background()); err != nil || !slices.Equal(people, want) {
 		t.Errorf("List = %v, %v, want %v", people, err, want)
 	}

@@ -3486,6 +3486,15 @@ body:has(.sign-in-door) {
   padding-bottom: var(--space-2);
 }
 
+.invite-caic {
+  margin: 0;
+  padding-bottom: var(--space-3);
+}
+
+.invite-caic p {
+  margin: var(--space-2) 0 0;
+}
+
 .invite-own {
   margin: 0;
   padding-bottom: var(--space-4);

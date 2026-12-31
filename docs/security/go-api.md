@@ -12,7 +12,7 @@ Covers the Go API as a whole (`apps/api`) and what it calls. Each route has its 
   - Unsigned requests are not limited (R-MEDI-199-3)
   - `/weather/forecast` and `/weather/probabilities` spend Open-Meteo calls up to one shared daily cap, and probabilities at most half of it (R-MEDI-86 in `weather-forecast-api.md`, R-MEDI-89 in `weather-probabilities.md`)
   - Avalanche route: `avalanche-forecast.md`
-  - CAIC Regional Discussion, the text for at most 3 named accounts (ADR-0144): `caic-regional-discussion.md`
+  - CAIC Regional Discussion, the text for at most 3 accounts, named in a setting or turned on by the owner (ADR-0144, ADR-0239): `caic-regional-discussion.md`
   - Discussion route: `weather-discussion.md`
   - Town forecast route: `town-forecast.md`
   - Invite list in Firestore, read on each signed-in request and fail closed, and changed only by the account `MEDI_OWNEREMAIL` names (ADR-0149): `invites.md`
@@ -22,7 +22,7 @@ Covers the Go API as a whole (`apps/api`) and what it calls. Each route has its 
 ## Outbound calls
 
 - **Entry point:** API outbound calls (`apps/api`)
-- **Who can reach it:** The API process, to USGS, OpenStreetMap Nominatim, avalanche.org, Open-Meteo (forecast, ensemble and elevation), NWS, Environment Canada (`api.weather.gc.ca`) CAIC (`avalanche.state.co.us`, for at most 3 named accounts) and Photon (`photon.komoot.io`, place search)
+- **Who can reach it:** The API process, to USGS, OpenStreetMap Nominatim, avalanche.org, Open-Meteo (forecast, ensemble and elevation), NWS, Environment Canada (`api.weather.gc.ca`) CAIC (`avalanche.state.co.us`, for at most 3 accounts) and Photon (`photon.komoot.io`, place search)
 - **Authn/authz:** HTTPS, no credentials; User-Agent from `MEDI_APP_USERAGENT` (a contact URL)
 - **Notes:**
   - Responses untrusted

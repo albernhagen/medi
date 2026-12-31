@@ -39,6 +39,8 @@ func (app *App) registerRoutes() {
 	ownerOnly.POST("", app.handleInvite)
 	ownerOnly.POST("/welcome", app.handleSendWelcome)
 	ownerOnly.POST("/remove", app.handleRemoveInvite)
+	// Who reads CAIC's full Regional Discussion (MEDI-607, ADR-0239)
+	ownerOnly.POST("/caic-discussion", app.handleSetCAICReader)
 
 	// Location endpoints
 	signedIn.GET("/location/forecast-point", app.handleGetForecastPoint)
@@ -68,7 +70,7 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/avalanche/reports", app.handleGetAvalancheReports)
 	// Every US zone's outline with today's danger, for the Areas map: one shared copy (MEDI-284)
 	signedIn.GET("/avalanche/zones", app.handleGetAvalancheZones)
-	// CAIC's Regional Discussion: the full text for the named accounts only (MEDI-84, ADR-0144)
+	// CAIC's Regional Discussion: the full text for at most 3 accounts (MEDI-84, ADR-0144, ADR-0239)
 	signedIn.GET("/avalanche/discussion", app.handleGetAvalancheDiscussion)
 
 	// Saved areas, each user's own (MEDI-96, ADR-0067)

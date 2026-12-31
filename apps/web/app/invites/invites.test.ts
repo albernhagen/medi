@@ -5,21 +5,24 @@ import {
   lastUsedText,
   removePerson,
   resendWelcome,
+  setCaicReader,
+  type InviteChangeResult,
   type InviteResult,
   type InvitesSource,
-  type RemoveInviteResult,
 } from "./invites";
 
-const source = (answer: InviteResult, removal: RemoveInviteResult = { ok: true }) => {
+const source = (answer: InviteResult, change: InviteChangeResult = { ok: true }) => {
   const invite = vi.fn<InvitesSource["invite"]>(async () => answer);
-  const removeInvite = vi.fn<InvitesSource["removeInvite"]>(async () => removal);
+  const removeInvite = vi.fn<InvitesSource["removeInvite"]>(async () => change);
+  const setCaicReader = vi.fn<InvitesSource["setCaicReader"]>(async () => change);
   const api: InvitesSource = {
     listInvites: async () => ({ ok: true, people: [], owner: "owner@example.com" }),
     invite,
     sendWelcome: async () => answer,
     removeInvite,
+    setCaicReader,
   };
-  return { api, invite, removeInvite };
+  return { api, invite, removeInvite, setCaicReader };
 };
 
 describe("invitePerson", () => {
@@ -86,12 +89,44 @@ describe("resendWelcome and removePerson", () => {
   });
 });
 
+describe("setCaicReader", () => {
+  const sent = { ok: true, welcome: "sent" } as const;
+
+  it("GivenAPerson_WhenTurnedOnOrOff_ThenSaysWhatTheyGetWithinAMinute", async () => {
+    const { api, setCaicReader: set } = source(sent);
+    expect(await setCaicReader("friend@example.com", true, api)).toEqual({
+      ok: true,
+      message: "friend@example.com can read CAIC's full Regional Discussion within a minute.",
+    });
+    expect((await setCaicReader("friend@example.com", false, api)).message).toBe(
+      "friend@example.com gets only the link to CAIC's site within a minute.",
+    );
+    expect(set.mock.calls).toEqual([
+      ["friend@example.com", true],
+      ["friend@example.com", false],
+    ]);
+  });
+
+  it.each([
+    ["caic_limit", "The limit is 3 people"],
+    ["caic_setting", "server's settings decide"],
+    ["invite_not_found", "no longer invited"],
+    ["unavailable", "didn't go through"],
+    ["unconfirmed", "couldn't confirm"],
+  ] as const)("GivenTheApiAnswers %s_WhenTurnedOn_ThenSaysSo", async (failure, text) => {
+    const { api } = source(sent, { ok: false, failure });
+    const outcome = await setCaicReader("friend@example.com", true, api);
+    expect(outcome.ok).toBe(false);
+    expect(outcome.message).toContain(text);
+  });
+});
+
 it.each([
   ["2026-12-31", false, "Last used Medi Dec 31, 2026"],
   [null, true, "Hasn't used Medi yet"],
   [null, false, "No record yet of when they last used Medi"],
 ])("GivenTheDay %s AndNotUsedYet %s_WhenShown_ThenSaysSo", (lastUsedOn, notUsedYet, text) => {
-  expect(lastUsedText({ email: "friend@example.com", lastUsedOn, notUsedYet })).toBe(text);
+  expect(lastUsedText({ lastUsedOn, notUsedYet })).toBe(text);
 });
 
 it("GivenACount_WhenShown_ThenReadsAsASentence", () => {

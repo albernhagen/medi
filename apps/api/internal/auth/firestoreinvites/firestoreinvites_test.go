@@ -159,7 +159,7 @@ func TestStore_GivenAFailure_ThenAnErrorWithoutTheEmailOrItsHash(t *testing.T) {
 				t.Errorf("ok = %v, removed = %v, want false", ok, removed)
 			}
 			for call, err := range map[string]error{"Find": find, "Remove": remove, "List": list, "Add": store.Add(ctx, friend),
-				"MarkUsed": store.MarkUsed(ctx, friend, "2026-12-31")} {
+				"MarkUsed": store.MarkUsed(ctx, friend, "2026-12-31"), "SetReadsCAIC": store.SetReadsCAIC(ctx, friend, true)} {
 				if err == nil {
 					t.Errorf("%s: err = nil", call)
 				} else if strings.Contains(err.Error(), "friend") || strings.Contains(err.Error(), auth.InviteID(friend)) {
@@ -180,6 +180,8 @@ func TestPeople_GivenEachKindOfDocument_ThenTheDayNotYetOrNoRecord(t *testing.T)
 		"invited since, not used":      {map[string]any{"lastUsedOn": ""}, auth.Invite{NotUsedYet: true}},
 		"invited before the day field": {map[string]any{}, auth.Invite{}},
 		"not a day":                    {map[string]any{"lastUsedOn": "yesterday"}, auth.Invite{}},
+		"reads CAIC's text":            {map[string]any{"readsCaicDiscussion": true}, auth.Invite{ReadsCAIC: true}},
+		"an odd CAIC choice":           {map[string]any{"readsCaicDiscussion": "yes"}, auth.Invite{}},
 		"not text":                     {map[string]any{"lastUsedOn": 20261230}, auth.Invite{}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -234,6 +236,39 @@ func TestMarkUsed_GivenSomeoneRemovedMeanwhile_ThenAnErrorAndTheyStayRemoved(t *
 	}
 }
 
+func TestSetReadsCAIC_GivenAnInvite_ThenOnlyTheChoiceChangesAndInvitingAgainStartsOff(t *testing.T) {
+	f, store := newFake()
+	ctx := context.Background()
+	choice := func(when string, want bool) {
+		t.Helper()
+		if got, ok, err := store.Find(ctx, friend); err != nil || !ok || got.ReadsCAIC != want {
+			t.Errorf("%s: Find = %+v, %v, %v, want the choice %v", when, got, ok, err, want)
+		}
+	}
+	if err := store.Add(ctx, friend); err != nil {
+		t.Fatal(err)
+	}
+	choice("a new invite", false)
+	if err := store.SetReadsCAIC(ctx, " Friend@Example.com ", true); err != nil {
+		t.Fatal(err)
+	}
+	choice("turned on", true)
+	want := map[string]any{"email": friend, "addedAt": added, "lastUsedOn": "", "readsCaicDiscussion": true}
+	if got := f.docs[auth.InviteID(friend)]; !maps.Equal(got, want) {
+		t.Errorf("document = %v, want %v", got, want)
+	}
+	if _, err := store.Remove(ctx, friend); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetReadsCAIC(ctx, friend, true); err == nil || len(f.docs) != 0 {
+		t.Errorf("after remove: err = %v, documents = %v, want an error and none", err, f.docs)
+	}
+	if err := store.Add(ctx, friend); err != nil {
+		t.Fatal(err)
+	}
+	choice("invited again", false)
+}
+
 // Through Google's client: the write carries the day alone, and Firestore's own condition that the document
 // exists.
 func TestMarkUsed_GivenGooglesClient_ThenTheWriteAsksForAnExistingDocumentAndOneField(t *testing.T) {
@@ -241,6 +276,7 @@ func TestMarkUsed_GivenGooglesClient_ThenTheWriteAsksForAnExistingDocumentAndOne
 	host := invitestest.Start(t, &invitestest.Server{
 		Invited:    func() []string { return []string{friend} },
 		LastUsedOn: "2026-12-30",
+		ReadsCAIC:  true,
 		OnCommit:   func(req *firestorepb.CommitRequest) { writes = append(writes, req.GetWrites()...) },
 	}, http.NotFoundHandler())
 	store, err := New(Options{ProjectID: "demo-medi", EmulatorHost: host})
@@ -248,7 +284,7 @@ func TestMarkUsed_GivenGooglesClient_ThenTheWriteAsksForAnExistingDocumentAndOne
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	want := auth.Invite{Email: friend, LastUsedOn: "2026-12-30"}
+	want := auth.Invite{Email: friend, LastUsedOn: "2026-12-30", ReadsCAIC: true}
 	if got, ok, err := store.Find(ctx, friend); err != nil || !ok || got != want {
 		t.Errorf("Find = %+v, %v, %v, want %+v", got, ok, err, want)
 	}

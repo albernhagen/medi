@@ -105,11 +105,8 @@ type App struct {
 	// ADR-0135). It makes no outside call.
 	nearbyPlacesService NearbyPlacesService
 	// regionalDiscussionService reads CAIC's Regional Discussion for GET /avalanche/discussion
-	// (MEDI-84, ADR-0068). Nil when caicReaders is empty, so nothing can ask CAIC.
+	// (MEDI-84, ADR-0068). It asks CAIC only for an account isCAICReader lets through.
 	regionalDiscussionService avalanche.RegionalDiscussionService
-	// caicReaders is MEDI_CAIC_OWNEREMAIL, normalised: the accounts that see the full text
-	// (ADR-0144). Empty means nobody. Never log it.
-	caicReaders []string
 	// summaryService serves GET /areas/{id}/summary (MEDI-185). Nil when no Claude key is set: the
 	// route answers not_configured and nothing builds a bundle.
 	summaryService SummaryService
@@ -122,7 +119,8 @@ type App struct {
 	// ownerEmail is MEDI_OWNEREMAIL, normalised: the one account that manages the invite list
 	// (ADR-0149). Empty means nobody. Never log it.
 	ownerEmail string
-	// invitesService lists and changes the invite list and sends the welcome email (MEDI-362).
+	// invitesService lists and changes the invite list, sends the welcome email (MEDI-362) and says who
+	// reads CAIC's full Regional Discussion (ADR-0239).
 	invitesService InvitesService
 	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
 	limiter *ratelimit.Limiter
@@ -340,18 +338,16 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			Store:     inviteStore,
 			Mailer:    newWelcomeMailer(cfg, logger, invites.NewSendCounter(firestoresends.NewIn(fsClient, welcomeSends), firestoresends.New(fsClient))),
 			PublicURL: cfg.Invites.PublicURL,
-			Logger:    logger,
+			// They read CAIC's full Regional Discussion whatever the Admin page says (ADR-0144).
+			CAICReaders: cfg.CAIC.Readers(),
+			Logger:      logger,
 		}),
-		snowDepthService: snowDepthSvc,
+		regionalDiscussionService: avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent),
+		snowDepthService:          snowDepthSvc,
 		snowSeasonService: snowpack.NewSeasonService(snowDepthSvc, bcClient, abClient,
 			firestorestationwater.New(fsClient, time.Now), logger, cfg.App.UserAgent),
 		forecastScoresService: scoresSvc,
 		benchmarkScores:       benchmarkSvc,
-	}
-
-	if readers := cfg.CAIC.Readers(); len(readers) > 0 {
-		app.caicReaders = readers
-		app.regionalDiscussionService = avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent)
 	}
 
 	// The summary: Claude's client counts its calls in Firestore, and one stored summary is kept per

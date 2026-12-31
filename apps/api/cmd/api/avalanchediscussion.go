@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"net/http"
-	"slices"
 	"time"
 
 	"medi/internal/auth"
@@ -43,7 +42,7 @@ type RegionalDiscussionResponse struct {
 
 // handleGetAvalancheDiscussion godoc
 // @Summary Get CAIC's Regional Discussion for a point
-// @Description For the accounts MEDI_CAIC_OWNEREMAIL names, and a point whose avalanche.org center is CAIC, returns CAIC's full Regional Discussion with its title, issue and expiry times. Every other account gets status link_only and the link to CAIC's site, and the API asks CAIC nothing. status paused, none or failed also come with the link only. 404 with code not_caic means the point's center is not CAIC.
+// @Description For the accounts MEDI_CAIC_OWNEREMAIL names and those the owner chose on the Admin page, at most 3 in all, and a point whose avalanche.org center is CAIC, returns CAIC's full Regional Discussion with its title, issue and expiry times. Every other account gets status link_only and the link to CAIC's site, and the API asks CAIC nothing. status paused, none or failed also come with the link only. 404 with code not_caic means the point's center is not CAIC.
 // @Tags avalanche
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
@@ -108,12 +107,17 @@ func (app *App) handleGetAvalancheDiscussion(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// isCAICReader reports whether the signed-in account is one MEDI_CAIC_OWNEREMAIL names. With no
-// setting, or no service, nobody is.
+// isCAICReader reports whether the signed-in account reads the full text: MEDI_CAIC_OWNEREMAIL names it, or
+// the owner chose it on the Admin page. When the choices can't be read, an account the setting doesn't name
+// gets the link.
 func (app *App) isCAICReader(c *gin.Context) bool {
-	if len(app.caicReaders) == 0 || app.regionalDiscussionService == nil {
+	user, ok := auth.UserFrom(c.Request.Context())
+	if !ok {
 		return false
 	}
-	user, ok := auth.UserFrom(c.Request.Context())
-	return ok && slices.Contains(app.caicReaders, auth.NormaliseEmail(user.Email))
+	reads, err := app.invitesService.ReadsCAIC(c.Request.Context(), user.Email)
+	if err != nil {
+		app.logger.Error("could not read who the owner chose to read the CAIC discussion", "error", err)
+	}
+	return reads
 }

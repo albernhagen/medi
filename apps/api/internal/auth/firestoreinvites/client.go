@@ -43,7 +43,7 @@ func (c collection) remove(ctx context.Context, id string) error {
 }
 
 func (c collection) list(ctx context.Context, limit int) ([]map[string]any, error) {
-	docs := c.ref.Select("email", lastUsedOn).Limit(limit).Documents(ctx)
+	docs := c.ref.Select("email", lastUsedOn, readsCAIC).Limit(limit).Documents(ctx)
 	defer docs.Stop()
 	var all []map[string]any
 	for {

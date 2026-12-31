@@ -1089,6 +1089,19 @@ definitions:
         example: "2026-12-29"
         type: string
     type: object
+  main.CAICReaderRequest:
+    properties:
+      email:
+        example: friend@example.com
+        type: string
+      "on":
+        description: On is true to show the person the full text. Required, so a body
+          without it changes nothing.
+        example: true
+        type: boolean
+    required:
+    - "on"
+    type: object
   main.CreateAreaRequest:
     properties:
       elevations:
@@ -1306,6 +1319,18 @@ definitions:
     type: object
   main.InvitedPerson:
     properties:
+      caicDiscussion:
+        description: |-
+          CAICDiscussion says whether they read CAIC's full Regional Discussion: off, on (the owner chose
+          them), setting (MEDI_CAIC_OWNEREMAIL names them) or over_limit (chosen, but 3 others read it, so
+          they get the link).
+        enum:
+        - "off"
+        - "on"
+        - setting
+        - over_limit
+        example: "off"
+        type: string
       email:
         example: friend@example.com
         type: string
@@ -3336,12 +3361,13 @@ paths:
       - areas
   /avalanche/discussion:
     get:
-      description: For the accounts MEDI_CAIC_OWNEREMAIL names, and a point whose
-        avalanche.org center is CAIC, returns CAIC's full Regional Discussion with
-        its title, issue and expiry times. Every other account gets status link_only
-        and the link to CAIC's site, and the API asks CAIC nothing. status paused,
-        none or failed also come with the link only. 404 with code not_caic means
-        the point's center is not CAIC.
+      description: For the accounts MEDI_CAIC_OWNEREMAIL names and those the owner
+        chose on the Admin page, at most 3 in all, and a point whose avalanche.org
+        center is CAIC, returns CAIC's full Regional Discussion with its title, issue
+        and expiry times. Every other account gets status link_only and the link to
+        CAIC's site, and the API asks CAIC nothing. status paused, none or failed
+        also come with the link only. 404 with code not_caic means the point's center
+        is not CAIC.
       parameters:
       - description: Latitude in decimal degrees
         example: 39.11539
@@ -3564,8 +3590,9 @@ paths:
   /invites:
     get:
       description: Returns everyone invited, in the emails' alphabetical order, with
-        the UTC day each last used Medi. Only for the account MEDI_OWNEREMAIL names;
-        with that unset, for nobody.
+        the UTC day each last used Medi and whether they read CAIC's full Regional
+        Discussion. Only for the account MEDI_OWNEREMAIL names; with that unset, for
+        nobody.
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -3641,6 +3668,56 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Invite someone and send them a welcome email
+      tags:
+      - invites
+  /invites/caic-discussion:
+    post:
+      consumes:
+      - application/json
+      description: Works within 60 seconds, without a deploy. At most 3 people read
+        it, those MEDI_CAIC_OWNEREMAIL names included. Removing the person from the
+        invite list deletes the choice. Only for the owner.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: who, and on or off
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.CAICReaderRequest'
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: invalid_email or invalid_request; nothing changed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_owner, or not_invited
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: 'invite_not_found: the person isn''t on the list'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "409":
+          description: 'caic_limit: 3 people read it already; caic_setting: MEDI_CAIC_OWNEREMAIL
+            names the person'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the invite list could not be read or changed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Choose whether someone reads CAIC's full Regional Discussion
       tags:
       - invites
   /invites/remove:

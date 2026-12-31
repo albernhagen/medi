@@ -14,6 +14,7 @@ import (
 	"medi/internal/auth"
 	"medi/internal/avalanche"
 	"medi/internal/config"
+	"medi/internal/invites"
 
 	"github.com/gin-gonic/gin"
 )
@@ -37,12 +38,10 @@ func caicForecast() *avalanche.AvalancheForecast {
 
 func newDiscussionTestApp(owner string, forecasts avalanche.Service, regional *stubRegionalService, logs *bytes.Buffer) *App {
 	gin.SetMode(gin.TestMode)
+	logger := slog.New(slog.NewTextHandler(logs, nil))
 	readers := config.CAICConfig{OwnerEmail: owner}.Readers()
-	app := &App{router: gin.New(), logger: slog.New(slog.NewTextHandler(logs, nil)), avalancheService: forecasts, caicReaders: readers}
-	if regional != nil {
-		app.regionalDiscussionService = regional
-	}
-	return app
+	return &App{router: gin.New(), logger: logger, avalancheService: forecasts, regionalDiscussionService: regional,
+		invitesService: invites.NewService(invites.Options{Store: &memoryInvites{}, CAICReaders: readers, Logger: logger})}
 }
 
 // getCAICDiscussion calls the route as the signed-in email, as requireSignIn would leave it.

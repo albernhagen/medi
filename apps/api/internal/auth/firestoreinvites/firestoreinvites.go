@@ -63,7 +63,10 @@ type invite struct {
 // lastUsedOn is the field MarkUsed changes: the UTC day the person last used Medi.
 const lastUsedOn = "lastUsedOn"
 
-// toInvite reads a document. A missing or odd field reads as an empty email or as no record, so one bad
+// readsCAIC is the field SetReadsCAIC changes (ADR-0239). A new invite has none, which reads as off.
+const readsCAIC = "readsCaicDiscussion"
+
+// toInvite reads a document. A missing or odd field reads as an empty email, no record or off, so one bad
 // document doesn't stop everyone's list.
 func toInvite(data map[string]any) auth.Invite {
 	var inv auth.Invite
@@ -73,6 +76,7 @@ func toInvite(data map[string]any) auth.Invite {
 	if _, err := time.Parse(time.DateOnly, day); err == nil {
 		inv.LastUsedOn = day
 	}
+	inv.ReadsCAIC, _ = data[readsCAIC].(bool)
 	return inv
 }
 
@@ -152,6 +156,14 @@ func (s *Store) MarkUsed(ctx context.Context, email, day string) error {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
 	return codeOnly(s.docs.update(ctx, auth.InviteID(email), lastUsedOn, day))
+}
+
+// SetReadsCAIC stores whether the person reads CAIC's full Regional Discussion. For someone with no
+// document it is an error and makes none.
+func (s *Store) SetReadsCAIC(ctx context.Context, email string, on bool) error {
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	return codeOnly(s.docs.update(ctx, auth.InviteID(email), readsCAIC, on))
 }
 
 // Add writes the email's invite document. One that is already there stays as it is, so the day the person

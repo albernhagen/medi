@@ -2,6 +2,7 @@ import { act } from "react";
 import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
+import type { CaicAccess, InviteOutcome } from "../invites/invites";
 import { InvitesView } from "../invites/invites-view";
 import InvitesPage from "../invites/page";
 import { signInRedirect } from "../sign-in/session";
@@ -24,9 +25,14 @@ const other = () => reply({ uid: "u", email: "friend@example.com" });
 const list = () =>
   reply({
     people: [
-      { email: "before@example.com", notUsedYet: false },
-      { email: "friend@example.com", notUsedYet: true },
-      { email: "owner@example.com", lastUsedOn: "2026-12-31", notUsedYet: false },
+      { email: "before@example.com", notUsedYet: false, caicDiscussion: "off" },
+      { email: "friend@example.com", notUsedYet: true, caicDiscussion: "on" },
+      {
+        email: "owner@example.com",
+        lastUsedOn: "2026-12-31",
+        notUsedYet: false,
+        caicDiscussion: "setting",
+      },
     ],
     emails: ["before@example.com", "friend@example.com", "owner@example.com"],
     owner: "owner@example.com",
@@ -84,11 +90,18 @@ describe("AdminPage", () => {
     expect(html.match(/<main/g)).toHaveLength(1);
     const text = plain(html);
     expect(text).toContain("3 people are invited. Days are in UTC.");
-    expect(text).toContain("before@example.comNo record yet of when they last used Medi");
-    expect(text).toContain("friend@example.comHasn&#x27;t used Medi yet");
+    expect(text).toContain(
+      "before@example.comNo record yet of when they last used MediCAIC&#x27;s full Regional Discussion for before@example.com: off",
+    );
+    expect(text).toContain(
+      "friend@example.comHasn&#x27;t used Medi yetCAIC&#x27;s full Regional Discussion for friend@example.com: on",
+    );
+    expect(html.match(/role="switch"/g)).toHaveLength(2);
     expect(text).toContain("Send welcome again to friend@example.com");
     expect(text).toContain("Remove friend@example.com");
-    expect(text).toContain("owner@example.comLast used Medi Dec 31, 2026This is you.");
+    expect(text).toContain(
+      "owner@example.comLast used Medi Dec 31, 2026CAIC&#x27;s full Regional Discussion: on. The server&#x27;s settings decide this.This is you.",
+    );
     expect(text).not.toContain("Remove owner@example.com");
   });
 
@@ -103,6 +116,8 @@ describe("AdminPage", () => {
     const text = plain(await streamed(AdminPage));
     expect(text).toContain("1 person is invited.");
     expect(text).toContain("friend@example.comNo record yet");
+    // An API that doesn't say who reads CAIC's text: the page claims nothing.
+    expect(text).not.toContain("CAIC");
   });
 
   it.each([
@@ -187,18 +202,25 @@ describe("isOwner, which shows the link on the Areas page", () => {
   });
 });
 
-describe("the Invites section's focus moves", () => {
+describe("the Invites section's rows", () => {
   let page: FakePage;
-  const actions = {
-    invite: async () => ({ ok: true, message: "" }),
-    resend: async () => ({ ok: true, message: "" }),
-    remove: async () => ({ ok: true, message: "Removed friend@example.com." }),
+  const asked: string[] = [];
+  const answer = (what: string, message: string) => async (): Promise<InviteOutcome> => {
+    asked.push(what);
+    return { ok: true, message };
   };
-  const view = (emails: string[]) => (
+  const actions = {
+    invite: answer("invite", ""),
+    resend: answer("resend", ""),
+    remove: answer("remove", "Removed friend@example.com."),
+    turnCaicOn: answer("on", "They can read it."),
+    turnCaicOff: answer("off", "They get the link."),
+  };
+  const view = (emails: string[], caic: CaicAccess = "off") => (
     <InvitesView
       result={{
         ok: true,
-        people: emails.map((email) => ({ email, lastUsedOn: null, notUsedYet: true })),
+        people: emails.map((email) => ({ email, lastUsedOn: null, notUsedYet: true, caic })),
         owner: "owner@example.com",
       }}
       actions={actions}
@@ -211,7 +233,16 @@ describe("the Invites section's focus moves", () => {
   };
   const focused = () => (document.activeElement as unknown as FakeNode | null)?.textContent;
 
+  const caicSwitch = (email = "friend@example.com") => {
+    const [found] = page.container.all(
+      (n) => n.attributes.get("role") === "switch" && n.textContent.includes(email),
+    );
+    if (!found) throw new Error(`no switch for ${email}`);
+    return found;
+  };
+
   beforeEach(async () => {
+    asked.length = 0;
     page = await mountOnFakeDom();
     await act(async () => page.root.render(view(["friend@example.com", "owner@example.com"])));
   });
@@ -230,5 +261,50 @@ describe("the Invites section's focus moves", () => {
     await act(async () => page.root.render(view(["owner@example.com"])));
     expect(focused()).toBe("Invited");
     expect(page.container.textContent).toContain("Removed friend@example.com.");
+  });
+
+  it("GivenTheSwitchIsOff_WhenPressed_ThenItAsksWithCaicsTermsBeforeAnythingChanges", async () => {
+    expect(caicSwitch().attributes.get("aria-checked")).toBe("false");
+    await page.press(caicSwitch());
+    expect(page.container.textContent).toContain("CAIC's terms prohibit automated reading");
+    expect(asked).toEqual([]);
+    const cancel = "Cancel turning on CAIC's full Regional Discussion for friend@example.com";
+    expect(focused()).toBe(cancel);
+    await page.press(button(cancel));
+    expect(focused()).toBe(caicSwitch().textContent);
+    expect(asked).toEqual([]);
+
+    await page.press(caicSwitch());
+    await page.press(button("Turn on CAIC's full Regional Discussion for friend@example.com"));
+    expect(asked).toEqual(["on"]);
+    expect(page.container.textContent).toContain("They can read it.");
+    expect(page.container.textContent).not.toContain("prohibit");
+  });
+
+  it("GivenTheOwnersOwnRow_WhenTheSwitchIsPressed_ThenItAsksToo", async () => {
+    await page.press(caicSwitch("owner@example.com"));
+    expect(page.container.textContent).toContain("CAIC's terms prohibit automated reading");
+  });
+
+  it.each(["on", "over_limit"] as const)(
+    "GivenTheChoiceIs %s_WhenTheSwitchIsPressed_ThenItTurnsOffAtOnce",
+    async (caic) => {
+      await act(async () => page.root.render(view(["friend@example.com"], caic)));
+      expect(caicSwitch().attributes.get("aria-checked")).toBe("true");
+      expect(page.container.textContent.includes("They get only the link for now")).toBe(
+        caic === "over_limit",
+      );
+      await page.press(caicSwitch());
+      expect(asked).toEqual(["off"]);
+      expect(page.container.textContent).toContain("They get the link.");
+    },
+  );
+
+  it("GivenTheSettingNamesThePerson_WhenShown_ThenOnWithTheReasonAndNoSwitch", async () => {
+    await act(async () => page.root.render(view(["friend@example.com"], "setting")));
+    expect(page.container.textContent).toContain(
+      "CAIC's full Regional Discussion: on. The server's settings decide this.",
+    );
+    expect(() => caicSwitch()).toThrow("no switch");
   });
 });

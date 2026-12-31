@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { inviteAction, removeAction, resendAction } from "./actions";
+import {
+  inviteAction,
+  removeAction,
+  resendAction,
+  turnCaicOffAction,
+  turnCaicOnAction,
+} from "./actions";
 
 const session = vi.hoisted(() => ({ token: "token-1" as string | null }));
 const revalidated = vi.hoisted(() => [] as string[]);
@@ -36,19 +42,31 @@ afterEach(() => {
 describe("the invite list's actions", () => {
   it("GivenAChange_WhenMade_ThenTheEmailGoesInTheBodyNeverInTheAddress", async () => {
     const fetch = stubApi((path) =>
-      path !== "/invites/remove"
-        ? reply({ email: "friend@example.com", welcome: "sent" })
-        : reply(null, 204),
+      path === "/invites/remove" || path === "/invites/caic-discussion"
+        ? reply(null, 204)
+        : reply({ email: "friend@example.com", welcome: "sent" }),
     );
     expect((await inviteAction("friend@example.com")).ok).toBe(true);
     expect((await resendAction("friend@example.com")).ok).toBe(true);
     expect((await removeAction("friend@example.com")).ok).toBe(true);
+    expect((await turnCaicOnAction("friend@example.com")).ok).toBe(true);
+    expect((await turnCaicOffAction("friend@example.com")).ok).toBe(true);
     expect(fetch.mock.calls.map(([url, init]) => [url, init?.method, init?.body])).toEqual([
       ["http://api:8080/invites", "POST", '{"email":"friend@example.com"}'],
       ["http://api:8080/invites/welcome", "POST", '{"email":"friend@example.com"}'],
       ["http://api:8080/invites/remove", "POST", '{"email":"friend@example.com"}'],
+      [
+        "http://api:8080/invites/caic-discussion",
+        "POST",
+        '{"email":"friend@example.com","on":true}',
+      ],
+      [
+        "http://api:8080/invites/caic-discussion",
+        "POST",
+        '{"email":"friend@example.com","on":false}',
+      ],
     ]);
-    expect(revalidated).toEqual(["/admin", "/admin", "/admin"]);
+    expect(revalidated).toEqual(Array(5).fill("/admin"));
   });
 
   it("GivenTheApiRefuses_WhenInvited_ThenSaysWhyAndLogsNoAddress", async () => {
@@ -62,7 +80,16 @@ describe("the invite list's actions", () => {
       expect(outcome.ok).toBe(false);
       expect(outcome.message).toContain(text);
     }
+    for (const [status, code, text] of [
+      [409, "caic_limit", "The limit is 3 people"],
+      [409, "caic_setting", "server's settings"],
+      [503, "invites_unavailable", "didn't go through"],
+    ] as const) {
+      stubApi(() => reply({ code }, status));
+      expect((await turnCaicOnAction("friend@example.com")).message).toContain(text);
+    }
     stubApi(() => Promise.reject(new DOMException("timed out", "TimeoutError")));
+    expect((await turnCaicOffAction("friend@example.com")).message).toContain("couldn't confirm");
     expect((await inviteAction("friend@example.com")).message).toContain("couldn't confirm");
     expect(logged.length).toBeGreaterThan(0);
     expect(logged.join("\n")).not.toContain("friend@");

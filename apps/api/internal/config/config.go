@@ -106,14 +106,10 @@ const anthropicMaxDailyCap = 40
 // CAICConfig sets who sees CAIC's full Regional Discussion (MEDI-84, ADR-0068).
 type CAICConfig struct {
 	// OwnerEmail names the accounts that see the full text, separated by commas; the first is the
-	// owner's (ADR-0144). MEDI_CAIC_OWNEREMAIL. Empty, the default, means nobody does and the API
-	// never asks CAIC's site. Never log it.
+	// owner's (ADR-0144). MEDI_CAIC_OWNEREMAIL. Empty, the default, names nobody; the owner can also
+	// choose people on the Admin page (ADR-0239). Never log it.
 	OwnerEmail string
 }
-
-// maxCAICReaders caps the accounts that see CAIC's text. The risk with CAIC's terms is accepted
-// account by account, never for every invited user (ADR-0144).
-const maxCAICReaders = 3
 
 // Readers returns the emails in OwnerEmail, trimmed and in lower case, without empty entries.
 func (c CAICConfig) Readers() []string {
@@ -306,8 +302,8 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("MEDI_OPENMETEO_STALETTL must be at least both cache times, such as 12h; got %v", c.OpenMeteo.StaleTTL)
 	}
 	readers := c.CAIC.Readers()
-	if len(readers) > maxCAICReaders {
-		return fmt.Errorf("MEDI_CAIC_OWNEREMAIL must name at most %d accounts; got %d", maxCAICReaders, len(readers))
+	if len(readers) > auth.MaxCAICReaders {
+		return fmt.Errorf("MEDI_CAIC_OWNEREMAIL must name at most %d accounts; got %d", auth.MaxCAICReaders, len(readers))
 	}
 	for _, email := range readers {
 		// One @ each, so addresses joined by a space or a semicolon are refused, not silently ignored.
