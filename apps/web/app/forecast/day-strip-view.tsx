@@ -2,7 +2,7 @@
 
 // The 14-day strip (MEDI-298; docs/features/day-strip.md). The rules are in day-strip.ts; this only
 // draws the cards and passes a press to the snow field's stake.
-import { useEffect, useId, useState, type CSSProperties } from "react";
+import { useId, type CSSProperties } from "react";
 import { Measure } from "../../components/measure";
 import type { ProbabilityPanel } from "./charts";
 import { longRangeSnow, modelCountText, type DayCard, type LongRangeSnow } from "./day-strip";
@@ -10,6 +10,7 @@ import { SKILL_NOTE } from "./long-range";
 import { SnowTypeWord } from "./snow-type-word";
 import { length } from "../../lib/units";
 import { useStakeLink } from "./stake-link";
+import { useStreamedPanel } from "./streamed-panel";
 
 const degrees = (value: number) => `${Math.round(value)}°`;
 
@@ -172,19 +173,11 @@ export function DayStrip({
   startPanel?: ProbabilityPanel | undefined;
 }) {
   const link = useStakeLink();
-  const [chances, setChances] = useState<ProbabilityPanel>(
+  const chances = useStreamedPanel(
+    panel,
+    cards.map((c) => c.date).join(),
     startPanel ?? (panel ? { status: "loading" } : NO_PANEL),
   );
-  useEffect(() => {
-    if (!panel) return;
-    let current = true;
-    void panel.then((ready) => {
-      if (current) setChances(ready);
-    });
-    return () => {
-      current = false;
-    };
-  }, [panel]);
   if (cards.length === 0) return null;
   const late = cards.some((c) => c.longRange);
   return (

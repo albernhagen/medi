@@ -64,6 +64,13 @@ function Page({ first, forms }: { first: Data; forms?: React.ReactNode }) {
 const open = (loadedAt: string, forms?: React.ReactNode) =>
   act(async () => page.root.render(<Page first={{ loadedAt }} forms={forms} />));
 const finish = (data: Data) => act(async () => answer(data));
+/** The next check that Medi can be reached waits; the call returned answers it. */
+const holdReach = () => {
+  let reached: (response: Response) => void = () => {};
+  reach.mockReturnValueOnce(new Promise((resolve) => (reached = resolve)));
+  return (response: Response) => reached(response);
+};
+const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
 const setVisible = async (visibilityState: "hidden" | "visible") => {
   Object.assign(page.container.ownerDocument!, { visibilityState });
   await page.send("visibilitychange", page.container);
@@ -88,7 +95,10 @@ const field = () =>
   };
 
 beforeEach(async () => {
-  vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.useFakeTimers({
+    now: NOW,
+    toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+  });
   page = await mountOnFakeDom();
   online = true;
   vi.stubGlobal("navigator", {
@@ -229,8 +239,7 @@ describe("while a form is open", () => {
   });
 
   it("GivenAFormOpensWhileTheServerIsAskedIfItIsThere_ThenNoReload", async () => {
-    let reached: (response: Response) => void = () => {};
-    reach.mockReturnValueOnce(new Promise((resolve) => (reached = resolve)));
+    const reached = holdReach();
     await open(OLD, forms.rename.form);
     await comeBack();
     await page.press(button("Rename"));
@@ -269,16 +278,89 @@ describe("with no connection", () => {
     expect(router.refresh).toHaveBeenCalledOnce();
   });
 
-  it("GivenTheBrowserSaysOnlineButTheServerCantBeReached_ThenThePageStays", async () => {
-    // The router would leave for the browser's error page if its refresh couldn't be sent.
-    reach.mockRejectedValue(new TypeError("Failed to fetch"));
+  // The router would leave for an error page if its refresh failed or got a server error.
+  const DOWN = [
+    ["no answer", () => reach.mockRejectedValue(new TypeError("Failed to fetch"))],
+    ["a 503", () => reach.mockResolvedValue(new Response(null, { status: 503 }))],
+  ] as const;
+
+  it.each(DOWN)(
+    "GivenOnlineBut_%s_WhenTheServerIsBackWithNoOnlineEvent_ThenOneReload",
+    async (_name, goDown) => {
+      goDown();
+      await open(OLD);
+      await comeBack();
+      expect(router.refresh).not.toHaveBeenCalled();
+      expect(text()).toContain("This page tries a few more times");
+      expect(button("Refresh").textContent).toBe("Refresh");
+      await pass(2_000);
+      expect(router.refresh).not.toHaveBeenCalled();
+      reach.mockImplementation(async () => new Response());
+      await pass(5_000);
+      expect(router.refresh).toHaveBeenCalledOnce();
+      expect(text()).not.toContain("Medi can't be reached");
+      await finish({ loadedAt: minutesAgo(0) });
+      await pass(10 * 60_000);
+      expect(router.refresh).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("GivenTheServerStaysAway_ThenTheTriesEndAndTheNoteSaysToPressRefresh", async () => {
+    DOWN[0][1]();
     await open(OLD);
     await comeBack();
+    reach.mockClear();
+    for (const seconds of [2, 5, 10, 20, 30, 3_600]) await pass(seconds * 1_000);
+    expect(reach).toHaveBeenCalledTimes(5);
+    expect(text()).toContain("Medi can't be reached. Press Refresh to try again.");
+    reach.mockImplementation(async () => new Response());
+    await page.press(button("Refresh"));
+    expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("GivenThePageIsHiddenOrAFormOpensBetweenTries_ThenTheTriesEnd", async () => {
+    DOWN[0][1]();
+    await open(
+      OLD,
+      <AreaControls
+        area={area}
+        actions={{ rename: async () => "done", remove: async () => "done" }}
+      />,
+    );
+    await comeBack();
+    await setVisible("hidden");
+    reach.mockClear();
+    await pass(60_000);
+    expect(reach).not.toHaveBeenCalled();
+    await setVisible("visible");
+    expect(reach).toHaveBeenCalledOnce();
+    await page.press(button("Rename"));
+    await pass(60_000);
+    expect(reach).toHaveBeenCalledOnce();
+    expect(text()).not.toContain("Medi can't be reached");
+  });
+
+  it("GivenThePageIsHiddenWhileTheServerIsAsked_ThenNoReloadUntilItReturns", async () => {
+    const reached = holdReach();
+    await open(OLD);
+    await comeBack();
+    await setVisible("hidden");
+    await act(async () => reached(new Response()));
+    expect(router.refresh).not.toHaveBeenCalled();
+    await setVisible("visible");
+    expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("GivenTheConnectionGoesWhileTheServerIsAsked_ThenItWaitsForTheConnection", async () => {
+    const reached = holdReach();
+    await open(OLD);
+    await comeBack();
+    online = false;
+    await act(async () => reached(new Response()));
     expect(router.refresh).not.toHaveBeenCalled();
     expect(text()).toContain("No connection.");
-    expect(button("Refresh").textContent).toBe("Refresh");
-    reach.mockResolvedValue(new Response());
-    await page.press(button("Refresh"));
+    online = true;
+    await page.sendWindow("online");
     expect(router.refresh).toHaveBeenCalledOnce();
   });
 });

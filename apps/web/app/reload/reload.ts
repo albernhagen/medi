@@ -6,9 +6,23 @@
 /** Data older than this is loaded again when its page is shown again. */
 export const STALE_AFTER_MS = 15 * 60 * 1000;
 
+/**
+ * How long to wait before asking again whether Medi can be reached, after each try that failed. A
+ * phone that just woke may say it is online before it is, and then no event says when it really is.
+ */
+const RETRY_AFTER_MS = [2_000, 5_000, 10_000, 20_000, 30_000];
+
+/** The wait after this many failed tries in a row, or null to stop trying. */
+export function retryAfterMs(failures: number): number | null {
+  return RETRY_AFTER_MS[failures - 1] ?? null;
+}
+
 export interface ReloadAsk {
-  /** The page was shown again, the connection came back, or the user pressed Refresh. */
-  why: "shown" | "online" | "pressed";
+  /**
+   * The page was shown again, the connection came back, it is time to try again to reach Medi, or
+   * the user pressed Refresh.
+   */
+  why: "shown" | "online" | "retry" | "pressed";
   /** How long ago the page's data was loaded; not a number when that is unknown. */
   ageMs: number;
   /** The page is in view. */
@@ -18,7 +32,7 @@ export interface ReloadAsk {
   formOpen: boolean;
   /** A reload has started and its data isn't on the page yet. */
   running: boolean;
-  /** An earlier ask found the browser offline, and the page hasn't been hidden since. */
+  /** An earlier ask found no connection to Medi, and the page hasn't been hidden since. */
   waiting: boolean;
 }
 
@@ -31,7 +45,7 @@ export type ReloadAnswer = "reload" | "wait" | "form" | "keep";
 export function answerReload(ask: ReloadAsk): ReloadAnswer {
   if (!ask.visible || ask.running) return "keep";
   if (ask.why === "shown" && !(ask.ageMs > STALE_AFTER_MS)) return "keep";
-  if (ask.why === "online" && !ask.waiting) return "keep";
+  if ((ask.why === "online" || ask.why === "retry") && !ask.waiting) return "keep";
   if (ask.formOpen) return "form";
   return ask.online ? "reload" : "wait";
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerReload, loadedText, STALE_AFTER_MS, type ReloadAsk } from "./reload";
+import { answerReload, loadedText, retryAfterMs, STALE_AFTER_MS, type ReloadAsk } from "./reload";
 
 const MINUTE = 60_000;
 const old: ReloadAsk = {
@@ -30,14 +30,14 @@ describe("answerReload (MEDI-647)", () => {
     expect(STALE_AFTER_MS).toBe(15 * MINUTE);
   });
 
-  it.each(["shown", "online", "pressed"] as const)(
+  it.each(["shown", "online", "retry", "pressed"] as const)(
     "GivenAFormIsOpen_When_%s_ThenNoReload",
     (why) => {
       expect(answer({ why, waiting: true, formOpen: true })).toBe("form");
     },
   );
 
-  it.each(["shown", "online", "pressed"] as const)(
+  it.each(["shown", "online", "retry", "pressed"] as const)(
     "GivenAReloadIsRunningOrThePageIsHidden_When_%s_ThenNoSecondOne",
     (why) => {
       expect(answer({ why, waiting: true, running: true })).toBe("keep");
@@ -55,6 +55,17 @@ describe("answerReload (MEDI-647)", () => {
     expect(answer({ why: "pressed", online: false })).toBe("wait");
     expect(answer({ why: "online", waiting: true, ageMs: 0 })).toBe("reload");
     expect(answer({ why: "online" })).toBe("keep");
+  });
+
+  it("GivenATryThatDidntReachMedi_ThenTheNextOneReloadsOnlyWhatStillWaits", () => {
+    expect(answer({ why: "retry", waiting: true, ageMs: 0 })).toBe("reload");
+    expect(answer({ why: "retry", waiting: true, online: false })).toBe("wait");
+    expect(answer({ why: "retry" })).toBe("keep");
+  });
+
+  it("GivenFailedTries_ThenTheWaitsGrowAndEndAfterFive", () => {
+    const waits = [1, 2, 3, 4, 5, 6, 7].map(retryAfterMs);
+    expect(waits).toEqual([2_000, 5_000, 10_000, 20_000, 30_000, null, null]);
   });
 });
 

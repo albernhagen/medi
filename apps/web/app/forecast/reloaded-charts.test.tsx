@@ -5,8 +5,14 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import type { ApiForecast } from "./forecast";
+import { toApiSnowSeason } from "../../lib/medi-api-client";
+import type { ProbabilityPanel } from "./charts";
+import { DayStrip } from "./day-strip-view";
 import { sampleForecast, sampleProbabilities } from "./sample";
 import { probabilityPanel } from "./forecast-screen";
+import { sampleSeasonBody, sampleSeasonDays } from "./season-sample";
+import { seasonChart } from "./season-snowpack";
+import { SeasonSnowpackChart } from "./season-snowpack-chart";
 import { startHour } from "./stake";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { buildForecastView } from "./view";
@@ -39,10 +45,11 @@ function nextDay(): ApiForecast {
 
 let page = {} as FakePage;
 /** The page's own snow field, given a forecast as the page gives it one (forecast-screen.tsx). */
-const show = (forecast: ApiForecast) => {
+const show = (forecast: ApiForecast, late?: Promise<void>) => {
   const view = buildForecastView(forecast, new Date("2026-02-20T00:30:00Z"));
   const { times } = view.hourly;
-  const probabilities = sampleProbabilities(forecast);
+  const ready = probabilityPanel({ ok: true, probabilities: sampleProbabilities(forecast) }, times);
+  const panel: Promise<ProbabilityPanel> = late ? late.then(() => ready) : Promise.resolve(ready);
   return act(async () =>
     page.root.render(
       <StreamedSnowField
@@ -52,7 +59,7 @@ const show = (forecast: ApiForecast) => {
         start={startHour(times, view.fieldDays.slice(0, 3))}
         nights={view.nights}
         skillHours={view.skillHours}
-        panel={Promise.resolve(probabilityPanel({ ok: true, probabilities }, times))}
+        panel={panel}
       />,
     ),
   );
@@ -122,5 +129,81 @@ describe("the charts when the page's data is loaded again (MEDI-647)", () => {
     expect(chosen).not.toEqual(first);
     await show(nextDay());
     expect(choices()).toEqual(chosen);
+  });
+
+  describe("while the new chance bands are on their way", () => {
+    const LOADING = "Loading the chance bands.";
+    const text = () => page.container.textContent;
+    let arrive: () => void = () => {};
+    const later = () => new Promise<void>((resolve) => (arrive = resolve));
+
+    it("GivenTheHoursStartADayLater_ThenTheOldBandsAreNotDrawnOnThem", async () => {
+      await show(today);
+      expect(text()).not.toContain(LOADING);
+      await show(nextDay(), later());
+      expect(text()).toContain(LOADING);
+      expect(text()).not.toContain("Likely");
+      await act(async () => arrive());
+      expect(text()).not.toContain(LOADING);
+      expect(text()).toContain("Likely");
+    });
+
+    it("GivenTheStripsDaysMoveOn_ThenItsLateDaysLoad_NotUnavailable", async () => {
+      const cards = buildForecastView(today, new Date("2026-02-20T00:30:00Z")).dayCards;
+      // The strip only fills its late days from the panel; the sample has none, so its own stand in.
+      const lateCards = cards.map((card) => ({ ...card, longRange: true }));
+      const ready = probabilityPanel(
+        { ok: true, probabilities: sampleProbabilities(today) },
+        today.hourly.times,
+      );
+      const strip = (shown: typeof cards, panel: Promise<ProbabilityPanel>) =>
+        act(async () => page.root.render(<DayStrip cards={shown} note="" panel={panel} />));
+      await strip(lateCards.slice(0, -1), Promise.resolve(ready));
+      expect(text()).toContain("chance of");
+      await strip(
+        lateCards.slice(1),
+        later().then(() => ready),
+      );
+      expect(text()).toContain("Loading chance");
+      expect(text()).not.toContain("Chance unavailable");
+      await act(async () => arrive());
+      expect(text()).not.toContain("Loading chance");
+    });
+
+    it("GivenTheSameHours_ThenTheBandsStayUntilTheNewOnesAreIn", async () => {
+      await show(today);
+      await show(sampleForecast(), later());
+      expect(text()).not.toContain(LOADING);
+      expect(text()).toContain("Likely");
+      await act(async () => arrive());
+      expect(text()).toContain("Likely");
+    });
+  });
+});
+
+describe("the season chart when the page's data is loaded again (MEDI-647)", () => {
+  const showSeason = (through: number) => {
+    const body = { ...sampleSeasonBody(), days: sampleSeasonDays(2027, through) };
+    const chart = seasonChart(toApiSnowSeason(body)!);
+    expect(chart.latest).toBe(through);
+    return act(async () =>
+      page.root.render(<SeasonSnowpackChart chart={chart} station="Red Mountain Pass" />),
+    );
+  };
+
+  it("GivenNoPickedDate_ThenItReadsTheNewLatestDay", async () => {
+    await showSeason(89);
+    expect(stake()).toContain("Tue, Dec 29");
+    await showSeason(90);
+    expect(stake()).toContain("Wed, Dec 30");
+  });
+
+  it("GivenAPickedDate_ThenItStays", async () => {
+    await showSeason(89);
+    await moveStake(60);
+    const before = stake();
+    expect(before).toContain("Nov 30");
+    await showSeason(90);
+    expect(stake()).toBe(before);
   });
 });

@@ -34,15 +34,19 @@ function Sample({ mark }: { mark: Mark }) {
   );
 }
 
-/** The chart and its state: the date it reads, and the season compared, none at first. */
+/**
+ * The chart and its state: the date it reads, and the season compared, none at first. Until the
+ * reader picks a date it is the latest one with a reading, which moves on when the page's data is
+ * loaded again (MEDI-647).
+ */
 export function SeasonSnowpackChart({ chart, station }: { chart: SeasonChart; station: string }) {
-  const [day, setDay] = useState(chart.latest ?? 0);
+  const [picked, setDay] = useState<number | null>(null);
   const [chosen, setChosen] = useState("");
   return (
     <SeasonChartView
       chart={chart}
       station={station}
-      day={day}
+      day={picked ?? chart.latest ?? 0}
       chosen={chosen}
       onDay={setDay}
       onChoose={setChosen}

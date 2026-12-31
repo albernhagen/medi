@@ -3,11 +3,12 @@
 // pages (MEDI-647). It also loads the data again, once, when the page is shown again and the data
 // is old. reload.ts decides; this reads the browser and does it. The reload is the app router's
 // refresh, which keeps the scroll position and what the page's components hold, such as the charts'
-// choices and a chosen row. Nothing here tries again by itself after a reload that failed.
+// choices and a chosen row. Nothing here tries again by itself after a reload that failed; only the
+// check that Medi can be reached, which comes before a reload, is tried a few times.
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { formIsOpen, useFormIsOpen } from "./open-forms";
-import { answerReload, loadedText, type ReloadAsk } from "./reload";
+import { answerReload, loadedText, retryAfterMs, type ReloadAsk } from "./reload";
 
 const MINUTE_MS = 60_000;
 /** Long enough for the web server to start from nothing. */
@@ -15,20 +16,23 @@ const REACH_TIMEOUT_MS = 20_000;
 
 const NOTES = {
   offline: "No connection. This page refreshes when it is back, or press Refresh.",
+  unreachable: "Medi can't be reached. This page tries a few more times, or press Refresh.",
+  stopped: "Medi can't be reached. Press Refresh to try again.",
   form: "Save or cancel the open form first.",
 };
 
 /**
  * Whether Medi's web server answers, asked with its smallest open file. A phone that just woke says
- * it is online before it is, and the router answers a failed refresh by leaving for the browser's
- * own error page, which an installed app has no way back from. The wait also lets the router finish
+ * it is online before it is, and the router answers a refresh that failed, or that got a server
+ * error such as 503 during a release, by leaving for an error page, which an installed app has no
+ * way back from. The wait also lets the router finish
  * its own work on "pageshow", which would drop a refresh already on its way.
  */
 async function reachable(): Promise<boolean> {
   try {
     const signal = AbortSignal.timeout(REACH_TIMEOUT_MS);
-    await fetch("/icon.svg", { method: "HEAD", cache: "no-store", signal });
-    return true;
+    const { ok } = await fetch("/icon.svg", { method: "HEAD", cache: "no-store", signal });
+    return ok;
   } catch {
     return false;
   }
@@ -55,20 +59,37 @@ export function DataAge({
   // `running` is only true from the next render, and two events can come before it.
   const busy = useRef(false);
   const onPage = useRef(false);
+  /** Tries in a row that didn't reach Medi, and the timer for the next one. */
+  const failures = useRef(0);
+  const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     if (!running) busy.current = false;
   }, [running]);
 
-  function reload() {
+  function reload(why: ReloadAsk["why"]) {
     busy.current = true;
-    setNote(null);
+    clearTimeout(retry.current);
+    // A try that follows a failed one keeps the note, so it isn't read out each time.
+    if (why !== "retry") {
+      failures.current = 0;
+      setNote(null);
+    }
     startReload(async () => {
       const reached = await reachable();
-      // The user may have opened a form or left the page in the meantime.
-      if (!onPage.current || formIsOpen()) return;
-      // `running` stays true until the router has the new data on the page.
-      startReload(() => (reached ? router.refresh() : setNote("offline")));
+      // The user may have left the page, hidden it or opened a form in the meantime.
+      if (!onPage.current || document.visibilityState === "hidden") return;
+      if (formIsOpen()) return setNote(null);
+      if (navigator.onLine === false) return setNote("offline");
+      if (reached) {
+        setNote(null);
+        // `running` stays true until the router has the new data on the page.
+        return startReload(() => router.refresh());
+      }
+      failures.current++;
+      const wait = retryAfterMs(failures.current);
+      setNote(wait === null ? "stopped" : "unreachable");
+      if (wait !== null) retry.current = setTimeout(() => latest.current("retry"), wait);
     });
   }
 
@@ -80,11 +101,12 @@ export function DataAge({
       online: navigator.onLine !== false,
       formOpen: formIsOpen(),
       running: busy.current,
-      waiting: note === "offline",
+      waiting: note === "offline" || note === "unreachable" || note === "stopped",
     });
-    if (answer === "reload") reload();
+    if (answer === "reload") reload(why);
     if (answer === "wait") setNote("offline");
-    if (answer === "form" && why === "pressed") setNote("form");
+    // An open form ends what was waiting for the connection, so no note goes on promising it.
+    if (answer === "form") setNote(why === "pressed" ? "form" : null);
   }
 
   // The listeners are added once and always call the last render's `ask`.
@@ -99,8 +121,10 @@ export function DataAge({
     };
     const changed = () => {
       // Hidden: what was waiting for the connection ends here, and the next return decides anew.
-      if (document.visibilityState === "hidden") setNote(null);
-      else shown();
+      if (document.visibilityState === "hidden") {
+        clearTimeout(retry.current);
+        setNote(null);
+      } else shown();
     };
     const online = () => latest.current("online");
     tick();
@@ -110,6 +134,7 @@ export function DataAge({
     window.addEventListener("online", online);
     return () => {
       onPage.current = false;
+      clearTimeout(retry.current);
       clearInterval(timer);
       document.removeEventListener("visibilitychange", changed);
       window.removeEventListener("pageshow", shown);
