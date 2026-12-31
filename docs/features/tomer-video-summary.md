@@ -36,7 +36,7 @@ The video usually comes out in the morning, after the 5:30 AM email. So the emai
 
 1. The hourly `videoforecast` job stores a new transcript, then reads the points of every saved area, looks up each point's county and state, and writes the summaries the newest video lacks, one per county, at most 10 a run. It does this also when the transcript step failed, for the last stored video. Once a run has written them all, later runs do nothing until there is a new video or the saved areas change.
 2. `GET /areas/{id}/video-summary` returns `{ areaId, video: { title, url, publishedAt }, summary, storms: [{ when, what }], amounts, dependsOn, changed, windAndTemperature, restOfState, state }`, or `video: null` when there is nothing to show. `summary` is the takeaway, and an empty line is left out. `state` is the name for the "Rest of" label and comes only with `restOfState`. The page shows `summary` alone when an older API sends nothing else, and no "Rest of" line when it doesn't send that one. It writes the summary when the county has none yet, so an area saved later gets one when it is opened. After a failed request it waits 15 minutes before it asks again for that county.
-3. The digest reads what is stored and never calls Claude.
+3. The digest reads the stored video summary and never asks Claude for one.
 
 The request gives Claude the area's region, its corner of the state, its other names and its places, and the same for the state's other regions. The prompt also says that one name can stand for two places: "Red Mountain" beside Revelstoke, Schweitzer or Whitewater is the ski area in British Columbia, not Red Mountain Pass.
 

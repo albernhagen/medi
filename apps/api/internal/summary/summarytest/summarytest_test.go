@@ -56,3 +56,23 @@ func TestFakeReturnsItsError(t *testing.T) {
 		t.Errorf("err = %v, want ErrNotConfigured", err)
 	}
 }
+
+func TestCallShareStopsAtItsOwnCapAndAtTheSharedOne(t *testing.T) {
+	own, shared := &Counter{}, &Counter{}
+	calls := summary.CallShare{Own: own, Shared: shared, Max: 15}
+	for range 15 {
+		if _, err := calls.Take(context.Background(), "2026-12-30", 40); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := calls.Take(context.Background(), "2026-12-30", 40); !errors.Is(err, summary.ErrLimitReached) {
+		t.Errorf("past the own cap: %v", err)
+	}
+	if n, err := shared.Take(context.Background(), "2026-12-30", 40); err != nil || n != 16 {
+		t.Errorf("shared count = %d, %v; want every call counted", n, err)
+	}
+	full := summary.CallShare{Own: &Counter{}, Shared: shared, Max: 15}
+	if _, err := full.Take(context.Background(), "2026-12-30", 16); !errors.Is(err, summary.ErrLimitReached) {
+		t.Errorf("shared cap: %v", err)
+	}
+}

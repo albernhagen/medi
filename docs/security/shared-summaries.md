@@ -4,11 +4,11 @@ Covers the stored AI summaries (MEDI-184, [ADR-0084](../architecture/adr/0084-sh
 
 ## Entry points
 
-| Entry point                                        | Who can reach it     | Authn/authz                                                      | Note                                                                          |
-| -------------------------------------------------- | -------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Firestore document `summaries/{shareKey}`          | Only the API process | Cloud Run's service account; `firestore.rules` deny every client | One GET per request; one PATCH per new summary; a browser can't read or write |
-| Firestore document `summaryDays/{shareKey}_{date}` | Only the API process | The same service account; `firestore.rules` deny every client    | One write per new summary; nothing reads it yet                               |
-| Firestore document `summaryPoints/{point}_{date}`  | Only the API process | The same service account; `firestore.rules` deny every client    | Written with the dated copy; `GET /history` reads only which dates exist      |
+| Entry point                                        | Who can reach it                   | Authn/authz                                                      | Note                                                                          |
+| -------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Firestore document `summaries/{shareKey}`          | The API process and the digest job | Cloud Run's service account; `firestore.rules` deny every client | One GET per request; one PATCH per new summary; a browser can't read or write |
+| Firestore document `summaryDays/{shareKey}_{date}` | The API process and the digest job | The same service account; `firestore.rules` deny every client    | One write per new summary; nothing reads it yet                               |
+| Firestore document `summaryPoints/{point}_{date}`  | The API process and the digest job | The same service account; `firestore.rules` deny every client    | Written with the dated copy; `GET /history` reads only which dates exist      |
 
 No new credential and no new outbound host: the adapter uses the same Firestore client as saved areas.
 
@@ -33,6 +33,6 @@ No new credential and no new outbound host: the adapter uses the same Firestore 
 
 ## Open risks
 
-| ID         | Risk                                                                                                                                      | Severity | Status   | Owner | Next step                                                                      |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------- | ----- | ------------------------------------------------------------------------------ |
-| R-MEDI-184 | Two API instances can each make a call for the same share key at once (the lock is per instance), spending two calls; the last write wins | low      | accepted | Andy  | Add a Firestore lease on the document if Cloud Run runs more than one instance |
+| ID         | Risk                                                                                                                                      | Severity | Status   | Owner | Next step                                                                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R-MEDI-184 | Two API instances can each make a call for the same share key at once (the lock is per instance), spending two calls; the last write wins | low      | accepted | Andy  | Add a Firestore lease on the document if Cloud Run runs more than one instance. The digest job can also ask at the same time as a page view (ADR-0313): one extra call, inside both daily caps |

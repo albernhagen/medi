@@ -77,6 +77,8 @@ type Options struct {
 	// Counter counts the day's requests in shared storage. Nil means not configured: Summarize
 	// makes no request.
 	Counter summary.CallCounter
+	// NoRetry sends one request a summary, with no second try, for a caller that can't wait.
+	NoRetry bool
 	// UserAgent is MEDI_APP_USERAGENT.
 	UserAgent string
 	// BaseURL is the API's base URL; empty means BaseURL. Tests point it at a local server.
@@ -91,6 +93,7 @@ type Client struct {
 	maxTokens  int
 	baseURL    string
 	retryDelay time.Duration
+	noRetry    bool
 	dailyCap   int
 	counter    summary.CallCounter
 	now        func() time.Time
@@ -111,6 +114,7 @@ func NewClient(logger *slog.Logger, opts Options) *Client {
 		maxTokens:  opts.MaxTokens,
 		baseURL:    strings.TrimRight(opts.BaseURL, "/"),
 		retryDelay: retryDelay,
+		noRetry:    opts.NoRetry,
 		dailyCap:   opts.DailyCap,
 		counter:    opts.Counter,
 		now:        time.Now,
@@ -142,7 +146,7 @@ func (c *Client) DailyCap() int { return c.dailyCap }
 func (c *Client) Model() string { return c.model }
 
 // Summarize sends one Messages API request, retrying once on a network error, a timeout, a 429
-// or a 5xx. Every try counts against the daily cap; past it, or for a prompt over maxPromptBytes, it
+// or a 5xx, unless Options.NoRetry is set. Every try counts against the daily cap; past it, or for a prompt over maxPromptBytes, it
 // sends nothing and returns summary.ErrLimitReached. When the count can't be read it sends nothing
 // and returns summary.ErrUnavailable. A refusal or a max_tokens stop returns the token counts with
 // summary.ErrNoSummary.
@@ -160,7 +164,7 @@ func (c *Client) Summarize(ctx context.Context, req summary.Request) (summary.Re
 	}
 
 	resp, retry, err := c.try(ctx, body)
-	if retry {
+	if retry && !c.noRetry {
 		c.logger.Warn("Claude request failed, retrying once", "error", err)
 		select {
 		case <-ctx.Done():

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"medi/internal/summary"
-	"medi/internal/summary/summarytest"
 	"medi/internal/types"
 	"medi/internal/videoforecast"
 )
@@ -955,25 +954,5 @@ func TestUnspoken_AmountsInWords(t *testing.T) {
 		if got := unspoken(tt.text, tt.said); got != tt.want {
 			t.Errorf("he says %q: unspoken(%q) = %q, want %q", tt.said, tt.text, got, tt.want)
 		}
-	}
-}
-
-func TestCalls_StopAtTheirOwnCapAndAtTheSharedOne(t *testing.T) {
-	own, shared := &summarytest.Counter{}, &summarytest.Counter{}
-	calls := Calls{Own: own, Shared: shared}
-	for range MaxDailyCalls {
-		if _, err := calls.Take(context.Background(), "2026-12-30", 40); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := calls.Take(context.Background(), "2026-12-30", 40); !errors.Is(err, summary.ErrLimitReached) {
-		t.Errorf("past the own cap: %v", err)
-	}
-	if n, err := shared.Take(context.Background(), "2026-12-30", 40); err != nil || n != MaxDailyCalls+1 {
-		t.Errorf("shared count = %d, %v; want every video call counted", n, err)
-	}
-	full := Calls{Own: &summarytest.Counter{}, Shared: shared}
-	if _, err := full.Take(context.Background(), "2026-12-30", MaxDailyCalls+1); !errors.Is(err, summary.ErrLimitReached) {
-		t.Errorf("shared cap: %v", err)
 	}
 }

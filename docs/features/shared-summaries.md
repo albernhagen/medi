@@ -10,13 +10,14 @@ Every area with the same forecast point, time zone and avalanche zone (the bundl
 - While the avalanche forecast is expired and the center has not published the next one, no summary is shown and Claude is not called.
 - After a failed call, no other call is made for that area's share key for 15 minutes.
 - The avoid list is never stored with the latest summary: it is built from the center's latest forecast each time.
+- The daily email asks for the summary the same way, right before it is sent ([daily digest](daily-digest.md#summaries), [ADR-0313](../architecture/adr/0313-digest-makes-missing-summaries.md)). So an area nobody opened that morning has one, and the page then shows it too.
 - When a new summary can't be made (the daily call cap, Claude failed, or its answer failed the check):
   - the last stored summary is shown with the time it was made, if its avalanche forecast is still current;
   - if that forecast expired or was replaced, no summary and no ride or avoid suggestions are shown, only an out-of-date status;
   - with nothing stored, no summary is shown.
 - Before a stored summary is shown, its ride suggestions are checked again against today's ratings and problems.
 - Medi also keeps one copy of the summary per share key and day, in the area's time zone, for a future history view. A later summary the same day replaces that day's copy. Copies hold the ride and avoid suggestions as shown when the summary was made, and never expire. [`GET /history`](area-history.md) says which days have one; no page shows them yet. Decision: [ADR-0254](../architecture/adr/0254-dated-summaries.md).
-- A day has no copy when no new summary was made for that share key: nobody opened the area, or the call failed.
+- A day has no copy when no new summary was made for that share key: nobody opened the area and no email covered it, or the call failed.
 
 ## Statuses
 

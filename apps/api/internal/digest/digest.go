@@ -1,6 +1,6 @@
 // Package digest builds and sends the daily email (MEDI-170, ADR-0081): one email per invited
 // email address with at least one saved area whose daily email is on. Each area shows its avalanche danger and key
-// messages, the stored AI summary and key weather, as an HTML part and a plain-text part with the
+// messages, the AI summary and key weather, as an HTML part and a plain-text part with the
 // same content (MEDI-174, template.go).
 //
 // It walks the invite list, not the users: for each invited email it finds the sign-in accounts
@@ -120,11 +120,16 @@ type Areas interface {
 	List(ctx context.Context, userID string) ([]Area, error)
 }
 
-// Conditions gives what the digest shows for one area: avalanche danger, key messages, the stored
-// summary and key weather, the weather at the area's default elevation. An error leaves the area in the email with a sentence saying its
-// forecast could not be read.
+// Conditions gives what the digest shows for one area.
 type Conditions interface {
+	// For is the avalanche danger, key messages and key weather, the weather at the area's default elevation.
+	// It has no AI summary. An error leaves the area in the email with a sentence saying its forecast could not
+	// be read.
 	For(ctx context.Context, area Area) (Forecast, error)
+	// Summary is the area's AI summary, or "" when there is none to show, which leaves that section out. It may
+	// make a new one, which costs money, so a run asks it after For, and only for an email that is about to be
+	// sent (MEDI-782). A failure is its own to log: it never stops the email.
+	Summary(ctx context.Context, area Area) string
 	// Ready is the cheap first half of For: it looks up the area's point and reads no forecast. An
 	// error means For would fail too. A run asks it before the cutoff, so waiting for a failing source
 	// costs no forecast calls (MEDI-237).
@@ -502,7 +507,8 @@ func (s *Service) unready(ctx context.Context, list []Area, who slog.Attr) int {
 
 // compose reads the forecasts and writes the email, and says how many areas could not be read. Before
 // the cutoff, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an
-// error, not an email whose areas all say their forecast could not be read.
+// error, not an email whose areas all say their forecast could not be read. The summaries come last, once
+// the email is sure to go. A run stopped while it asks for them still writes the email, without the rest.
 func (s *Service) compose(ctx context.Context, email string, list []Area, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
 	reports := s.reports(ctx, list, who)
 	unread := 0
@@ -518,6 +524,11 @@ func (s *Service) compose(ctx context.Context, email string, list []Area, someLe
 	}
 	if unread > 0 && !pastCutoff {
 		return Message{}, unread, nil // the caller waits; no email is written
+	}
+	for i := range reports {
+		if !reports[i].Forecast.Failed {
+			reports[i].Forecast.Summary = s.cond.Summary(ctx, reports[i].Area)
+		}
 	}
 	msg, err := writeEmail(email, reports, someLeftOut)
 	return msg, unread, err
