@@ -32,6 +32,7 @@ Covers the Go API as a whole (`apps/api`) and what it calls. Each route has its 
   - Environment Canada has size caps, a cache and a daily cap
   - CAIC has size caps, a cache, at most one try an hour and stops for a day on a refusal or robots.txt rule (R-MEDI-84 in `caic-regional-discussion.md`)
   - USGS and Nominatim have a cache but no size caps or daily cap yet (R3, R6)
+  - Notifications go to browser makers' push servers, signed with Medi's own key, at addresses browsers send us ([phone-notifications.md](phone-notifications.md))
   - USGS times out after 8 seconds, then Open-Meteo elevation is asked within its daily cap (R-MEDI-132). Every call times out after 30 seconds or less
 
 ## Third-party data

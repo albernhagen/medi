@@ -1,6 +1,6 @@
 ---
 title: Record the benchmark sites' forecasts and ensembles once a day, for good
-status: proposed
+status: proposed; ADR-0278 adds one call a site for the air aloft, so 4 sites count 284, not 276
 date: 2026-12-31
 ---
 

@@ -1,5 +1,17 @@
 basePath: /
 definitions:
+  main.AddDeviceRequest:
+    properties:
+      endpoint:
+        example: https://web.push.apple.com/QExample
+        type: string
+      keys:
+        $ref: '#/definitions/main.DeviceKeysBody'
+      label:
+        description: Label names the device to the person, 1 to 40 characters.
+        example: iPhone
+        type: string
+    type: object
   main.AlertChoice:
     properties:
       email:
@@ -1369,6 +1381,41 @@ definitions:
         example: Hq2LmX8sVb1YcT9zP3kR
         type: string
     type: object
+  main.DeviceKeysBody:
+    properties:
+      auth:
+        example: BTBZMqHH6r4Tts7J_aSIgg
+        type: string
+      p256dh:
+        example: BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4
+        type: string
+    type: object
+  main.DeviceResponse:
+    properties:
+      createdAt:
+        example: "2026-12-31T09:00:00Z"
+        type: string
+      id:
+        description: ID is the hex SHA-256 of the endpoint, so a page can tell which
+          device it runs on.
+        example: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+        type: string
+      label:
+        example: iPhone
+        type: string
+      lastSuccessAt:
+        description: LastSuccessAt is when a push server last took a notification
+          for it, absent when none has.
+        example: "2026-12-31T09:05:00Z"
+        type: string
+    type: object
+  main.DevicesResponse:
+    properties:
+      devices:
+        items:
+          $ref: '#/definitions/main.DeviceResponse'
+        type: array
+    type: object
   main.EnvironmentCanadaSource:
     properties:
       credit:
@@ -1910,6 +1957,14 @@ definitions:
       windSpeed:
         description: WindSpeed is the unit of the gusts.
         example: mph
+        type: string
+    type: object
+  main.PushKeyResponse:
+    properties:
+      publicKey:
+        description: PublicKey is what the browser's pushManager.subscribe takes as
+          applicationServerKey, in base64url.
+        example: BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8
         type: string
     type: object
   main.RegionalDiscussionResponse:
@@ -2832,8 +2887,8 @@ definitions:
       snowRatioSource:
         description: |-
           SnowRatioSource says where each hour's snowRatio came from, one per time: "nbm" (NBM's own ratio for a
-          cold, wet 6-hour block), "temperature" (from the models' median temperature) or "default" (12, with
-          no temperature).
+          cold, wet 6-hour block), "temperature" (from the models' median temperature, up to 6 lower when warm
+          wind blows about 400 m above the point) or "default" (12, with no temperature).
         example:
         - nbm
         items:
@@ -4406,6 +4461,201 @@ paths:
       summary: Search places by name
       tags:
       - places
+  /push/devices:
+    get:
+      description: Returns the devices the signed-in user signed up for notifications,
+        oldest first, at most 10. It never returns an endpoint or a key.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.DevicesResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: not_configured, or the devices can't be read (push_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: List the caller's devices
+      tags:
+      - push
+    post:
+      consumes:
+      - application/json
+      description: Takes a browser's PushSubscription and a label. The endpoint must
+        be https at Apple's, Google's, Mozilla's or Microsoft's push servers. The
+        same device signed up again gets the new keys and label. At most 10 devices
+        a user.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: The device
+        in: body
+        name: device
+        required: true
+        schema:
+          $ref: '#/definitions/main.AddDeviceRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/main.DeviceResponse'
+        "400":
+          description: invalid_request, invalid_endpoint, invalid_keys or invalid_label;
+            nothing saved
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "409":
+          description: 'device_limit: the user has 10 devices already'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: not_configured, or the device can't be saved (push_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Sign a device up for notifications
+      tags:
+      - push
+  /push/devices/{id}:
+    delete:
+      description: Deletes one of the signed-in user's devices.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: The device's id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: 'not_found: the user has no such device'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: not_configured, or the device can't be deleted (push_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Stop notifications to a device
+      tags:
+      - push
+  /push/devices/{id}/test:
+    post:
+      description: Sends one fixed notification to one of the signed-in user's devices.
+        204 means the browser maker's push server took it. At most 3 a minute, and
+        200 notifications a user in a UTC day. A device its push server says is gone
+        is deleted.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: The device's id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: 'invalid_endpoint: the saved device''s push server is no longer
+            allowed; nothing sent'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_invited
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: 'not_found: the user has no such device'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "410":
+          description: 'device_gone: the device no longer accepts notifications and
+            was deleted'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "429":
+          description: rate_limited (over 3 a minute, with Retry-After) or daily_limit
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: 'send_failed: the push server refused it or could not be reached'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: not_configured, or Medi's own data can't be read (push_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Send a test notification to a device
+      tags:
+      - push
+  /push/key:
+    get:
+      description: Returns the server's Web Push (VAPID) public key. The private key
+        never leaves the API.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.PushKeyResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: phone notifications are not configured (code not_configured)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get the public key a browser needs to sign up for notifications
+      tags:
+      - push
   /snow/depth:
     get:
       description: The nearest active SNOTEL station that reports snow depth, at most

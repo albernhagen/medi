@@ -21,6 +21,25 @@ func TestLoad(t *testing.T) {
 			t.Errorf("UserAgent = %q", cfg.App.UserAgent)
 		}
 	})
+	t.Run("reads MEDI_PUSH_PRIVATEKEY with its line breaks, empty by default", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Push.PrivateKey != "" {
+			t.Error("a push key is set by default")
+		}
+		viper.Reset()
+		t.Setenv("MEDI_PUSH_PRIVATEKEY", "line one\nline two\n")
+		if cfg, err = Load(); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Push.PrivateKey != "line one\nline two\n" {
+			t.Errorf("PrivateKey = %q", cfg.Push.PrivateKey)
+		}
+	})
 	t.Run("rate limit defaults to 120 a minute, reads MEDI_RATELIMIT_PERMINUTE and refuses 0", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
@@ -142,6 +161,18 @@ func TestLoad(t *testing.T) {
 		got := CAICConfig{OwnerEmail: " Owner@Example.com ,, friend@example.com, "}.Readers()
 		if !slices.Equal(got, []string{"owner@example.com", "friend@example.com"}) {
 			t.Errorf("Readers = %q", got)
+		}
+	})
+	t.Run("a single comma names no CAIC account, as docs/runbooks/delete-caic-discussions.md relies on", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		t.Setenv("MEDI_CAIC_OWNEREMAIL", ",")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.CAIC.Readers(); len(got) != 0 {
+			t.Errorf("Readers = %q, want nobody", got)
 		}
 	})
 	t.Run("CAIC accounts that are not up to 3 emails are refused without printing them", func(t *testing.T) {

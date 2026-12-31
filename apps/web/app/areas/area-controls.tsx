@@ -1,8 +1,9 @@
 "use client";
-// Rename and Delete on a saved area's forecast page, under its heading (MEDI-317). They work as the
-// Areas rows' do (MEDI-98): Rename turns into a field with Save and Cancel; Delete asks first,
-// naming the area, with no browser confirm window; Escape cancels. Focus moves back to Rename after
-// Save or Cancel, to Delete after a cancelled delete, and to Cancel when the confirm step opens.
+// Alerts, Rename and Delete on a saved area's forecast page, under its heading (MEDI-317). Alerts
+// is a link to the Alerts page, open at this area (MEDI-585). Rename and Delete work as the Areas
+// rows' do (MEDI-98): Rename turns into a field with Save and Cancel; Delete asks first, naming the
+// area, with no browser confirm window; Escape cancels. Focus moves back to Rename after Save or
+// Cancel, to Delete after a cancelled delete, and to Cancel when the confirm step opens.
 // After a rename the page is read again once, in the action's answer, so the heading shows the new
 // name. After a delete (or an area that was already gone) the browser goes to the Areas page, which
 // announces it. A refused or unanswered rename keeps the typed name in the field with the reason;
@@ -10,7 +11,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useOpenForm } from "../reload/open-forms";
-import { DASHBOARD_PATH } from "../sign-in/session";
+import { alertsPath, DASHBOARD_PATH } from "../sign-in/session";
 import {
   afterPageDelete,
   afterPageRename,
@@ -239,6 +240,9 @@ export function AreaControls({ area, actions }: { area: ApiArea; actions: AreaAc
         </div>
       ) : (
         <div className="area-actions">
+          <a className="button-quiet" href={alertsPath(area.id)}>
+            Alerts<span className="visually-hidden"> for {name}</span>
+          </a>
           <button
             type="button"
             className="button-quiet"

@@ -24,15 +24,15 @@ The control plane moves tickets and merges PRs:
 
 ## Docs ship with the change
 
-| If you changed…                              | Update                                                                              |
-| -------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Commands, env vars, layout                   | `README.md`                                                                         |
-| A decision                                   | A new ADR                                                                           |
-| Any step a person runs by hand               | A runbook                                                                           |
-| Trust boundary, entry point, credential, IAM | `docs/security/threat-model.md`; a new feature's: its own `docs/security/<area>.md` |
-| A feature or how to use it                   | Its own file, `docs/features/<name>.md`                                             |
+| If you changed…                              | Update                                                                                          |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Commands, env vars, layout                   | `README.md`                                                                                     |
+| A decision                                   | A new ADR                                                                                       |
+| Any step a person runs by hand               | A runbook                                                                                       |
+| Trust boundary, entry point, credential, IAM | The area's own file, `docs/security/<area>.md`; a risk: `docs/security/risks/R-<TICKET-KEY>.md` |
+| A feature or how to use it                   | Its own file, `docs/features/<name>.md`                                                         |
 
-No shared lists: a new entry (feature, ADR, security area) is a new file, never a line appended to a list other PRs also edit, so parallel PRs don't conflict. `README.md` describes the project, not each feature.
+No shared lists: a new entry (feature, ADR, security area) is a new file, never a line appended to a list other PRs also edit, so parallel PRs don't conflict. Edit the overview or threat model only when the overall picture changes, or to fix a row there. `README.md` describes the project, not each feature.
 
 ## Engineering
 
@@ -54,7 +54,7 @@ Written by Andy Intelligence from its baseline; edit outside the markers (a late
 - **Layers:** business rules live in the domain layer, with no framework, database, network or cloud SDK imports. The domain owns interfaces (ports) for the I/O it needs; adapters implement them; entry points (HTTP, CLI, jobs, UI) only parse input, call the domain and render output. Dependencies point inward, never from the domain to an adapter.
 - **Tests:** domain logic gets unit tests in the same PR. A bug fix starts with a test that fails without it. Unit tests use no network, real clock or shared state; adapters get their own tests against a fake or an emulator.
 - **Decisions:** a change to the stack, a layer rule, a trust boundary or the data model needs a new ADR (`docs/architecture/adr/NNNN-<slug>.md`, frontmatter `title` and `status`) in the same PR. Never edit a merged ADR's body: supersede it and update the old one's `status`.
-- **Overview:** a change that adds, removes or rewires a component updates `docs/architecture/overview.md` in the same PR.
+- **Overview:** a feature's or component's details go in its own file (`docs/features/<name>.md`; a design topic: `docs/architecture/<topic>.md`), in the same PR. Edit the shared `docs/architecture/overview.md` only when the overall picture changes: a part of the system added, removed or connected differently.
 - **Conflicts:** if the code and the overview or an ADR disagree, don't silently fix either. In an interactive session, ask; an unattended build records the conflict as a deviation and carries on.
 
 <!-- andy:architecture:end -->

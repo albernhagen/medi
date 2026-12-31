@@ -306,6 +306,7 @@ function FieldSlot({
     start: fieldStart(view, day),
     startDay: day,
     nights: view.nights,
+    light: view.light,
     elevation: view.elevation,
   };
   if (!panel) return <SnowField {...field} />;

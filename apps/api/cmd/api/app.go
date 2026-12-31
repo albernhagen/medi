@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
 	"medi/internal/areas"
 	"medi/internal/areas/firestoreareas"
@@ -8,6 +9,7 @@ import (
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
+	"medi/internal/avalanche/firestorediscussions"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoreopenmeteo"
@@ -30,6 +32,9 @@ import (
 	"medi/internal/providers/photon"
 	"medi/internal/providers/snotel"
 	"medi/internal/providers/usgs"
+	"medi/internal/push"
+	"medi/internal/push/firestoredevices"
+	"medi/internal/push/webpush"
 	"medi/internal/ratelimit"
 	"medi/internal/snowpack"
 	"medi/internal/snowpack/firestorestationwater"
@@ -41,6 +46,8 @@ import (
 	"medi/internal/videosummary"
 	"medi/internal/videosummary/firestorevideosummaries"
 	"medi/internal/weather"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -110,6 +117,9 @@ type App struct {
 	// regionalDiscussionService reads CAIC's Regional Discussion for GET /avalanche/discussion
 	// (MEDI-84, ADR-0068). Nil when caicReaders is empty, so nothing can ask CAIC.
 	regionalDiscussionService avalanche.RegionalDiscussionService
+	// discussionHistory holds past Regional Discussions (MEDI-677, ADR-0257). Read it only through
+	// savedDiscussion, which checks the account. Nil when caicReaders is empty.
+	discussionHistory avalanche.DiscussionStore
 	// caicReaders is MEDI_CAIC_OWNEREMAIL, normalised: the accounts that see the full text
 	// (ADR-0144). Empty means nobody. Never log it.
 	caicReaders []string
@@ -129,6 +139,11 @@ type App struct {
 	invitesService InvitesService
 	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
 	limiter *ratelimit.Limiter
+	// pushService signs up devices for phone notifications and sends a test one (MEDI-583, ADR-0251). Nil
+	// when MEDI_PUSH_PRIVATEKEY is empty: its routes answer 503 not_configured and nothing is sent.
+	pushService PushService
+	// pushTestLimiter caps each user's test notifications per minute. Nil means no limit.
+	pushTestLimiter *ratelimit.Limiter
 }
 
 // forecastScoresCapShare is the part of the Open-Meteo daily cap the forecast scores may spend: 800 of the
@@ -224,6 +239,28 @@ func newWelcomeMailer(cfg *config.Config, logger *slog.Logger, counter digest.Se
 	return mailer
 }
 
+// newPushService sets up phone notifications, or returns nil when MEDI_PUSH_PRIVATEKEY is empty. A key it
+// can't read is an error that names the setting, never its value. transport is nil outside tests.
+func newPushService(cfg *config.Config, logger *slog.Logger, store push.Store, invites push.InviteList, transport http.RoundTripper) (PushService, error) {
+	if strings.TrimSpace(cfg.Push.PrivateKey) == "" {
+		logger.Warn("MEDI_PUSH_PRIVATEKEY is not set: phone notifications answer not_configured")
+		return nil, nil
+	}
+	key, err := webpush.ParseKey(cfg.Push.PrivateKey)
+	if err != nil {
+		return nil, fmt.Errorf("MEDI_PUSH_PRIVATEKEY: %w", err)
+	}
+	pusher, err := webpush.New(webpush.Options{
+		Key: key, Contact: cfg.Invites.PublicURL, UserAgent: cfg.App.UserAgent, Now: time.Now, Transport: transport,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("MEDI_PUSH_PRIVATEKEY is set, so MEDI_PUBLIC_URL must be the site's https address: %w", err)
+	}
+	return push.NewService(push.Options{
+		Store: store, Pusher: pusher, Invites: invites, PublicURL: cfg.Invites.PublicURL, Now: time.Now, Logger: logger,
+	}), nil
+}
+
 // NewApp creates a new application with injected dependencies
 func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// Set Gin mode from configuration
@@ -285,6 +322,11 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	pushSvc, err := newPushService(cfg, logger, firestoredevices.New(fsClient), inviteStore, nil)
+	if err != nil {
+		return nil, err
+	}
+
 	locationSvc := location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget)
 	registry := placeregistry.NewService(firestoreplaces.New(fsClient), time.Now)
 	areasSvc := newAreasService(fsClient, registry, areaLocator{locations: locationSvc})
@@ -338,6 +380,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		townForecastService:   townSvc,
 		usAlertService:        usAlertSvc,
 		limiter:               ratelimit.New(ratelimit.PerInstance(cfg.RateLimit.PerMinute, cfg.RateLimit.MaxInstances), time.Now),
+		pushService:           pushSvc,
+		pushTestLimiter:       ratelimit.New(ratelimit.PerInstance(pushTestsPerMinute, cfg.RateLimit.MaxInstances), time.Now),
 		ownerEmail:            auth.NormaliseEmail(cfg.Invites.OwnerEmail),
 		invitesService: invites.NewService(invites.Options{
 			Store:     inviteStore,
@@ -354,7 +398,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 
 	if readers := cfg.CAIC.Readers(); len(readers) > 0 {
 		app.caicReaders = readers
-		app.regionalDiscussionService = avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent)
+		app.discussionHistory = firestorediscussions.New(fsClient)
+		app.regionalDiscussionService = avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent, app.discussionHistory)
 	}
 
 	// The summary: Claude's client counts its calls in Firestore, and one stored summary is kept per

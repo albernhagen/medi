@@ -35,6 +35,11 @@ services:
       # first with the invite command, as any account. Welcome emails go to Mailpit.
       MEDI_OWNEREMAIL: ${MEDI_OWNEREMAIL:-owner@example.com}
       MEDI_SMTP_ADDR: mailpit:1025
+      # Phone notifications (MEDI-583, ADR-0251). Off by default. To turn them on, export a throwaway
+      # P-256 key and an https address in your shell (docs/features/phone-notifications.md); never
+      # commit a key.
+      MEDI_PUSH_PRIVATEKEY: ${MEDI_PUSH_PRIVATEKEY:-}
+      MEDI_PUBLIC_URL: ${MEDI_PUBLIC_URL:-}
     healthcheck:
       # Distroless image: no shell or curl, so the API binary probes GET /health itself.
       test: ["CMD", "/app/api", "healthcheck"]
