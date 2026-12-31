@@ -52,6 +52,39 @@ func TestNightly_SkipsTheWaterStepWhenTimeIsUp(t *testing.T) {
 	}
 }
 
+func TestNightly_RecordsHowTheDigestEndedLastAndKeepsItsReport(t *testing.T) {
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, tc := range map[string]struct {
+		ctx    context.Context
+		report digest.Report
+		err    error
+		worked bool
+	}{
+		"all sent":               {context.Background(), digest.Report{Invited: 2, Sent: 2}, nil, true},
+		"waiting for a forecast": {context.Background(), digest.Report{Invited: 2, Waiting: 2}, nil, true},
+		"one failed":             {context.Background(), digest.Report{Invited: 2, Failed: 1}, nil, false},
+		"the send cap":           {context.Background(), digest.Report{Invited: 2, CapReached: true}, nil, false},
+		"stopped in the middle":  {stopped, digest.Report{Invited: 2}, context.Canceled, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var ran []string
+			n := nightly{digest: stubRunner{report: tc.report, err: tc.err, ran: &ran}, logger: slog.New(slog.DiscardHandler),
+				backfill: func(context.Context) { ran = append(ran, "backfill") },
+				record: func(_ context.Context, worked bool) {
+					ran = append(ran, "record")
+					if worked != tc.worked {
+						t.Errorf("recorded worked = %v, want %v", worked, tc.worked)
+					}
+				}}
+			got, err := n.Run(tc.ctx)
+			if got != tc.report || !errors.Is(err, tc.err) || ran[len(ran)-1] != "record" {
+				t.Errorf("report %+v, err %v, ran %v", got, err, ran)
+			}
+		})
+	}
+}
+
 type stubInvites []string
 
 func (s stubInvites) List(context.Context) ([]string, error) { return s, nil }

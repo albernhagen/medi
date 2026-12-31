@@ -155,6 +155,8 @@ type App struct {
 	ownerEmail string
 	// invitesService lists and changes the invite list and sends the welcome email (MEDI-362).
 	invitesService InvitesService
+	// adminStatus serves GET /admin/status: the daily jobs' last runs and today's use of each cap (MEDI-609).
+	adminStatus AdminStatusService
 	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
 	limiter *ratelimit.Limiter
 	// pushService signs up devices for phone notifications and sends a test one (MEDI-583, ADR-0251). Nil
@@ -419,6 +421,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			PublicURL: cfg.Invites.PublicURL,
 			Logger:    logger,
 		}),
+		adminStatus:       newAdminStatus(cfg, fsClient, logger),
 		snowDepthService:  snowDepthSvc,
 		snowSeasonService: snowSeasonSvc,
 		snowpackSummaries: snowpack.NewSummaryKeeper(snowSeasonSvc, firestoresummary.New(fsClient), logger, time.Now),

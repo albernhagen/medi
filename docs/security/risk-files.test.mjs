@@ -25,10 +25,13 @@ test.each(markdownIn("./"))("%s links only to risk files that exist", (name) => 
   expect(links.filter((path) => !existsSync(here(path)))).toEqual([]);
 });
 
-test("the area history risks are files, not table rows", () => {
-  const page = read("./area-history.md");
+test.each([
+  ["area-history", ["R-MEDI-683", "R-MEDI-683-2", "R-MEDI-683-3"]],
+  ["admin-status", ["R-MEDI-609"]],
+])("the %s risks are files, not table rows", (area, ids) => {
+  const page = read(`./${area}.md`);
   expect(page).not.toMatch(/^\|\s*R-/m);
-  for (const id of ["R-MEDI-683", "R-MEDI-683-2", "R-MEDI-683-3"]) {
+  for (const id of ids) {
     expect(page).toContain(`](risks/${id}.md)`);
   }
 });

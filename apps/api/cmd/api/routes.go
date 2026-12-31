@@ -40,6 +40,10 @@ func (app *App) registerRoutes() {
 	ownerOnly.POST("/welcome", app.handleSendWelcome)
 	ownerOnly.POST("/remove", app.handleRemoveInvite)
 
+	// The state of the daily jobs and caps, for the owner only (MEDI-609, ADR-0258). Its reads are Medi's own
+	// Firestore records: it must call no data source and spend from no cap.
+	signedIn.GET("/admin/status", app.requireOwner, app.handleGetAdminStatus)
+
 	// Location endpoints
 	signedIn.GET("/location/forecast-point", app.handleGetForecastPoint)
 	// Place search by name, for the search box (MEDI-283, ADR-0114)

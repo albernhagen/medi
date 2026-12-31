@@ -1,0 +1,75 @@
+# Admin status
+
+MEDI-609, [ADR-0258](../architecture/adr/0258-each-daily-job-records-its-last-run.md). Security: [admin-status.md](../security/admin-status.md).
+
+## Product
+
+The owner's Admin page (`/admin`, [who sees it](invites.md)) has a Status section under Invites. It says in words whether three of Medi's daily jobs work and how close Medi is to four of its daily caps, so the owner needn't wait for an alert email or open Google Cloud.
+
+**Daily jobs:** the morning email, the forecast check ([forecast records](forecast-records.md)) and Chris Tomer's video. Each line is one of:
+
+| The page says | It means                                                                                                                |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Worked        | The last run ended with no failure. The time is when it finished, in Denver time                                        |
+| Failed        | The last run ended with a failure. The logs say why ([runbook](../runbooks/alerts.md)); the page never shows error text |
+| Late          | No run has finished in the last 26 hours. The line also says how the last one ended                                     |
+| No record yet | The job has not finished since Medi began keeping this, which is not a failure                                          |
+| Unknown       | This one line could not be read. The others stand                                                                       |
+
+Only the last run counts, with no history. The morning email and the video job run several times each morning, so a later run that works replaces one that failed. A morning email run that only waits for an avalanche forecast worked. A video run that finds the day's Gemini requests used up shows as failed, because the newest video is still missing.
+
+A run that can't start, because a setting is missing or wrong, or that is killed outright leaves no record. The page then keeps the run before it, and says the job is late after 26 hours. The alert email comes sooner.
+
+**Not shown:** the daily recording of forecasts at the benchmark sites ([benchmark sites](benchmark-sites.md)) and its own cap of 450 Open-Meteo calls. MEDI-609 asked for the three jobs and four caps on this page only, so a quiet page says nothing about that recording.
+
+**Used today:** the day's use against each cap, and when the day ends (midnight UTC, with the Denver time).
+
+| Line                              | Counts                                                     | Cap                                                    |
+| --------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------ |
+| Open-Meteo, for the site          | The API's [weighted calls](open-meteo-call-budget.md)      | `MEDI_OPENMETEO_DAILYCAP`, 8,000                       |
+| Open-Meteo, for the morning email | The email job's weighted calls                             | 1,500, or `MEDI_OPENMETEO_DAILYCAP` when that is lower |
+| Claude                            | Every [Claude request](claude-call-budget.md)              | `MEDI_ANTHROPIC_DAILYCAP`, 40                          |
+| Welcome emails                    | Every press that tried to send one ([invites](invites.md)) | 20                                                     |
+
+- A line says "Cap reached" when one more use no longer fits, and what stops until midnight UTC. An Open-Meteo forecast takes 8 calls, so its cap is reached a little under the number: at 7,993 of 8,000.
+- Open-Meteo can also refuse calls itself before Medi's cap. That is not stored, so this page can't show it.
+- Welcome emails share a second cap of 50 a day with the morning email ([daily digest](daily-digest.md)), which this page doesn't show.
+
+The section loads on its own, after the Invites section is on its way, so neither waits for the other. If all of it fails, it says "The status didn't load. Reload the page in a few minutes."
+
+## API
+
+`GET /admin/status`, for the owner only; anyone else gets 403 `not_owner`. It makes 7 plain Firestore reads and nothing else: no data source, no Google Cloud API, and nothing taken from a cap.
+
+```json
+{
+  "jobs": [
+    {
+      "job": "morning_email",
+      "state": "worked",
+      "finishedAt": "2026-12-31T14:30:12Z",
+      "late": false
+    },
+    { "job": "forecast_check", "state": "no_record", "late": false },
+    { "job": "tomer_video", "state": "unknown", "late": false }
+  ],
+  "caps": [
+    { "name": "open_meteo_site", "limit": 8000, "used": 1234, "reached": false },
+    { "name": "open_meteo_email", "limit": 1500, "used": 310, "reached": false },
+    { "name": "claude", "limit": 40, "used": 40, "reached": true },
+    { "name": "welcome_emails", "limit": 20, "reached": false }
+  ],
+  "dayEndsAt": "2027-01-01T00:00:00Z"
+}
+```
+
+`state` is `worked`, `failed`, `no_record` or `unknown`. `finishedAt` is there only for the first two. A cap with no `used` could not be read, as `welcome_emails` above.
+
+## Architecture
+
+- **Domain** (`apps/api/internal/adminstatus`): the lines, the 26 hours and the rule for a reached cap. `Service.Read` reads every line at the same time, within 5 seconds in all, and a failed read makes only its line unknown. `RecordFinish` is what a job calls last: it gives the write 5 seconds of its own, also after a stopped run, and only logs a failure.
+- **Adapter** (`apps/api/internal/adminstatus/firestorestatus`): `jobRuns/{job}` with `finishedAt` and `worked`, and reads of the count documents the caps keep.
+- **Jobs:** `cmd/digest`, `cmd/forecastcheck` and `cmd/videoforecast` each write their own record. A new daily job adds its name to `adminstatus.Jobs` and to `JOBS` in the web app.
+- **Route** (`apps/api/cmd/api/adminstatus.go`): behind `requireOwner`. The caps come from the settings the API itself runs with; the email job's 1,500 is `openmeteo.DigestDailyCap`, which both use.
+- **Web** (`apps/web/app/admin`): `status-section.tsx` in its own Suspense boundary, and `status.ts` with the port and every sentence. A line the API leaves out or sends in an odd shape reads as unknown.
+- Tests: `adminstatus_test.go` and `firestorestatus_test.go`, `apps/api/cmd/api/adminstatus_test.go`, each job's `main_test.go`, and `apps/web/app/admin/page.test.tsx`.

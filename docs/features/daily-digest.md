@@ -19,6 +19,10 @@ A Go command sends each invited user with at least one saved area one email. It 
 - If one area's forecast can't be read, the email still goes: that area says so in one sentence. A missing or unreadable summary leaves the summary section out.
 - More than 100 invited emails stops the run before anything is sent.
 
+## The record of each run
+
+The last thing a run does is store when it finished and whether it worked, for the owner's [Status section](admin-status.md) (MEDI-609). It worked when the exit code is 0, so a run that only waits for a forecast worked. If the record can't be written, the run logs a warning and its exit code stays the same.
+
 ## At most one a day
 
 The job will run every 15 minutes, so it must never email anyone twice, even when two runs overlap (MEDI-172, [ADR-0090](../architecture/adr/0090-digest-sent-record-claimed-in-firestore.md)).

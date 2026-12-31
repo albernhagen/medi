@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { InvitesSection } from "./invites-section";
 import { ownerCheck, ownerMetadata } from "./load";
 import { OwnerCheckFailed } from "./owner-check-failed";
+import { StatusSection } from "./status-section";
 
 export const generateMetadata = ownerMetadata;
 
@@ -23,6 +24,18 @@ export default async function AdminPage() {
           }
         >
           <InvitesSection />
+        </Suspense>
+      </section>
+      <section className="admin-section" aria-labelledby="admin-status">
+        <h2 id="admin-status">Status</h2>
+        <Suspense
+          fallback={
+            <p className="muted" role="status">
+              Loading the status.
+            </p>
+          }
+        >
+          <StatusSection />
         </Suspense>
       </section>
     </main>

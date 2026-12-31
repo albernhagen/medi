@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -63,10 +65,14 @@ func TestExitCode(t *testing.T) {
 		"Firestore refuses":   {"", 403, 1, "0 points"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			calls := 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls, recorded := 0, ""
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				w.WriteHeader(tc.status)
+				if r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/jobRuns/forecast_check") {
+					body, _ := io.ReadAll(r.Body)
+					recorded = string(body)
+				}
 				if calls == 1 {
 					_, _ = w.Write([]byte(tc.areas))
 				} else {
@@ -75,6 +81,10 @@ func TestExitCode(t *testing.T) {
 			}))
 			defer server.Close()
 			code, out, logs := runWith([]string{"-project", "demo-medi"}, strings.TrimPrefix(server.URL, "http://"), firestorerest.New)
+			// "Firestore refuses" also refuses the record, and the exit code stays the run's own.
+			if want := fmt.Sprintf(`"worked":{"booleanValue":%v}`, tc.code == 0); !strings.Contains(recorded, want) {
+				t.Errorf("recorded %q, want %s", recorded, want)
+			}
 			if code != tc.code || !strings.Contains(out, tc.out) {
 				t.Errorf("exit %d, out %q, logs %q; want %d and %q", code, out, logs, tc.code, tc.out)
 			}

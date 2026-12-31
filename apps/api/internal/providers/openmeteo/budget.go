@@ -13,6 +13,11 @@ import (
 // DefaultDailyCap is the weighted calls Medi allows itself per UTC day, under the free tier's 10,000.
 const DefaultDailyCap = 8000
 
+// DigestDailyCap is the most weighted calls all digest runs may spend in a UTC day, about 15 a point when no
+// saved answer is fresh (ADR-0115). The total is kept in Firestore (internal/digest/firestoreopenmeteo,
+// MEDI-204), so the morning's runs share it; with the API's 8,000 a day it stays under the free tier's 10,000.
+const DigestDailyCap = 1500
+
 // ErrDailyLimit matches every DailyLimitError: errors.Is(err, openmeteo.ErrDailyLimit) tells a capped
 // call apart from a failed one.
 var ErrDailyLimit = errors.New("open-meteo daily limit reached")
