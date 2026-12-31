@@ -207,10 +207,11 @@ var triggers = map[string]string{
 // triggerOrder picks one trigger when a report names several: a person before anything else.
 var triggerOrder = []string{avalanchelog.TriggerPerson, avalanchelog.TriggerExplosive, avalanchelog.TriggerNatural, avalanchelog.TriggerOther}
 
+// elevations are the band codes of the current shape and the short ones of the older shape.
 var elevations = map[string]string{
-	"belowtreeline": avalanchelog.BelowTreeline,
-	"treeline":      avalanchelog.NearTreeline,
-	"alpine":        avalanchelog.AboveTreeline,
+	"belowtreeline": avalanchelog.BelowTreeline, "btl": avalanchelog.BelowTreeline,
+	"treeline": avalanchelog.NearTreeline, "tln": avalanchelog.NearTreeline,
+	"alpine": avalanchelog.AboveTreeline, "alp": avalanchelog.AboveTreeline,
 }
 
 type problem struct{ problem, kind string }

@@ -59,8 +59,8 @@ type OlderQuick struct {
 	Comment Loose `json:"comment"`
 }
 
-// OlderAvalanche is the older shape's one avalanche. No answer with it was at hand: the names are those of
-// the network's older report form, so a name that differs leaves its value empty.
+// OlderAvalanche is the older shape's one avalanche. The names match the real answers for 2024-01-01 to
+// 2024-01-08 (MEDI-822). Its elevation bands are a list of "btl", "tln" and "alp".
 type OlderAvalanche struct {
 	Comment   Loose `json:"comment"`
 	Size      Codes `json:"avalancheSize"`

@@ -21,7 +21,7 @@ One in, one out: the strip replaces the "Snow by day" row that sat at the top of
   - "N of M models": how many models fully cover the day, of the models in consensus (every model but AIGFS).
 - Days 8 to 14 look the same as days 1 to 7 (MEDI-619). See [days 8 to 14](long-range-chances.md).
 - Which models count: a model whose day is partial (values for only some hours), or which has no snow total that day, is left out of that day's range, values and count. A day no model fully covers has no card. A value no model has shows a dash, never 0.
-- A day is a link to Weather with the snow stake at 3 PM that day, or the day's nearest hour; its snow type word is a button of its own. The hourly charts show the reader's choice of 3, 7 or 14 days ([hourly charts](hourly-charts.md)); a day past the chosen range widens the charts to the smallest range that holds it (7 or 14 days) for this visit, without changing the saved choice. The stake's day has `aria-current="true"` and a 2 px border in the link colour (a ring on a phone's row); it is also the day the stake was left on in Weather.
+- A day is a link to Charts with the snow stake at 3 PM that day, or the day's nearest hour; its snow type word is a button of its own. The hourly charts show the reader's choice of 3, 7 or 14 days ([hourly charts](hourly-charts.md)); a day past the chosen range widens the charts to the smallest range that holds it (7 or 14 days) for this visit, without changing the saved choice. The stake's day has `aria-current="true"` and a 2 px border in the link colour (a ring on a phone's row); it is also the day the stake was left on in Charts.
 - Light and dark come from the theme tokens: ink text, rule borders and a link-colour bar.
 
 ## Architecture

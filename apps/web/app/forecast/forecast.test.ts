@@ -682,12 +682,13 @@ describe("lookUpDiscussion and discussionShown", () => {
   it("GivenAUsForecast_WhenTheDiscussionFails_ThenTheSectionSaysSo", () => {
     expect(discussionShown(us, ok)).toBe("text");
     expect(discussionShown(us, down)).toBe("failure");
+    // NWS writes one for all of the US, so even this answer is a failure there (MEDI-757).
+    expect(discussionShown(us, notCovered)).toBe("failure");
   });
 
   it("GivenAPointOutsideTheUs_WhenNwsDoesntCoverIt_ThenThereIsNoSection", () => {
     expect(discussionShown(canada, notCovered)).toBe("none");
     expect(discussionShown(canada, down)).toBe("none");
-    expect(discussionShown(us, notCovered)).toBe("none");
     expect(discussionShown({ status: "form", input, errors: {} }, null)).toBe("none");
   });
 

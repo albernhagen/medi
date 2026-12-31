@@ -1,13 +1,13 @@
 # Security: Claude summarizer
 
-Covers the outbound call to Claude's Messages API and its key (MEDI-181, [ADR-0075](../architecture/adr/0075-claude-summarizer-over-rest.md)), and the daily cap counted in Firestore (MEDI-183, [ADR-0079](../architecture/adr/0079-claude-daily-cap-in-firestore.md)): `apps/api/internal/summary` (the ports), `apps/api/internal/providers/anthropic` (the Claude adapter) and `apps/api/internal/summary/firestorecalls` (the count). No route calls it yet.
+Covers the outbound call to Claude's Messages API and its key (MEDI-181, [ADR-0075](../architecture/adr/0075-claude-summarizer-over-rest.md)), and the daily cap counted in Firestore (MEDI-183, [ADR-0079](../architecture/adr/0079-claude-daily-cap-in-firestore.md)): `apps/api/internal/summary` (the ports), `apps/api/internal/providers/anthropic` (the Claude adapter) and `apps/api/internal/summary/firestorecalls` (the count). `GET /areas/{id}/summary`, the video summaries and the digest job call it.
 
 ## Entry points
 
-| Entry point                                   | Who can reach it     | Authn/authz                                                      | Note                                                                                                                                                         |
-| --------------------------------------------- | -------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Outbound `POST api.anthropic.com/v1/messages` | Only the API process | HTTPS; `x-api-key` header                                        | No tools; `max_tokens` 3,072; 30-second timeout; at most one retry; 1 MB answer cap; 64 KB prompt cap; at most 40 requests per UTC day, counted in Firestore |
-| Firestore document `claudeCalls/{YYYY-MM-DD}` | Only the API process | Cloud Run's service account; `firestore.rules` deny every client | Read and written in one transaction before each request; a browser can't read or change it                                                                   |
+| Entry point                                   | Who can reach it                                                   | Authn/authz                                                      | Note                                                                                                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Outbound `POST api.anthropic.com/v1/messages` | The API process, the video job and, since MEDI-782, the digest job | HTTPS; `x-api-key` header                                        | No tools; `max_tokens` 3,072; 30-second timeout; at most one retry; 1 MB answer cap; 64 KB prompt cap; at most 40 requests per UTC day, counted in Firestore |
+| Firestore document `claudeCalls/{YYYY-MM-DD}` | The API process, the video job and the digest job                  | Cloud Run's service account; `firestore.rules` deny every client | Read and written in one transaction before each request; a browser can't read or change it                                                                   |
 
 ## Credentials and settings
 
@@ -24,6 +24,7 @@ Covers the outbound call to Claude's Messages API and its key (MEDI-181, [ADR-00
 - A refusal, a `max_tokens` cut-off or any other stop reason but `end_turn` and `stop_sequence` gives no summary.
 - One retry at most, only on a network error, a timeout, a 429 or a 5xx, so a failure costs at most two requests.
 - At most `MEDI_ANTHROPIC_DAILYCAP` (40) requests per UTC day, retries included, and 64 KB of prompt each: at most about $4.30 a month on the default model. Past either cap nothing is sent. The day's count is the Firestore document `claudeCalls/{YYYY-MM-DD}`, read and written in one transaction before each try, so a restart or a second instance doesn't reset it. If Firestore can't be read, nothing is sent. Without a counter the client reports not configured. Tests cover the cap, the new count at midnight UTC, the retry, a failed read and calls at once (with a fake Firestore, and against the emulator under `-tags integration`).
+- The digest job sends at most 20 of the 40 and never retries ([ADR-0313](../architecture/adr/0313-digest-makes-missing-summaries.md)). Its own count is `digestSummaryCalls/{YYYY-MM-DD}`, taken before the shared one. A used-up or unreadable count means no request.
 - Each answered request logs the model, input and output tokens and the day's count, so spend can be checked from the logs. The line never holds the prompt, the answer or the key.
 
 ## Open risks

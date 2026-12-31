@@ -1,7 +1,8 @@
 // Overview's own parts (MEDI-707, docs/features/area-views.md): the warning lines and the short danger
-// summary, each with a link to the view that has the rest. Server components, streamed in apart from
+// summary, each with a link to the view that has the rest, and the storm's links to the forecasters. Server components, streamed in apart from
 // the weather. A danger colour appears only on a current rating's chip, beside its word.
 import { Suspense, type ReactNode } from "react";
+import type { AreaTab } from "./area-tabs";
 import {
   AvalancheFrame,
   AvalancheLoading,
@@ -137,6 +138,43 @@ export function WarningsSlot({
         <LiveAvalancheWarnings avalanche={avalanche} zone={zone} query={query} />
       </Suspense>
     </>
+  );
+}
+
+// --- The storm's links ---
+
+const FORECASTER_LINKS = {
+  discussion: { section: "discussion", words: "What the weather office says" },
+  tomer: { section: "video-summary", words: "What Chris Tomer says" },
+} as const;
+
+async function OnceTrue({ has, children }: { has: Promise<boolean>; children: ReactNode }) {
+  return (await has) ? children : null;
+}
+
+/** Under Next storm, the link to a forecaster's own view, only when the point has it (MEDI-757). */
+export function ForecasterLink({
+  tabs,
+  query,
+  view,
+}: {
+  tabs: readonly AreaTab[];
+  query: string;
+  view: keyof typeof FORECASTER_LINKS;
+}) {
+  const has = tabs.find((tab) => tab.view === view)?.has;
+  if (!has) return null;
+  const { section, words } = FORECASTER_LINKS[view];
+  const link = (
+    <ViewLink query={query} view={view} section={section}>
+      {words}
+    </ViewLink>
+  );
+  if (has === true) return link;
+  return (
+    <Suspense fallback={null}>
+      <OnceTrue has={has}>{link}</OnceTrue>
+    </Suspense>
   );
 }
 

@@ -1,6 +1,6 @@
 ---
 title: The rate limit stays 120 with the owner check counted, and a rename counts as one view
-status: proposed
+status: proposed; its limit of 120 superseded by ADR-0315
 date: 2026-12-31
 ---
 

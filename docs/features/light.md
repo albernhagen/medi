@@ -1,6 +1,6 @@
 # Light: Bluebird, Mixed sun, Flat light, Socked in
 
-One word on the forecast page says whether you will see the sun or ride in the cloud (MEDI-661). It is on every day card on Overview, and hour by hour in a thin strip under the weather symbols in the Weather view. Andy asked for one field "that lets me know if I'm playing in a bluebird day, flat light, or truly socked in".
+One word on the forecast page says whether you will see the sun or ride in the cloud (MEDI-661). It is on every day card on Overview, and hour by hour in a thin strip under the weather symbols in the Charts view. Andy asked for one field "that lets me know if I'm playing in a bluebird day, flat light, or truly socked in".
 
 It uses only data the page already has: no new Open-Meteo call or variable. One in, one out: it adds no screen, link, setting, store or endpoint, so nothing goes.
 

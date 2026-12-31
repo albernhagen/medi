@@ -20,7 +20,7 @@ The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are 
 
 On the phone, Areas shows its list or its map ([List and Map switch](areas-dashboard.md)). The test presses Map, checks that the map loads, then goes back to List for the screenshot.
 
-The two forecast screens open the area page's first view, Overview, which has no map. Its [other views](area-views.md), with the hourly charts and the nearby map, aren't opened.
+The two forecast screens open the area page's first view, Overview, which has no map. `area-nav.spec.ts` opens the [other views](area-views.md) at 360 and 390 px wide, to check the sub nav above them (MEDI-757): one row that scrolls, the current tab in view, names on one line, targets of 48 px, no name moving when the danger rating comes late, and the current tab's bar at 200% text size. The stand-in API holds the avalanche forecast back 2.5 seconds for the made-up session `slow-danger`.
 
 The check fails when a screen:
 
