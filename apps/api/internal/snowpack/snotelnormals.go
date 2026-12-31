@@ -40,16 +40,16 @@ func (n *snotelNormals) RecentWater(st Station, begin, end string) (RecentWater,
 	return out, nil
 }
 
-func (n *snotelNormals) WaterRecord(st Station, end string) ([]WaterValue, error) {
+func (n *snotelNormals) WaterRecord(st Station, end string) (WaterRecord, error) {
 	data, err := n.provider.GetDailyRecord(st.Triplet, snotel.WaterEquivalentElement, snotel.RecordBegin, end)
 	if err != nil {
-		return nil, err
+		return WaterRecord{}, err
 	}
-	var out []WaterValue
+	var out WaterRecord
 	for _, el := range waterElements(st.Triplet, data) {
 		for _, v := range el.Values {
 			if w := validWater(v.Value); w != nil {
-				out = append(out, WaterValue{Date: v.Date, WaterIn: *w})
+				out.Values = append(out.Values, WaterValue{Date: v.Date, WaterIn: *w})
 			}
 		}
 	}

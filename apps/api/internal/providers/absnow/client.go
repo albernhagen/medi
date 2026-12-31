@@ -1,10 +1,11 @@
 // Package absnow reads Alberta's automatic snow pillow stations (MEDI-495, ADR-0188): each station's last 5
 // days from the province's rivers site, one JSON file a station, with no key, and its past years from the
-// CanSWE data file that ships with the package (data/README.md). It implements snowpack.WaterRecordNetwork and
-// converts every value to inches. The province calls its readings provisional.
+// CanSWE data file that ships with the package (data/README.md). It implements snowpack.WaterRecordNetwork, in
+// inches, and snowpack.RecentReadings, for the days the digest command saves (MEDI-496). The province calls its readings provisional.
 package absnow
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -54,7 +55,7 @@ type Client struct {
 	past     *pastData
 	pastErr  error
 
-	live     *ttlcache.Cache[[]snowpack.WaterValue]
+	live     *ttlcache.Cache[[]snowpack.DailyReading]
 	mu       sync.Mutex
 	day      string
 	used     int
@@ -62,7 +63,10 @@ type Client struct {
 	failures map[string]int
 }
 
-var _ snowpack.WaterRecordNetwork = (*Client)(nil)
+var (
+	_ snowpack.WaterRecordNetwork = (*Client)(nil)
+	_ snowpack.RecentReadings     = (*Client)(nil)
+)
 
 // NewClient creates a client that sends userAgent on every request.
 func NewClient(logger *slog.Logger, userAgent string) *Client {
@@ -78,7 +82,7 @@ func newClient(httpClient *http.Client, baseURL string, logger *slog.Logger, now
 		baseURL:    baseURL,
 		logger:     logger.With("component", "absnow-client"),
 		now:        now,
-		live:       ttlcache.New[[]snowpack.WaterValue](100),
+		live:       ttlcache.New[[]snowpack.DailyReading](100),
 		failures:   map[string]int{},
 	}
 }
@@ -123,7 +127,7 @@ func (c *Client) WaterHistory(stationID string) ([]snowpack.WaterValue, error) {
 		byDate[v.Date] = v.WaterIn
 	}
 	for _, v := range recent {
-		byDate[v.Date] = v.WaterIn
+		byDate[v.Date] = v.WaterMM / mmPerInch
 	}
 	out := make([]snowpack.WaterValue, 0, len(byDate))
 	for date, w := range byDate {
@@ -133,22 +137,39 @@ func (c *Client) WaterHistory(stationID string) ([]snowpack.WaterValue, error) {
 	return out, nil
 }
 
+// RecentReadings returns the last snow water reading of each of one station's last days, straight from its
+// file: one call, not cached, so ctx bounds it. A station not in the data file has none, and no call is made.
+func (c *Client) RecentReadings(ctx context.Context, stationID string) ([]snowpack.DailyReading, error) {
+	past, err := c.loadPast()
+	if err != nil {
+		return nil, err
+	}
+	if !stationIDPattern.MatchString(stationID) || !past.known[stationID] {
+		return nil, nil
+	}
+	return c.fetch(ctx, stationID, c.now())
+}
+
+// fetch reads one station's file from the source.
+func (c *Client) fetch(ctx context.Context, stationID string, now time.Time) ([]snowpack.DailyReading, error) {
+	body, err := c.get(ctx, c.baseURL+"envdata_"+stationID+"_table.json")
+	if err != nil {
+		return nil, err
+	}
+	days, err := parseLive(body, stationID, now)
+	if err != nil {
+		c.logger.Error("failed to read an Alberta station's file", "station", stationID, "error", err)
+		return nil, fmt.Errorf("failed to read station %s's file: %w", stationID, err)
+	}
+	return days, nil
+}
+
 // recent returns one station's daily water from its file, from the cache or the source once an hour.
-func (c *Client) recent(stationID string) ([]snowpack.WaterValue, error) {
+func (c *Client) recent(stationID string) ([]snowpack.DailyReading, error) {
 	now := c.now()
-	return c.live.Load(stationID, now, func() ([]snowpack.WaterValue, error) {
-		u := c.baseURL + "envdata_" + stationID + "_table.json"
-		body, err := c.get(u)
-		if err != nil {
-			return nil, err
-		}
-		days, err := parseLive(body, stationID, now)
-		if err != nil {
-			c.logger.Error("failed to read an Alberta station's file", "station", stationID, "error", err)
-			return nil, fmt.Errorf("failed to read station %s's file: %w", stationID, err)
-		}
-		return days, nil
-	}, func(_ []snowpack.WaterValue, err error) time.Duration {
+	return c.live.Load(stationID, now, func() ([]snowpack.DailyReading, error) {
+		return c.fetch(context.Background(), stationID, now)
+	}, func(_ []snowpack.DailyReading, err error) time.Duration {
 		return c.ttl(stationID, err)
 	})
 }
@@ -200,7 +221,7 @@ func httpsOnly(req *http.Request, via []*http.Request) error {
 }
 
 // get fetches u and returns its body; a body over MaxFileBytes fails.
-func (c *Client) get(u string) ([]byte, error) {
+func (c *Client) get(ctx context.Context, u string) ([]byte, error) {
 	if first, ok := c.take(c.now()); !ok {
 		if first {
 			c.logger.Warn("reached the daily cap of calls to Alberta's snow data host; none until the next UTC day",
@@ -208,7 +229,11 @@ func (c *Client) get(u string) ([]byte, error) {
 		}
 		return nil, fmt.Errorf("%w (%d calls); no more until the next UTC day", ErrDailyCap, DailyCallCap)
 	}
-	resp, err := c.httpClient.Get(u)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build a request for %s: %w", u, err)
+	}
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		c.logger.Error("failed to fetch Alberta snow data", "url", u, "error", err)
 		return nil, fmt.Errorf("failed to fetch %s: %w", u, err)

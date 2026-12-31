@@ -32,6 +32,7 @@ import (
 	"medi/internal/providers/usgs"
 	"medi/internal/ratelimit"
 	"medi/internal/snowpack"
+	"medi/internal/snowpack/firestorestationwater"
 	"medi/internal/summary"
 	"medi/internal/summary/firestorecalls"
 	"medi/internal/summary/firestoresummaries"
@@ -78,8 +79,9 @@ type App struct {
 	// GET /snow/stations from the stations near a point (MEDI-285), sharing one cached station list.
 	snowDepthService snowpack.Service
 	// snowSeasonService serves GET /snow/season: snow water against normal and the season's history at the
-	// nearest SNOTEL or British Columbia station with a normal (MEDI-473, ADR-0171; MEDI-474, ADR-0187), on
-	// snowDepthService's station list and the British Columbia client.
+	// nearest SNOTEL, British Columbia or Alberta station with a normal (MEDI-473, ADR-0171; MEDI-474,
+	// ADR-0187; MEDI-495, ADR-0188), on snowDepthService's station list, the two provinces' clients and the
+	// Alberta days the digest saves in Firestore (MEDI-496, ADR-0204).
 	snowSeasonService snowpack.SeasonService
 	// glanceSnowpackWait overrides how long GET /areas/{id}/glance waits for its snowpack part (MEDI-475);
 	// zero means the default, glanceSnowpackWait. Tests set it.
@@ -330,8 +332,9 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			PublicURL: cfg.Invites.PublicURL,
 			Logger:    logger,
 		}),
-		snowDepthService:      snowDepthSvc,
-		snowSeasonService:     snowpack.NewSeasonService(snowDepthSvc, bcClient, abClient, logger, cfg.App.UserAgent),
+		snowDepthService: snowDepthSvc,
+		snowSeasonService: snowpack.NewSeasonService(snowDepthSvc, bcClient, abClient,
+			firestorestationwater.New(fsClient, time.Now), logger, cfg.App.UserAgent),
 		forecastScoresService: scoresSvc,
 		benchmarkScores:       benchmarkSvc,
 	}
