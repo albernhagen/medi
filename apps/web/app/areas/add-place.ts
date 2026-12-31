@@ -48,6 +48,8 @@ export const MAX_NEARBY = 8;
 /** A shared place closer than this is the same place, so it is reused without asking. */
 const SAME_PLACE_MILES = 0.1;
 
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /** The nearby places to offer: ski areas first, then passes and peaks, each nearest first. */
 export function nearbyChoices(places: readonly NearbyPlace[]): NearbyPlace[] {
   const rank = (place: NearbyPlace) => (place.kind === "ski area" ? 0 : 1);
@@ -73,8 +75,7 @@ export function placeToSave(
   const nearest = places[0] ?? null;
   const same = nearest !== null && nearest.distanceMiles < SAME_PLACE_MILES;
   if (pickedName === null) return { place: nearest, ask: nearest !== null && !same };
-  const wanted = pickedName.trim().toLowerCase();
-  const named = places.find((p) => p.name.toLowerCase() === wanted);
+  const named = places.find((p) => sameName(p.name, pickedName));
   return { place: named ?? (same ? nearest : null), ask: false };
 }
 
@@ -149,7 +150,8 @@ export type AddPlaceAnswer =
 
 /** What came of a nearby place's Add. */
 export type AddNearbyAnswer =
-  | { status: "added" }
+  // `savedAs` says which place it is when that is a shared place of another name.
+  | { status: "added"; savedAs?: string }
   // The user already had it, so nothing was saved.
   | { status: "already" }
   | { status: "failed"; message: string }
@@ -243,8 +245,10 @@ export async function addPlace(input: AddPlaceInput, source: AreasSource): Promi
 /**
  * Saves a nearby place as an area of its own. It becomes the nearest shared place within 1 mile that
  * the user doesn't have yet, or an area under its own name when there is none, it is at the very
- * same point, or the shared places can't be read. A place the user already has isn't saved again,
- * and without their list of areas nothing is saved: Medi can't tell, and this place is an extra.
+ * same point, or the shared places can't be read. When that shared place has another name, the answer
+ * says which it is. A place the user already has isn't saved again: an area at its point, on a shared
+ * place within 0.1 mile, or of its name on one within 1 mile. Without their list of areas nothing is
+ * saved: Medi can't tell, and this place is an extra.
  */
 export async function addNearby(
   place: NearbyInput,
@@ -260,9 +264,16 @@ export async function addNearby(
   }
   const has = (at: Coordinates) => savedAt(list.areas, at) !== undefined;
   const shared = near.ok ? near.places : [];
-  if (has(place) || shared.some((s) => s.distanceMiles < SAME_PLACE_MILES && has(s))) {
-    return { status: "already" };
-  }
+  // The user's area can have another name than its shared place, so either name counts.
+  const isPlace = (s: SharedPlace) =>
+    list.areas.some(
+      (area) =>
+        savedAt([area], s) !== undefined &&
+        (s.distanceMiles < SAME_PLACE_MILES ||
+          sameName(s.name, place.name) ||
+          sameName(area.name, place.name)),
+    );
+  if (has(place) || shared.some(isPlace)) return { status: "already" };
   const closest = shared.find((s) => !has(s));
   // At the place's own point, the API links the area to the shared place by itself, and without the
   // id the area keeps the name the row shows (MEDI-488).
@@ -275,12 +286,25 @@ export async function addNearby(
     kind: at.kind,
     placeId: reuse?.id,
   });
-  if (result.ok) return { status: "added" };
+  if (result.ok) {
+    return reuse && !sameName(reuse.name, place.name)
+      ? { status: "added", savedAs: savedAsText(reuse, place.name) }
+      : { status: "added" };
+  }
   if (result.failure === "unavailable") return { status: "unconfirmed" };
   return {
     status: "failed",
     message: result.failure === "place_not_found" ? NEARBY_GONE : CREATE_MESSAGES[result.failure],
   };
+}
+
+/** "Saved as US 550, 11,018 ft, 0.8 mi from Trico Peak." */
+function savedAsText(shared: SharedPlace, name: string): string {
+  const miles =
+    shared.distanceMiles < SAME_PLACE_MILES
+      ? "less than 0.1"
+      : Math.round(shared.distanceMiles * 10) / 10;
+  return `Saved as ${shared.name}, ${feetText(shared.elevationFeet)}, ${miles} mi from ${name}.`;
 }
 
 function alreadySavedText(name: string): string {

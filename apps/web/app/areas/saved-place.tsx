@@ -117,7 +117,9 @@ export function SavedPlace({
         </button>
         <p className="visually-hidden" role="status">
           {adding && pressed ? `Adding ${pressed.name}.` : null}
-          {!adding && pressed && last?.status === "added" ? `Added ${pressed.name}.` : null}
+          {!adding && pressed && last?.status === "added"
+            ? `Added ${pressed.name}. ${last.savedAs ?? ""}`.trim()
+            : null}
           {!adding && pressed && last?.status === "already"
             ? `${pressed.name} was already saved.`
             : null}
@@ -155,6 +157,9 @@ function Row({
       <div>
         <strong>{place.name}</strong>
         <p className="note">{placeAbout(place)}</p>
+        {answer?.status === "added" && answer.savedAs ? (
+          <p className="note">{answer.savedAs}</p>
+        ) : null}
       </div>
       {/* Marked disabled rather than disabled or taken away, so the keyboard keeps its place. */}
       <button

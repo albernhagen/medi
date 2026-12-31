@@ -506,6 +506,18 @@ describe("once the area is saved (MEDI-665)", () => {
     expect(buttons().at(-1)).toBe("Done, 3 areas saved");
   });
 
+  it("GivenItWasSavedAsAPlaceOfAnotherName_ThenItsRowSaysWhich", async () => {
+    await saveNow();
+    const savedAs = "Saved as US 550, 11,018 ft, 0.8 mi from Trico Peak.";
+    actions.addNearby.mockResolvedValueOnce({ status: "added", savedAs });
+    await add("Trico Peak");
+    expect(rowButton("Trico Peak").textContent).toBe("Added Trico Peak");
+    expect(row("Trico Peak").textContent).toContain(savedAs);
+    expect(row("Powder Hill").textContent).not.toContain("Saved as");
+    const spoken = all((n) => n.attributes.get("role") === "status").map((n) => n.textContent);
+    expect(spoken).toContain(`Added Trico Peak. ${savedAs}`);
+  });
+
   it("GivenAPlaceTheUserAlreadyHas_ThenSaysSoAndDoesntCountIt", async () => {
     await saveNow();
     actions.addNearby.mockResolvedValueOnce({ status: "already" });

@@ -1,6 +1,6 @@
 # Security: adding a place
 
-Covers the add-place sheet and its server actions in `apps/web/app/areas/actions.ts` (MEDI-349, MEDI-664, MEDI-665, [ADR-0241](../architecture/adr/0241-save-on-one-screen.md)). The API routes behind them are in [place-registry.md](place-registry.md), [nearby-stations-and-places.md](nearby-stations-and-places.md) and [saved-areas.md](saved-areas.md).
+Covers the add-place sheet and its server actions in `apps/web/app/areas/actions.ts` (MEDI-349, MEDI-664, MEDI-665, [ADR-0241](../architecture/adr/0241-save-on-one-screen.md), [ADR-0248](../architecture/adr/0248-nearby-places-are-added-one-at-a-time-after-the-save.md)). The API routes behind them are in [place-registry.md](place-registry.md), [nearby-stations-and-places.md](nearby-stations-and-places.md) and [saved-areas.md](saved-areas.md).
 
 ## Entry points
 

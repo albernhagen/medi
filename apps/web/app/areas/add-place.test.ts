@@ -341,7 +341,11 @@ describe("addNearby (MEDI-665)", () => {
   it("GivenASharedPlaceWithinAMile_ThenTheAreaPointsAtIt", async () => {
     const summit = { ...pass, id: "p2", name: "Trico summit", kind: "peak" as const, latitude: 38 };
     const { created, source } = api({ shared: sharedNear(summit) });
-    expect(await addNearby(trico, source)).toEqual({ status: "added" });
+    // The row says which place it became, because the Areas page lists it under that name.
+    expect(await addNearby(trico, source)).toEqual({
+      status: "added",
+      savedAs: "Saved as Trico summit, 11,018 ft, 0.3 mi from Trico Peak.",
+    });
     expect(created).toEqual([
       {
         name: "Trico summit",
@@ -351,6 +355,21 @@ describe("addNearby (MEDI-665)", () => {
         placeId: "p2",
       },
     ]);
+  });
+
+  it.each([
+    ["another name 0.8 mile away", "US 550", 0.8, "Saved as US 550, 11,018 ft, 0.8 mi from"],
+    ["another name closer than 0.1 mile", "US 550", 0.04, "11,018 ft, less than 0.1 mi from"],
+    ["its own name", "trico peak", 0.8, undefined],
+  ])("GivenASharedPlaceOf %s_ThenSaysSoOnlyWhenTheNameDiffers", async (_n, name, miles, words) => {
+    const { created, source } = api({
+      shared: sharedNear({ ...pass, name, distanceMiles: miles }),
+    });
+    const answer = await addNearby(trico, source);
+    expect(created.map((c) => c.placeId)).toEqual(["p1"]);
+    const said = answer.status === "added" ? answer.savedAs : "not added";
+    if (words === undefined) expect(said).toBeUndefined();
+    else expect(said).toContain(words);
   });
 
   it("GivenNoSharedPlace_ThenItIsANewPlaceOfItsKind", async () => {
@@ -382,7 +401,7 @@ describe("addNearby (MEDI-665)", () => {
       saved: [area("mine", pass)],
       shared: sharedNear(...places),
     });
-    expect(await addNearby(trico, source)).toEqual({ status: "added" });
+    expect(await addNearby(trico, source)).toMatchObject({ status: "added" });
     expect(created.map((c) => c.placeId)).toEqual([placeId]);
   });
 
@@ -410,6 +429,19 @@ describe("addNearby (MEDI-665)", () => {
     const answer = await addNearby(trico, source);
     expect(answer).toMatchObject({ status: "failed" });
     expect(answer.status === "failed" && answer.message).toMatch(message);
+    expect(created).toEqual([]);
+  });
+
+  it.each([
+    ["the shared place", "trico peak", "Our summit"],
+    ["the user's area", "US 550", "Trico Peak"],
+  ])("GivenItsNameIsOn %s 0.3MileAway_ThenItIsNotSavedTwice", async (_name, theirs, mine) => {
+    const free = { ...pass, id: "p3", latitude: 37.96, distanceMiles: 0.8 };
+    const { created, source } = api({
+      saved: [area("other", { ...pass, latitude: 40 }), { ...area("mine", pass), name: mine }],
+      shared: sharedNear({ ...pass, name: theirs }, free),
+    });
+    expect(await addNearby(trico, source)).toEqual({ status: "already" });
     expect(created).toEqual([]);
   });
 

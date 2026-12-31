@@ -12,7 +12,7 @@ That adapter calls Firestore through `internal/firestorerest`, a small shared RE
 
 The web server's `/areas` dashboard, the first page after sign-in, lists, renames and deletes the saved areas through server actions, and `/forecast` offers "Save this area" for a point that isn't saved.
 
-Every Save opens one screen (the name, a shared place or the pin when that is a real choice, elevations) whose server actions call `GET /places/nearby`, `GET /location/forecast-point`, `POST /areas` and, to keep the user's name on a shared place, `PATCH /areas/{id}` (MEDI-349, MEDI-664, [ADR-0241](../adr/0241-save-on-one-screen.md), [feature](../../features/add-a-place.md)); without JavaScript it saves in one step under the place's name ([ADR-0139](../adr/0139-save-an-area-in-one-step-with-no-coordinate-forms.md)) ([ADR-0070](../adr/0070-areas-dashboard-after-sign-in.md), [feature](../../features/areas-dashboard.md)).
+Every Save opens one screen (the name, a shared place or the pin when that is a real choice, elevations) whose server actions call `GET /places/nearby`, `GET /location/forecast-point`, `POST /areas` and, to keep the user's name on a shared place, `PATCH /areas/{id}` (MEDI-349, MEDI-664, [ADR-0241](../adr/0241-save-on-one-screen.md), [feature](../../features/add-a-place.md)), and then offers nearby places from `GET /places/around`, each saved by its own action (MEDI-665, [ADR-0248](../adr/0248-nearby-places-are-added-one-at-a-time-after-the-save.md)); without JavaScript it saves in one step under the place's name ([ADR-0139](../adr/0139-save-an-area-in-one-step-with-no-coordinate-forms.md)) ([ADR-0070](../adr/0070-areas-dashboard-after-sign-in.md), [feature](../../features/areas-dashboard.md)).
 
 ## Numbers per area
 
