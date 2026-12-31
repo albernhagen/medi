@@ -156,7 +156,7 @@ describe("opening the Alerts page", () => {
   it("GivenAnyAreas_WhenOpened_ThenSaysWhichAlertsMediSendsNowAndWhichAreComing", async () => {
     save("Mesa Lakes");
     const text = plain(renderToStaticMarkup(await pageFor()));
-    expect(text).toContain("For now, Medi checks for avalanche alerts only in the morning.");
+    expect(text).not.toContain("only in the morning");
     expect(text).toContain(
       "Alerts for snow and weather warnings are coming, and you can choose them now.",
     );

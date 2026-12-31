@@ -11,7 +11,7 @@ A Go command sends each invited user with at least one saved area one email. It 
 - When two accounts share an email address, an area saved in both is in the email if either has it on.
 - If any of a person's stored `daily` email choices can't be read, their email has every area, whatever the other switches say, and the run logs `could not read the daily email choices`. The choices are part of the saved areas' own documents, so when Firestore doesn't answer, the areas read itself fails (see below).
 - The water and avalanche history steps after the emails still cover every saved area, whatever the switch says.
-- **Right after the emails** the run checks for [avalanche alerts](avalanche-alerts.md) and sends the phone's morning summary (MEDI-587), for at most a minute. A failure there is logged and changes neither the emails nor the exit code.
+- **Right after the emails** the run checks for [avalanche alerts](avalanche-alerts.md) and sends the phone's morning summary (MEDI-587), for at most a minute. A failure there is logged and changes neither the emails nor the exit code. Prod leaves this out (`MEDI_DIGEST_ALERTS=off`), because the `medi-alerts` job runs the check every 30 minutes (MEDI-590).
 - **The switch also affects the [forecast records](forecast-records.md)**, the daily copy of what each weather model forecast. They are made only from forecasts Medi already fetched. An area with its email off gets no record on a day nobody opens it in Medi, unless another area at the same rounded point is fetched. That day can't be filled in later, so it is a gap when forecasts are scored. [ADR-0167](../architecture/adr/0167-daily-forecast-records.md) accepts this.
 - A user who still has saved areas but whose email was removed from the invite list gets nothing.
 - If the account lookup, the areas read or the send fails for one person, the command logs it and goes on with the rest. It exits with code 1 when anything failed.
@@ -87,16 +87,17 @@ For a project that is not `demo-` the command:
 
 Settings, all from the environment:
 
-| Setting                 | Needed for a real project | What it is                                                                                                          |
-| ----------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `MEDI_AUTH_PROJECTID`   | yes                       | The Firebase project; must be the same as `-project`                                                                |
-| `MEDI_RESEND_APIKEY`    | yes                       | The Resend API key (a secret)                                                                                       |
-| `MEDI_DIGEST_FROM`      | yes                       | The sender, such as `Medi <digest@example.com>`                                                                     |
-| `MEDI_PUBLIC_URL`       | yes                       | The portal's https address alone, no path; every link starts with it                                                |
-| `MEDI_APP_USERAGENT`    | yes                       | The User-Agent for the forecast sources                                                                             |
-| `MEDI_CAIC_OWNEREMAIL`  | no                        | Checked as the API checks it; not used since MEDI-472                                                               |
-| `MEDI_PUSH_PRIVATEKEY`  | no                        | The key that signs phone notifications (a secret), for the [alerts](avalanche-alerts.md); without it only emails go |
-| `MEDI_ANTHROPIC_APIKEY` | no                        | Claude's API key, for missing [summaries](#summaries) (a secret); without it only stored ones are sent              |
+| Setting                 | Needed for a real project | What it is                                                                                                                   |
+| ----------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `MEDI_AUTH_PROJECTID`   | yes                       | The Firebase project; must be the same as `-project`                                                                         |
+| `MEDI_RESEND_APIKEY`    | yes                       | The Resend API key (a secret)                                                                                                |
+| `MEDI_DIGEST_FROM`      | yes                       | The sender, such as `Medi <digest@example.com>`                                                                              |
+| `MEDI_PUBLIC_URL`       | yes                       | The portal's https address alone, no path; every link starts with it                                                         |
+| `MEDI_APP_USERAGENT`    | yes                       | The User-Agent for the forecast sources                                                                                      |
+| `MEDI_CAIC_OWNEREMAIL`  | no                        | Checked as the API checks it; not used since MEDI-472                                                                        |
+| `MEDI_DIGEST_ALERTS`    | no                        | `off` leaves out the [alert check](avalanche-alerts.md), as prod does. Unset, the digest runs it; any other value is refused |
+| `MEDI_PUSH_PRIVATEKEY`  | no                        | The key that signs phone notifications (a secret), for the alert check; without it only emails go. Prod doesn't set it here  |
+| `MEDI_ANTHROPIC_APIKEY` | no                        | Claude's API key, for missing [summaries](#summaries) (a secret); without it only stored ones are sent                       |
 
 It refuses `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST`, `-smtp` and `-from`. A missing or bad setting sends nothing and exits 2 with a message that names the setting but not its value, such as `digest: set MEDI_DIGEST_FROM, the sender, such as Medi <digest@example.com>. Nothing was sent.` It prints `... in project <id> through Resend; ...`.
 

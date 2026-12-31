@@ -22,6 +22,21 @@ Read the errors of `medi-api` or `medi-web`, as the email says, in the same plac
 
 One failed run that a later run made up for needs nothing. To send what is missing, press **Execute**. Nobody gets a second email on the same day.
 
+## Avalanche alerts
+
+The email means that the check for avalanche alerts failed 3 times in a row, so for about an hour some people may not have heard of a warning or high danger. The daily email still carries every area's danger.
+
+[Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-alerts`: open a failed run's logs. The lines with "alerts:" say what failed.
+
+- **"could not read an avalanche forecast":** avalanche.org or Avalanche Canada doesn't answer. It ends on its own.
+- **"could not send":** Resend or a push server refused. Look at [Resend](https://resend.com/overview) for the emails.
+- **"Nothing was sent":** a setting is missing or wrong, and the line names it. Run [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml), which ships the settings again.
+- **No line from Medi at all:** the job still has the empty image it was made with. Run Deploy.
+
+Nothing needs to be sent again: the next run, at 10 or 40 past the hour, tells what still holds. **Execute** runs it now, and nobody hears of the same thing twice.
+
+To stop all alerts, pause `medi-alerts` in [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler). No email says that it is paused.
+
 ## Chris Tomer's video
 
 [Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-video-forecast`: open a failed run's logs. The line "video transcript not stored" gives the service and the status. Each [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml) run also shows how the last runs ended; **Run workflow** there changes nothing without your approval.
@@ -44,7 +59,7 @@ At $20 in a month, `medi-web` goes offline and the job schedules pause. Find wha
 If the month is still above the limit, raise the default of `spending_stop_usd` in `infra/prod/variables.tf` in a PR, merge it and approve the apply. Otherwise the next budget message stops the site again. Then turn it back on:
 
 1. [Cloud Run](https://console.cloud.google.com/run), `medi-web`: edit the service's scaling, and change **Manual** to **Auto scaling**.
-2. [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler): select the three `medi-digest-*` jobs, `medi-video-forecast`, `medi-forecast-check` and `medi-benchmark`, then **Resume**.
+2. [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler): select the three `medi-digest-*` jobs, `medi-video-forecast`, `medi-forecast-check`, `medi-benchmark` and `medi-alerts`, then **Resume**.
 3. Deploys fail on purpose while the site is offline. Ship what was merged meanwhile: Actions, [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml), **Run workflow**.
 
 The first requests can fail for about a minute.

@@ -32,7 +32,7 @@ COPY --from=build /out/videoforecast /app/videoforecast
 COPY --from=build /out/forecastcheck /app/forecastcheck
 # The benchmark site command (MEDI-367): the medi-benchmark job runs `/app/benchmark -project <id>`.
 COPY --from=build /out/benchmark /app/benchmark
-# The alert check (MEDI-587): the digest runs it each morning, and a later job runs `/app/alerts -project <id>`.
+# The alert check (MEDI-587, MEDI-590): the medi-alerts job runs `/app/alerts -project <id>`.
 COPY --from=build /out/alerts /app/alerts
 COPY config.yaml /app/config.yaml
 # 65532 is the distroless "nonroot" user.
