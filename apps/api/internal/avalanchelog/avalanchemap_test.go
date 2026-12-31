@@ -384,3 +384,45 @@ func TestSeasonOf(t *testing.T) {
 		t.Errorf("season 2026 is %s to %s", from, to)
 	}
 }
+
+func TestMakeLists_GivenItFails_ThenTheNextRunStartsHalfAnHourLater(t *testing.T) {
+	store, clock := &indexStore{Store: memorylog.New(), failAt: 2026}, &clock{t: avalanchelogtest.At}
+	_ = store.UpdateState(t.Context(), avalanchelog.CAIC, func(state avalanchelog.State) (avalanchelog.State, bool) {
+		state.BlockedAt = clock.t
+		return state, true
+	})
+	s := avalanchelog.NewService(store, nil, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler), Paged: &fakePages{}})
+	askAt := func(after time.Duration) []int {
+		clock.add(after)
+		if _, err := s.Near(t.Context(), lat, lon, 7, reader); err != nil {
+			t.Fatal(err)
+		}
+		return store.made
+	}
+	askAt(0)
+	store.failAt = 2025
+	if made := askAt(29 * time.Minute); len(made) != 0 {
+		t.Errorf("within half an hour: made %v", made)
+	}
+	if made := askAt(time.Minute); !slices.Equal(made, []int{2026}) {
+		t.Errorf("after half an hour: made %v", made)
+	}
+}
+
+// A process that dies between a list and its reports writes nothing down, so its lease says so.
+func TestCollect_GivenACollectionNeverGaveItsLeaseBack_ThenEveryListIsMadeAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		lease string
+		made  int
+	}{"a collection": {"abc", 17}, "a run that only made lists": {"lists-abc", 0}} {
+		store, clock := &indexStore{Store: memorylog.New()}, &clock{t: avalanchelogtest.At}
+		_ = store.UpdateState(t.Context(), "avcan", func(avalanchelog.State) (avalanchelog.State, bool) {
+			return avalanchelog.State{Lease: tc.lease, LeaseUntil: clock.t.Add(-time.Minute), IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
+		})
+		s := avalanchelog.NewService(store, []avalanchelog.Source{&fakeSource{}}, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler)})
+		askMap(t, s, west, avalanchelog.Access{})
+		if len(store.made) != tc.made {
+			t.Errorf("%s: made %v, want %d seasons", name, store.made, tc.made)
+		}
+	}
+}

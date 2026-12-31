@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +43,8 @@ const (
 	// longer by more than one request's own timeout, so a collection is over before another may start.
 	runTimeout = 90 * time.Second
 	leaseFor   = 2 * time.Minute
+	// listsLease starts the lease of a run that only makes lists, and writes no report.
+	listsLease = "lists-"
 	// stateTimeout bounds writing down how a collection ended.
 	stateTimeout = 10 * time.Second
 	// defaultWait is how long a read waits for a collection before it answers with what is stored.
@@ -330,16 +333,39 @@ func (s *Service) due(source named, state State) bool {
 	return state.BlockedAt.IsZero() && !s.fresh(state) && !now.Before(free) && (state.FailedAt.IsZero() || now.Sub(state.FailedAt) >= retry)
 }
 
-// refreshed returns each source's state after its collection, when one was due. They run at the same time,
-// so the wait is one wait.
+// unasked reports whether the source isn't asked at all until a person changes something: it is off, or it
+// refused Medi.
+func (s *Service) unasked(source named, state State) bool {
+	_, paged := source.(PagedSource)
+	return (paged && s.opts.PagedOff) || !state.BlockedAt.IsZero()
+}
+
+// unreturned reports whether a collection never wrote down how it ended. It may have stopped between a
+// season's list and its reports.
+func unreturned(state State) bool {
+	return state.Lease != "" && !state.LeaseUntil.IsZero() && !strings.HasPrefix(state.Lease, listsLease)
+}
+
+// listsDue reports whether a run that only makes lists may start: some are missing or in doubt, nothing holds
+// the lease, and the last such run that left some missing started at least freshFor ago.
+func (s *Service) listsDue(state State) bool {
+	return !s.opts.RecentOnly && (unreturned(state) || !indexed(state, FirstSeason)) &&
+		!s.opts.Now().Before(state.LeaseUntil.Add(freshFor-leaseFor))
+}
+
+// refreshed returns each source's state after its collection, when one was due, or after more of its lists
+// were made, when it isn't asked. They run at the same time, so the wait is one wait.
 func (s *Service) refreshed(ctx context.Context, sources []named) ([]State, []error) {
 	states, errs := make([]State, len(sources)), make([]error, len(sources))
 	running := make([]<-chan struct{}, len(sources))
 	for i, source := range sources {
 		states[i], errs[i] = s.store.State(ctx, source.Info().ID)
-		_, paged := source.(PagedSource)
-		if errs[i] == nil && !(paged && s.opts.PagedOff) && !s.fresh(states[i]) {
-			running[i] = s.collecting(source, s.due(source, states[i]))
+		switch {
+		case errs[i] != nil:
+		case s.unasked(source, states[i]):
+			running[i] = s.collecting(source, s.listsDue(states[i]), s.makeLists)
+		case !s.fresh(states[i]):
+			running[i] = s.collecting(source, s.due(source, states[i]), s.collect)
 		}
 	}
 	wait, cancel := context.WithTimeout(ctx, s.opts.Wait)
@@ -357,9 +383,9 @@ func (s *Service) refreshed(ctx context.Context, sources []named) ([]State, []er
 	return states, errs
 }
 
-// collecting returns the channel of this process's running collection, starting one when start is true.
-// Nil when there is none. The collection doesn't end with the read that started it.
-func (s *Service) collecting(source named, start bool) <-chan struct{} {
+// collecting returns the channel of this process's running collection, starting run when start is true. Nil
+// when there is none. The run doesn't end with the read that started it.
+func (s *Service) collecting(source named, start bool, run func(named)) <-chan struct{} {
 	id := source.Info().ID
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -382,9 +408,74 @@ func (s *Service) collecting(source named, start bool) <-chan struct{} {
 			s.mu.Unlock()
 			close(done)
 		}()
-		s.collect(source)
+		run(source)
 	}()
 	return done
+}
+
+// claim takes the source's lease when due says so, and returns the state to go on from. When a collection
+// before this one never gave the lease back, every list of the source is made again.
+func (s *Service) claim(ctx context.Context, id, lease string, due func(State) bool) (State, bool) {
+	var before State
+	claimed := false
+	err := s.store.UpdateState(ctx, id, func(state State) (State, bool) {
+		if claimed = due(state); claimed {
+			if unreturned(state) {
+				state.IndexVersion = ""
+			}
+			before = state
+			state.Lease, state.LeaseUntil = lease, s.opts.Now().Add(leaseFor)
+		}
+		return state, claimed
+	})
+	if err != nil {
+		s.opts.Logger.Error("avalanche collection could not start", "source", id, "error", err)
+		return State{}, false
+	}
+	return before, claimed
+}
+
+// makeLists makes more of the lists of a source that isn't asked. It reads only the store.
+func (s *Service) makeLists(source named) {
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	id := source.Info().ID
+	lease := listsLease + rand.Text()
+	before, claimed := s.claim(ctx, id, lease, func(state State) bool { return s.unasked(source, state) && s.listsDue(state) })
+	if !claimed {
+		return
+	}
+	s.indexSeasons(ctx, id, lease, before)
+	s.update(id, lease, func(state *State) {
+		state.Lease = ""
+		// Kept while some are missing, so that the next run starts freshFor after this one, also after a failure.
+		if indexed(*state, FirstSeason) {
+			state.LeaseUntil = time.Time{}
+		}
+	})
+}
+
+// save writes reports. When it fails, their seasons' lists may hold what the stored reports don't, and the
+// source may never give those reports again, so every list of the source is made again.
+func (s *Service) save(ctx context.Context, id, lease string, reports []Report) error {
+	err := s.store.Save(ctx, reports)
+	if err != nil {
+		s.relist(id, lease)
+	}
+	return err
+}
+
+// markRemoved hides reports, and like save has the lists made again when it fails.
+func (s *Service) markRemoved(ctx context.Context, id, lease string, sourceIDs []string, at time.Time) error {
+	err := s.store.MarkRemoved(ctx, id, sourceIDs, at)
+	if err != nil {
+		s.relist(id, lease)
+	}
+	return err
+}
+
+func (s *Service) relist(id, lease string) {
+	s.update(id, lease, func(state *State) { state.IndexVersion = "" })
 }
 
 // collect is one collection: the newest reports again, then some older ones, of a gap first.
@@ -396,19 +487,7 @@ func (s *Service) collect(source named) {
 	started := s.opts.Now()
 	lease := rand.Text()
 
-	claimed := false
-	var before State
-	err := s.store.UpdateState(ctx, id, func(state State) (State, bool) {
-		before = state
-		if claimed = s.due(source, state); claimed {
-			state.Lease, state.LeaseUntil = lease, started.Add(leaseFor)
-		}
-		return state, claimed
-	})
-	if err != nil {
-		logger.Error("avalanche collection could not start", "error", err)
-		return
-	}
+	before, claimed := s.claim(ctx, id, lease, func(state State) bool { return s.due(source, state) })
 	if !claimed {
 		return
 	}
@@ -418,6 +497,7 @@ func (s *Service) collect(source named) {
 		s.indexSeasons(ctx, id, lease, before)
 	}
 
+	var err error
 	switch source := source.(type) {
 	case Source:
 		err = s.collectDays(ctx, source, lease, started)
@@ -437,7 +517,7 @@ func (s *Service) collect(source named) {
 
 // collectDays reads a source's last days again, then some older months.
 func (s *Service) collectDays(ctx context.Context, source Source, lease string, started time.Time) error {
-	if err := s.collectRecent(ctx, source, started); err != nil {
+	if err := s.collectRecent(ctx, source, lease, started); err != nil {
 		return err
 	}
 	var state State
@@ -507,7 +587,7 @@ func changed(reports []Report, stored map[string]Mark, now time.Time) []Report {
 
 // collectRecent reads the last days again, writes what changed, and marks as removed what the source no
 // longer has.
-func (s *Service) collectRecent(ctx context.Context, source Source, now time.Time) error {
+func (s *Service) collectRecent(ctx context.Context, source Source, lease string, now time.Time) error {
 	id := source.Info().ID
 	from := recentFrom(now)
 	batch, err := source.Collect(ctx, from, "")
@@ -522,7 +602,7 @@ func (s *Service) collectRecent(ctx context.Context, source Source, now time.Tim
 	if err != nil {
 		return err
 	}
-	if err := s.store.Save(ctx, changed(batch.Reports, stored, now)); err != nil {
+	if err := s.save(ctx, id, lease, changed(batch.Reports, stored, now)); err != nil {
 		return err
 	}
 	// An empty or partly unreadable answer can't say that a report is gone.
@@ -545,7 +625,7 @@ func (s *Service) collectRecent(ctx context.Context, source Source, now time.Tim
 	}
 	slices.Sort(gone)
 	s.opts.Logger.Info("avalanche reports removed by their source are now hidden", "source", id, "count", len(gone))
-	return s.store.MarkRemoved(ctx, id, gone, now)
+	return s.markRemoved(ctx, id, lease, gone, now)
 }
 
 // readOlder reads at most backfillRequests older months: the days of a gap first, then the backfill, which
@@ -564,7 +644,7 @@ func (s *Service) readOlder(ctx context.Context, source Source, lease string, st
 		if to <= until {
 			return
 		}
-		from, reports, err := s.readMonth(ctx, source, to, until, now)
+		from, reports, err := s.readMonth(ctx, source, lease, to, until, now)
 		if err != nil {
 			s.opts.Logger.Error("avalanche backfill failed; the next collection tries again", "source", id, "to", to, "gap", gap, "error", err)
 			return
@@ -588,7 +668,7 @@ func (s *Service) readOlder(ctx context.Context, source Source, lease string, st
 
 // readMonth stores the reports of the 31 days that end on to, or of fewer when until is nearer. It returns
 // the first day it read and how many reports it stored.
-func (s *Service) readMonth(ctx context.Context, source Source, to, until string, now time.Time) (string, int, error) {
+func (s *Service) readMonth(ctx context.Context, source Source, lease, to, until string, now time.Time) (string, int, error) {
 	last, err := time.Parse(time.DateOnly, to)
 	if err != nil {
 		return "", 0, errors.New("the stored backfill day is not a date")
@@ -605,5 +685,5 @@ func (s *Service) readMonth(ctx context.Context, source Source, to, until string
 	for i := range batch.Reports {
 		batch.Reports[i].CollectedAt = now
 	}
-	return from, len(batch.Reports), s.store.Save(ctx, batch.Reports)
+	return from, len(batch.Reports), s.save(ctx, source.Info().ID, lease, batch.Reports)
 }

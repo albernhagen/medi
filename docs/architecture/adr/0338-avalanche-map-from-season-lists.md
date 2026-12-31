@@ -16,9 +16,9 @@ Firestore charges for each document read. The first 50,000 a day are free. A per
 
 **Prepared lists.** `avalancheSeasons/{source}_{first year}` holds every report of one source and season (October 1 to September 30) that tells of an avalanche: its ID, day, point, and each avalanche's size, trigger, type, problem, aspects and elevation bands. The list is compressed JSON in one field. A map request reads the lists of the seasons it asks for, filters and counts in memory, and groups when more than 500 avalanches match. When it lists them one by one, it also reads their report documents, for the link and the text.
 
-**The store keeps the lists.** Saving or hiding reports changes their season's list in a transaction, and only then the reports. If either fails, the reports still look changed to the next collection, which does both again. A report whose day is corrected moves to its new season.
+**The store keeps the lists.** Saving or hiding reports changes their season's list in a transaction, and only then the reports. If either fails, the reports still look changed to the next collection, which does both again. The source may drop a report before then, and the list would keep it. So after a failed write, or a collection that stopped without saying how it ended, `indexVersion` in the source's state is cleared and every list of the source is made again. A report whose day is corrected moves to its new season.
 
-**Older reports.** Each collection also makes the lists of some past seasons from the reports stored before this change, newest first, until it has read about 5,000. `indexedTo` in the source's state says how far it got. Until a season is done, an answer that covers it has the status `stale`.
+**Older reports.** Each collection also makes the lists of some past seasons from the reports stored before this change, newest first, until it has read about 5,000. `indexedTo` in the source's state says how far it got. Until a season is done, an answer that covers it has the status `stale`. A source that isn't asked (`MEDI_CAIC_COLLECT` off, or CAIC refused Medi) has no collections, so a request starts a run that only makes lists: it reads Firestore only, under the same lease, at most one every 30 minutes while some are missing. A season with no report to list gets no document.
 
 **Limits.** A box is at most 60 degrees by 120. Seasons before 2010 and after today are never read. Two answers are made at a time, because one over all seasons holds some 60,000 avalanches in memory. A list is at most 700,000 bytes, about 19,000 reports. Over that, the oldest are left out, `cut` is set and the status stays `stale`.
 
@@ -48,6 +48,7 @@ Two reads of each count are the sources' states. When a request also starts a co
 - Reads depend on the number of seasons and on how many avalanches are listed, never on how many are stored. Even at 536 reads, the free 50,000 cover 93 new requests a day. After that 100,000 reads cost a few cents.
 - A save reads each changed report's stored day, and reads and writes one list for each season it touches.
 - After the deploy, about 10 collections of each source are needed before every season is listed. They read each stored report once.
+- A failed write costs the same again: every stored report of the source is read once more, and answers are `stale` for the seasons not yet redone.
 - An avalanche's position and codes are stored twice. Deleting a source's reports means deleting its lists too ([runbook](../../runbooks/caic-readers.md)).
 - A map answer can be 5 minutes behind the store.
 - A new filter on a field that isn't in the lists needs a higher `indexVersion`, and the lists are then made again.

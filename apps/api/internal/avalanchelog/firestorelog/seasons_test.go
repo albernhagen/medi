@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +66,7 @@ func TestMap_ReadsAFixedNumberOfDocumentsHoweverManyAvalanches(t *testing.T) {
 	}
 	for _, source := range []string{avalanchelog.CAIC, "avcan"} {
 		_ = store.UpdateState(ctx, source, func(avalanchelog.State) (avalanchelog.State, bool) {
-			return avalanchelog.State{CollectedAt: now()}, true
+			return avalanchelog.State{CollectedAt: now(), IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
 		})
 	}
 	service := avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(submissions{}, now)},
@@ -166,5 +167,108 @@ func TestDetails_GivenLongTexts_ThenItAsksForFewerAtATime(t *testing.T) {
 	}
 	if got, err := store.Details(ctx, "avcan", ids, avalanchelog.Access{}); err != nil || len(got) != 110 {
 		t.Errorf("%d details, %v", len(got), err)
+	}
+}
+
+func deleteLists(fake *fakeFirestore) {
+	for name := range fake.docs {
+		if strings.Contains(name, "/"+firestorelog.SeasonCollection+"/") {
+			delete(fake.docs, name)
+		}
+	}
+}
+
+// CAIC's reports stored before there were lists must reach the map also when CAIC is never asked again.
+func TestMap_GivenCAICIsNotAsked_ThenTheListsOfItsStoredReportsAreStillMade(t *testing.T) {
+	now := func() time.Time { return avalanchelogtest.At }
+	for name, tc := range map[string]struct {
+		off   bool
+		state avalanchelog.State
+	}{
+		"off":                             {off: true},
+		"blocked":                         {state: avalanchelog.State{BlockedAt: now()}},
+		"blocked just after a collection": {state: avalanchelog.State{BlockedAt: now(), CollectedAt: now()}},
+	} {
+		ctx := t.Context()
+		fake, store := newFake(t)
+		if err := store.Save(ctx, slides(avalanchelog.CAIC, 2026, 3)); err != nil {
+			t.Fatal(err)
+		}
+		deleteLists(fake)
+		_ = store.UpdateState(ctx, avalanchelog.CAIC, func(avalanchelog.State) (avalanchelog.State, bool) { return tc.state, true })
+		service := avalanchelog.NewService(store, nil,
+			avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler), Paged: caiclog.New(noCAIC{}, "medi", now), PagedOff: tc.off})
+		got, err := service.Map(ctx, avalanchelog.MapQuery{Box: avalanchelog.Box{MinLatitude: 36, MaxLatitude: 42, MinLongitude: -110, MaxLongitude: -101},
+			From: "2026-10-01", To: "2027-09-30"}, avalanchelog.Access{CAIC: true})
+		if err != nil || got.Summary.Avalanches != 3 {
+			t.Errorf("%s: %d avalanches, %v; want 3", name, got.Summary.Avalanches, err)
+		}
+		state, _ := store.State(ctx, avalanchelog.CAIC)
+		if state.IndexedTo != avalanchelog.FirstSeason || !state.LeaseUntil.IsZero() || !state.BlockedAt.Equal(tc.state.BlockedAt) {
+			t.Errorf("%s: state %+v", name, state)
+		}
+		// Only the season that has reports gets a document.
+		lists := 0
+		for doc := range fake.docs {
+			if strings.Contains(doc, "/"+firestorelog.SeasonCollection+"/") {
+				lists++
+			}
+		}
+		if lists != 1 {
+			t.Errorf("%s: %d lists, want 1", name, lists)
+		}
+	}
+}
+
+// answers is a source that gives these reports.
+type answers struct{ reports []avalanchelog.Report }
+
+func (a *answers) Info() avalanchelog.Info { return avalanchelog.Info{ID: "avcan"} }
+
+func (a *answers) Collect(context.Context, string, string) (avalanchelog.Batch, error) {
+	batch := avalanchelog.Batch{Reports: a.reports}
+	for _, r := range a.reports {
+		batch.IDs = append(batch.IDs, r.SourceID)
+	}
+	return batch, nil
+}
+
+// The list is written before the report. A report that was never stored is never marked as removed, so only
+// making the list again takes it out.
+func TestCollect_GivenAReportWriteFailedAndTheSourceDroppedTheReport_ThenItLeavesItsList(t *testing.T) {
+	ctx := t.Context()
+	at := avalanchelogtest.At
+	now := func() time.Time { return at }
+	fake, store := newFake(t)
+	reports := slides("avcan", 2026, 2)
+	for i := range reports {
+		reports[i].ObservedOn = at.Format(time.DateOnly)
+	}
+	source := &answers{reports: reports[:1]}
+	service := avalanchelog.NewService(store, []avalanchelog.Source{source}, avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler)})
+	read := func() []string {
+		t.Helper()
+		if _, err := service.Near(ctx, 39, -106, 7, avalanchelog.Access{}); err != nil {
+			t.Fatal(err)
+		}
+		entries, _, err := store.Season(ctx, "avcan", 2026, avalanchelog.Access{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, e := range entries {
+			ids = append(ids, e.SourceID)
+		}
+		return ids
+	}
+	fake.failReports = true
+	if ids := read(); !slices.Equal(ids, []string{reports[0].SourceID}) {
+		t.Fatalf("after the failed write the list holds %v", ids)
+	}
+	fake.failReports = false
+	source.reports = reports[1:]
+	at = at.Add(2 * time.Minute)
+	if ids := read(); !slices.Equal(ids, []string{reports[1].SourceID}) {
+		t.Errorf("the list holds %v, want only %s", ids, reports[1].SourceID)
 	}
 }

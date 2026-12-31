@@ -150,9 +150,12 @@ func (s *Store) IndexSeason(ctx context.Context, source string, season int) (int
 	if err != nil {
 		return read, err
 	}
-	write, err := s.seasonWrite(source, season, entries, whole)
-	if err != nil {
-		return read, err
+	// No document rather than an empty one, so that making lists after all reports were deleted leaves nothing.
+	write := firestorerest.Write{"delete": s.client.Name(SeasonCollection, seasonID(source, season))}
+	if len(entries) > 0 || !whole {
+		if write, err = s.seasonWrite(source, season, entries, whole); err != nil {
+			return read, err
+		}
 	}
 	return read, s.commit(ctx, []firestorerest.Write{write})
 }

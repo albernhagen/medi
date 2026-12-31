@@ -390,11 +390,13 @@ func indexed(state State, season int) bool {
 	return state.IndexVersion == indexVersion && state.IndexedTo <= season
 }
 
-// indexSeasons makes the prepared lists of some seasons from the reports stored before Medi kept such lists,
-// from the current season back, and writes down how far it got. The store keeps the lists up to date itself
-// after that. A failure leaves the rest to the next collection.
+// indexSeasons makes the prepared lists of some seasons from the stored reports, from the current season
+// back, and writes down how far it got. It is for the reports stored before Medi kept such lists, and for a
+// source whose lists are in doubt after a failed write. The store keeps the lists up to date itself otherwise.
+// A failure leaves the rest to the next run.
 func (s *Service) indexSeasons(ctx context.Context, id, lease string, state State) {
-	next := SeasonOf(day(s.opts.Now()))
+	// A report may be dated a day ahead.
+	next := SeasonOf(day(s.opts.Now().AddDate(0, 0, 1)))
 	if state.IndexVersion == indexVersion {
 		next = state.IndexedTo - 1
 	}
@@ -402,7 +404,7 @@ func (s *Service) indexSeasons(ctx context.Context, id, lease string, state Stat
 	for read := 0; season >= FirstSeason && read < indexReads; season-- {
 		n, err := s.store.IndexSeason(ctx, id, season)
 		if err != nil {
-			s.opts.Logger.Error("an avalanche season's list could not be made; the next collection tries again", "source", id, "season", season, "error", err)
+			s.opts.Logger.Error("an avalanche season's list could not be made; a later run tries again", "source", id, "season", season, "error", err)
 			break
 		}
 		read += n

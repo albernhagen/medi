@@ -101,6 +101,7 @@ func (f *fakeFirestore) commit(w http.ResponseWriter, body []byte) {
 				Fields raw
 			}
 			UpdateMask *struct{ FieldPaths []string }
+			Delete     string
 		}
 	}
 	_ = json.Unmarshal(body, &in)
@@ -113,6 +114,10 @@ func (f *fakeFirestore) commit(w http.ResponseWriter, body []byte) {
 		return
 	}
 	for _, write := range in.Writes {
+		if write.Delete != "" {
+			delete(f.docs, write.Delete)
+			continue
+		}
 		if strings.Contains(write.Update.Name, "/"+firestorelog.ReportCollection+"/") {
 			if f.failReports {
 				w.WriteHeader(http.StatusServiceUnavailable)

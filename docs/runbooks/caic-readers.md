@@ -36,15 +36,15 @@ When CAIC answers 401, 403 or 429, or its robots.txt disallows the feed, Medi st
 1. Find out why first. Open https://api.avalanche.state.co.us/robots.txt. If it disallows `/api/`, or if CAIC wrote to Andy, don't go on: [stop and delete](#stop-and-delete-the-avalanches) instead. After a 429, wait at least a day.
 2. Open [Firestore](https://console.cloud.google.com/firestore), pick Medi's project, then the `(default)` database, the `avalancheSources` collection and the `caic` document.
 3. Delete the field `blockedAt`. Change nothing else.
-4. Check: reload the document after the next call to `GET /avalanche/activity` for a point in Colorado. No page makes that call yet. `collectedAt` is then the time of the call. If `blockedAt` is back, CAIC refused again: leave it.
+4. Check: reload the document after the next call to `GET /avalanche/activity` for a point in Colorado. No page makes that call yet. `collectedAt` is then the time of the call. If it didn't move and the document has a `leaseUntil`, Medi was still making the map's lists: call again 30 minutes after that time. If `blockedAt` is back, CAIC refused again: leave it.
 
 ## Stop and delete the avalanches
 
 Use this if CAIC objects to Medi keeping its records. The delete can't be undone.
 
-1. **Stop at once.** In the same `caic` document, add the field `blockedAt` with the type **timestamp** and the time now. Another type doesn't work. Wait 2 minutes, for a collection that is already running.
+1. **Stop at once.** In the same `caic` document, add the field `blockedAt` with the type **timestamp** and the time now. Another type doesn't work. Wait 2 minutes, for a collection that is already running. Medi asks CAIC nothing from now on, but may still make the map's lists from what it has stored; step 3 deletes them.
 2. **Stop for good.** Open a PR that changes `MEDI_CAIC_COLLECT` to `"false"` in two files: the setting in `infra/prod/services.tf`, and the check of it in `infra/prod/tests/services.tftest.hcl`. With only the first, the Terraform test fails and the PR can't merge. Approve its plan, merge it and approve the apply, as in [Deploys](deploys.md). The deploy starts after that. Step 1 keeps the collection stopped until then.
-3. **Delete.** In Firestore, delete the whole `avalancheReports` collection from the menu next to its name. Check the name first. It also holds Avalanche Canada's reports, which Medi reads again by itself after the next step. Then delete the whole `avalancheSeasons` collection the same way: it holds the days, places and sizes of the same avalanches, for the map.
+3. **Delete.** In Firestore, delete the whole `avalancheReports` collection from the menu next to its name. Check the name first. It also holds Avalanche Canada's reports, which Medi reads again by itself after the next step. **Wait 2 minutes** after the delete has finished, so that a list being made from those reports is done. Then delete the whole `avalancheSeasons` collection the same way: it holds the days, places and sizes of the same avalanches, for the map.
 4. Delete the document `avalancheSources/avcan`, so that Avalanche Canada's history is read again from today back. Keep the `caic` document: it holds the stop.
 5. Check: `avalancheReports` comes back when someone opens a place in Canada. Filter it by `source` equal to `caic`. There must be none, and no document in `avalancheSeasons` whose name starts with `caic_`.
 
