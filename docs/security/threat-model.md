@@ -10,7 +10,7 @@ Sign-in, invite list and areas risks, each traced to its test or control: [sign-
 
 Living doc: the scope, trust boundaries, credentials and severity scale, which rarely change. The per-PR security review reads it with the other files in this folder.
 
-**Entry points and open risks are not listed here.** Each feature's are in its own file in this folder, `docs/security/<feature>.md`, under "Entry points" and "Open risks" (in a few, "Risks"). To find a risk by its ID, search the folder: `grep -rn "| R3 " docs/security`.
+**Entry points and open risks are not listed here** (`docs/shared-docs.test.mjs` fails if they are). Each feature's are in its own file in this folder, `docs/security/<feature>.md`, under "Entry points" and "Open risks" (in a few, "Risks"). To find a risk by its ID, search the folder: `grep -rn "| R3 " docs/security`.
 
 When you add or change a trust boundary, entry point, credential or IAM grant, update the docs in the same PR:
 
