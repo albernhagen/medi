@@ -102,8 +102,9 @@ type StationHistory struct {
 	Source Credit
 	// Days has one entry per day of the range, oldest first.
 	Days []HistoryDay
-	// Unavailable are the values the source does not publish, and for which days of the range. A value that is
-	// nil outside these had no reading, or is Alberta's water on a day Medi did not save.
+	// Unavailable are the values the source does not publish, and for which days of the range, up to the
+	// station's today. A later day has no value of any kind and is never listed. A value that is nil on any
+	// other day had no reading, or is Alberta's water on a day Medi did not save.
 	Unavailable []HistoryGap
 }
 
@@ -137,10 +138,11 @@ type HistoryGap struct {
 }
 
 // sourceDay is one day as its source has it. noDepth and noTemps are true when the source publishes none for
-// the day, which is not the same as a missing reading.
+// the day, which is not the same as a missing reading. waterUnread is true when the day's water was not asked
+// for, so whether it has one is not known.
 type sourceDay struct {
 	DayReadings
-	noDepth, noTemps bool
+	noDepth, noTemps, waterUnread bool
 }
 
 func (d sourceDay) empty() bool { return d.DayReadings == DayReadings{} }
@@ -158,8 +160,9 @@ type historyNetwork struct {
 	inArea   func(latitude, longitude float64) bool
 	stations func() ([]Station, error)
 	// days returns the station's days from one date to another, both included and at most MaxHistoryDays+1. A
-	// day with no entry has no reading.
-	days func(st Station, from, to string) (map[string]sourceDay, error)
+	// day with no entry has no reading. Water before waterFrom is not needed: a source may skip reading it, and
+	// then sets the day's waterUnread.
+	days func(st Station, from, to, waterFrom string) (map[string]sourceDay, error)
 }
 
 type historyService struct {
@@ -207,7 +210,7 @@ func NewHistoryServiceWithProviders(stations StationLister, provider HistoryProv
 		credit:   Credit{Name: SourceName, URL: SourceURL},
 		inArea:   func(_, _ float64) bool { return true },
 		stations: stations.ListStations,
-		days: func(st Station, from, to string) (map[string]sourceDay, error) {
+		days: func(st Station, from, to, _ string) (map[string]sourceDay, error) {
 			return s.snotelDays(provider, st, from, to)
 		},
 	}}
@@ -217,8 +220,8 @@ func NewHistoryServiceWithProviders(stations StationLister, provider HistoryProv
 			credit:   Credit{Name: BCSourceName, URL: BCSourceURL, Attribution: BCAttribution},
 			inArea:   inBCArea,
 			stations: func() ([]Station, error) { return recordStations(bc, NetworkBC, bcDayZone) },
-			days: func(st Station, from, to string) (map[string]sourceDay, error) {
-				return bcHistoryDays(bc, st, from, to)
+			days: func(st Station, from, to, waterFrom string) (map[string]sourceDay, error) {
+				return bcHistoryDays(bc, st, from, to, waterFrom)
 			},
 		})
 	}
@@ -228,7 +231,7 @@ func NewHistoryServiceWithProviders(stations StationLister, provider HistoryProv
 			credit:   Credit{Name: ABSourceName, URL: ABSourceURL, Attribution: ABAttribution},
 			inArea:   inABArea,
 			stations: func() ([]Station, error) { return recordStations(ab, NetworkAB, abDayZone) },
-			days: func(st Station, from, to string) (map[string]sourceDay, error) {
+			days: func(st Station, from, to, _ string) (map[string]sourceDay, error) {
 				return abHistoryDays(ab, abSaved, st, from, to)
 			},
 		})
@@ -286,8 +289,7 @@ func (s *historyService) GetStationHistory(latitude, longitude float64, from, to
 			break
 		}
 		asked++
-		// The day before the range gives its first day's new snow.
-		days, err := s.stationDays(n, st, first.AddDate(0, 0, -1), last, now)
+		days, err := s.stationDays(n, st, first, last, now)
 		if err != nil {
 			delete(byName, n.name)
 			// A nearer station that answered without readings still stands.
@@ -296,7 +298,7 @@ func (s *historyService) GetStationHistory(latitude, longitude float64, from, to
 			}
 			continue
 		}
-		got, found := buildHistory(st, n.credit, days, first, last)
+		got, found := buildHistory(st, n.credit, days, first, last, now.In(st.TimeZone()).Format(dateLayout))
 		if found {
 			return got, nil
 		}
@@ -315,10 +317,10 @@ func (s *historyService) GetStationHistory(latitude, longitude float64, from, to
 	return nil, ErrNoHistoryStation
 }
 
-// stationDays returns the station's days from begin to end, both included, from the cache and, for the days it
-// lacks, the source: one request for the span from the first such day to the last. Days after the station's
-// today are never asked for and have no entry.
-func (s *historyService) stationDays(n historyNetwork, st Station, begin, end, now time.Time) (map[string]sourceDay, error) {
+// stationDays returns the station's days from the day before first, whose depth gives first's new snow, to last,
+// from the cache and, for the days it lacks, the source: one request for the span from the first such day to
+// the last. Days after the station's today are never asked for and have no entry.
+func (s *historyService) stationDays(n historyNetwork, st Station, first, last, now time.Time) (map[string]sourceDay, error) {
 	c, err := s.cache.Load(stationKey(st), now, func() (*stationDayCache, error) {
 		return &stationDayCache{days: map[string]cachedDay{}}, nil
 	}, func(*stationDayCache, error) time.Duration { return HistoryTTL })
@@ -328,10 +330,11 @@ func (s *historyService) stationDays(n historyNetwork, st Station, begin, end, n
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	from, to := begin.Format(dateLayout), min(end.Format(dateLayout), now.In(st.TimeZone()).Format(dateLayout))
+	from, waterFrom := first.AddDate(0, 0, -1).Format(dateLayout), first.Format(dateLayout)
+	to := min(last.Format(dateLayout), now.In(st.TimeZone()).Format(dateLayout))
 	askFrom, askTo := "", ""
 	eachDate(from, to, func(date string) {
-		if day, ok := c.days[date]; ok && now.Before(day.until) {
+		if day, ok := c.days[date]; ok && now.Before(day.until) && (!day.waterUnread || date < waterFrom) {
 			return
 		}
 		if askFrom == "" {
@@ -343,7 +346,7 @@ func (s *historyService) stationDays(n historyNetwork, st Station, begin, end, n
 		if now.Before(c.errUntil) {
 			return nil, c.err
 		}
-		got, err := n.days(st, askFrom, askTo)
+		got, err := n.days(st, askFrom, askTo, waterFrom)
 		if err != nil {
 			s.logger.Error("failed to get a station's days", "station", stationKey(st), "error", err)
 			c.err, c.errUntil = fmt.Errorf("failed to get the days of station %s: %w", stationKey(st), err), now.Add(retryTTL)
@@ -356,15 +359,22 @@ func (s *historyService) stationDays(n historyNetwork, st Station, begin, end, n
 			nothing = nothing && d.empty()
 		}
 		eachDate(askFrom, askTo, func(date string) {
-			// A day still good keeps its reading: on October 1 British Columbia drops last season's depths.
+			day := got[date]
+			// A day still good keeps its reading: on October 1 British Columbia drops last season's depths. It
+			// only takes the water it was kept without.
 			if old, ok := c.days[date]; ok && now.Before(old.until) {
-				return
+				if !old.waterUnread {
+					return
+				}
+				water, unread := day.WaterIn, day.waterUnread
+				day = old.sourceDay
+				day.WaterIn, day.waterUnread = water, unread
 			}
 			until := now.Add(HistoryOpenTTL)
-			if !nothing && settled(date, got[date], st.TimeZone(), now) {
+			if !nothing && settled(date, day, st.TimeZone(), now) {
 				until = now.Add(HistoryTTL)
 			}
-			c.days[date] = cachedDay{sourceDay: got[date], until: until}
+			c.days[date] = cachedDay{sourceDay: day, until: until}
 		})
 		if len(c.days) > maxCachedHistoryDays {
 			maps.DeleteFunc(c.days, func(date string, _ cachedDay) bool { return date < from || date > to })
@@ -401,9 +411,10 @@ func eachDate(from, to string, f func(date string)) {
 	}
 }
 
-// buildHistory works out the answer from the station's days, which start the day before first. found is false
-// when no day of the range has a depth or water reading.
-func buildHistory(st Station, credit Credit, days map[string]sourceDay, first, last time.Time) (h *StationHistory, found bool) {
+// buildHistory works out the answer from the station's days, which start the day before first. today is the
+// station's: no later day is listed as unavailable. found is false when no day of the range has a depth or
+// water reading.
+func buildHistory(st Station, credit Credit, days map[string]sourceDay, first, last time.Time, today string) (h *StationHistory, found bool) {
 	h = &StationHistory{Station: st, Source: credit}
 	gaps := map[HistoryField]*HistoryGap{}
 	fields := []HistoryField{HistoryDepth, HistoryNewSnow, HistoryLow, HistoryHigh}
@@ -424,7 +435,7 @@ func buildHistory(st Station, credit Credit, days map[string]sourceDay, first, l
 			HistoryLow: day.noTemps, HistoryHigh: day.noTemps}
 		for _, f := range fields {
 			switch {
-			case !missing[f]:
+			case !missing[f] || date > today:
 				delete(gaps, f)
 			case gaps[f] != nil:
 				gaps[f].To = date
@@ -502,15 +513,17 @@ func (s *historyService) spendCall() error {
 }
 
 // bcHistoryDays reads a British Columbia station's days: this season's from the season files, and earlier ones
-// from the province's daily water record, which has no depth or temperature.
-func bcHistoryDays(bc DailySeasonNetwork, st Station, from, to string) (map[string]sourceDay, error) {
+// from the province's daily water record, which has no depth or temperature. The record is a large file, so it is
+// read only for days from waterFrom on; an earlier day it would be needed for is marked waterUnread.
+func bcHistoryDays(bc DailySeasonNetwork, st Station, from, to, waterFrom string) (map[string]sourceDay, error) {
 	season, err := bc.DailySeason(st.ID)
 	if err != nil {
 		return nil, err
 	}
 	since := func(first, date string) bool { return first != "" && date >= first }
 	record := map[string]float64{}
-	if !since(season.WaterFrom, from) {
+	readRecord := max(from, waterFrom) <= to && !since(season.WaterFrom, max(from, waterFrom))
+	if readRecord {
 		values, err := bc.WaterHistory(st.ID)
 		if err != nil {
 			return nil, err
@@ -533,6 +546,8 @@ func bcHistoryDays(bc DailySeasonNetwork, st Station, from, to string) (map[stri
 			day.WaterIn = got.WaterIn
 		} else if w, ok := record[date]; ok {
 			day.WaterIn = &w
+		} else {
+			day.waterUnread = !readRecord
 		}
 		out[date] = day
 	})

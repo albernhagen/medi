@@ -462,6 +462,68 @@ func TestGetStationHistory_BritishColumbiaReadsTheArchiveOnlyForEarlierDays(t *t
 	}
 }
 
+func TestGetStationHistory_ASeasonFromOctober1DoesNotNeedTheArchive(t *testing.T) {
+	bc := revelstoke()
+	bc.historyErr = errors.New("down")
+	s, _ := newHistoryTest(historySetup{bc: bc})
+	// The day before the range is only read for its depth, so the archive's water for it is not asked for.
+	wantDays(t, history(t, s, revelstokeLat, revelstokeLon, "2026-10-01", "2026-10-02").Days,
+		"2026-10-01 4 - 0.9 20.1 33.8", "2026-10-02 6.5 2.5 1.2 - -")
+	if len(bc.calls) != 0 {
+		t.Errorf("the water record was read %d times", len(bc.calls))
+	}
+	// Once the day before is itself asked for, it is read: it is not served as a day without water.
+	if _, err := s.GetStationHistory(revelstokeLat, revelstokeLon, "2026-09-30", "2026-10-02"); !errors.Is(err, bc.historyErr) {
+		t.Errorf("err = %v, want the archive's failure", err)
+	}
+	bc = revelstoke()
+	bc.history["2A06P"] = append(bc.history["2A06P"], WaterValue{Date: "2026-09-30", WaterIn: 0.6})
+	s, _ = newHistoryTest(historySetup{bc: bc})
+	history(t, s, revelstokeLat, revelstokeLon, "2026-10-01", "2026-10-02")
+	for range 2 {
+		wantDays(t, history(t, s, revelstokeLat, revelstokeLon, "2026-09-30", "2026-10-01").Days,
+			"2026-09-30 - - 0.6 - -", "2026-10-01 4 - 0.9 20.1 33.8")
+	}
+	if len(bc.calls) != 1 {
+		t.Errorf("the water record was read %d times, want 1", len(bc.calls))
+	}
+}
+
+func TestGetStationHistory_ADayStillGoodKeepsItsReadingWhenItsSpanIsReadAgain(t *testing.T) {
+	f := func(x float64) *float64 { return &x }
+	bc := revelstoke()
+	bc.season["2A06P"] = DailySeason{DepthFrom: "2026-10-01", WaterFrom: "2026-10-01", TempFrom: "2026-10-01",
+		Days: map[string]DayReadings{
+			"2027-09-19": {DepthIn: f(3), WaterIn: f(0.5), LowF: f(30), HighF: f(40)},
+			"2027-09-20": {DepthIn: f(5), WaterIn: f(0.7), LowF: f(31), HighF: f(41)},
+		}}
+	bc.history["2A06P"] = []WaterValue{{Date: "2027-09-18", WaterIn: 0.4}, {Date: "2027-09-20", WaterIn: 9}, {Date: "2027-09-21", WaterIn: 0.8}}
+	s, c := newHistoryTest(historySetup{bc: bc, clockTime: time.Date(2027, 9, 25, 20, 0, 0, 0, time.UTC)})
+	wantDays(t, history(t, s, revelstokeLat, revelstokeLon, "2027-09-20", "2027-09-20").Days, "2027-09-20 5 2 0.7 31 41")
+
+	// On October 1 the season files start again, without last season's days.
+	c.t = time.Date(2027, 10, 2, 20, 0, 0, 0, time.UTC)
+	bc.season["2A06P"] = DailySeason{DepthFrom: "2027-10-01", WaterFrom: "2027-10-01", TempFrom: "2027-10-01"}
+	got := history(t, s, revelstokeLat, revelstokeLon, "2027-09-18", "2027-09-21")
+	wantDays(t, got.Days, "2027-09-18 - - 0.4 - -", "2027-09-19 3 - 0.5 30 40", "2027-09-20 5 2 0.7 31 41", "2027-09-21 - - 0.8 - -")
+	if want := (HistoryGap{HistoryDepth, "2027-09-18", "2027-09-18"}); len(got.Unavailable) == 0 || got.Unavailable[0] != want {
+		t.Errorf("unavailable = %+v, want %+v first", got.Unavailable, want)
+	}
+}
+
+func TestGetStationHistory_ADayKeptWithoutItsWaterKeepsItsDepthWhenTheWaterIsRead(t *testing.T) {
+	f := func(x float64) *float64 { return &x }
+	bc := revelstoke()
+	// The water file starts a month after the depth file, so October 31 has a depth and its water is not asked for.
+	bc.season["2A06P"] = DailySeason{DepthFrom: "2026-10-01", WaterFrom: "2026-11-01",
+		Days: map[string]DayReadings{"2026-10-31": {DepthIn: f(5)}, "2026-11-01": {DepthIn: f(8), WaterIn: f(1)}}}
+	bc.history["2A06P"] = []WaterValue{{Date: "2026-10-31", WaterIn: 0.7}}
+	s, _ := newHistoryTest(historySetup{bc: bc})
+	wantDays(t, history(t, s, revelstokeLat, revelstokeLon, "2026-11-01", "2026-11-01").Days, "2026-11-01 8 3 1 - -")
+	bc.season["2A06P"] = DailySeason{DepthFrom: "2027-10-01", WaterFrom: "2027-10-01"}
+	wantDays(t, history(t, s, revelstokeLat, revelstokeLon, "2026-10-31", "2026-11-01").Days, "2026-10-31 5 - 0.7 - -", "2026-11-01 8 3 1 - -")
+}
+
 func TestGetStationHistory_AStationWithNoTemperatureColumnSaysSo(t *testing.T) {
 	bc := revelstoke()
 	season := bc.season["2A06P"]
@@ -489,12 +551,12 @@ func TestGetStationHistory_AFailedNetworkLeavesTheOtherToAnswer(t *testing.T) {
 		bc := revelstoke()
 		breakIt(bc)
 		s, _ := newHistoryTest(historySetup{stations: []snotel.Station{further}, provider: p, bc: bc})
-		if got := history(t, s, revelstokeLat, revelstokeLon, "2026-10-01", "2026-10-03"); got.Station.ID != "999" {
+		if got := history(t, s, revelstokeLat, revelstokeLon, "2026-09-30", "2026-10-03"); got.Station.ID != "999" {
 			t.Errorf("%s down: station = %s, want 999", name, got.Station.ID)
 		}
 		// With no other station, the failure is the answer.
 		s, _ = newHistoryTest(historySetup{bc: bc})
-		if _, err := s.GetStationHistory(revelstokeLat, revelstokeLon, "2026-10-01", "2026-10-03"); !errors.Is(err, down) {
+		if _, err := s.GetStationHistory(revelstokeLat, revelstokeLon, "2026-09-30", "2026-10-03"); !errors.Is(err, down) {
 			t.Errorf("%s down alone: err = %v", name, err)
 		}
 	}
@@ -530,6 +592,26 @@ func TestGetStationHistory_AlbertaGivesPublishedAndSavedWaterOnly(t *testing.T) 
 	saved.err = errors.New("down")
 	if _, err := s.GetStationHistory(banffLat, banffLon, "2026-11-01", "2026-11-02"); !errors.Is(err, saved.err) {
 		t.Errorf("err = %v, want the store's", err)
+	}
+}
+
+func TestGetStationHistory_UnavailableEndsToday(t *testing.T) {
+	ab := &fakeBCNetwork{stations: []NetworkStation{sunshine}, history: map[string][]WaterValue{"05BB803": {{Date: "2026-12-28", WaterIn: 7}}}}
+	s, _ := newHistoryTest(historySetup{ab: ab})
+	got := history(t, s, banffLat, banffLon, "2026-12-28", "2027-01-03")
+	if len(got.Days) != 7 {
+		t.Errorf("%d days, want 7", len(got.Days))
+	}
+	var want []HistoryGap
+	for _, f := range []HistoryField{HistoryDepth, HistoryNewSnow, HistoryLow, HistoryHigh} {
+		want = append(want, HistoryGap{f, "2026-12-28", "2026-12-29"})
+	}
+	if !reflect.DeepEqual(got.Unavailable, want) {
+		t.Errorf("unavailable = %+v, want %+v", got.Unavailable, want)
+	}
+	// Nothing is listed for a range that starts tomorrow, new snow on its first day included.
+	if got := history(t, s, banffLat, banffLon, "2026-12-30", "2027-01-03"); len(got.Days) != 5 || len(got.Unavailable) != 0 {
+		t.Errorf("a range after today: %d days, unavailable %+v; want 5 and none", len(got.Days), got.Unavailable)
 	}
 }
 

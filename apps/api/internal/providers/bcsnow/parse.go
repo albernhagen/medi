@@ -62,7 +62,8 @@ type table struct {
 	recent map[string][]snowpack.Reading
 	// daily is each station's last reading of each UTC day, oldest first.
 	daily map[string][]dailyValue
-	// localDays is each station's readings of each day in snowpack.BCDayZone, by date (MEDI-682).
+	// localDays is each station's readings of each day in snowpack.BCDayZone, by date (MEDI-682). It is
+	// empty for Precipitation, which no history reads.
 	localDays map[string]map[string]localDay
 	// firstFullDay is the first day in snowpack.BCDayZone the file covers from midnight on; empty when it has
 	// no row.
@@ -198,6 +199,9 @@ func parseReadings(body []byte, f File, fetchedAt time.Time) (*table, error) {
 			}
 			if old, ok := daily[id][date]; !ok || !at.Before(old.at) {
 				daily[id][date] = dailyValue{date: date, value: v, at: at}
+			}
+			if f == Precipitation {
+				continue
 			}
 			if localDays[id] == nil {
 				localDays[id] = map[string]localDay{}

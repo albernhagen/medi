@@ -22,14 +22,14 @@ One in, one out: this adds no screen, link, setting, data store or endpoint, and
 | British Columbia | This season, from October 1   | Since 1967 at the oldest                         |
 | Alberta          | Not read                      | Past years to July 2025, and the days Medi saved |
 
-- **Unavailable values are named.** For each value a source doesn't publish, the answer lists the days of the range it is missing for, such as depth from September 1 to September 30 in British Columbia. Anything else missing had no reading, or, for Alberta's snow water after July 2025, was never saved.
+- **Unavailable values are named.** For each value a source doesn't publish, the answer lists the days of the range it is missing for, such as depth from September 1 to September 30 in British Columbia. The list ends today: later days are in the answer with every value missing, and are never listed. Anything else missing had no reading, or, for Alberta's snow water after July 2025, was never saved.
 - Days run midnight to midnight in the station's fixed time zone (UTC-8 in British Columbia, UTC-7 in Alberta). A British Columbia low and high need at least 18 hourly temperatures that day. Its snow water before this season is the province's daily value, read around 16:00 UTC.
 - Today is often not reported yet, so its values are often missing.
 
 ## Architecture
 
 - `apps/api/internal/snowpack/history.go` (domain) owns the service, the ports `HistoryProvider` (SNOTEL) and `DailySeasonNetwork` (British Columbia), and every rule above. Alberta comes through the existing `WaterRecordNetwork` and `StationWaterStore`.
-- `apps/api/internal/providers/snotel` asks for `SNWD`, `WTEQ`, `TMAX` and `TMIN` in one request. `apps/api/internal/providers/bcsnow` (`DailySeason`) cuts `SD.csv`, `SW.csv` and `TA.csv`, already downloaded for the station list, into days.
+- `apps/api/internal/providers/snotel` asks for `SNWD`, `WTEQ`, `TMAX` and `TMIN` in one request. `apps/api/internal/providers/bcsnow` (`DailySeason`) cuts `SD.csv`, `SW.csv` and `TA.csv`, already downloaded for the station list, into days. The province's snow water archive is read only when a day of the range is before this season.
 - **Cache:** each station's days are kept in memory for 30 days, and only the days not held are asked for. Today, a day that ended under 6 hours ago, and a day under 3 days old with a value missing are asked for again after 3 hours. A failure is kept 1 minute.
 - **Caps:** 3 stations an answer, 500 SNOTEL calls a UTC day per process, and the British Columbia and Alberta adapters' own caps.
 - Tests: `history_test.go` in both packages. The SNOTEL sample `data_red_mountain_history.json` has depth and water recorded on 2026-12-29 and made-up temperatures. The British Columbia season is generated in the live files' shape. `go test -tags integration -run HistoryService ./internal/snowpack` checks a week against the real SNOTEL API.

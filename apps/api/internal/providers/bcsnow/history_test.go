@@ -240,6 +240,16 @@ func TestParseReadings_LocalDaysHoldTheLastLowestAndHighestReading(t *testing.T)
 	}
 }
 
+func TestParseReadings_PrecipitationKeepsNoLocalDays(t *testing.T) {
+	body := seasonFile(48, func(time.Time) string { return "10" })
+	for f, want := range map[File]int{SnowDepth: 1, SnowWater: 1, AirTemp: 1, Precipitation: 0} {
+		tbl := parsed(t, body, f, sampleNow)
+		if len(tbl.localDays) != want || len(tbl.daily["2A06P"]) == 0 {
+			t.Errorf("%s: local days of %d stations, want %d; %d UTC days", f, len(tbl.localDays), want, len(tbl.daily["2A06P"]))
+		}
+	}
+}
+
 func TestFirstFullDay(t *testing.T) {
 	for at, want := range map[string]string{
 		"2026-10-01 00:00": "2026-10-01", "2026-10-01 08:00": "2026-10-01", "2026-10-01 09:00": "2026-10-02",
