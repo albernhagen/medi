@@ -23,4 +23,4 @@ jobs:
           # The merge commit and its base, so the check can list the PR's files without a token
           # (AI-1219: a change to the agent rules template needs a Catch-up answer).
           fetch-depth: 2
-      - uses: albernhagen/andy-intelligence/platform/actions/release-note-check@e4440c8d74f2303520679b886ee5e43b6fcf1297 # main
+      - uses: albernhagen/andy-intelligence/platform/actions/release-note-check@7e767289d72042d5976daa2e202baa0bd8e8c43c # main
