@@ -59,7 +59,7 @@ describe("snowfall per 6 hours", () => {
     expect(bright).toHaveLength(12);
     const text = plain(html);
     expect(text).toMatch(/\d\.\d–\d\.\d″/);
-    expect(text).toMatch(/about 0\.\d\d″ of water/);
+    expect(text).toMatch(/Water in it: about 0\.\d\d″/);
     expect(text).toContain("Pale bar: the highest model. Bright bar: the lowest.");
     // Night, midnights and the stake on the new chart too.
     expect(html).toContain('class="night"');

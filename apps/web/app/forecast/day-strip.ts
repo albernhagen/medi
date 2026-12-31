@@ -5,12 +5,15 @@
 import { lengthRange } from "../../lib/units";
 import { isPastSkill, spanRange } from "./long-range";
 import { chanceText, type ChanceDay } from "./probabilities";
+import { NO_SNOW_BELOW, snowType, type SnowType } from "./snow-math";
 import {
   dayName,
   mean,
   median,
   modelInfos,
   spread,
+  toModelSeries,
+  waterOver,
   type ApiForecast,
   type Spread,
   type Value,
@@ -18,8 +21,6 @@ import {
 
 /** Days the strip shows at most. */
 export const STRIP_DAYS = 14;
-/** A day under this many inches at its highest model says "No snow". */
-export const NO_SNOW_BELOW = 0.3;
 /** The snow bar's fixed scale: 0 to this many inches, so days compare at a glance. */
 export const BAR_TOP_INCHES = 10;
 /** Hours of one kind of precipitation that make it the day's sky word. */
@@ -46,6 +47,11 @@ export interface DayCard {
   snowText: string;
   /** The range on the 0 to 10 in scale, in percent of the bar; null for "No snow". */
   bar: { from: number; to: number } | null;
+  /**
+   * What kind of snow it is in one word, and its numbers (MEDI-426); null for too little snow and no
+   * rain, and on a long-range day, which has no single snow total to explain.
+   */
+  type: SnowType | null;
   sky: SkyWord | null;
   /** Middle of the covering models' highs and lows, °F, and of their peak gusts, mph. */
   highF: Value;
@@ -145,6 +151,7 @@ export function toDayCards(forecast: ApiForecast, today: string | null = null): 
     return data ? [data] : [];
   });
   const { times } = forecast.hourly;
+  const series = new Map(toModelSeries(forecast).map((m) => [m.id, m]));
   const codes = forecast.conditions?.weatherCode;
   return forecast.daily.dates.slice(0, STRIP_DAYS).flatMap((date, d): DayCard[] => {
     const covering = daily.filter(
@@ -160,11 +167,11 @@ export function toDayCards(forecast: ApiForecast, today: string | null = null): 
         )!;
     const pick = (field: "high" | "low" | "maxWindGust") =>
       middleOf(covering.map((m) => m[field]?.[d] ?? null));
-    const hours = codes
-      ? times.flatMap((time, i) =>
-          time.startsWith(date) ? [{ time, code: codes[i] ?? null }] : [],
-        )
-      : [];
+    const hours = times.flatMap((time, i) => (time.startsWith(date) ? [i] : []));
+    const waterOf = (id: string, kind: "snowWater" | "rainWater") => {
+      const model = series.get(id);
+      return model ? waterOver(model, hours, kind) : null;
+    };
     const name = dayName(date);
     const month = MONTHS[Number(date.slice(5, 7)) - 1] ?? "";
     const day = Number(date.slice(8, 10));
@@ -178,7 +185,16 @@ export function toDayCards(forecast: ApiForecast, today: string | null = null): 
         snow,
         snowText: snow ? snowRangeText(snow) : "",
         bar: snow ? snowBar(snow) : null,
-        sky: daySky(hours),
+        type: longRange
+          ? null
+          : snowType(
+              covering.map((m) => ({
+                snow: m.snowfall[d]!,
+                snowWater: waterOf(m.model, "snowWater"),
+                rainWater: waterOf(m.model, "rainWater"),
+              })),
+            ),
+        sky: daySky(codes ? hours.map((i) => ({ time: times[i]!, code: codes[i] ?? null })) : []),
         highF: pick("high"),
         lowF: pick("low"),
         gustMph: pick("maxWindGust"),

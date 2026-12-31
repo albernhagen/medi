@@ -227,10 +227,13 @@ type Band struct {
 // gust. A nil value is missing.
 type WeatherDay struct {
 	// Date is YYYY-MM-DD. Today marks the day it is now at the area.
-	Date        string
-	Today       bool
-	SnowLowIn   *float64
-	SnowHighIn  *float64
+	Date       string
+	Today      bool
+	SnowLowIn  *float64
+	SnowHighIn *float64
+	// SnowType is what kind of snow it is in one word, such as "Light" or "Rain and snow", the same as on
+	// the forecast page (MEDI-426). Empty with too little snow and no rain.
+	SnowType    string
 	GustLowMph  *float64
 	GustHighMph *float64
 	// WindFrom is the direction most models give, such as "NW".
@@ -831,7 +834,7 @@ func paragraphs(s string, limit int) ([]string, string) {
 	return out, ""
 }
 
-// weatherLine is one day, such as "Today: 0.7–7.9″ of snow, gusts 20 to 35 mph from NW".
+// weatherLine is one day, such as "Today: 0.7–7.9″ of snow (Light), gusts 20 to 35 mph from NW".
 func weatherLine(d WeatherDay, loc *time.Location) string {
 	label := "Today"
 	if !d.Today {
@@ -849,6 +852,9 @@ func weatherLine(d WeatherDay, loc *time.Location) string {
 	default:
 		low, high := fmt.Sprintf("%.1f", *d.SnowLowIn), fmt.Sprintf("%.1f", *d.SnowHighIn)
 		parts = append(parts, inchRange(low, high)+" of snow")
+	}
+	if t := clean(d.SnowType); t != "" {
+		parts[0] += " (" + t + ")"
 	}
 	if d.GustLowMph != nil && d.GustHighMph != nil {
 		g := "gusts " + span(math.Round(*d.GustLowMph), math.Round(*d.GustHighMph), "%.0f") + " mph"

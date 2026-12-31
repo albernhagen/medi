@@ -12,6 +12,7 @@ import {
   type AccuracyView,
 } from "./forecast-accuracy";
 import { MAX_STATION_MILES } from "./measured-depth";
+import { WATER_LABEL, WATER_NOTE } from "./snow-math";
 
 const HEADING_ID = "forecast-accuracy-heading";
 
@@ -39,9 +40,10 @@ export function AccuracyTable({ view }: { view: AccuracyView }) {
   return (
     <AccuracyFrame>
       <p>
-        Each day, Medi compares every model&apos;s water forecast for this point (rain and snow as
-        water) with the water the station measured. The typical miss is the average gap a day, so
-        smaller is better; the lean says whether a model tends to forecast too much or too little.
+        Each day, Medi compares every model&apos;s water forecast for this point (rain and melted
+        snow) with the water the station measured. The typical miss is the average gap a day, so
+        smaller is better; the lean says whether a model tends to forecast too much or too little.{" "}
+        {WATER_NOTE}
       </p>
       <p className="note quiet">
         {view.station}, {view.where}, from {view.period}.{" "}
@@ -52,7 +54,7 @@ export function AccuracyTable({ view }: { view: AccuracyView }) {
       {view.attribution ? <p className="note quiet">{view.attribution}</p> : null}
       <table className="snow-table accuracy-table">
         <caption className="visually-hidden">
-          Water forecast against {view.station}, {view.period}, smallest typical miss first
+          {WATER_LABEL} forecast against {view.station}, {view.period}, smallest typical miss first
         </caption>
         <thead>
           <tr>

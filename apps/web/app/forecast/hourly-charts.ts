@@ -115,7 +115,7 @@ const roundsToZero = (value: number, digits: number) => Number(value.toFixed(dig
 export interface SnowBlockWords {
   /** "1.5–3.0″", or null for a dash when no model has the block. */
   range: string | null;
-  /** "about 0.20″ of water at 12 to 1", or null when the block is dry or its water unknown. */
+  /** "Water in it: about 0.20″, at 12 to 1", or null when the block is dry or its water unknown. */
   water: string | null;
   /** "rain up to 0.05″", or null when no model has rain in the block. */
   rain: string | null;
@@ -131,8 +131,8 @@ export function snowBlockWords(block: SnowBlock | null): SnowBlockWords {
   const water =
     block.water === null || roundsToZero(block.water, 2)
       ? null
-      : `about ${length(block.water, WATER)} of water${
-          block.ratio === null ? "" : ` at ${Math.round(block.ratio)} to 1`
+      : `Water in it: about ${length(block.water, WATER)}${
+          block.ratio === null ? "" : `, at ${Math.round(block.ratio)} to 1`
         }`;
   const rain =
     block.rain === null || roundsToZero(block.rain, 2)

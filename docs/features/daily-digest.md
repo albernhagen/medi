@@ -98,7 +98,7 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
    - **Problems**: one line each, with likelihood and size in words, such as `Wind Slab: likely, small to large (size 1 to 2)`. Size 1 is small, 2 large, 3 very large, 4 and 5 historic; a half size takes the word above it.
    - The center, zone and expiry time in the area's time zone; a link to the center's forecast; and **Avalanche forecast in Medi**, a link to the area's forecast page at its avalanche section (`#avalanche`).
    - **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none. MEDI-408 will add Chris Tomer's summary as its own short part here.
-   - **Weather**: today and the next 2 days, one line each, such as `Mon Dec 28: 2.0–9.0″ of snow, gusts 35 to 52 mph from W`: the lowest and highest model, and the wind direction most models give. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one. The email never shows a day or total past day 7 (`MaxEmailDays`), and makes no ensemble calls; tests guard both (MEDI-342, [days 8 to 14](long-range-chances.md)).
+   - **Weather**: today and the next 2 days, one line each, such as `Mon Dec 28: 2.0–9.0″ of snow (Light), gusts 35 to 52 mph from W`: the lowest and highest model, the word for the kind of snow, and the wind direction most models give. The word is the forecast page's for that day ([how it is picked](forecast-water-and-snow-math.md), MEDI-426); a day with under 0.5″ of average snow and no rain has none. The overview table shows neither the word nor a ratio. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one. The email never shows a day or total past day 7 (`MaxEmailDays`), and makes no ensemble calls; tests guard both (MEDI-342, [days 8 to 14](long-range-chances.md)).
    - **Alerts**: every Environment Canada alert's title on one line, or a sentence when they could not be read. Their text is in Medi.
    - **Forecast discussion in Medi** (for a Canadian area, **Town forecast and alerts in Medi**): a link to the area's forecast page at its discussion section (`#discussion`).
    - **Open in Medi**: a link to the portal's forecast page for the point, built from `MEDI_PUBLIC_URL`. Unset means `http://localhost:3000` for a `demo-` project; a real project needs an https address. A value that is not an http or https address, or has a path, query or fragment, stops the run. Only `http` and `https` links are shown. With no portal address, the block has no links into Medi.
@@ -161,7 +161,7 @@ Written by AI from the forecasts. Read the avalanche center's forecast before yo
 
 Weather
 Today: no snow, gusts 18 to 31 mph from SW
-Mon Dec 28: 2.0–9.0" of snow, gusts 35 to 52 mph from W
+Mon Dec 28: 2.0–9.0" of snow (Light), gusts 35 to 52 mph from W
 Tue Dec 29: 0.5–1.2" of snow
 NWS forecast
 https://forecast.weather.gov/MapClick.php?lat=37.8989&lon=-107.7128

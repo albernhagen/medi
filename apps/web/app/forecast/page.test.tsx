@@ -660,6 +660,19 @@ describe("ForecastPage", () => {
     expect(table).toMatch(/\d\.\d\d/);
   });
 
+  it("GivenWaterOnThePage_WhenRendered_ThenItIsNamedAsPartOfTheSnowAndNeverASecondTotal", () => {
+    expect(text).not.toMatch(/precip(itation)? total|water total|total (water|precip)/i);
+    expect(html).not.toMatch(/<(h\d|dt)[^>]*>[^<]*(water|precip)[^<]*</i);
+    // The table's note names its water and says in one sentence why it is smaller than the snow.
+    const caption = plain(html.slice(html.indexOf("<caption"), html.indexOf("</caption>")));
+    expect(caption).toContain("Water (rain and melted snow).");
+    expect(caption).toContain(
+      "Water is smaller than snow because an inch of water makes about 10 to 20 inches of snow.",
+    );
+    // Under the raw snow total, at body size, with its own name.
+    expect(text).toMatch(/Water \(rain and melted snow\): \d+\.\d\d″/);
+  });
+
   it("GivenTheFirstRender_WhenNoScriptHasRun_ThenTheStakeShowsFriday11PmReadings", () => {
     expect(html).toMatch(/<input[^>]*type="range"[^>]*aria-valuetext="Friday, February 20, 11 PM"/);
     expect(text).toContain("Fri Feb 20, 11 PM");

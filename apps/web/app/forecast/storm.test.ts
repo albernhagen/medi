@@ -155,12 +155,28 @@ describe("stormHeadline", () => {
     );
   });
 
+  it("GivenAStorm_WhenWritten_ThenSaysWhatKindOfSnowFromTheModelsAverages", () => {
+    // 40 hours at 0.05″ of water: 2.0″, making the models' average of 8.2″.
+    expect(headlineOf(weekendStorm()).type).toEqual({
+      word: "Wet",
+      line: "2.0″ of water at about 4 to 1 makes 8.2″ of snow",
+    });
+  });
+
+  it("GivenAStormThatRunsPastDaySeven_WhenWritten_ThenHasNoSnowTypeSinceItHasNoSingleTotal", () => {
+    const late = between(at(8, 0), at(8, 20));
+    const storm = headlineOf(RATES.map((rate) => ({ snow: (i) => (late(i) ? rate : 0) })));
+    expect(storm.headline).not.toContain("No storm");
+    expect(storm.type).toBeNull();
+  });
+
   it("GivenNoStormOfAnInch_WhenWritten_ThenSaysNoStormAndTheNextSmallerSnow", () => {
     const thursdayNight = between(at(0, 23), at(1, 1));
     const storm = headlineOf(RATES.map(() => ({ snow: (i) => (thursdayNight(i) ? 0.1 : 0) })));
     expect(storm).toEqual({
       headline: "No storm in the next 14 days.",
       detail: null,
+      type: null,
       more: "Next snow: about 0.3″ Thursday overnight.",
     });
   });
@@ -169,6 +185,7 @@ describe("stormHeadline", () => {
     expect(headlineOf(RATES.map(() => ({ snow: () => 0 })))).toEqual({
       headline: "No storm in the next 14 days.",
       detail: null,
+      type: null,
       more: null,
     });
   });

@@ -2,11 +2,12 @@
 
 // The 14-day strip (MEDI-298; docs/features/day-strip.md). The rules are in day-strip.ts; this only
 // draws the cards and passes a press to the snow field's stake.
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useId, useState, type CSSProperties } from "react";
 import { Measure } from "../../components/measure";
 import type { ProbabilityPanel } from "./charts";
 import { longRangeSnow, modelCountText, type DayCard, type LongRangeSnow } from "./day-strip";
 import { SKILL_NOTE } from "./long-range";
+import { SnowTypeWord } from "./snow-type-word";
 import { length } from "../../lib/units";
 import { useStakeLink } from "./stake-link";
 
@@ -72,6 +73,12 @@ function LongRange({ snow }: { snow: LongRangeSnow }) {
   );
 }
 
+/**
+ * A day's card. The button that moves the stake holds the date and the snow, and CSS stretches it
+ * over the whole card; the snow type word is a button of its own above it, since a button can't hold
+ * another. What follows the word is the first button's description, so a screen reader still hears
+ * the whole day.
+ */
 function Card({
   card,
   late,
@@ -85,41 +92,53 @@ function Card({
   onPress: () => void;
 }) {
   const bar = card.bar;
+  const rest = useId();
   return (
-    <button type="button" className="day-card" aria-pressed={pressed} onClick={onPress}>
-      <span className="day-card-date">
-        <span className="day-card-weekday">{card.weekday}</span>{" "}
-        <span className="visually-hidden">{card.dayWords}</span>
-        <span aria-hidden="true">{card.dateText}</span>
-      </span>
-      {late ? (
-        <LongRange snow={late} />
-      ) : (
-        <>
-          <span className={bar ? "day-card-snow" : "day-card-snow day-card-none"}>
-            <Measure text={card.snowText} />
-            {bar ? <span className="visually-hidden"> of snow</span> : null}
-            <span className="visually-hidden">.</span>
-          </span>
-          <Bar bar={bar} />
-        </>
-      )}
-      <span className="day-card-sky">
-        {card.sky ?? (
+    <div className="day-card">
+      <button
+        type="button"
+        className="day-card-press"
+        aria-pressed={pressed}
+        aria-describedby={rest}
+        onClick={onPress}
+      >
+        <span className="day-card-date">
+          <span className="day-card-weekday">{card.weekday}</span>{" "}
+          <span className="visually-hidden">{card.dayWords}</span>
+          <span aria-hidden="true">{card.dateText}</span>
+        </span>
+        {late ? (
+          <LongRange snow={late} />
+        ) : (
           <>
-            <span aria-hidden="true">—</span>
-            <span className="visually-hidden">Sky: no data</span>
+            <span className={bar ? "day-card-snow" : "day-card-snow day-card-none"}>
+              <Measure text={card.snowText} />
+              {bar ? <span className="visually-hidden"> of snow</span> : null}
+              <span className="visually-hidden">.</span>
+            </span>
+            <Bar bar={bar} />
           </>
         )}
-        <span className="visually-hidden">.</span>
+      </button>
+      {card.type ? <SnowTypeWord type={card.type} /> : null}
+      <span id={rest} className="day-card-rest">
+        <span className="day-card-sky">
+          {card.sky ?? (
+            <>
+              <span aria-hidden="true">—</span>
+              <span className="visually-hidden">Sky: no data</span>
+            </>
+          )}
+          <span className="visually-hidden">.</span>
+        </span>
+        <Temps card={card} />
+        <span className="day-card-gust">
+          {card.gustMph === null ? "Gusts —" : `Gusts ${Math.round(card.gustMph)} mph`}
+          <span className="visually-hidden">.</span>
+        </span>
+        <span className="day-card-models">{modelCountText(card)}</span>
       </span>
-      <Temps card={card} />
-      <span className="day-card-gust">
-        {card.gustMph === null ? "Gusts —" : `Gusts ${Math.round(card.gustMph)} mph`}
-        <span className="visually-hidden">.</span>
-      </span>
-      <span className="day-card-models">{modelCountText(card)}</span>
-    </button>
+    </div>
   );
 }
 

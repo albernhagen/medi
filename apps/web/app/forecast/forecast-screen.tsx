@@ -18,7 +18,8 @@ import { StakeLinkProvider } from "./stake-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
 import { RANGES } from "./hour-by-hour";
-import { daysSpan } from "./snow-math";
+import { daysSpan, WATER_LABEL, WATER_NOTE } from "./snow-math";
+import { SnowTypeWord } from "./snow-type-word";
 import { snowTable, startHour } from "./stake";
 import {
   factorLine,
@@ -58,7 +59,9 @@ function TotalFigure({
       </dd>
       {water === null ? null : (
         <dd>
-          <Measure text={`${length(water, { kind: "water", rounding: "hundredths" })} of water`} />
+          <Measure
+            text={`${WATER_LABEL}: ${length(water, { kind: "water", rounding: "hundredths" })}`}
+          />
         </dd>
       )}
       {from ? <dd className="note quiet">{from}</dd> : null}
@@ -308,7 +311,7 @@ export function LiveForecast({
       <h2 id="by-model-heading">Snow by model</h2>
       <table className="snow-table">
         <caption className="note quiet">
-          Each model&apos;s snow by day, with its water below it: rain and snow as water. A dash
+          Each model&apos;s snow by day. Under it, in quiet text: {WATER_LABEL}. {WATER_NOTE} A dash
           means the model has no full day of data.
         </caption>
         <thead>
@@ -391,6 +394,11 @@ export function LiveForecast({
           <p className="summary">
             <Measure text={view.storm.headline} />
           </p>
+          {view.storm.type ? (
+            <div className="storm-detail storm-type">
+              <SnowTypeWord type={view.storm.type} labelled />
+            </div>
+          ) : null}
           {view.storm.detail ? <p className="storm-detail">{view.storm.detail}</p> : null}
           {view.storm.more ? (
             <p className="note quiet">

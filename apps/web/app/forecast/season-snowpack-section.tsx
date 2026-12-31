@@ -12,6 +12,7 @@ import {
   type SnowSeasonResult,
 } from "./season-snowpack";
 import { SeasonSnowpackChart } from "./season-snowpack-chart";
+import { SETTLED_WATER_NOTE } from "./snow-math";
 
 const HEADING_ID = "season-snowpack-heading";
 
@@ -47,7 +48,7 @@ function SeasonSnowpack({
       </div>
       <p className="note quiet">
         {view.station}, {view.where}. {view.normal} These figures are the water held in the snow,
-        not its depth.{" "}
+        not its depth. {SETTLED_WATER_NOTE}{" "}
         <a href={view.url} rel="noreferrer">
           Station page
         </a>
