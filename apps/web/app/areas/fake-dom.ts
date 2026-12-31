@@ -65,7 +65,9 @@ export class FakeNode {
     const capture = typeof options === "object" ? options.capture === true : options === true;
     this.listeners.push({ type, listener, capture });
   }
-  removeEventListener() {}
+  removeEventListener(type: string, listener: Listener) {
+    this.listeners = this.listeners.filter((l) => l.type !== type || l.listener !== listener);
+  }
   /** Every node under this one that `test` accepts, in page order. */
   all(test: (node: FakeNode) => boolean): FakeNode[] {
     return this.childNodes.flatMap((c) => [...(test(c) ? [c] : []), ...c.all(test)]);
@@ -92,6 +94,10 @@ export class FakeNode {
   }
   contains(node: FakeNode): boolean {
     return node === this || this.childNodes.some((c) => c.contains(node));
+  }
+  /** A select's own. */
+  get options(): FakeNode[] {
+    return this.all((n) => n.nodeName === "option");
   }
   /** React looks for a radio button's group in its form. */
   querySelectorAll(): FakeNode[] {
@@ -130,6 +136,8 @@ export interface FakePage {
   submit: (form: FakeNode) => Promise<void>;
   /** Any other event, such as "focusin", sent to React and then to the document's own listeners. */
   send: (type: string, target: FakeNode, fields?: object) => Promise<void>;
+  /** An event of the window's own, such as "pageshow" or "online", sent to its listeners. */
+  sendWindow: (type: string) => Promise<void>;
   /** Types over what is in a field. */
   type: (field: FakeNode, value: string) => Promise<void>;
 }
@@ -158,6 +166,13 @@ export async function mountOnFakeDom(): Promise<FakePage> {
     }),
   );
   vi.stubGlobal("window", globalThis);
+  let onWindow: { type: string; listener: Listener }[] = [];
+  vi.stubGlobal("addEventListener", (type: string, listener: Listener) =>
+    onWindow.push({ type, listener }),
+  );
+  vi.stubGlobal("removeEventListener", (type: string, listener: Listener) => {
+    onWindow = onWindow.filter((l) => l.type !== type || l.listener !== listener);
+  });
   vi.stubGlobal("HTMLIFrameElement", class {});
   vi.stubGlobal("FormData", FakeFormData);
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
@@ -200,6 +215,10 @@ export async function mountOnFakeDom(): Promise<FakePage> {
     root,
     scrolls,
     send,
+    sendWindow: (type) =>
+      act(async () => {
+        for (const { type: on, listener } of onWindow) if (on === type) listener({ type });
+      }),
     press: (target) => send("click", target),
     submit: (form) => send("submit", form),
     // A browser gives an input with no type the type "text", which React looks at.

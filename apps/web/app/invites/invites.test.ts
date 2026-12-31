@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   inviteCount,
   invitePerson,
+  lastUsedText,
   removePerson,
   resendWelcome,
   type InviteResult,
@@ -13,7 +14,7 @@ const source = (answer: InviteResult, removal: RemoveInviteResult = { ok: true }
   const invite = vi.fn<InvitesSource["invite"]>(async () => answer);
   const removeInvite = vi.fn<InvitesSource["removeInvite"]>(async () => removal);
   const api: InvitesSource = {
-    listInvites: async () => ({ ok: true, emails: [], owner: "owner@example.com" }),
+    listInvites: async () => ({ ok: true, people: [], owner: "owner@example.com" }),
     invite,
     sendWelcome: async () => answer,
     removeInvite,
@@ -83,6 +84,14 @@ describe("resendWelcome and removePerson", () => {
       expect(outcome.message).toContain(text);
     }
   });
+});
+
+it.each([
+  ["2026-12-31", false, "Last used Medi Dec 31, 2026"],
+  [null, true, "Hasn't used Medi yet"],
+  [null, false, "No record yet of when they last used Medi"],
+])("GivenTheDay %s AndNotUsedYet %s_WhenShown_ThenSaysSo", (lastUsedOn, notUsedYet, text) => {
+  expect(lastUsedText({ email: "friend@example.com", lastUsedOn, notUsedYet })).toBe(text);
 });
 
 it("GivenACount_WhenShown_ThenReadsAsASentence", () => {

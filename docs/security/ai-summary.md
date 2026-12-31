@@ -1,8 +1,17 @@
 # Security: AI conditions summary
 
-Covers the summary prompt, the check on Claude's answer and the `cmd/summarize` command (MEDI-182): `apps/api/internal/summary/prompt.go`, `conditions.go` and `apps/api/cmd/summarize`. `GET /areas/{id}/summary` (MEDI-185) serves the result, for the signed-in user's own saved areas only. It is the control for threat model risk R1 (source text steers the AI summary), on top of the adapter's controls in [claude-summarizer](claude-summarizer.md) and the bundle's in [summary-input](summary-input.md).
+Covers the summary prompt, the check on Claude's answer and the `cmd/summarize` command (MEDI-182): `apps/api/internal/summary/prompt.go`, `conditions.go` and `apps/api/cmd/summarize`. `GET /areas/{id}/summary` (MEDI-185) serves the result, for the signed-in user's own saved areas only. It is the control for risk R1 (source text steers the AI summary, under Open risks), on top of the adapter's controls in [claude-summarizer](claude-summarizer.md) and the bundle's in [summary-input](summary-input.md).
 
 ## Entry points
+
+In short:
+
+- **Entry point:** AI summary (`GET /areas/{id}/summary`)
+- **Who can reach it:** Forecast text for one of the user's own saved areas, fed to Claude (`api.anthropic.com`) through `internal/summary` and `internal/providers/anthropic`
+- **Authn/authz:** Server-side only; `x-api-key` from `MEDI_ANTHROPIC_APIKEY`; no tools for the model
+- **Note:** Forecast text is untrusted (prompt injection); refusals and cut-off answers give no summary; one retry, 30-second timeout, `max_tokens` 3,072, 64 KB prompts and at most 40 requests a day, counted in a Firestore document per UTC day so restarts and instances share it; no request when Firestore can't be read (R-MEDI-181 in `claude-summarizer.md`, ADR-0079)
+
+In detail:
 
 | Entry point                                 | Who can reach it                | Authn/authz                          | Note                                                                                                                          |
 | ------------------------------------------- | ------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -37,3 +46,9 @@ The web server shows the answer under a saved area's summary sentence (MEDI-186,
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | R-MEDI-182 | Steered or wrong plain text in the summary sentences passes the check (no link, no markup)                                                                                                                                                                                                                 | low        | open     | Andy  | Andy reviews 3 real days per model; show summaries beside the center's rating, never alone                                                                                                                  |
 | R-MEDI-185 | One invited user can use up the day's Claude cap (40 requests, shared by everyone) by opening the summary of many saved areas at different points (25 areas a user). Others then get `limit_reached` until midnight UTC: their last summary while its forecast is current, else the center's forecast link | low        | accepted | Andy  | The money is bounded by the cap, users are friends invited by hand, and the danger rating and forecast text don't depend on the summary. Add a per-user daily count if the invite list grows beyond friends |
+
+Rated by severity instead:
+
+| ID  | Risk                                                        | Severity | Status  | Owner | Mitigation / next step                                     |
+| --- | ----------------------------------------------------------- | -------- | ------- | ----- | ---------------------------------------------------------- |
+| R1  | Untrusted forecast or discussion text steers the AI summary | medium   | planned | Andy  | Give the model no tools; treat output as display text only |

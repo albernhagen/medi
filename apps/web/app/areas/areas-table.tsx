@@ -10,7 +10,7 @@ import { Suspense, use, useEffect, useRef, useState, type ReactNode } from "reac
 import { Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { useAreaChoice } from "./area-choice";
-import { AREA_LIMIT, areaForecastPath, type ApiArea } from "./areas";
+import { areaForecastPath, type ApiArea } from "./areas";
 import { MAP_ID } from "./areas-map";
 import {
   areaFacts,
@@ -18,7 +18,6 @@ import {
   COLUMNS,
   DEFAULT_SORT,
   elevationLines,
-  fetchTimeText,
   freezingAgainstArea,
   freezingText,
   GROUP_LABELS,
@@ -422,26 +421,17 @@ export function SnowpackCredit({ rows }: { rows: readonly CompareRow[] }) {
   );
 }
 
-/** The fetch time in the browser's own time zone; UTC on the server and the first paint. */
-function FetchTime({ at }: { at: string }) {
-  const [zone, setZone] = useState<string | undefined>("UTC");
-  useEffect(() => setZone(undefined), []);
-  return <time dateTime={at}>{fetchTimeText(at, zone)}</time>;
-}
-
 /**
  * The lead, the phone's column buttons and the table. `glances` holds each area's glance by area
- * id, still streaming in or already here; `fetchedAt` is when the server asked for them; `notice` is the page's daily-limit sentence.
+ * id, still streaming in or already here; `notice` is the page's daily-limit sentence.
  */
 export function AreasTable({
   areas,
   glances,
-  fetchedAt,
   notice,
 }: {
   areas: readonly ApiArea[];
   glances: Glances;
-  fetchedAt: string;
   notice?: ReactNode;
 }) {
   const [sort, setSort] = useState<AreaSort>(DEFAULT_SORT);
@@ -477,9 +467,6 @@ export function AreasTable({
 
   return (
     <>
-      <p className="areas-lead muted">
-        Fetched <FetchTime at={fetchedAt} />. {areas.length} of {AREA_LIMIT} areas.
-      </p>
       {sentence ? (
         <p className="areas-sentence">
           <Measure text={sentence} />

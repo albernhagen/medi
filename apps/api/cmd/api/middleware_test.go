@@ -15,7 +15,7 @@ import (
 )
 
 // openRoutes are the only routes that answer without a token. Adding one here is a decision:
-// it needs a reason in the PR and an update to docs/security/threat-model.md.
+// it needs a reason in the PR and an update to docs/security/signed-in-api.md.
 var openRoutes = map[string]bool{
 	"GET /ping":         true,
 	"GET /health":       true,

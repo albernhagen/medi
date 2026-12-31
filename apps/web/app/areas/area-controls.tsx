@@ -9,6 +9,7 @@
 // an unanswered delete stays on the page and says so.
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useOpenForm } from "../reload/open-forms";
 import { DASHBOARD_PATH } from "../sign-in/session";
 import {
   afterPageDelete,
@@ -85,6 +86,7 @@ export function AreaControls({ area, actions }: { area: ApiArea; actions: AreaAc
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [focus, setFocus] = useState<Focus | null>(null);
+  useOpenForm(mode === "edit");
   const targets = useRef<Record<Focus, HTMLElement | null>>({
     rename: null,
     delete: null,

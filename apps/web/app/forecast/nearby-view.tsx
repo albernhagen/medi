@@ -4,7 +4,7 @@
 // list with Save. nearby-section.tsx streams each in on its own, so they meet only through the page:
 // a station's square on the map scrolls to its table row by id. What they say and the map's marks
 // are worked out in nearby.ts.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Cell } from "../../components/measure";
 import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText } from "../../lib/rate-limit";
@@ -114,7 +114,9 @@ export function StationDepth({
 
 /**
  * The station table, nearest first. A press on a SNOTEL station's row opens its chart under it, one
- * at a time; the depths are asked for on the first press. On a phone each row stacks its six
+ * at a time; the depths are asked for on the first press. New `rows` mean the page's data was loaded
+ * again (MEDI-647): the depths kept so far are dropped and an open row asks for its own again, with
+ * its old chart, which says its dates, in place until then so the page doesn't move. On a phone each row stacks its six
  * measurements under the station, so the roles are written out: CSS that changes a table's display
  * can hide them from a screen reader.
  */
@@ -130,18 +132,36 @@ export function StationTable({
   const [open, setOpen] = useState<string | null>(null);
   const [depths, setDepths] = useState<Record<string, SnowDepthResult | undefined>>({});
 
+  /** The rows on the page, so an answer asked for before a reload isn't kept after it. */
+  const loaded = useRef(rows);
+
+  function ask(row: StationRow) {
+    const askedFor = loaded.current;
+    loadDepth(row.latitude, row.longitude)
+      .catch((): SnowDepthResult => ({ ok: false, failure: "unavailable" }))
+      .then((result) => {
+        if (loaded.current === askedFor) setDepths((before) => ({ ...before, [row.id]: result }));
+      });
+  }
+
   function toggle(row: StationRow) {
     if (open === row.id) return setOpen(null);
     setOpen(row.id);
     if (depths[row.id]?.ok) return;
-    const keep = (result: SnowDepthResult | undefined) =>
-      setDepths((before) => ({ ...before, [row.id]: result }));
     // A failed answer is asked for again, with the loading line in its place.
-    keep(undefined);
-    loadDepth(row.latitude, row.longitude)
-      .catch((): SnowDepthResult => ({ ok: false, failure: "unavailable" }))
-      .then(keep);
+    setDepths((before) => ({ ...before, [row.id]: undefined }));
+    ask(row);
   }
+
+  useEffect(() => {
+    if (loaded.current === rows) return;
+    loaded.current = rows;
+    const row = rows.find((r) => r.id === open && r.chart);
+    const old = row && depths[row.id];
+    setDepths(row && old?.ok ? { [row.id]: old } : {});
+    if (row) ask(row);
+    else setOpen(null);
+  });
 
   return (
     <table className="snow-table station-table" role="table">

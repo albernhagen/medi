@@ -17,6 +17,7 @@ import {
 import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
 import { NO_PLACES, PLACE_MILES, type NearbyPlacesResult } from "../forecast/nearby";
+import { useOpenForm } from "../reload/open-forms";
 import { DASHBOARD_PATH } from "../sign-in/session";
 import {
   addPlaceAction,
@@ -125,6 +126,7 @@ export function AddPlaceSheet({
   const [sawElevationsOf, setSawElevationsOf] = useState<string | null>(null);
   const [answer, setAnswer] = useState<AddPlaceAnswer | null>(null);
   const [saving, startSaving] = useTransition();
+  useOpenForm(true);
 
   const point = { latitude: Number(fields.latitude), longitude: Number(fields.longitude) };
   const shared = useAnswer<SharedPlacesResult>(

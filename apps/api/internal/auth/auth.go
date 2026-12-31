@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"strings"
 	"time"
@@ -198,11 +199,24 @@ func decodePart(part string, into any) error {
 	return nil
 }
 
-// InviteList is the port for the invite list (MEDI-94): it answers whether an email is invited.
-// It gets the normalised email and returns an error when the list could not be read;
-// internal/auth/firestoreinvites implements it over Firestore.
+// Invite is one person's entry on the invite list.
+type Invite struct {
+	Email string
+	// LastUsedOn is the UTC day the person last used Medi, such as 2026-12-31. Empty when there is none.
+	LastUsedOn string
+	// NotUsedYet means the person was invited since Medi keeps that day and hasn't used it. With neither
+	// this nor a day there is no record: they were invited earlier and haven't been back (ADR-0229).
+	NotUsedYet bool
+}
+
+// InviteList is the port for the invite list (MEDI-94). It gets the normalised email, and its errors
+// never hold it; internal/auth/firestoreinvites implements it over Firestore.
 type InviteList interface {
-	IsInvited(ctx context.Context, email string) (bool, error)
+	// Find returns the email's entry and whether there is one, or an error when the list could not be read.
+	Find(ctx context.Context, email string) (Invite, bool, error)
+	// MarkUsed stores the day on the email's entry. It must never make an entry: when there is none, the
+	// person was removed, and it returns an error. It has its own timeout.
+	MarkUsed(ctx context.Context, email, day string) error
 }
 
 // InviteCacheTTL is the longest Service remembers that an email is invited, so a removed email is
@@ -258,15 +272,17 @@ type Service struct {
 	verifier TokenVerifier
 	invites  InviteList
 	now      func() time.Time
+	logger   *slog.Logger
 	answers  *ttlcache.Cache[bool] // by normalised email: whether it is invited
 }
 
-// NewService returns a Service over a verifier and the invite list. A nil now means time.Now.
-func NewService(verifier TokenVerifier, invites InviteList, now func() time.Time) *Service {
+// NewService returns a Service over a verifier and the invite list. A nil now means time.Now. The logger
+// is required.
+func NewService(verifier TokenVerifier, invites InviteList, now func() time.Time, logger *slog.Logger) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{verifier: verifier, invites: invites, now: now, answers: ttlcache.New[bool](maxCachedAnswers)}
+	return &Service{verifier: verifier, invites: invites, now: now, logger: logger, answers: ttlcache.New[bool](maxCachedAnswers)}
 }
 
 // Me returns the caller, ErrUnauthenticated for a bad token, ErrNotInvited for a valid token whose
@@ -298,11 +314,20 @@ func (s *Service) isInvited(ctx context.Context, email string) (bool, error) {
 		func() (bool, error) {
 			// The lookup is shared, so one caller hanging up must not fail the others. The adapter has
 			// its own timeout.
-			invited, err := s.invites.IsInvited(context.WithoutCancel(ctx), e)
+			ctx := context.WithoutCancel(ctx)
+			invite, invited, err := s.invites.Find(ctx, e)
 			if err != nil && !errors.Is(err, ErrInvitesUnavailable) {
 				err = fmt.Errorf("%w: %v", ErrInvitesUnavailable, err)
 			}
-			return invited && err == nil, err
+			if err != nil || !invited {
+				return false, err
+			}
+			if today := s.now().UTC().Format(time.DateOnly); invite.LastUsedOn < today {
+				// Nobody waits for the write. There is at most one a lookup, so one a minute for each invited
+				// person, and only until one succeeds.
+				go s.markUsed(ctx, e, today)
+			}
+			return true, nil
 		},
 		func(invited bool, err error) time.Duration {
 			switch {
@@ -314,6 +339,13 @@ func (s *Service) isInvited(ctx context.Context, email string) (bool, error) {
 				return NotInvitedCacheTTL
 			}
 		})
+}
+
+// markUsed stores the day the person used Medi. A failure costs only the day: the next lookup tries again.
+func (s *Service) markUsed(ctx context.Context, email, day string) {
+	if err := s.invites.MarkUsed(ctx, email, day); err != nil {
+		s.logger.Warn("could not store the day an invited person used Medi", "error", err)
+	}
 }
 
 type userKey struct{}

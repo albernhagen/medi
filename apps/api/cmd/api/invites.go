@@ -13,7 +13,7 @@ import (
 
 // InvitesService lists and changes the invite list for the owner (internal/invites).
 type InvitesService interface {
-	List(ctx context.Context) ([]string, error)
+	List(ctx context.Context) ([]auth.Invite, error)
 	Invite(ctx context.Context, email string) (string, invites.Welcome, error)
 	SendWelcome(ctx context.Context, email string) (string, invites.Welcome, error)
 	Remove(ctx context.Context, owner, email string) error
@@ -22,8 +22,20 @@ type InvitesService interface {
 // maxInviteBodyBytes caps an invite's JSON body: one address of at most 254 characters.
 const maxInviteBodyBytes = 1 << 10
 
-// InvitesResponse is the body of GET /invites: every invited email, in alphabetical order.
+// InvitedPerson is one person on the invite list and when they last used Medi. With neither a day nor
+// notUsedYet there is no record: they were invited before Medi kept the day and haven't been back.
+type InvitedPerson struct {
+	Email string `json:"email" example:"friend@example.com"`
+	// LastUsedOn is the UTC day of their last signed-in request, absent when none is stored.
+	LastUsedOn string `json:"lastUsedOn,omitempty" example:"2026-12-31"`
+	// NotUsedYet is true when Medi has kept the day since they were invited and there is none.
+	NotUsedYet bool `json:"notUsedYet" example:"false"`
+}
+
+// InvitesResponse is the body of GET /invites: everyone invited, in the emails' alphabetical order.
 type InvitesResponse struct {
+	People []InvitedPerson `json:"people"`
+	// Emails is the same people's emails, for a web page from before people was added.
 	Emails []string `json:"emails" example:"friend@example.com"`
 	// Owner is the caller's own email, which can't be removed.
 	Owner string `json:"owner" example:"owner@example.com"`
@@ -88,7 +100,7 @@ func (app *App) writeInvitesError(c *gin.Context, err error) {
 
 // handleListInvites godoc
 // @Summary      List who may sign in
-// @Description  Returns every invited email in alphabetical order. Only for the account MEDI_OWNEREMAIL names; with that unset, for nobody.
+// @Description  Returns everyone invited, in the emails' alphabetical order, with the UTC day each last used Medi. Only for the account MEDI_OWNEREMAIL names; with that unset, for nobody.
 // @Tags         invites
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -98,15 +110,17 @@ func (app *App) writeInvitesError(c *gin.Context, err error) {
 // @Failure      503            {object}  ErrorResponse  "the invite list could not be read"
 // @Router       /invites [get]
 func (app *App) handleListInvites(c *gin.Context) {
-	emails, err := app.invitesService.List(c.Request.Context())
+	list, err := app.invitesService.List(c.Request.Context())
 	if err != nil {
 		app.writeInvitesError(c, err)
 		return
 	}
-	if emails == nil {
-		emails = []string{}
+	people, emails := make([]InvitedPerson, len(list)), make([]string, len(list))
+	for i, p := range list {
+		people[i] = InvitedPerson{Email: p.Email, LastUsedOn: p.LastUsedOn, NotUsedYet: p.NotUsedYet}
+		emails[i] = p.Email
 	}
-	c.JSON(http.StatusOK, InvitesResponse{Emails: emails, Owner: app.ownerEmail})
+	c.JSON(http.StatusOK, InvitesResponse{People: people, Emails: emails, Owner: app.ownerEmail})
 }
 
 // handleInvite godoc

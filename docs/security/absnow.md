@@ -4,6 +4,15 @@ Covers Alberta's stations behind `GET /snow/season` (MEDI-495, ADR-0188, see [sn
 
 ## Entry points
 
+In short:
+
+- **Entry point:** Alberta snow stations (`GET /snow/season`; ADR-0188)
+- **Who can reach it:** Same as the Go API ([go-api.md](go-api.md))
+- **Authn/authz:** Same as the Go API ([go-api.md](go-api.md))
+- **Note:** For a point near Alberta only: calls `rivers.alberta.ca` for at most 5 of the 16 stations in the embedded data file, one JSON file a station, each at most once an hour, 1 MB cap, 20-second timeout, at most 600 calls a UTC day per process, over HTTPS without a key; redirects off HTTPS refused; the snow water column is found by name and every value checked as untrusted; past years come from the embedded CanSWE file, credited with the Government of Alberta in every answer (R-MEDI-495, R-MEDI-495-2); after the emails the `digest` command also reads each station's file, at most 20 calls and 30 seconds a run, and saves its days in Firestore `stationSnowWater`, which `firestore.rules` deny to clients (ADR-0204, R-MEDI-496)
+
+In detail:
+
 | Entry point                                           | Who can reach it                                     | Authn/authz                                                              | Note                                                                                                                        |
 | ----------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | Outbound calls to `rivers.alberta.ca`                 | Only the API process                                 | HTTPS, no credentials                                                    | `envdata_<id>_table.json`, one file a station: at most once an hour each, 1 MB body cap, 20-second timeout, 600 calls a day |

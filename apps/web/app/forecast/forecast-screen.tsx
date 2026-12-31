@@ -180,6 +180,7 @@ export function NoPointMessage({ badPoint }: { badPoint: boolean }) {
  */
 function Ask({
   children,
+  dataAge,
   alerts,
   avalanche,
   avalancheText,
@@ -187,6 +188,7 @@ function Ask({
   sources,
 }: {
   children: ReactNode;
+  dataAge?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
@@ -198,6 +200,7 @@ function Ask({
       <div className="forecast-wrap forecast-intro">
         <header className="forecast-head">
           <h1>Forecast</h1>
+          {dataAge}
         </header>
       </div>
       {alerts}
@@ -265,6 +268,7 @@ function FieldSlot({
 
 export function LiveForecast({
   view,
+  dataAge,
   elevationSwitch,
   centerFact,
   aiSummary,
@@ -282,6 +286,7 @@ export function LiveForecast({
   rightNowStation,
 }: {
   view: ForecastView;
+  dataAge?: ReactNode;
   elevationSwitch?: ReactNode;
   centerFact?: ReactNode;
   aiSummary?: ReactNode;
@@ -371,6 +376,7 @@ export function LiveForecast({
             {view.elevationApproximate ? "About " : ""}
             {view.elevationFeet} ft{centerFact} · {view.address}
           </p>
+          {dataAge}
           {saveArea}
           {view.stale && view.fetched ? (
             <p className="note quiet">
@@ -512,6 +518,8 @@ export function LiveForecast({
  * this season's snow water against normal, for US and Canadian points (MEDI-476).
  * `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
  * with a forecast.
+ * `dataAge` is when the page's data was loaded and the Refresh button (MEDI-647), under the
+ * heading of a forecast and of one that didn't load.
  * `elevationSwitch` is a saved area's elevation switch and "Edit elevations" (MEDI-350).
  * `givenName` heads the page: the saved area's name or the link's (see headingName); `centerFact` is
  * the avalanche center and zone streamed into the quiet line under the heading. `rightNowStation` is
@@ -522,6 +530,7 @@ export function ForecastScreen({
   state,
   now,
   givenName = null,
+  dataAge = null,
   elevationSwitch = null,
   centerFact = null,
   aiSummary = null,
@@ -541,6 +550,7 @@ export function ForecastScreen({
   state: ForecastState;
   now: Date;
   givenName?: string | null;
+  dataAge?: ReactNode;
   elevationSwitch?: ReactNode;
   centerFact?: ReactNode;
   aiSummary?: ReactNode;
@@ -557,7 +567,7 @@ export function ForecastScreen({
   probabilities?: Promise<ProbabilityResult | null> | undefined;
   rightNowStation?: ReactNode;
 }) {
-  const streamed = { alerts, avalanche, avalancheText, discussion, sources };
+  const streamed = { dataAge, alerts, avalanche, avalancheText, discussion, sources };
   switch (state.status) {
     case "form":
       return (

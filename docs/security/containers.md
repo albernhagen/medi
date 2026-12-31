@@ -4,11 +4,11 @@ Covers `apps/api/Dockerfile`, `apps/web/Dockerfile`, `compose.yaml` and the API'
 
 ## Entry points
 
-| Entry point             | Who can reach it                  | Authn/authz | Note                                                      |
-| ----------------------- | --------------------------------- | ----------- | --------------------------------------------------------- |
-| `GET /health` (API)     | Anyone who can reach the API port | None        | Returns `{"status":"ok"}` only; no data, no provider call |
-| `api healthcheck` arg   | Whoever can exec in the container | n/a         | Calls `http://127.0.0.1:<port>/health`; no other target   |
-| Compose ports 8080/3000 | Processes on the host machine     | None        | Bound to 127.0.0.1, not to the network                    |
+| Entry point                          | Who can reach it                                                                                            | Authn/authz                  | Note                                                                                        |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `GET /health` (API)                  | Anyone who can reach the API port                                                                           | None                         | Returns `{"status":"ok"}` only; no data, no provider call                                   |
+| `api healthcheck` arg                | Whoever can exec in the container                                                                           | n/a                          | Calls `http://127.0.0.1:<port>/health`; no other target                                     |
+| Compose stack ports (`compose.yaml`) | Processes on the dev machine: web 3000, API 8080, emulators 4000-4500, 8081, 9099, 9150, Mailpit 1025, 8025 | None; all bound to 127.0.0.1 | Listed in `docs/runbooks/local-dev.md`; never publish on a shared network (R3, R-MEDI-19-2) |
 
 ## Mitigations in place
 

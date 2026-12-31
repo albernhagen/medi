@@ -261,6 +261,7 @@ describe("when the API answers 429 rate_limited (MEDI-487)", () => {
     const text = plain(await streamed(await AreasPage()));
     expect(text).toContain("Too many requests");
     expect(text).toContain("Try again in 40 seconds");
+    expect(text).toMatch(/Tried [\d:]+ [AP]M UTCRefresh/);
     expect(text).not.toContain("didn't load");
     expect(text).not.toContain("No areas yet");
   });
@@ -275,6 +276,7 @@ describe("when the API answers 429 rate_limited (MEDI-487)", () => {
     );
     expect(text.split("Too many requests").length - 1).toBe(2);
     expect(text).toContain("Try again in 40 seconds");
+    expect(text).toMatch(/Tried [\d:]+ [AP]M UTCRefresh/);
     expect(text).not.toContain("didn't load");
   });
 

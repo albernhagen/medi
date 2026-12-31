@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { parseCoordinates } from "../../lib/coordinates";
 import { savedNameFor } from "../areas/areas";
 import { SaveAreaSlot } from "../areas/save-area";
+import { DataAge } from "../reload/data-age";
 import { AccuracySlot } from "./accuracy-section";
 import { AiSummarySlot } from "./ai-summary";
 import { AvalancheDetailsSlot, AvalancheSlot, CenterFactSlot } from "./avalanche";
@@ -127,6 +128,7 @@ export async function generateMetadata({
 //   only one of the shown area's other elevations is asked for. The API works the forecast and its
 //   probabilities out at that elevation, with no Open-Meteo call for it. The avalanche forecast, the
 //   forecasters' words and the stations are the place's, whatever the elevation.
+// - Under the heading, when this page's data was loaded, with a Refresh button (MEDI-647).
 export default async function ForecastPage({
   searchParams,
 }: {
@@ -193,6 +195,11 @@ export default async function ForecastPage({
       state={state}
       now={now}
       givenName={givenName}
+      dataAge={
+        state.status === "form" ? null : (
+          <DataAge loadedAt={now.toISOString()} failed={state.status === "failed"} />
+        )
+      }
       centerFact={avalanche ? <CenterFactSlot result={avalanche} /> : null}
       aiSummary={
         saved && parsed.ok && state.status === "ready" ? (

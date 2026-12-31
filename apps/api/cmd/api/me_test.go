@@ -40,7 +40,7 @@ func newMeTestAppWithInvites(t *testing.T, keys auth.KeySource, invites auth.Inv
 	app := &App{
 		router:    gin.New(),
 		logger:    slog.New(slog.DiscardHandler),
-		meService: auth.NewService(verifier, invites, func() time.Time { return meNow }),
+		meService: auth.NewService(verifier, invites, func() time.Time { return meNow }, slog.New(slog.DiscardHandler)),
 	}
 	app.registerRoutes()
 	return app

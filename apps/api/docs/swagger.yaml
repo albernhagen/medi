@@ -1304,9 +1304,27 @@ definitions:
         example: sent
         type: string
     type: object
+  main.InvitedPerson:
+    properties:
+      email:
+        example: friend@example.com
+        type: string
+      lastUsedOn:
+        description: LastUsedOn is the UTC day of their last signed-in request, absent
+          when none is stored.
+        example: "2026-12-31"
+        type: string
+      notUsedYet:
+        description: NotUsedYet is true when Medi has kept the day since they were
+          invited and there is none.
+        example: false
+        type: boolean
+    type: object
   main.InvitesResponse:
     properties:
       emails:
+        description: Emails is the same people's emails, for a web page from before
+          people was added.
         example:
         - friend@example.com
         items:
@@ -1316,6 +1334,10 @@ definitions:
         description: Owner is the caller's own email, which can't be removed.
         example: owner@example.com
         type: string
+      people:
+        items:
+          $ref: '#/definitions/main.InvitedPerson'
+        type: array
     type: object
   main.MeResponse:
     properties:
@@ -3541,8 +3563,9 @@ paths:
       - health
   /invites:
     get:
-      description: Returns every invited email in alphabetical order. Only for the
-        account MEDI_OWNEREMAIL names; with that unset, for nobody.
+      description: Returns everyone invited, in the emails' alphabetical order, with
+        the UTC day each last used Medi. Only for the account MEDI_OWNEREMAIL names;
+        with that unset, for nobody.
       parameters:
       - description: Bearer <Firebase ID token>
         in: header

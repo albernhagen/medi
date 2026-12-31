@@ -25,7 +25,7 @@ func emulatorHost(t *testing.T) string {
 	return host
 }
 
-func TestEmulator_GivenAddThenRemove_ThenIsInvitedFollows(t *testing.T) {
+func TestEmulator_GivenAddMarkThenRemove_ThenFindFollows(t *testing.T) {
 	store, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: "demo-medi", EmulatorHost: emulatorHost(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -36,8 +36,17 @@ func TestEmulator_GivenAddThenRemove_ThenIsInvitedFollows(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = store.Remove(context.Background(), email) })
-	if ok, err := store.IsInvited(ctx, email); err != nil || !ok {
+	if _, ok, err := store.Find(ctx, email); err != nil || !ok {
 		t.Errorf("after add: ok = %v, err = %v", ok, err)
+	}
+	if err := store.MarkUsed(ctx, email, "2026-12-31"); err != nil {
+		t.Errorf("mark: err = %v", err)
+	}
+	if err := store.Add(ctx, email); err != nil {
+		t.Errorf("add again: err = %v", err)
+	}
+	if got, _, err := store.Find(ctx, email); err != nil || got != (auth.Invite{Email: email, LastUsedOn: "2026-12-31"}) {
+		t.Errorf("after mark: invite = %+v, err = %v", got, err)
 	}
 	emails, err := store.List(ctx)
 	if err != nil {
@@ -53,7 +62,10 @@ func TestEmulator_GivenAddThenRemove_ThenIsInvitedFollows(t *testing.T) {
 	if removed, err := store.Remove(ctx, email); err != nil || !removed {
 		t.Errorf("remove: removed = %v, err = %v", removed, err)
 	}
-	if ok, err := store.IsInvited(ctx, email); err != nil || ok {
+	if err := store.MarkUsed(ctx, email, "2026-12-31"); err == nil {
+		t.Error("mark after remove: err = nil")
+	}
+	if _, ok, err := store.Find(ctx, email); err != nil || ok {
 		t.Errorf("after remove: ok = %v, err = %v", ok, err)
 	}
 }

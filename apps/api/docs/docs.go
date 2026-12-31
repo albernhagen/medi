@@ -893,7 +893,7 @@ const docTemplate = `{
         },
         "/invites": {
             "get": {
-                "description": "Returns every invited email in alphabetical order. Only for the account MEDI_OWNEREMAIL names; with that unset, for nobody.",
+                "description": "Returns everyone invited, in the emails' alphabetical order, with the UTC day each last used Medi. Only for the account MEDI_OWNEREMAIL names; with that unset, for nobody.",
                 "produces": [
                     "application/json"
                 ],
@@ -3656,10 +3656,30 @@ const docTemplate = `{
                 }
             }
         },
+        "main.InvitedPerson": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "example": "friend@example.com"
+                },
+                "lastUsedOn": {
+                    "description": "LastUsedOn is the UTC day of their last signed-in request, absent when none is stored.",
+                    "type": "string",
+                    "example": "2026-12-31"
+                },
+                "notUsedYet": {
+                    "description": "NotUsedYet is true when Medi has kept the day since they were invited and there is none.",
+                    "type": "boolean",
+                    "example": false
+                }
+            }
+        },
         "main.InvitesResponse": {
             "type": "object",
             "properties": {
                 "emails": {
+                    "description": "Emails is the same people's emails, for a web page from before people was added.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -3672,6 +3692,12 @@ const docTemplate = `{
                     "description": "Owner is the caller's own email, which can't be removed.",
                     "type": "string",
                     "example": "owner@example.com"
+                },
+                "people": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.InvitedPerson"
+                    }
                 }
             }
         },

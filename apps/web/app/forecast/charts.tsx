@@ -98,6 +98,7 @@ import {
   depthDomain,
   depthModels,
   dotOrder,
+  hourAfterReload,
   hourAt,
   hourLabelParts,
   hourWords,
@@ -1719,6 +1720,14 @@ export function SnowField({
   /** The first hour of day 8 when the range shows it, else null. */
   const cut = skillHours !== undefined && skillHours < hours ? skillHours : null;
   const [picked, setHour] = useState(start);
+  // The data was loaded again: `picked` counts from the old first hour, so it moves to the same
+  // date and hour in the new ones before anything is drawn.
+  const [drawn, setDrawn] = useState({ times: allHours.times, dates });
+  if (drawn.times !== allHours.times) {
+    const last = clampHour(picked, rangeHours(drawn.times, drawn.dates, span));
+    setHour(hourAfterReload(drawn.times[last], allHours.times, start));
+    setDrawn({ times: allHours.times, dates });
+  }
   // A stake past the range's end sits on its last hour.
   const hour = clampHour(picked, hours);
   const chooseRange = (next: RangeDays) => {

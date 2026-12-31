@@ -11,8 +11,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"time"
+
+	"medi/internal/auth"
 )
 
 // ProjectID is the project the test tokens are made for.
@@ -86,28 +89,77 @@ func part(v any) string {
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
-// Invites is a fake auth.InviteList: the emails in it are invited, compared as stored. Set Err to
-// make every lookup fail. Calls counts lookups. Safe for one goroutine at a time.
+// Invites is a fake auth.InviteList, with emails compared as stored. Set Err to make every lookup fail and
+// MarkErr every MarkUsed. Calls counts lookups. Safe for one goroutine at a time, but MarkUsed may run
+// beside it, as auth.Service calls it.
 type Invites struct {
-	Emails map[string]bool
-	Err    error
-	Calls  int
+	Err     error
+	MarkErr error
+	Calls   int
+
+	mu    sync.Mutex
+	days  map[string]string // by invited email: the day MarkUsed stored, or ""
+	marks []string
 }
 
 // NewInvites returns a fake list of these emails, normalised the way auth.NewService asks.
 func NewInvites(emails ...string) *Invites {
-	list := &Invites{Emails: map[string]bool{}}
+	list := &Invites{days: map[string]string{}}
 	for _, e := range emails {
-		list.Emails[e] = true
+		list.Add(e)
 	}
 	return list
 }
 
-// IsInvited reports whether the email is in the list, or Err.
-func (f *Invites) IsInvited(_ context.Context, email string) (bool, error) {
+// Add invites the email. One already invited keeps its day.
+func (f *Invites) Add(email string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.days[email]; !ok {
+		f.days[email] = ""
+	}
+}
+
+// Remove takes the email off the list, and its day with it.
+func (f *Invites) Remove(email string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.days, email)
+}
+
+// Find returns the email's entry with the day MarkUsed stored, or Err.
+func (f *Invites) Find(_ context.Context, email string) (auth.Invite, bool, error) {
 	f.Calls++
 	if f.Err != nil {
-		return false, f.Err
+		return auth.Invite{}, false, f.Err
 	}
-	return f.Emails[email], nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	day, ok := f.days[email]
+	if !ok {
+		return auth.Invite{}, false, nil
+	}
+	return auth.Invite{Email: email, LastUsedOn: day}, true, nil
+}
+
+// MarkUsed stores the day, or returns MarkErr. For an email not on the list it is an error and adds nothing.
+func (f *Invites) MarkUsed(_ context.Context, email, day string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.marks = append(f.marks, email+" "+day)
+	if f.MarkErr != nil {
+		return f.MarkErr
+	}
+	if _, ok := f.days[email]; !ok {
+		return errors.New("no such invite")
+	}
+	f.days[email] = day
+	return nil
+}
+
+// Marks returns every MarkUsed call so far, as "email day".
+func (f *Invites) Marks() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.marks)
 }

@@ -43,7 +43,7 @@ No shared lists: a new entry (feature, ADR, security area) is a new file, never 
 
 ## Reviews
 
-Before the first push, review your diff (`docs/pre-push-review.md`). Every PR gets a security review and an adversarial review by agents. Fix high/critical security findings and adversarial `blocker`s, or ask the owner to add `security-accepted` / `review-accepted` with a reason (removed on every push). Answer every finding: fixed (commit) or why not.
+Before the first push, review your diff (`docs/pre-push-review.md`). Critique changed screens by `docs/ui-critique.md`. Every PR gets a security review and an adversarial review by agents. Fix high/critical security findings and adversarial `blocker`s, or ask the owner to add `security-accepted` / `review-accepted` with a reason (removed on every push). Answer every finding: fixed (commit) or why not.
 
 <!-- andy:architecture:start -->
 

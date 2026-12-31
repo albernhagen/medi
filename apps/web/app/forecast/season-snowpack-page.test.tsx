@@ -16,6 +16,11 @@ vi.mock("next/headers", () => ({
     get: (name: string) => (name === "medi_session" ? { name, value: "token-1" } : undefined),
   }),
 }));
+// The line with the data's age reads the app router, which only Next.js mounts (MEDI-647).
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {} }),
+}));
 
 const input = { latitude: "39.11539", longitude: "-107.65840" };
 const SEASON_URL = "http://api:8080/snow/season?latitude=39.11539&longitude=-107.6584";

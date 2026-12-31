@@ -155,6 +155,7 @@ import {
   WELCOMES,
   type InviteFailure,
   type InviteResult,
+  type InvitedPerson,
   type InvitesResult,
   type InvitesSource,
   type RemoveInviteResult,
@@ -1630,15 +1631,26 @@ export function toPlaceFacts(
   return { name, elevationFeet: feet ?? null };
 }
 
-/** The invite list from the API: every email checked, or undefined. */
-function toInviteList(body: unknown): { emails: string[]; owner: string } | undefined {
-  if (!isRecord(body) || !Array.isArray(body.emails) || body.emails.length > INVITES_MAX) {
-    return undefined;
-  }
+/**
+ * The invite list from the API: every email checked, or undefined. An API from before `people` sends
+ * only `emails`, which reads as no record of use, and so does a day that isn't one.
+ */
+function toInviteList(body: unknown): { people: InvitedPerson[]; owner: string } | undefined {
+  if (!isRecord(body)) return undefined;
+  const list = body.people ?? body.emails;
+  if (!Array.isArray(list) || list.length > INVITES_MAX) return undefined;
   const owner = shortText(body.owner, MAX_EMAIL_LENGTH);
-  const emails = body.emails.map((email) => shortText(email, MAX_EMAIL_LENGTH));
-  if (!owner || !emails.every((email) => Boolean(email))) return undefined;
-  return { emails: emails as string[], owner };
+  if (!owner) return undefined;
+  const people: InvitedPerson[] = [];
+  for (const item of list) {
+    const person: Record<string, unknown> = isRecord(item) ? item : { email: item };
+    const email = shortText(person.email, MAX_EMAIL_LENGTH);
+    if (!email) return undefined;
+    const day = shortText(person.lastUsedOn, 10);
+    const lastUsedOn = day && isDay(day) ? day : null;
+    people.push({ email, lastUsedOn, notUsedYet: person.notUsedYet === true });
+  }
+  return { people, owner };
 }
 
 const CAIC_STATUSES = new Set(["shown", "link_only", "paused", "none", "failed"]);
