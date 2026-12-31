@@ -13,6 +13,7 @@ import {
 } from "./season-snowpack";
 import { SeasonSnowpackChart } from "./season-snowpack-chart";
 import { SETTLED_WATER_NOTE } from "./snow-math";
+import { ViewLink } from "./view-link";
 
 const HEADING_ID = "season-snowpack-heading";
 
@@ -120,18 +121,20 @@ export function SeasonSnowpackSlot({
 
 interface LineProps {
   result: Promise<SnowSeasonResult | null>;
-  /** Where the section is: the Snowpack view of this address (MEDI-706). */
-  href: string;
+  /** The address's query: the line links to the section, in its Snowpack view (MEDI-706). */
+  query: string;
 }
 
-async function LiveSnowpackLine({ result, href }: LineProps) {
+async function LiveSnowpackLine({ result, query }: LineProps) {
   const answer = await result;
   const line = answer?.ok ? snowpackLine(answer.season) : null;
   if (!line) return null;
   return (
     <div className="forecast-wrap">
       <p className="snowpack-line">
-        <a href={href}>{line.link}</a>
+        <ViewLink query={query} view="snowpack" section="season-snowpack">
+          {line.link}
+        </ViewLink>
         {line.rest}
       </p>
     </div>

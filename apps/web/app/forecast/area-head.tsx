@@ -3,7 +3,15 @@
 // The area page's header (MEDI-706, replacing MEDI-646): the name once, one quiet line of facts and
 // when the data was loaded, and one Manage button for what used to be a row of buttons and the long
 // address. A place that isn't saved has "Save this area" there instead, with Refresh beside it.
-import { Fragment, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { LoadedTime, RefreshButton, ReloadNote, useReload } from "../reload/data-age";
 import { formIsOpen } from "../reload/open-forms";
 
@@ -34,6 +42,18 @@ export function AreaHead({
   const [open, setOpen] = useState(false);
   // Closing Manage cancels a form left open in it, which would otherwise hold back Refresh unseen.
   const [round, setRound] = useState(0);
+  // Refresh pressed beside the note stays there until the reload ends, though the note goes at once.
+  const [pressedByNote, setPressedByNote] = useState(false);
+  useEffect(() => {
+    if (!reload.running) setPressedByNote(false);
+  }, [reload.running]);
+  const refreshByNote = {
+    ...reload,
+    press: () => {
+      setPressedByNote(true);
+      reload.press();
+    },
+  };
   const panel = useId();
   const button = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -77,6 +97,10 @@ export function AreaHead({
         </span>
       </p>
       <ReloadNote reload={reload} />
+      {/* The note says to press Refresh, which closed Manage hides. */}
+      {manage && !open && (reload.note || (pressedByNote && reload.running)) ? (
+        <RefreshButton reload={refreshByNote} />
+      ) : null}
       {manage ? (
         <div id={panel} className="area-manage" hidden={!open} onKeyDown={onEscape}>
           <RefreshButton reload={reload} />

@@ -6,6 +6,7 @@ import Loading from "./loading";
 import ForecastPage from "./page";
 import { AREA_VIEWS, PAGE_SECTIONS, type AreaView } from "./page-sections";
 import { sampleAvalancheBody, sampleForecast } from "./sample";
+import { sampleSeasonBody } from "./season-sample";
 
 // The area page's five views (MEDI-706), rendered as the server does, over a stand-in for the API.
 
@@ -55,6 +56,7 @@ async function open(params: Record<string, string>): Promise<string> {
       if (pathname === "/areas") return reply({ areas: saved });
       if (pathname === "/weather/forecast") return reply(sampleForecast());
       if (pathname === "/avalanche/forecast") return avalanche();
+      if (pathname === "/snow/season") return reply(sampleSeasonBody());
       return reply({ code: "source_failed" }, 502);
     }),
   );
@@ -126,6 +128,46 @@ describe("the area page's views", () => {
     // A day the forecast doesn't have is ignored.
     expect(await open({ view: "weather", day: "1999-01-01" })).toContain(
       "Friday, February 20, 11 PM",
+    );
+  });
+});
+
+describe("links from Overview to a section in another view", () => {
+  const LINK =
+    /<a href="([^"]+)">What the avalanche center says<\/a>(?:<!-- -->)?, in the Avalanche view\./;
+  const summary = { kind: "summary", danger: [], problems: [], discussion: "<p>Thin cover.</p>" };
+  const unrated = { danger: [], message: "", bottomLine: "<p>Forecasts resume in March.</p>" };
+
+  it.each([
+    ["a summary with no ratings", summary, "gave no danger ratings", "Its full text is under"],
+    ["no rating for today", unrated, "No rating for today", "note for this period is"],
+  ])(
+    "Given_%s_ThenOverviewLinksTheCentersTextAndAvalancheHasItBelow",
+    async (_, body, says, at) => {
+      avalanche = () => reply({ ...sampleAvalancheBody(), ...body });
+      const overview = await open({ area: "a1" });
+      expect(plain(overview)).toContain(says);
+      expect(plain(overview)).toContain(at);
+      expect(overview).not.toContain('id="avalanche-text"');
+      expect(plain(overview)).not.toMatch(/, below\.|is below\./);
+      expect(LINK.exec(overview)?.[1]?.replaceAll("&amp;", "&")).toBe(
+        `/forecast?latitude=39.11539&longitude=-107.6584&area=a1&view=avalanche#avalanche-text`,
+      );
+
+      const own = await open({ view: "avalanche" });
+      expect(own).toContain('id="avalanche-text"');
+      expect(plain(own)).toMatch(/“What the avalanche center says”, below\.|is below\./);
+      expect(own).not.toMatch(LINK);
+    },
+  );
+
+  it("GivenADayChosenOnThePage_ThenThePercentOfNormalLinkKeepsIt", async () => {
+    // The browser's address has the day; the query the server read doesn't.
+    address.query = new URLSearchParams({ ...point, view: "overview", day: "2026-02-22" });
+    const html = await open({ view: "overview" });
+    const href = /<a href="([^"]+)">Snowpack is \d+% of normal<\/a>/.exec(html)![1]!;
+    expect(href.replaceAll("&amp;", "&")).toBe(
+      "/forecast?latitude=39.11539&longitude=-107.6584&view=snowpack&day=2026-02-22#season-snowpack",
     );
   });
 });

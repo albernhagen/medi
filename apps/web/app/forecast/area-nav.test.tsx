@@ -8,6 +8,7 @@ import { DayStrip } from "./day-strip-view";
 import { StakeLinkProvider } from "./stake-link";
 import { buildForecastView } from "./view";
 import { sampleForecast } from "./sample";
+import { ViewLink } from "./view-link";
 
 // What the sub nav does in a browser (MEDI-706), on the stand-in for the DOM in fake-dom.ts: old
 // links, the pin, and the day a card puts in the address. The rules have their own tests.
@@ -206,6 +207,18 @@ describe("the chosen day", () => {
       null,
       "",
       `/forecast${POINT}&view=overview&day=2026-02-22`,
+    );
+    // A link to a section in another view takes the day along.
+    at(`${POINT}&view=overview&day=2026-02-22`);
+    await act(async () =>
+      page.root.render(
+        <ViewLink query="latitude=39.1&longitude=-107.6" view="snowpack" section="season-snowpack">
+          Snowpack is 124% of normal
+        </ViewLink>,
+      ),
+    );
+    expect(page.container.all((n) => n.nodeName === "a")[0]!.attributes.get("href")).toBe(
+      `/forecast${POINT}&view=snowpack&day=2026-02-22#season-snowpack`,
     );
     vi.useRealTimers();
   });

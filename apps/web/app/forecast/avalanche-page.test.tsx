@@ -281,9 +281,9 @@ describe("ForecastPage with the avalanche forecast", () => {
       expect(top).not.toMatch(DANGER_COLOUR);
       expect(plain(top)).not.toMatch(/Low|No rating/);
       messages.push(plain(top));
-      // The weather still shows.
+      // The forecast's page still shows, not its error frame.
       expect(page).toContain("<h1>Grand Mesa</h1>");
-      expect(page).toContain("Sources");
+      expect(page).toContain("Weather data by");
       expect(page).not.toContain('class="avalanche-text"');
     }
     expect(messages[0]).toContain("There is no avalanche forecast zone at this point.");
@@ -410,7 +410,7 @@ describe("ForecastPage with the avalanche forecast", () => {
     const top = dangerSection(page);
     expect(top).toContain('href="https://avalanche.ca/"');
     expect(top).not.toContain("avalanche.org");
-    expect(page).toContain("Sources");
+    expect(page).toContain("<h1>Grand Mesa</h1>");
   });
 
   it("GivenEveryRatedDayHasPassed_WhenShown_ThenNoOldDayReadsAsToday", async () => {

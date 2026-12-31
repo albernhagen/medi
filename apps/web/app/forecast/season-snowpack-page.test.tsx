@@ -156,15 +156,16 @@ describe("ForecastPage's season snowpack", () => {
     expect(plain(section(page))).toContain(sentence);
     expect(section(page)).not.toContain("<svg");
     expect(text).not.toContain("Snowpack is ");
-    expect(text).toContain("Sources");
+    expect(page).toContain("<h1>Grand Mesa</h1>");
+    expect(page).toContain('<section id="nearby"');
   });
 
   it("GivenTheCallIsSlow_ThenTheForecastShowsWithALoadingLine", async () => {
-    const { text } = await render({
+    const { page, text } = await render({
       season: () => new Promise<Response>(() => {}),
       finish: (node) => renderToStaticMarkup(node),
     });
-    expect(text).toContain("Sources");
+    expect(page).toContain("<h1>Grand Mesa</h1>");
     expect(text).toContain("Loading this season's snowpack.");
   });
 

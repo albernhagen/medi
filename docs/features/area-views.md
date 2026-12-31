@@ -20,6 +20,7 @@ One in, one out: the sub nav replaces the "On this page" row of jumps (MEDI-431)
 - **Pinned:** the sub nav sticks to the top while a view scrolls, 48 px tall. Above 1000 px the area's name joins it there. When the hourly charts' stake row arrives, it pushes the sub nav out, so only one bar is ever pinned; the sub nav returns above and below the charts. A view chosen from the pinned bar opens at its top, still pinned.
 - **Narrow screens:** one row that scrolls sideways inside itself, with a fade at a cut-off edge and the current link in view.
 - **The chosen day:** a pressed day card on Overview, or the day the snow stake is left on in Weather, goes in the address as `day` and holds in the other views. A day the forecast no longer has is ignored.
+- **Links between views:** the percent-of-normal line opens "Snowpack this season", and on Overview an avalanche forecast with no rating for today links to the center's text in the Avalanche view. Both keep the rest of the address, the chosen day too.
 - **Old links:** an address that ends in a section and names no view opens the view that section lives in, scrolled to it: `#avalanche` opens Avalanche; `#discussion` and `#hourly` Weather; `#nearby`, `#nearby-map` and `#season-snowpack` Snowpack; `#forecast-accuracy` History; `#snow` stays on Overview. The daily email and the return after sign-in rely on this. It needs JavaScript; without it the address opens Overview.
 - **Weather warnings:** each shows its title, and a press opens its text, so a long warning doesn't push today's danger off a phone's first screen.
 - **Sources** are in the footer of every view, closed. `#sources` opens them. They list what the view shown used. The Open-Meteo credit always shows.
@@ -34,5 +35,6 @@ To check it: open an area at 390 px wide, press each view, and scroll. In Weathe
 - `page.tsx` picks the view, then asks the API only for what that view shows. Every view asks for the saved areas and the forecast (the header) and the avalanche forecast (the danger in the sub nav). `areas/request-count.test.tsx` holds each view's list.
 - `area-nav.tsx` (client): the bar. Its links are `next/link` without prefetch, so no view's data is asked for before a press.
 - `stake-link.tsx` writes the chosen day with `history.replaceState`, which Next.js follows without a request.
+- `view-link.tsx` (client): a link from one view to a section in another. It reads the browser's address, which has the chosen day.
 - `area-nav.css`: the header, the bar and the views. `sources-disclosure.tsx`: the footer's disclosure. The header itself: [forecast heading](forecast-heading.md).
 - Tests: `area-view.test.ts` (the rules), `area-nav.test.tsx` (old links, the pin and the day, on a stand-in for the browser), `area-views-page.test.tsx` (each view's sections, the tabs, the danger, the header, Sources, loading).

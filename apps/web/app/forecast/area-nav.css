@@ -54,6 +54,11 @@
   display: none;
 }
 
+/* Beside a note about old data, while Manage is closed. */
+.forecast-head > .refresh-button {
+  justify-self: start;
+}
+
 /* What Manage opens: its buttons in a row that wraps, an open form or the address on its own line. */
 .area-manage {
   display: flex;

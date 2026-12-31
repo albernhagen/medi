@@ -6,7 +6,7 @@ import { DataAge } from "../reload/data-age";
 import { AccuracySlot } from "./accuracy-section";
 import { AiSummarySlot } from "./ai-summary";
 import { areaTabs } from "./area-tabs";
-import { chooseView, DAY_PARAM, queryText, VIEW_PARAM, viewHref } from "./area-view";
+import { chooseView, DAY_PARAM, queryText, VIEW_PARAM } from "./area-view";
 import { AvalancheDetailsSlot, AvalancheSlot, DangerChipSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
@@ -62,6 +62,7 @@ import { countryUnknown, isCanadian } from "./town-forecast";
 import { videoSummaryFor } from "./video-summary";
 import { VideoSourceSlot, VideoSummarySlot } from "./video-summary-section";
 import { headingName, knownZone } from "./view";
+import { ViewLink } from "./view-link";
 
 const DESCRIPTION = "Every weather model's snow forecast for a place, from Open-Meteo.";
 
@@ -270,9 +271,7 @@ export default async function ForecastPage({
         ) : null
       }
       snowpackLine={
-        season && shown === "overview" ? (
-          <SnowpackLineSlot result={season} href={viewHref(query, "snowpack", "season-snowpack")} />
-        ) : null
+        season && shown === "overview" ? <SnowpackLineSlot result={season} query={query} /> : null
       }
       seasonSnowpack={
         season && shows("season-snowpack") ? (
@@ -289,7 +288,19 @@ export default async function ForecastPage({
       }
       avalanche={
         avalanche && shows("avalanche") ? (
-          <AvalancheSlot result={avalanche} zone={zone} canadian={canadian} now={now} />
+          <AvalancheSlot
+            result={avalanche}
+            zone={zone}
+            canadian={canadian}
+            now={now}
+            textLink={
+              shows("avalanche-text") ? null : (
+                <ViewLink query={query} view="avalanche" section="avalanche-text">
+                  What the avalanche center says
+                </ViewLink>
+              )
+            }
+          />
         ) : null
       }
       avalancheText={

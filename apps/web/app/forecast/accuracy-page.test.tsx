@@ -157,27 +157,27 @@ describe("ForecastPage's forecast accuracy", () => {
   });
 
   it("GivenTheCallFails_ThenTheForecastShowsAndTheSectionSaysSo", async () => {
-    const { page, text } = await render({ accuracy: () => reply({ code: "source_failed" }, 502) });
-    expect(text).toContain("Sources");
+    const { page } = await render({ accuracy: () => reply({ code: "source_failed" }, 502) });
+    expect(page).toContain("<h1>Grand Mesa</h1>");
     const html = section(page);
     expect(html).toContain('role="alert"');
     expect(plain(html)).toContain("The forecast accuracy didn't load. Try again in a few minutes.");
   });
 
   it("GivenTheCallTimesOut_ThenTheSectionSaysItDidntLoad", async () => {
-    const { page, text } = await render({
+    const { page } = await render({
       accuracy: () => Promise.reject(new DOMException("timed out", "TimeoutError")),
     });
-    expect(text).toContain("Sources");
+    expect(page).toContain("<h1>Grand Mesa</h1>");
     expect(plain(section(page))).toContain("The forecast accuracy didn't load.");
   });
 
   it("GivenTheCallIsSlow_ThenTheForecastShowsWithALoadingLine", async () => {
-    const { text } = await render({
+    const { page, text } = await render({
       accuracy: () => new Promise<Response>(() => {}),
       finish: (node) => renderToStaticMarkup(node),
     });
-    expect(text).toContain("Sources");
+    expect(page).toContain("<h1>Grand Mesa</h1>");
     expect(text).toContain("Loading the forecast accuracy.");
   });
 
@@ -186,14 +186,16 @@ describe("ForecastPage's forecast accuracy", () => {
       accuracy: () => Promise.resolve(new Response("404 page not found", { status: 404 })),
     });
     expect(plain(section(page))).toContain("The forecast accuracy didn't load.");
-    expect(plain(page)).toContain("Sources");
+    expect(page).toContain("<h1>Grand Mesa</h1>");
   });
 
   it("GivenTheSectionIsSwitchedOff_ThenNoSectionAndNoCall", async () => {
     const { page, urls } = await render({ accuracy: () => reply(accuracyBody()), enabled: "" });
     expect(urls.some((url) => url.includes("/weather/accuracy"))).toBe(false);
     expect(page).not.toContain("forecast-accuracy-heading");
-    expect(plain(page)).toContain("Sources");
+    // History has no other section here, so its address opens Overview's forecast.
+    expect(page).toContain("<h1>Grand Mesa</h1>");
+    expect(page).toContain('<section id="snow"');
   });
 
   it("GivenABritishColumbiaPointWithScores_ThenTheStationItsNetworkAndTheLicence", async () => {

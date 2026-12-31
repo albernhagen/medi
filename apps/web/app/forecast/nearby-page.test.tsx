@@ -204,16 +204,16 @@ describe("the forecast page's nearby stations and places (MEDI-306)", () => {
     const { page, text } = await render({ [path]: () => reply({}, 502) });
     expect(text).toContain(sentence);
     expect(text).toContain(rest);
-    expect(text).toContain("Sources");
+    expect(page).toContain("<h1>Grand Mesa</h1>");
     expect(page).toContain('id="nearby-map"');
   });
 
   it("GivenNothingNearbyHasAnswered_ThenTheForecastRendersWithoutWaiting", async () => {
-    const { text } = await render(
+    const { page, text } = await render(
       { "/snow/stations": never, "/places/around": never, "/avalanche/zones": never },
       { finish: (node) => renderToStaticMarkup(node) },
     );
-    expect(text).toContain("Sources");
+    expect(page).toContain("<h1>Grand Mesa</h1>");
     expect(text).toContain("Loading the nearby snow stations.");
     expect(text).toContain("Loading the nearby places.");
     expect(text).toContain("Loading the map.");
