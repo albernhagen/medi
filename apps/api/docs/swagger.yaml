@@ -1,5 +1,61 @@
 basePath: /
 definitions:
+  main.AlertChoice:
+    properties:
+      email:
+        example: false
+        type: boolean
+      inches:
+        description: Inches is the least new snow over the next 24 hours to alert
+          for, 1 to 36. Only the snow alert has it.
+        example: 6
+        type: integer
+      level:
+        description: Level is the lowest avalanche danger rating to alert for, 3 to
+          5. Only the danger alert has it.
+        example: 4
+        type: integer
+      phone:
+        example: true
+        type: boolean
+    type: object
+  main.AlertChoiceRequest:
+    properties:
+      email:
+        example: true
+        type: boolean
+      inches:
+        description: Inches is 1 to 36, for the snow alert only.
+        example: 12
+        type: integer
+      level:
+        description: Level is 3 to 5, for the danger alert only.
+        example: 3
+        type: integer
+      phone:
+        example: true
+        type: boolean
+    type: object
+  main.AlertChoicesResponse:
+    properties:
+      areas:
+        items:
+          $ref: '#/definitions/main.AreaAlertChoices'
+        type: array
+    type: object
+  main.AreaAlertChoices:
+    properties:
+      areaId:
+        example: q3Xk9TzP2mLwR8sVb1Yc
+        type: string
+      choices:
+        additionalProperties:
+          $ref: '#/definitions/main.AlertChoice'
+        description: |-
+          Choices has every alert type as a key: daily, danger, avalancheWarning, newForecast, snow and
+          weatherWarning.
+        type: object
+    type: object
   main.AreaElevation:
     properties:
       feet:
@@ -1873,6 +1929,16 @@ definitions:
         example: Central Mountains
         type: string
     type: object
+  main.SetAlertChoicesRequest:
+    properties:
+      choices:
+        additionalProperties:
+          $ref: '#/definitions/main.AlertChoiceRequest'
+        description: |-
+          Choices is required and replaces every earlier choice. Its keys are alert types: daily, danger,
+          avalancheWarning, newForecast, snow and weatherWarning. A type left out goes back to its default.
+        type: object
+    type: object
   main.SetAreaElevationsRequest:
     properties:
       elevations:
@@ -3266,6 +3332,59 @@ paths:
       summary: Rename a saved area or set its default elevation
       tags:
       - areas
+  /areas/{id}/alert-choices:
+    put:
+      consumes:
+      - application/json
+      description: Replaces every alert choice of one of the signed-in user's areas
+        (MEDI-582). An alert type, switch or amount left out goes back to its default.
+        When anything is refused, nothing changes. Another user's area answers 404,
+        like a missing one.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The choices
+        in: body
+        name: choices
+        required: true
+        schema:
+          $ref: '#/definitions/main.SetAlertChoicesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AreaAlertChoices'
+        "400":
+          description: bad body or an unknown field (invalid_request), an unknown
+            alert type (invalid_alert_type), a level not 3 to 5 or not on danger (invalid_alert_level)
+            or inches not 1 to 36 or not on snow (invalid_alert_inches)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be changed (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Set the alert choices of one saved area
+      tags:
+      - areas
   /areas/{id}/elevations:
     put:
       consumes:
@@ -3570,6 +3689,81 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: What Chris Tomer's newest video says for a saved area
+      tags:
+      - areas
+  /areas/alert-choices:
+    get:
+      description: 'Returns, for each of the signed-in user''s saved areas, oldest
+        first, which alerts they want and whether by email, phone or both (MEDI-582).
+        Every alert type is present: daily (the daily email), danger (avalanche danger
+        at or above level), avalancheWarning, newForecast (a new avalanche forecast),
+        snow (inches or more forecast over the next 24 hours) and weatherWarning.
+        Whatever the user never changed has its default.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AlertChoicesResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be read (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Read the alert choices of all the caller's areas
+      tags:
+      - areas
+    put:
+      consumes:
+      - application/json
+      description: Replaces every alert choice of every area the signed-in user has
+        saved, all or none (MEDI-582). An alert type, switch or amount left out goes
+        back to its default. An area saved later starts with the defaults. With no
+        saved areas, nothing changes and the list is empty.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: The choices
+        in: body
+        name: choices
+        required: true
+        schema:
+          $ref: '#/definitions/main.SetAlertChoicesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AlertChoicesResponse'
+        "400":
+          description: bad body or an unknown field (invalid_request), an unknown
+            alert type (invalid_alert_type), a level not 3 to 5 or not on danger (invalid_alert_level)
+            or inches not 1 to 36 or not on snow (invalid_alert_inches)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be changed (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Set the same alert choices on all the caller's areas
       tags:
       - areas
   /avalanche/discussion:
