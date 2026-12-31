@@ -187,8 +187,8 @@ export const loadForecast = cache(
 /**
  * The forecast at each of the area's elevations (MEDI-653), for "By elevation" and the snow total
  * chart's other lines. The one the page shows is loaded already, so it is passed in, and the API works the others out from
- * the same stored forecast. One that fails is null on its own. It rejects only with the redirect to
- * sign-in.
+ * the same stored forecast. One that fails is null on its own, with the wait when the user's request
+ * limit held it back (MEDI-487). It rejects only with the redirect to sign-in.
  */
 export function loadElevationForecasts(
   { latitude, longitude }: LookupInput,
@@ -206,7 +206,12 @@ export function loadElevationForecasts(
                 return null;
               },
             );
-      return { option, forecast: state?.status === "ready" ? state.forecast : null };
+      if (state?.status === "ready") return { option, forecast: state.forecast };
+      if (state?.status === "failed" && state.failure === "rate_limited") {
+        const { retryAfterSeconds } = state;
+        return { option, forecast: null, limited: { retryAfterSeconds } };
+      }
+      return { option, forecast: null };
     }),
   );
 }

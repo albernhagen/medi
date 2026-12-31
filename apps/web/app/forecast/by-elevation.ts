@@ -1,6 +1,7 @@
 // The "By elevation" table's numbers and words (MEDI-653, docs/features/forecast-elevations.md). Pure
 // functions only: no React, no fetch, no clock. Each elevation's numbers come from its own forecast
 // answer, so one that didn't load is dashes.
+import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
 import { length, speed, temperature } from "../../lib/units";
 import { feetText, type ElevationOption } from "../areas/elevations";
 import { localDate, toDayCards } from "./day-strip";
@@ -19,10 +20,15 @@ import { snowType } from "./snow-math";
 import { clockWords } from "./stake";
 import { knownZone } from "./time-text";
 
+/** The wait the API gave when the user's request limit held a forecast back (MEDI-487). */
+type Limited = Pick<RateLimited, "retryAfterSeconds">;
+
 /** An elevation the area follows with its forecast, or null when that didn't load. */
 export interface ElevationForecast {
   option: ElevationOption;
   forecast: ApiForecast | null;
+  /** Set only when the request limit is why there is no forecast. */
+  limited?: Limited;
 }
 
 /** The snow windows, in hours from the current one: the same as the Areas table's (weather/today.go). */
@@ -42,6 +48,8 @@ export interface ElevationCells {
   feet: number;
   /** False when this elevation's forecast didn't load. */
   loaded: boolean;
+  /** Set only when the request limit is why it didn't. */
+  limited?: Limited;
   next24h: string | null;
   next3d: string | null;
   next7d: string | null;
@@ -153,11 +161,11 @@ function todaysCard(forecast: ApiForecast, now: Date) {
   return toDayCards(forecast).find((card) => card.date === today) ?? null;
 }
 
-function cellsOf({ option, forecast }: ElevationForecast, now: Date): ElevationCells {
+function cellsOf({ option, forecast, limited }: ElevationForecast, now: Date): ElevationCells {
   const none = { next24h: null, next3d: null, next7d: null };
   const cells = { ...none, type: null, temperatures: null, freezing: null };
   const { feet } = option;
-  if (!forecast) return { feet, loaded: false, ...cells };
+  if (!forecast) return { feet, loaded: false, ...(limited && { limited }), ...cells };
   const { times } = forecast.hourly;
   const from = currentHour(times, now);
   // A forecast that doesn't reach the current hour is too old to say anything about today.
@@ -218,9 +226,24 @@ export function byElevation(forecasts: readonly ElevationForecast[], now: Date):
   };
 }
 
-/** The sentence under the table for the elevations whose forecast didn't load, or null. */
+/**
+ * The words under the table for the elevations with no forecast, or null. One the request limit held
+ * back says so and when to try again; it never says the forecast didn't load.
+ */
 export function notLoadedText(view: ByElevationView): string | null {
-  const missing = view.rows.filter((row) => !row.loaded).map((row) => feetText(row.feet));
-  if (missing.length === 0) return null;
-  return `The forecast for ${missing.join(" and ")} didn't load. Try again in a few minutes.`;
+  const missing = view.rows.filter((row) => !row.loaded);
+  const feet = (rows: ElevationCells[]) => rows.map((row) => feetText(row.feet)).join(" and ");
+  const failed = missing.filter((row) => !row.limited);
+  const limited = missing.filter((row) => row.limited);
+  const sentences: string[] = [];
+  if (failed.length > 0) {
+    sentences.push(`The forecast for ${feet(failed)} didn't load. Try again in a few minutes.`);
+  }
+  if (limited.length > 0) {
+    // One window holds them all back, so the longest wait is the one that ends it.
+    const waits = limited.flatMap((row) => row.limited?.retryAfterSeconds ?? []);
+    const wait = waits.length > 0 ? Math.max(...waits) : null;
+    sentences.push(`No forecast for ${feet(limited)} yet. ${tooManyRequestsText(wait)}`);
+  }
+  return sentences.length > 0 ? sentences.join(" ") : null;
 }

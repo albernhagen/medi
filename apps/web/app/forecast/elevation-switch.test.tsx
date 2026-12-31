@@ -11,6 +11,8 @@ import type { ByElevationView } from "./by-elevation";
 import { ByElevation } from "./by-elevation-view";
 import { elevationHref, ElevationProvider } from "./elevation-choice";
 import { ElevationSwitch } from "./elevation-switch";
+import { LAST_FORECAST_KEY } from "./last-forecast";
+import { RememberForecast } from "./remember-forecast";
 
 const router = vi.hoisted(() => ({ replaced: [] as unknown[][] }));
 vi.mock("next/navigation", async (actual) => ({
@@ -93,7 +95,7 @@ describe("the switch and the table as drawn", () => {
     expect(html.match(/Make default/g)).toHaveLength(1);
     expect(plain).toContain("Make default for 12,500 ft");
     expect(plain).toContain(
-      "★ 11,018 ft is this area's default. The Areas table and the daily email show its snow, and say when rain or thaw reaches it.".replace(
+      "★ 11,018 ft is this area's default. The Areas table and the daily email show its snow, and say when rain or thaw reaches it.".replaceAll(
         "'",
         "&#x27;",
       ),
@@ -198,6 +200,44 @@ describe("pressing them", () => {
     at(`?${POINT}&elevation=9000`);
     await page.press(buttons("Make default")[0]!);
     expect(written).toEqual([`/forecast?${POINT}&elevation=12500`]);
+  });
+
+  it("GivenMakeDefaultPutTheElevationInTheAddress_ThenTheRememberedForecastFollowsTheDefaultUntilOneIsChosen", async () => {
+    const kept: unknown[] = [];
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: (key: string, value: string) => {
+        if (key === LAST_FORECAST_KEY) kept.push(JSON.parse(value).elevation);
+      },
+    });
+    const save = vi.fn().mockResolvedValue({ saved: true, message: "ok" });
+    const moved = { ...pass, defaultElevationFeet: 12500 };
+    /** The page the server draws: `named` is the elevation it read from the address. */
+    const drawn = (area: ApiArea, shown: number, named: number | null) => (
+      <ElevationProvider
+        areaId={area.id}
+        options={elevationOptions(area)}
+        shown={shown}
+        saveDefault={save}
+      >
+        <ElevationSwitch label="Charts at" />
+        <ByElevation view={view} note={NOTE} />
+        <RememberForecast latitude={37.9} longitude={-107.7} area={area.id} elevation={named} />
+      </ElevationProvider>
+    );
+    await show(drawn(pass, 11018, null));
+    await page.press(buttons("Make default")[0]!);
+    expect(written).toEqual([`/forecast?${POINT}&view=charts&elevation=11018`]);
+    await show(drawn(moved, 11018, 11018));
+    expect(new Set(kept)).toEqual(new Set([null]));
+    // Chosen with the switch, each is remembered, the one Make default had put there too.
+    at(`?${POINT}&view=charts&elevation=11018`);
+    await page.press(buttons("12,500 ft")[0]!);
+    await show(drawn(moved, 12500, 12500));
+    expect(kept.at(-1)).toBe(12500);
+    await page.press(buttons("11,018 ft")[0]!);
+    await show(drawn(moved, 11018, 11018));
+    expect(kept.at(-1)).toBe(11018);
   });
 
   it.each([

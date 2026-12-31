@@ -1528,11 +1528,14 @@ describe("ForecastPage by elevation (MEDI-350, MEDI-653)", () => {
       elevations = two,
       main = 10536,
       fails = null,
+      limited = false,
     }: {
       elevations?: typeof two;
       main?: number;
       /** The elevation whose forecast doesn't load, or "own". */
       fails?: number | "own" | null;
+      /** It fails because the user sent too many requests, with 40 seconds to wait. */
+      limited?: boolean;
     } = {},
   ) => {
     vi.stubEnv("MEDI_API_URL", "http://api:8080");
@@ -1540,7 +1543,11 @@ describe("ForecastPage by elevation (MEDI-350, MEDI-653)", () => {
       if (url.endsWith("/areas")) return reply({ areas: [area(elevations, main)] });
       if (url.includes("/weather/forecast?")) {
         const feet = new URL(url).searchParams.get("elevationFeet");
-        if (String(fails) === (feet ?? "own")) return reply({ code: "unavailable" }, 502);
+        if (String(fails) === (feet ?? "own")) {
+          if (!limited) return reply({ code: "unavailable" }, 502);
+          const init = { status: 429, headers: { "Retry-After": "40" } };
+          return Promise.resolve(new Response(JSON.stringify({ code: "rate_limited" }), init));
+        }
         const sample = sampleForecast();
         if (feet === null) return reply(sample);
         const derived = { derived: true, derivedFromElevation: 10536, notes: [note] };
@@ -1634,6 +1641,18 @@ describe("ForecastPage by elevation (MEDI-350, MEDI-653)", () => {
     expect(page).toContain("The forecast for 12,000 ft didn&#x27;t load.");
     expect(page).toContain('id="hourly"');
     expect(page).not.toContain("The forecast for 10,536 ft");
+  });
+
+  it("GivenAnotherElevationsForecastIsRateLimited_ThenItSaysTooManyRequestsAndTheWait", async () => {
+    const { page } = await render(
+      { area: "mesa1", view: "charts" },
+      { fails: 12000, limited: true },
+    );
+    expect(page).toContain(
+      "No forecast for 12,000 ft yet. Medi has had too many requests from your account in the last minute. Try again in 40 seconds.",
+    );
+    expect(page).not.toContain("The forecast for 12,000 ft didn&#x27;t load");
+    expect(page).toContain('id="hourly"');
   });
 
   it("GivenTheShownElevationsForecastFails_ThenTheTableUnderTheMessageStillHasTheOthers", async () => {

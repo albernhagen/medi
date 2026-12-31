@@ -22,7 +22,7 @@ One in, one out: "By elevation" and its switch (MEDI-653) replace the header's s
 | Freezing level                            | The next 7 days in words, from the models' middle freezing level against the elevation: "Above freezing Thu afternoon" for the first time it is above, else "Near freezing Fri morning" when it comes within 1,000 ft, else "Below freezing all week". Today is "this afternoon" |
 
 - **Default:** the default elevation says "★ Default". The others have "Make default". Once saved, the mark moves and a status line says so; the charts stay on the elevation shown. When it isn't saved, the old default stays marked and the line says the change wasn't confirmed. A line under the table says what the default is for: the Areas table and the daily email.
-- **When a forecast doesn't load:** its cells are dashes, with one sentence naming the elevation. The others still show. When it is the one the page shows, the page has no charts: the table stands under the message, so another elevation can be chosen.
+- **When a forecast doesn't load:** its cells are dashes, with one sentence naming the elevation. When the [request limit](rate-limit.md) held it back, the line says so and when to try again. The others still show. When it is the one the page shows, the page has no charts: the table stands under the message, so another elevation can be chosen.
 
 ### The switch
 
@@ -30,6 +30,7 @@ One in, one out: "By elevation" and its switch (MEDI-653) replace the header's s
 - Pressing a button there, or an elevation's button or cells in the table, moves every chart, "Right now" and the day cards. The snow stake, the days shown and the other choices on the charts stay.
 - The choice is in the address, `&elevation=12500`, so a link opens the same view. It replaces the address, so Back leaves the page.
 - An address with no `elevation` opens the area's default. So does one that names an elevation the area doesn't follow, text, or a number out of range: the API is never asked for it.
+- "Make default" puts the elevation on screen in the address, so the page doesn't move. Nobody chose that elevation, so the Forecast tab still opens the area's default. Choosing one with the switch or the table, or reloading the page, makes it the one the Forecast tab opens.
 - An area with one elevation, and a point that isn't a saved area, show no switch and no table.
 
 ### What the choice changes

@@ -124,6 +124,10 @@ test("GivenMakeDefault_WhenPressed_ThenOnlyTheMarkMovesAndANewVisitOpensOnIt", a
   await expect(page.getByText(`${HIGH} is this area's default.`)).toBeVisible();
   // The charts stay where they were.
   await expectShown(page, OWN);
+  // Nobody chose that elevation, so the Forecast tab follows the new default.
+  await expect(page).toHaveURL(/elevation=11018/);
+  const kept = await page.evaluate(() => localStorage.getItem("medi.lastForecast"));
+  expect(JSON.parse(kept!)).toMatchObject({ area: "red-mountain-pass", elevation: null });
   await page.reload();
   await loaded(page);
   await expect(page.getByText(`${HIGH} is this area's default.`)).toBeVisible();

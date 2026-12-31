@@ -231,4 +231,24 @@ describe("the table", () => {
     expect(none.wind).toBeNull();
     expect(notLoadedText(none)).toContain("12,518 ft and 11,018 ft didn't load");
   });
+
+  it("GivenTheRequestLimitHeldForecastsBack_ThenItSaysWhyAndTheWaitNeverThatTheyDidntLoad", () => {
+    const limited = (feet: number, retryAfterSeconds: number | null) => ({
+      ...at(feet, null),
+      limited: { retryAfterSeconds },
+    });
+    const words = (...list: Parameters<typeof byElevation>[0]) =>
+      notLoadedText(byElevation(list, NOW));
+    const many = "Medi has had too many requests from your account in the last minute.";
+    expect(words(limited(12518, 39), limited(9518, 40), at(11018, good))).toBe(
+      `No forecast for 12,518 ft and 9,518 ft yet. ${many} Try again in 40 seconds.`,
+    );
+    expect(words(limited(12518, null), at(11018, good))).toBe(
+      `No forecast for 12,518 ft yet. ${many} Try again in a minute.`,
+    );
+    // Two causes, each with its own elevation.
+    expect(words(at(12518, null), limited(9518, 40), at(11018, good))).toBe(
+      `The forecast for 12,518 ft didn't load. Try again in a few minutes. No forecast for 9,518 ft yet. ${many} Try again in 40 seconds.`,
+    );
+  });
 });

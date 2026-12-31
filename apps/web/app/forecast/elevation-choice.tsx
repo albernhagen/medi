@@ -35,6 +35,8 @@ interface ElevationChoice {
   saving: number | null;
   /** What came of the last "Make default", for the status line. */
   message: string;
+  /** The feet "Make default" put in the address to hold the page still, or null: nobody chose it. */
+  held: number | null;
 }
 
 const Context = createContext<ElevationChoice | null>(null);
@@ -66,9 +68,11 @@ export function ElevationProvider({
   const [saving, setSaving] = useState<number | null>(null);
   // The area it is about goes with it, so it never shows on another area's page.
   const [told, setTold] = useState<{ areaId: string; message: string } | null>(null);
+  const [held, setHeld] = useState<{ areaId: string; feet: number } | null>(null);
 
   function choose(feet: number) {
     if (feet === now) return;
+    setHeld(null);
     startChoosing(() => {
       setNow(feet);
       // Replaced, so Back leaves the page instead of stepping through each elevation looked at.
@@ -85,6 +89,7 @@ export function ElevationProvider({
     const { search, hash } = window.location;
     if (new URLSearchParams(search).get(ELEVATION_PARAM) !== String(now)) {
       window.history.replaceState(null, "", elevationHref(search, now) + hash);
+      setHeld({ areaId, feet: now });
     }
     let outcome: DefaultOutcome;
     try {
@@ -105,6 +110,7 @@ export function ElevationProvider({
     makeDefault: (feet) => void makeDefault(feet),
     saving,
     message: told?.areaId === areaId ? told.message : "",
+    held: held?.areaId === areaId ? held.feet : null,
   };
   return <Context.Provider value={options.length > 0 ? choice : null}>{children}</Context.Provider>;
 }
