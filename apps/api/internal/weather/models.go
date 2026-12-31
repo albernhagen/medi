@@ -167,7 +167,7 @@ type HourlyForecast struct {
 	// SnowRatio is the inches of snow per inch of water used for this hour's snowfall, for every model but
 	// NBM and RRFS, whose own snowfall is kept (ADR-0109).
 	SnowRatio float64
-	// SnowRatioSource says where SnowRatio came from: NBM's own ratio, the models' temperature or the default.
+	// SnowRatioSource says where SnowRatio came from: NBM's own ratio, Medi's temperature and warm wind rule or the default.
 	SnowRatioSource     SnowRatioSource
 	FreezingLevelHeight ModelValues[float64]
 	Temperature         ModelValues[types.Temperature]
