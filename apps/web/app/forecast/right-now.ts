@@ -1,33 +1,30 @@
-// Domain for the forecast page's "Right now" line (MEDI-299, docs/features/right-now.md): what the
-// weather is doing at the current hour, and what the nearest SNOTEL station measures. Pure
+// Domain for Overview's "Right now" readings (MEDI-299, MEDI-707, docs/features/right-now.md): what
+// the weather is doing at the current hour, and what the nearest SNOTEL station measures. Pure
 // functions only: no React, no fetch, no clock.
 
 import { length } from "../../lib/units";
 import { toHourly, type ApiForecast, type Value } from "./forecast";
-import { stationName } from "./measured-depth";
+import { visibilityText } from "./hourly-charts";
 import type { NearbyStation, NearbyStationsResult } from "./nearby";
 
 // --- The nearest station's latest reading, from the page's one GET /snow/stations answer ---
 
 /** The nearest station and its newest day's readings; a value the station didn't send is null. */
-export type ApiStationReading = Pick<
-  NearbyStation,
-  "name" | "date" | "depthInches" | "newSnow24hInches"
->;
+export type ApiStationReading = Pick<NearbyStation, "date" | "depthInches" | "newSnow24hInches">;
 
 /** `station` is null when none is in range; not `ok` when the stations didn't load. */
 export type StationReadingResult = { ok: true; station: ApiStationReading | null } | { ok: false };
 
 /**
  * The nearest SNOTEL station of those the page asked for (nearby.ts), nearest first. A British
- * Columbia station is passed over: the line calls its station SNOTEL and has no room for a licence.
+ * Columbia station is passed over: its licence asks for a credit the reading has no room for.
  */
 export function nearestReading(result: NearbyStationsResult): StationReadingResult {
   if (!result.ok) return { ok: false };
   return { ok: true, station: result.stations.find((s) => s.network === "SNOTEL") ?? null };
 }
 
-// --- The line ---
+// --- The readings ---
 
 /** What the forecast says for the current hour; a missing value is null. */
 export interface Conditions {
@@ -39,6 +36,7 @@ export interface Conditions {
   gustMph: Value;
   /** A WMO weather code. */
   code: Value;
+  visibilityFeet: Value;
 }
 
 const COMPASS = [
@@ -109,44 +107,58 @@ export function conditionsNow(forecast: ApiForecast, now: Date): Conditions | nu
     windFrom: hourly.direction[i] ?? null,
     gustMph: hourly.gust[i] ?? null,
     code: forecast.conditions?.weatherCode[i] ?? null,
+    visibilityFeet: hourly.visibility[i] ?? null,
   };
 }
 
 const degrees = (value: number) => `${Math.round(value)}°`;
 
-/**
- * The weather sentences, each dropped when its values are missing: "Right now: 19°F, feels like 8°.
- * Wind 12 mph from the southwest, gusts 24. Mostly cloudy." Null when nothing is known.
- */
-export function weatherSentences(c: Conditions): string[] {
-  const sentences: string[] = [];
-  const temperature: string[] = [];
-  if (c.temperatureF !== null) temperature.push(`${degrees(c.temperatureF)}F`);
-  if (c.feelsLikeF !== null) temperature.push(`feels like ${degrees(c.feelsLikeF)}`);
-  if (temperature.length > 0) {
-    const text = temperature.join(", ");
-    sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
-  }
-  const wind = c.windMph === null ? null : Math.round(c.windMph);
-  const gust = c.gustMph === null ? null : Math.round(c.gustMph);
-  if (wind !== null) {
-    const from = c.windFrom !== null && wind > 0 ? ` from the ${compassWord(c.windFrom)}` : "";
-    sentences.push(`Wind ${wind} mph${from}${gust !== null ? `, gusts ${gust}` : ""}`);
-  } else if (gust !== null) {
-    sentences.push(`Gusts ${gust} mph`);
-  }
-  const sky = c.code === null ? null : skyNow(c.code);
-  if (sky) sentences.push(sky);
-  return sentences;
+/** One of the "Right now" readings: a quiet label, the value in large type and one quiet line. */
+export interface Reading {
+  label: string;
+  value: string;
+  note: string | null;
 }
 
-/** The weather part of the line, or null when no value is known for the current hour. */
-export function rightNowText(forecast: ApiForecast, now: Date): string | null {
+function noteOf(parts: (string | null)[]): string | null {
+  const text = parts.filter((part) => part !== null).join(", ");
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : null;
+}
+
+/** The temperature, wind and sky readings. A reading with no value is left out, never a dash. */
+export function weatherReadings(c: Conditions): Reading[] {
+  const readings: Reading[] = [];
+  const feels = c.feelsLikeF === null ? null : degrees(c.feelsLikeF);
+  if (c.temperatureF !== null) {
+    const value = `${degrees(c.temperatureF)}F`;
+    readings.push({ label: "Temperature", value, note: feels && `Feels like ${feels}` });
+  } else if (feels) {
+    readings.push({ label: "Feels like", value: `${feels}F`, note: null });
+  }
+  const wind = c.windMph === null ? null : Math.round(c.windMph);
+  const gust = c.gustMph === null ? null : `${Math.round(c.gustMph)} mph`;
+  if (wind !== null) {
+    const from = c.windFrom !== null && wind > 0 ? `from the ${compassWord(c.windFrom)}` : null;
+    readings.push({
+      label: "Wind",
+      value: `${wind} mph`,
+      note: noteOf([from, gust && `gusts ${gust}`]),
+    });
+  } else if (gust) {
+    readings.push({ label: "Gusts", value: gust, note: null });
+  }
+  const sky = c.code === null ? null : skyNow(c.code);
+  if (sky) {
+    const seen = visibilityText(c.visibilityFeet);
+    readings.push({ label: "Sky", value: sky, note: seen && `Visibility ${seen}` });
+  }
+  return readings;
+}
+
+/** The weather's readings for the current hour: none when the forecast has no hour for now. */
+export function rightNowReadings(forecast: ApiForecast, now: Date): Reading[] {
   const c = conditionsNow(forecast, now);
-  if (!c) return null;
-  const sentences = weatherSentences(c);
-  if (sentences.length === 0) return null;
-  return `Right now: ${sentences.join(". ")}.`;
+  return c ? weatherReadings(c) : [];
 }
 
 /** The calendar day at the point, such as "2026-12-28". */
@@ -168,25 +180,29 @@ export function isCurrentReading(date: string, now: Date, timeZone: string): boo
 }
 
 /**
- * The station sentence: "43″ on the ground at Red Mountain Pass SNOTEL, 1″ new in 24 hours."
- * Null when the station sent neither value, or when the reading is not from today or yesterday at
- * the point: the API keeps a station up to 3 days behind, and an old reading isn't "right now".
- * Yesterday counts because a station's daily reading is the newest there is until the next one.
+ * The snow reading: the nearest station's depth, with its new snow in 24 hours and the season's
+ * percent of normal under it. With no depth, the new snow is the reading. Null when the station sent
+ * neither, or when its reading is not from today or yesterday at the point: the API keeps a station
+ * up to 3 days behind, and an old reading isn't "right now". Yesterday counts because a station's
+ * daily reading is the newest there is until the next one. The percent is of the snow's water, not
+ * its depth, so it says "snowpack".
  */
-export function stationSentence(
+export function snowReading(
   station: ApiStationReading,
+  percentOfNormal: number | null,
   now: Date,
   timeZone: string,
-): string | null {
+): Reading | null {
   if (!isCurrentReading(station.date, now, timeZone)) return null;
-  const name = stationName(station.name);
   const whole = (inches: number | null) =>
     inches === null ? null : length(inches, { rounding: "whole" });
   const depth = whole(station.depthInches);
   const added = whole(station.newSnow24hInches);
+  const normal = percentOfNormal === null ? null : `snowpack ${percentOfNormal}% of normal`;
   if (depth !== null) {
-    return `${depth} on the ground at ${name}${added !== null ? `, ${added} new in 24 hours` : ""}.`;
+    const fresh = added && `${added} new in 24 hours`;
+    return { label: "Snow on the ground", value: depth, note: noteOf([fresh, normal]) };
   }
-  if (added !== null) return `${added} new in 24 hours at ${name}.`;
-  return null;
+  if (added === null) return null;
+  return { label: "New snow in 24 hours", value: added, note: noteOf([normal]) };
 }

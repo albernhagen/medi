@@ -15,11 +15,14 @@ import { RightNow } from "./right-now-view";
 import { AreaHead } from "./area-head";
 import { AreaNav } from "./area-nav";
 import "./area-nav.css";
+import { HowToRead } from "./how-to-read";
+import "./overview.css";
 import { chooseDay } from "./area-view";
 import { AREA_VIEWS, showsSection, type AreaView } from "./page-sections";
 import { SourcesDisclosure } from "./sources-disclosure";
 import { MoreForecasts, SourceLine } from "./sources-view";
 import { StakeLinkProvider } from "./stake-link";
+import { ViewLink } from "./view-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
 import { RANGES } from "./hour-by-hour";
@@ -134,9 +137,10 @@ export function FailureMessage({
 }
 
 /**
- * The two forecasters' sections (MEDI-290): what the avalanche center says, then what the weather
- * office says (or, for a Canadian point, the town forecast). Each streams in on its own. When
- * neither has anything to show the block is empty, and CSS hides it.
+ * The forecasters' words (MEDI-290): in the Avalanche view the AI suggestions, what the center says
+ * and the public reports; in the Weather view what the weather office says (or, for a Canadian point,
+ * the town forecast). Each streams in on its own. When none has anything to show the block is empty,
+ * and CSS hides it.
  */
 function Forecasters({
   avalancheText,
@@ -327,7 +331,7 @@ interface Parts {
   discussion?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
-  rightNowStation?: ReactNode;
+  rightNowSnow?: ReactNode;
 }
 
 export function LiveForecast({
@@ -350,7 +354,7 @@ export function LiveForecast({
   discussion,
   sources,
   probabilities,
-  rightNowStation,
+  rightNowSnow,
 }: Parts & {
   view: ForecastView;
   now: Date;
@@ -374,10 +378,13 @@ export function LiveForecast({
   const byModel = (
     <section id="by-model" className="by-model" aria-labelledby="by-model-heading">
       <h2 id="by-model-heading">Snow by model</h2>
+      <HowToRead>
+        <p>{WATER_NOTE} A dash means the model has no full day of data.</p>
+      </HowToRead>
       <table className="snow-table">
+        {/* The key to the table's two numbers, so it stays in view. */}
         <caption className="note quiet">
-          Each model&apos;s snow by day. Under it, in quiet text: {WATER_LABEL}. {WATER_NOTE} A dash
-          means the model has no full day of data.
+          Each model&apos;s snow by day. Under it, in quiet text: {WATER_LABEL}.
         </caption>
         <thead>
           <tr>
@@ -443,13 +450,18 @@ export function LiveForecast({
         </p>
       ) : null}
       {aiSummary}
+      <p className="link-line">
+        <ViewLink query={nav.query} view="weather" section="hourly">
+          Hour by hour, by elevation and by model
+        </ViewLink>
+      </p>
     </section>
   ) : null;
   const modelTable = showsSection(shown, "by-model") ? byModel : null;
-  // Every view keeps the page's order, from decision to detail (MEDI-290): the lines about now,
-  // warnings, danger beside the next storm, the 14 days, the forecasters' words, the snow field,
-  // then the tables. page-sections.ts says which view has which section; the page passes null for
-  // the parts it streams in for other views.
+  // Every view runs from decision to detail (MEDI-290, MEDI-707): warnings, the readings for now,
+  // danger beside the next storm, the 14 days, the snow field, the tables, the forecasters' words,
+  // then the lines to other views. page-sections.ts says which view has which section; the page
+  // passes null for the parts it streams in for other views.
   return (
     <main className="forecast">
       {remember}
@@ -483,14 +495,9 @@ export function LiveForecast({
       />
 
       <div className="area-view">
-        {shown === "overview" ? (
-          <>
-            <RightNow text={view.rightNow} station={rightNowStation} />
-            {snowpackLine}
-          </>
-        ) : null}
-
         {alerts}
+
+        {shown === "overview" ? <RightNow readings={view.rightNow} snow={rightNowSnow} /> : null}
 
         {danger || storm ? (
           <div className="forecast-wrap forecast-top">
@@ -499,35 +506,41 @@ export function LiveForecast({
           </div>
         ) : null}
 
-        {/* The strip and the field share the stake: a day card moves it (MEDI-298). They are in
-            different views, so the day also goes in the address (MEDI-706). */}
-        <StakeLinkProvider key={`${view.coordinates} ${shown}`} initialDate={stakeDate}>
-          {showsSection(shown, "days") ? (
-            <div className="forecast-wrap forecast-days">
-              <DayStrip key={view.coordinates} cards={view.dayCards} note={view.stripNote} />
-            </div>
-          ) : null}
+        {showsSection(shown, "days") ? (
+          <div className="forecast-wrap forecast-days">
+            <DayStrip
+              cards={view.dayCards}
+              sun={view.sunTimes}
+              chosen={stakeDate}
+              query={nav.query}
+            />
+          </div>
+        ) : null}
 
-          <Forecasters avalancheText={avalancheText} discussion={discussion} />
-
-          {showsSection(shown, "hourly") ? (
+        {/* The day the stake is left on goes in the address, for the other views (MEDI-706). */}
+        {showsSection(shown, "hourly") ? (
+          <StakeLinkProvider key={view.coordinates} initialDate={stakeDate}>
             <section id="hourly" className="snow-field" aria-labelledby="field-heading">
               <div className="forecast-wrap">
                 {/* The field draws its own heading, with the choice of days beside it (MEDI-301). */}
                 <FieldSlot view={view} day={chosen} panel={panel} />
               </div>
             </section>
-          ) : null}
-        </StakeLinkProvider>
+          </StakeLinkProvider>
+        ) : null}
 
-        {modelTable || nearby || seasonSnowpack || accuracy ? (
+        {modelTable || seasonSnowpack || nearby || accuracy ? (
           <div className="forecast-wrap forecast-lower">
             {modelTable}
-            {nearby}
             {seasonSnowpack}
+            {nearby}
             {accuracy}
           </div>
         ) : null}
+
+        <Forecasters avalancheText={avalancheText} discussion={discussion} />
+
+        {snowpackLine}
       </div>
 
       <Foot
@@ -597,12 +610,14 @@ export function LiveForecast({
  * query, which every link between views keeps. `day` is the day chosen on the stake, from the
  * address. `danger` is today's danger beside the Avalanche link. The page passes the parts it
  * streams in for the view shown, and null for the rest:
- * - `alerts` (Overview) and `discussion` (Weather): a Canadian point's warnings, and the weather
- *   office's words or the town forecast, then what Chris Tomer says.
- * - `avalanche` (Overview and Avalanche) and `avalancheText` (Avalanche): the danger section and the
- *   center's words, from one call.
- * - `aiSummary`, `snowpackLine` and `rightNowStation` (Overview): a saved area's AI summary
- *   (MEDI-186), the season's percent of normal (MEDI-476) and the station's sentence (MEDI-299).
+ * - `alerts`: on Overview a line for each warning in effect, in the Avalanche view the weather
+ *   warnings' full text.
+ * - `discussion` (Weather): the weather office's words or the town forecast, then what Chris Tomer
+ *   says.
+ * - `avalanche`: the danger, short on Overview and in full in the Avalanche view.
+ * - `avalancheText` (Avalanche): the AI suggestions, the center's words and the public reports.
+ * - `aiSummary`, `snowpackLine` and `rightNowSnow` (Overview): a saved area's AI summary (MEDI-186),
+ *   the season's percent of normal (MEDI-476) and the snow on the ground (MEDI-299).
  * - `probabilities` (Weather): the ensemble answer the snow field waits for on its own.
  * - `nearby` and `seasonSnowpack` (Snowpack): the stations and places (MEDI-306), and the season.
  * - `accuracy` (History): the forecast accuracy table (MEDI-346).
@@ -661,8 +676,8 @@ export function ForecastScreen({
         const lower =
           nearby || seasonSnowpack || accuracy ? (
             <>
-              {nearby}
               {seasonSnowpack}
+              {nearby}
               {accuracy}
             </>
           ) : null;

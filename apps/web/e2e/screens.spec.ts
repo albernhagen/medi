@@ -1,0 +1,135 @@
+// Opens each main screen in a real browser and saves a full-page screenshot of it
+// (docs/features/browser-tests.md). Every check is soft, so the screenshot is saved even when one
+// fails. How a screen looks is never compared with anything.
+import { copyFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { SESSION_COOKIE } from "../app/sign-in/session";
+import { keepInside } from "./outside-hosts";
+import { scrollToMap } from "./scroll-to-map";
+
+/** One flat folder with a fixed path, beside Playwright's own test-results/. Neither is committed. */
+const SCREENSHOTS = join(import.meta.dirname, "..", "e2e-screenshots");
+
+interface Screen {
+  /** The screenshot's name, before the size. */
+  name: string;
+  path: string;
+  heading: string;
+  /** How many maps the page has: each must load. */
+  maps: number;
+  signedOut?: true;
+  dark?: true;
+}
+
+const AREAS = { path: "/areas", heading: "Areas", maps: 1 };
+// These open the area page's first view, Overview. Its map is in the Snowpack view (MEDI-706).
+const US_FORECAST = {
+  path: "/forecast?latitude=37.8989&longitude=-107.7128",
+  heading: "Red Mountain Pass",
+  maps: 0,
+};
+const CANADIAN_FORECAST = {
+  path: "/forecast?latitude=51.3012&longitude=-117.5203",
+  heading: "Rogers Pass",
+  maps: 0,
+};
+
+const SCREENS: Screen[] = [
+  { name: "sign-in", path: "/sign-in", heading: "Sign in", maps: 0, signedOut: true },
+  { name: "areas", ...AREAS },
+  { name: "forecast-us", ...US_FORECAST },
+  { name: "forecast-canada", ...CANADIAN_FORECAST },
+  { name: "areas-dark", ...AREAS, dark: true },
+  { name: "forecast-us-dark", ...US_FORECAST, dark: true },
+];
+
+/** Presses a button of the phone's List and Map switch, again if the page wasn't listening yet. */
+async function showView(views: Locator, name: "List" | "Map") {
+  const button = views.getByRole("button", { name, exact: true });
+  await expect
+    .soft(async () => {
+      await button.click({ timeout: 1_000 });
+      await expect(button).toHaveAttribute("aria-pressed", "true", { timeout: 1_000 });
+    })
+    .toPass({ timeout: 10_000 });
+}
+
+/** Waits until every streamed part, map and font is in, then goes back to the top of the page. */
+async function settle(page: Page, maps: number) {
+  // Each part that streams in holds its place with a line that starts with "Loading".
+  await expect.soft(page.getByText(/^Loading\b/)).toHaveCount(0);
+  const frames = page.locator(".map-frame");
+  await expect.soft(frames).toHaveCount(maps);
+  // A phone shows the Areas page's list or its map (MEDI-649), and the map loads only once shown.
+  const views = page.getByRole("group", { name: "View" });
+  const switched = await views.isVisible();
+  if (switched) await showView(views, "Map");
+  for (const frame of await frames.all()) {
+    // A map starts only when it is near the screen.
+    const shown = await scrollToMap(frame);
+    expect.soft(shown, "the map shows on the page").toBe(true);
+    if (!shown) continue;
+    await expect.soft(frame, "the map loads").toHaveAttribute("data-base", "ready");
+  }
+  // The screenshot is of the view the page opens in.
+  if (switched) await showView(views, "List");
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo(0, 0);
+  });
+}
+
+for (const screen of SCREENS) {
+  test(`Given ${screen.name}_WhenOpened_ThenItLoadsFitsAndLogsNoError`, async ({
+    page,
+    context,
+    baseURL,
+  }, testInfo) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    const refused = await keepInside(context, baseURL!);
+    if (!screen.signedOut) {
+      // The web server passes the cookie on, and the stand-in API takes any token.
+      await context.addCookies([{ name: SESSION_COOKIE, value: "browser-test", url: baseURL! }]);
+    }
+    await page.emulateMedia({ colorScheme: screen.dark ? "dark" : "light" });
+
+    await page.goto(screen.path);
+    await settle(page, screen.maps);
+
+    await expect.soft(page.getByRole("heading", { level: 1 })).toHaveText(screen.heading);
+    const width = await page.evaluate(() => ({
+      content: document.documentElement.scrollWidth,
+      window: window.innerWidth,
+    }));
+    expect.soft(width.content, "the page scrolls sideways").toBeLessThanOrEqual(width.window);
+
+    const file = `${screen.name}-${testInfo.project.name}.png`;
+    const saved = testInfo.outputPath(file);
+    await page.screenshot({ path: saved, fullPage: true });
+    mkdirSync(SCREENSHOTS, { recursive: true });
+    copyFileSync(saved, join(SCREENSHOTS, file));
+
+    expect.soft(refused, "requests to outside services").toEqual([]);
+    expect.soft(errors, "errors in the browser's console").toEqual([]);
+  });
+}
+
+for (const [name, html] of [
+  ["AMapHiddenByStyles", '<div class="map-frame" style="display: none">Map</div>'],
+  // React keeps a streamed part in a hidden element until it puts it in its place.
+  ["AMapInAPartNeverShown", '<div hidden><div class="map-frame">Map</div></div>'],
+] as const) {
+  test(`Given${name}_WhenScrolledTo_ThenItGivesUpInTimeForTheScreenshot`, async ({ page }) => {
+    test.setTimeout(20_000);
+    await page.setContent(html);
+    const frame = page.locator(".map-frame");
+    await expect(frame).toHaveCount(1);
+    expect(await scrollToMap(frame)).toBe(false);
+    expect((await page.screenshot({ fullPage: true })).length).toBeGreaterThan(0);
+  });
+}

@@ -1,7 +1,8 @@
 // Package videosummary writes and serves the short summaries of Chris Tomer's newest "Mountain Weather
 // Update" video, one for each county with a saved area (MEDI-408, ADR-0189). It reads the stored
 // transcript (internal/videoforecast), asks Claude through summary.Summarizer what the video says for
-// the county and its state, checks the answer and keeps it through the Store port.
+// the county and its state, checks the answer and keeps it through the Store port. A summary is one takeaway
+// and a few short lines (Content, ADR-0273).
 //
 // Areas in the same county and state share one summary, so a video costs one Claude request a county.
 // An avalanche zone is not used: CAIC redraws and renumbers its zones, so a summary made in the
@@ -68,14 +69,41 @@ func Key(videoID string, p Place) string {
 // Current reports whether a video is still recent enough to show.
 func Current(v videoforecast.Video, now time.Time) bool { return now.Sub(v.PublishedAt) <= MaxAge }
 
+// CurrentFormat is the version of Content that new summaries are stored with. A stored summary of any other
+// version counts as not written, so raise it when the fields or their meaning change. 0 is the one paragraph
+// of MEDI-408, which had no version (ADR-0273).
+const CurrentFormat = 2
+
+// Content is what one video says for one place, in plain text. Every field but Takeaway may be empty.
+type Content struct {
+	// Takeaway is the one thing to know. Empty means the video says nothing for the place.
+	Takeaway string
+	// Storms are in date order.
+	Storms []Storm
+	// Amounts are the ones he says, each with its place and period.
+	Amounts string
+	// DependsOn is how sure he is and what has to happen first.
+	DependsOn string
+	// Changed is what he says moved since his last video.
+	Changed            string
+	WindAndTemperature string
+}
+
+// Storm is one storm: its dates, such as "Jan 2 to 4", and what he says of it.
+type Storm struct {
+	When string `json:"when"`
+	What string `json:"what"`
+}
+
 // Summary is what the Store keeps for one video and place.
 type Summary struct {
 	VideoID string
 	Place   Place
-	// Text is plain text of at most MaxWords words. Empty means the video says nothing for the place.
-	Text   string
+	Content
+	// Format is the version of Content it was written in.
+	Format int
 	MadeAt time.Time
-	// Failures counts the answers that could not be used; Text is empty while it isn't 0.
+	// Failures counts the answers that could not be used; Content is empty while it isn't 0.
 	Failures int
 }
 
@@ -84,7 +112,7 @@ func (s Summary) settled() bool { return s.Failures == 0 || s.Failures >= maxFai
 
 // Store keeps summaries by Key, and which saved areas each video was last written for.
 type Store interface {
-	// Get returns the summary stored under key; found is false when there is none.
+	// Get returns the summary stored under key, in any format; found is false when there is none.
 	Get(ctx context.Context, key string) (s Summary, found bool, err error)
 	// Put stores s under Key(s.VideoID, s.Place), replacing what was there.
 	Put(ctx context.Context, s Summary) error
@@ -112,7 +140,7 @@ type Transcripts interface {
 // Shown is a summary with the video it came from.
 type Shown struct {
 	Video videoforecast.Video
-	Text  string
+	Content
 }
 
 // Service serves stored summaries and writes missing ones.
@@ -182,6 +210,8 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 	if err != nil {
 		return r, err
 	}
+	// An earlier format's mark must not stand for summaries that count as not written now.
+	fingerprint = fmt.Sprintf("format%d-%s", CurrentFormat, fingerprint)
 	covered, err := s.store.Covered(ctx, t.Video.ID)
 	if err != nil {
 		return r, fmt.Errorf("read which areas the video covers: %w", err)
@@ -233,7 +263,7 @@ func unusable(err error) bool {
 // ensure returns the stored summary, or writes and stores it. wrote is true for a new one.
 func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Place) (out Summary, wrote bool, err error) {
 	key := Key(t.Video.ID, p)
-	if out, found, err := s.read(ctx, key); err != nil || found && out.settled() {
+	if out, found, err := read(ctx, s.store, key); err != nil || found && out.settled() {
 		return out, false, err
 	}
 	select {
@@ -243,7 +273,7 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 		return Summary{}, false, ctx.Err()
 	}
 	// Another request may have stored it while this one waited.
-	out, found, err := s.read(ctx, key)
+	out, found, err := read(ctx, s.store, key)
 	if err != nil || found && out.settled() {
 		return out, false, err
 	}
@@ -251,13 +281,13 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 	if cause := s.recentFailure(key); cause != nil {
 		return Summary{}, false, cause
 	}
-	text, err := s.writer.Write(ctx, t, p)
+	content, err := s.writer.Write(ctx, t, p)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.remember(key, err)
 		}
 		if unusable(err) {
-			failed := Summary{VideoID: t.Video.ID, Place: p, MadeAt: s.now().UTC().Truncate(time.Second), Failures: failures + 1}
+			failed := Summary{VideoID: t.Video.ID, Place: p, Format: CurrentFormat, MadeAt: s.now().UTC().Truncate(time.Second), Failures: failures + 1}
 			if perr := s.store.Put(ctx, failed); perr != nil {
 				// Without the count this place could be asked about again and again.
 				return Summary{}, false, fmt.Errorf("count an unusable answer (%v): %w", err, perr)
@@ -265,7 +295,7 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 		}
 		return Summary{}, false, err
 	}
-	out = Summary{VideoID: t.Video.ID, Place: p, Text: text, MadeAt: s.now().UTC().Truncate(time.Second)}
+	out = Summary{VideoID: t.Video.ID, Place: p, Content: content, Format: CurrentFormat, MadeAt: s.now().UTC().Truncate(time.Second)}
 	if err := s.store.Put(ctx, out); err != nil {
 		s.remember(key, err)
 		return Summary{}, false, fmt.Errorf("store the video summary: %w", err)
@@ -273,12 +303,16 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 	return out, true, nil
 }
 
-func (s *Service) read(ctx context.Context, key string) (Summary, bool, error) {
-	out, found, err := s.store.Get(ctx, key)
+// read returns the summary stored under key. One in another format is not found.
+func read(ctx context.Context, store Store, key string) (Summary, bool, error) {
+	out, found, err := store.Get(ctx, key)
 	if err != nil {
 		return Summary{}, false, fmt.Errorf("read the stored video summary: %w", err)
 	}
-	return out, found, nil
+	if !found || out.Format != CurrentFormat {
+		return Summary{}, false, nil
+	}
+	return out, true, nil
 }
 
 func (s *Service) remember(key string, cause error) {
@@ -323,12 +357,9 @@ func (r *Reader) Get(ctx context.Context, p Place) (*Shown, error) {
 	if r.err != nil || !r.ok {
 		return nil, r.err
 	}
-	stored, found, err := r.store.Get(ctx, Key(r.video.Video.ID, p))
-	if err != nil {
-		return nil, fmt.Errorf("read the stored video summary: %w", err)
-	}
-	if !found {
-		return nil, nil
+	stored, found, err := read(ctx, r.store, Key(r.video.Video.ID, p))
+	if err != nil || !found {
+		return nil, err
 	}
 	return shown(r.video.Video, stored), nil
 }
@@ -346,8 +377,8 @@ func newest(ctx context.Context, transcripts Transcripts, now time.Time) (videof
 }
 
 func shown(v videoforecast.Video, s Summary) *Shown {
-	if s.Text == "" {
+	if s.Takeaway == "" {
 		return nil
 	}
-	return &Shown{Video: v, Text: s.Text}
+	return &Shown{Video: v, Content: s.Content}
 }

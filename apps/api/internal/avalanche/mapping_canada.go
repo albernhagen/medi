@@ -53,7 +53,7 @@ func mapCanadaForecast(resp *avcan.PointForecastResponse, now time.Time, pointZo
 			break
 		}
 	}
-	forecastURL := httpURL(resp.URL)
+	forecastURL := HTTPURL(resp.URL)
 	if forecastURL == "" {
 		forecastURL = AvalancheCanadaURL
 	}
@@ -138,9 +138,9 @@ func mapCanadaForecast(resp *avcan.PointForecastResponse, now time.Time, pointZo
 					validDay = "tomorrow"
 				}
 			}
-			upper, upperDetail := canadaBand(d.Ratings.Alp)
-			middle, middleDetail := canadaBand(d.Ratings.Tln)
-			lower, lowerDetail := canadaBand(d.Ratings.Btl)
+			upper, upperDetail := CanadaBand(d.Ratings.Alp)
+			middle, middleDetail := CanadaBand(d.Ratings.Tln)
+			lower, lowerDetail := CanadaBand(d.Ratings.Btl)
 			f.DangerRatings = append(f.DangerRatings, DangerRating{
 				ValidDay:     validDay,
 				Date:         date,
@@ -169,9 +169,9 @@ func mapCanadaForecast(resp *avcan.PointForecastResponse, now time.Time, pointZo
 	return f
 }
 
-// canadaBand returns a band's danger level and detail. A value off the danger scale keeps the
+// CanadaBand returns a band's danger level and detail. A value off the danger scale keeps the
 // center's own words and no level.
-func canadaBand(b avcan.BandRating) (DangerLevel, BandDetail) {
+func CanadaBand(b avcan.BandRating) (DangerLevel, BandDetail) {
 	value := strings.ToLower(strings.TrimSpace(b.Rating.Value))
 	display := strings.TrimSpace(b.Rating.Display)
 	if level, ok := canadaLevels[value]; ok {
@@ -196,7 +196,7 @@ func mapCanadaProblem(rank int, p avcan.Problem) AvalancheProblem {
 		Rank:       rank,
 		Likelihood: ParseLikelihood(p.Data.Likelihood.Value),
 		Discussion: SanitizeHTML(p.Comment),
-		Location:   []string{},
+		Location:   CanadaProblemLocations(p),
 		Size:       parseSize(nonEmpty(string(p.Data.ExpectedSize.Min), string(p.Data.ExpectedSize.Max))),
 	}
 	if problem.Name == "" {
@@ -205,6 +205,13 @@ func mapCanadaProblem(rank int, p avcan.Problem) AvalancheProblem {
 	if problem.Likelihood == 0 {
 		problem.LikelihoodText = likelihoodWords(p.Data.Likelihood)
 	}
+	return problem
+}
+
+// CanadaProblemLocations returns where a problem is, one aspect and elevation each in avalanche.org's
+// words, such as "north upper". A code Medi doesn't know is left out.
+func CanadaProblemLocations(p avcan.Problem) []string {
+	locations := []string{}
 	seen := map[string]bool{}
 	add := func(aspect, elevation string) {
 		a, okA := canadaAspects[aspect]
@@ -215,7 +222,7 @@ func mapCanadaProblem(rank int, p avcan.Problem) AvalancheProblem {
 		key := a + " " + e
 		if !seen[key] {
 			seen[key] = true
-			problem.Location = append(problem.Location, key)
+			locations = append(locations, key)
 		}
 	}
 	if len(p.Data.AspectElevations) > 0 {
@@ -230,7 +237,7 @@ func mapCanadaProblem(rank int, p avcan.Problem) AvalancheProblem {
 			}
 		}
 	}
-	return problem
+	return locations
 }
 
 func nonEmpty(values ...string) []string {

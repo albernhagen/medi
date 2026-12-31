@@ -13,11 +13,11 @@ import {
   type ApiDiscussion,
   type ApiForecast,
 } from "./forecast";
-import { stripNote, toDayCards } from "./day-strip";
+import { sunTimes, toDayCards } from "./day-strip";
 import type { DiscussionView } from "./discussion";
 import { daysSpan, snowMathParagraphs, terrainMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
 import { forecastTotals } from "./terrain-adjustment";
-import { rightNowText } from "./right-now";
+import { rightNowReadings } from "./right-now";
 import { stormHeadline } from "./storm";
 import { nightSpans } from "./hour-by-hour";
 import { forecastSourceLinks } from "./sources";
@@ -158,11 +158,11 @@ export function buildForecastView(
      * the detail sentence, and the quiet line about smaller snow before it and the storm after.
      */
     storm: stormHeadline(all, point.elevation, now),
-    /** The 14-day strip (MEDI-298): its cards and the sentence under its heading. */
+    /** The 14-day strip (MEDI-298): its cards, and today's sunrise and sunset. */
     dayCards: toDayCards(forecast),
-    stripNote: stripNote(forecast, now, zone),
-    /** The "Right now" line's weather part (MEDI-299), or null when no value is known for now. */
-    rightNow: rightNowText(forecast, now),
+    sunTimes: sunTimes(forecast, now, zone),
+    /** The weather's "Right now" readings (MEDI-299): only those with a value for this hour. */
+    rightNow: rightNowReadings(forecast, now),
     hourly,
     fieldDays,
     /** Night on the charts: each sunset to the next sunrise, in hours from the first (MEDI-301). */

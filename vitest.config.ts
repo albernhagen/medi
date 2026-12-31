@@ -10,6 +10,8 @@ import { defineConfig } from "vitest/config";
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const MODULE_SWAP = /\bvi\s*\.\s*(mock|doMock|unmock|doUnmock)\s*\(/;
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next"]);
+// Playwright runs these in a real browser (docs/features/browser-tests.md), never Vitest.
+const BROWSER_TESTS = "apps/web/e2e/**/*.spec.ts";
 
 function findTestFiles(dir: string, out: string[] = []): string[] {
   let entries;
@@ -49,6 +51,9 @@ export default defineConfig({
         "**/.next/**",
         "**/next-env.d.ts",
         "**/next.config.ts",
+        // The browser tests, their config and their stand-ins are test code.
+        "**/playwright.config.ts",
+        "apps/web/e2e/**",
       ],
       reporter: ["text-summary", "json-summary", "json"],
       thresholds: { lines: 80, statements: 80, functions: 80, branches: 70 },
@@ -59,7 +64,13 @@ export default defineConfig({
         test: {
           name: "unit",
           isolate: false,
-          exclude: ["**/node_modules/**", "**/dist/**", "**/.next/**", ...swapsModules],
+          exclude: [
+            "**/node_modules/**",
+            "**/dist/**",
+            "**/.next/**",
+            BROWSER_TESTS,
+            ...swapsModules,
+          ],
         },
       },
       // An empty include list would fall back to every test file, so the isolated project exists

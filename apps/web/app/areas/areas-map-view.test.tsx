@@ -123,6 +123,36 @@ describe("AreasMap", () => {
     expect(plain(html)).toContain("Mesa Lakes is marked on the map and in the table.");
   });
 
+  // MEDI-649: a phone doesn't show the table beside the map, so the marked pin leads back to it.
+  it("GivenAMarkedArea_WhenTheMapRenders_ThenItsCardHasItsSnowForecastAndAWayBack", () => {
+    const glance = {
+      weather: { status: "ok", next7d: { average: 9.8, likely: null, modelsSplit: false } },
+    } as unknown as ApiGlance;
+    const html = renderToStaticMarkup(
+      <AreaChoiceProvider first={{ id: "a1", by: "map" }}>
+        <AreasMap
+          pins={pins}
+          zones={zones}
+          glances={{ a1: { ok: true, glance } }}
+          lookup={lookup}
+          save={save}
+        />
+      </AreaChoiceProvider>,
+    );
+    const card = /<section[^>]*area-pin-card[^]*?<\/section>/.exec(html)?.[0] ?? "";
+    expect(plain(card)).toContain("Mesa Lakes");
+    expect(plain(card)).toContain("10 inches");
+    expect(card).toContain("area=a1");
+    expect(plain(card)).toContain("Show in list");
+  });
+
+  it("GivenNoMarkedArea_WhenTheMapRenders_ThenNoCard", () => {
+    const html = renderToStaticMarkup(
+      <AreasMap pins={pins} zones={zones} lookup={lookup} save={save} />,
+    );
+    expect(html).not.toContain("area-pin-card");
+  });
+
   it("GivenTheMapRenders_WhenAKeyboardUserTabs_ThenTheMapTakesFocusWithItsHelp", () => {
     const html = renderToStaticMarkup(
       <AreasMap pins={[]} zones={zones} lookup={lookup} save={save} />,
