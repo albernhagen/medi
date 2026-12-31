@@ -82,7 +82,7 @@ flowchart LR
   videoforecast -->|transcripts, summaries, daily counts: emulator locally, Firestore in prod| emu
   forecastcheck[forecastcheck command] -->|saved areas and forecasts, forecast records: emulator locally, Firestore in prod| emu
   benchmark[benchmark command] -->|forecasts and ensembles for fixed sites| providers
-  benchmark -->|forecast records, saved forecasts, daily count: emulator locally| emu
+  benchmark -->|forecast records, saved forecasts, daily count: emulator locally, Firestore in prod| emu
 ```
 
 Solid lines exist today. Dotted lines are the developer's own access to the tools, or planned wiring. The web server calls the Auth emulator only to sign a test account in and to renew its session (`apps/web/proxy.ts`, [ADR-0223](adr/0223-session-renewal-with-a-refresh-cookie.md)); the API reads the invite list from the Firestore emulator; the digest command and the API's welcome emails send mail to Mailpit. In emulator mode the API checks the emulator's unsigned tokens itself and doesn't fetch Google's keys.

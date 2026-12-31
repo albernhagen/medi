@@ -1,6 +1,6 @@
 # Benchmark site forecasts
 
-MEDI-367, [ADR-0237](../architecture/adr/0237-benchmark-site-forecasts.md).
+MEDI-367, [ADR-0237](../architecture/adr/0237-benchmark-site-forecasts.md). In prod: MEDI-368, [ADR-0279](../architecture/adr/0279-benchmark-cloud-run-job.md).
 
 One in, one out: this adds one small store, the daily call total `benchmarkOpenMeteoCalls`, and one setting, the site list. Nothing goes: the API's and the digest's totals guard their own calls. The records use the existing `forecastRecords`.
 
@@ -41,7 +41,7 @@ Before each call it adds the call's weighted cost to the day's total in Firestor
 
 Exit codes: 0 when every site has today's complete record. 1 when a site failed or its record is incomplete; the log names it. 2 for a bad setting.
 
-Nothing runs it in prod yet. The API's image has it as `/app/benchmark`.
+In prod it is the Cloud Run job `medi-benchmark`, which runs `/app/benchmark` from the API's image at 08:20 Denver time every day, whether or not anyone opens Medi. A failed run is tried once more right away. To run it by hand, pause it or read its logs: [runbook](../runbooks/benchmark.md).
 
 ## The record
 
@@ -70,6 +70,7 @@ Nothing runs it in prod yet. The API's image has it as `/app/benchmark`.
 - `internal/benchmark/sources`: the forecasts, over the Open-Meteo caching clients. The numbers come from `weather.DailyWaterAndSnow` and `weather.DailyEnsembles`.
 - `internal/benchmark/firestorebenchmark`: the records.
 - `internal/digest/firestoreopenmeteo` (`NewBenchmark`): the daily total.
+- `infra/prod/benchmark.tf`: the Cloud Run job and its schedule. Each deploy points it at the new API image.
 - `cmd/benchmark`: settings and wiring. Its tests run the whole command against a fake Firestore and a fake Open-Meteo.
 
 These sites are not yet the ones `GET /forecast-scores/benchmark` scores ([benchmark scores](benchmark-scores.md)); that list is in code and holds Rogers Pass only.
