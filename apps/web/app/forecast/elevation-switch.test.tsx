@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ApiArea } from "../areas/areas";
-import { ElevationsEditor, suggestedFeet } from "../areas/elevations-editor";
+import { suggestedFeet } from "../areas/elevations";
+import { ElevationsEditor } from "../areas/elevations-editor";
 import { derivedNote, ElevationSwitch } from "./elevation-switch";
 
 vi.mock("../areas/actions", () => ({ setElevationsAction: vi.fn() }));

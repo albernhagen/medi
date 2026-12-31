@@ -5,7 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ForecastArea from "../@area/forecast/page";
 import ForecastPage, { generateMetadata } from "../forecast/page";
 import { sampleForecast } from "../forecast/sample";
-import { deleteAreaAction, lookupPlaceAction, renameAreaAction, saveAreaAction } from "./actions";
+import {
+  addPlaceAction,
+  deleteAreaAction,
+  lookupPlaceAction,
+  placesAroundAction,
+  renameAreaAction,
+  saveAreaAction,
+  sharedPlacesAction,
+} from "./actions";
 import { SAVE_IDLE } from "./areas";
 import AreasPage from "./page";
 
@@ -272,6 +280,46 @@ describe("the Areas map (MEDI-323)", () => {
     );
     const error = await lookupPlaceAction(39.1, -107.6).catch((e: unknown) => e);
     expect(redirectTarget(error)).toBe("/sign-in?next=%2Fareas");
+  });
+});
+
+describe("the add-place sheet's actions (MEDI-349)", () => {
+  const at = { latitude: 39.1, longitude: -107.6 };
+  const input = { name: "Mesa Lakes", ...at, placeId: null, elevations: null, nearby: [] };
+  const trico = { name: "Trico Peak", kind: "peak" as const, latitude: 39.2, longitude: -107.6 };
+
+  it("GivenThePlaceAndANearbyOne_WhenSaved_ThenBothAreAreasAndTheNewForecastOpens", async () => {
+    const error = await addPlaceAction({ ...input, nearby: [trico] }).catch((e: unknown) => e);
+    expect(redirectTarget(error)).toBe("/forecast?latitude=39.1&longitude=-107.6&area=a1");
+    expect(revalidated).toEqual(["/areas"]);
+    const text = plain(await open());
+    expect(text).toContain("Mesa Lakes");
+    expect(text).toContain("Trico Peak");
+  });
+
+  it("GivenTheApiRefuses_WhenSaved_ThenSaysWhyAndLeavesThePageAsItIs", async () => {
+    vi.stubGlobal("fetch", fakeApi({ create: () => reply({ code: "area_limit" }, 409) }));
+    expect(await addPlaceAction(input)).toMatchObject({ status: "failed" });
+    expect(revalidated).toEqual([]);
+  });
+
+  it("GivenOddInput_ThenCallsNoApi", async () => {
+    fetch.mockClear();
+    expect(await addPlaceAction({ ...input, latitude: 91 })).toMatchObject({ status: "failed" });
+    expect(await sharedPlacesAction("39", null)).toEqual({ ok: false });
+    expect(await placesAroundAction(Number.NaN, -107)).toEqual({ ok: false });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the shared places", () => sharedPlacesAction(at.latitude, at.longitude)],
+    ["the places around", () => placesAroundAction(at.latitude, at.longitude)],
+    ["the save", () => addPlaceAction(input)],
+  ])("GivenNoSession_WhenAskingFor %s_ThenGoesToSignInAndBackToTheForecast", async (_name, ask) => {
+    session.token = null;
+    const error = await ask().catch((e: unknown) => e);
+    const back = new URLSearchParams(redirectTarget(error)!.split("?")[1]).get("next");
+    expect(back).toBe("/forecast?latitude=39.1&longitude=-107.6");
   });
 });
 

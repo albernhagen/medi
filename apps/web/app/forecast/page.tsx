@@ -99,8 +99,8 @@ export async function generateMetadata({
 //   42 of the day's Open-Meteo calls. The snow field shows the models view at once, and its
 //   Probability choice turns on when they arrive (MEDI-91).
 // - The user's saved areas, asked for at the start, so the page can offer "Save this area" for a
-//   point that isn't saved (MEDI-97). It saves in one step, named after the place the heading
-//   shows (MEDI-311). A saved area gets Rename and Delete there instead (MEDI-317). When the
+//   point that isn't saved (MEDI-97). It opens the add-place sheet with the name the heading
+//   shows (MEDI-349). A saved area gets Rename and Delete there instead (MEDI-317). When the
 //   areas can't be read, the page shows as before.
 // - "Nearby stations and places" under the snow by model table (MEDI-306): the snow stations, the
 //   named places, the avalanche zones and the saved areas, each streamed into its own part. A

@@ -92,7 +92,8 @@ import {
   type ApiModelScore,
   type ForecastAccuracySource,
 } from "../app/forecast/forecast-accuracy";
-import { AREA_ID } from "../app/areas/areas";
+import { AREA_ID, AREA_ID_MAX } from "../app/areas/areas";
+import type { SharedPlace, SharedPlacesResult, SharedPlacesSource } from "../app/areas/add-place";
 import { MAX_STATION_MILES } from "../app/forecast/measured-depth";
 import type {
   AvalancheZonesSource,
@@ -118,6 +119,7 @@ import type {
   CreateAreaFailure,
   CreateAreaResult,
   DeleteAreaResult,
+  NewAreaInput,
   RenameAreaResult,
 } from "../app/areas/areas";
 import {
@@ -167,7 +169,12 @@ import {
   type BenchmarkStation,
 } from "../app/benchmark/benchmark";
 import { MAX_EMAIL_LENGTH } from "../app/sign-in/session";
-import { toPlaces, type PlaceSearchResult, type PlaceSearchSource } from "../app/search/places";
+import {
+  PLACE_KINDS,
+  toPlaces,
+  type PlaceSearchResult,
+  type PlaceSearchSource,
+} from "../app/search/places";
 import type { Coordinates } from "./coordinates";
 import { getIdentityToken } from "./identity-token";
 import { parseRetryAfter, type RateLimited } from "./rate-limit";
@@ -240,6 +247,10 @@ export const AIR_TEMP_MAX_F = 150;
 export const NEARBY_PLACES_TIMEOUT_MS = 15_000;
 /** The API sends at most 5 nearby places. */
 export const NEARBY_PLACES_MAX = 5;
+// The shared places within a mile of a point (MEDI-347): one Firestore read.
+export const SHARED_PLACES_TIMEOUT_MS = 10_000;
+/** The most shared places the API sends. */
+export const SHARED_PLACES_MAX = 5;
 // The forecast accuracy's own cap (MEDI-346): the API reads the nearest station and its stored
 // scores. The page shows the rest of the forecast while it waits.
 export const ACCURACY_TIMEOUT_MS = 15_000;
@@ -336,6 +347,7 @@ export type MediApiClient = WeatherForecastSource &
   SnowSeasonSource &
   SnowStationsSource &
   NearbyPlacesSource &
+  SharedPlacesSource &
   ForecastAccuracySource &
   AreasSource &
   ElevationsSource &
@@ -356,6 +368,13 @@ type Answer =
   | { kind: "body"; body: unknown }
   | { kind: "error"; status: number; code: string | undefined; retryAfterSeconds: number | null }
   | { kind: "none" };
+
+/** The codes of the API's 400 for a list of elevations it won't take. */
+const ELEVATION_REFUSALS: SetElevationsFailure[] = [
+  "too_many_elevations",
+  "invalid_elevation",
+  "invalid_elevation_label",
+];
 
 /** The answer as a RateLimited result when it is the API's 429 rate_limited, else null. */
 function rateLimited(answer: Answer): RateLimited | null {
@@ -762,6 +781,23 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return { ok: true, places };
     },
 
+    async getSharedPlaces(coordinates: Coordinates): Promise<SharedPlacesResult> {
+      const name = "shared places";
+      const answer = await get("/places/nearby", coordinates, name, SHARED_PLACES_TIMEOUT_MS);
+      if (answer.kind === "none") return { ok: false };
+      // 503 places_unavailable and anything else: the step says it couldn't check.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const places = toSharedPlaces(answer.body);
+      if (!places) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, places };
+    },
+
     async getForecastAccuracy(coordinates: Coordinates): Promise<AccuracyResult> {
       const unavailable = { ok: false, failure: "unavailable" } as const;
       const name = "forecast accuracy";
@@ -823,23 +859,31 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return { ok: true, areas };
     },
 
-    async createArea(input: { name: string } & Coordinates): Promise<CreateAreaResult> {
+    async createArea(input: NewAreaInput): Promise<CreateAreaResult> {
       const name = "new area";
       const body = JSON.stringify({
         name: input.name,
         latitude: input.latitude,
         longitude: input.longitude,
+        // JSON leaves out the ones that aren't there.
+        kind: input.kind,
+        placeId: input.placeId,
+        elevations: input.elevations,
       });
       const answer = await send(apiUrl("/areas"), name, createAreaTimeoutMs, {
         method: "POST",
         body,
       });
       if (answer.kind === "none") return { ok: false, failure: "unavailable" };
-      // 400 invalid_name or invalid_point, 409 area_limit, 422 not_covered. 502 (the point's
+      // 400 invalid_name, invalid_point or place_not_found, or one of three codes for elevations it
+      // won't take; 409 area_limit; 422 not_covered. 502 (the point's
       // lookup failed), 503 areas_unavailable and anything else: "unavailable".
       if (answer.kind === "error") {
+        if (answer.status === 400 && ELEVATION_REFUSALS.some((code) => code === answer.code)) {
+          return { ok: false, failure: "invalid_elevation" };
+        }
         const refusals: Record<number, CreateAreaFailure[]> = {
-          400: ["invalid_name", "invalid_point"],
+          400: ["invalid_name", "invalid_point", "place_not_found"],
           409: ["area_limit"],
           422: ["not_covered"],
         };
@@ -899,7 +943,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       // no_own_elevation. 503 areas_unavailable and anything else: "unavailable".
       if (answer.kind === "error") {
         const refusals: Record<number, SetElevationsFailure[]> = {
-          400: ["too_many_elevations", "invalid_elevation", "invalid_elevation_label"],
+          400: ELEVATION_REFUSALS,
           404: ["not_found"],
           409: ["no_own_elevation"],
         };
@@ -2536,6 +2580,27 @@ export function toNearbyPlaces(body: unknown): NearbyPlace[] | undefined {
   if (!isRecord(body) || !Array.isArray(body.places)) return undefined;
   if (body.places.length > NEARBY_PLACES_MAX) return undefined;
   return listOf(body.places, nearbyPlaceOf);
+}
+
+function sharedPlaceOf(value: unknown): SharedPlace | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = shortText(value.id, AREA_ID_MAX);
+  const name = shortText(value.name)?.trim();
+  const point = pointOf(value);
+  const elevationFeet = finite(value.elevationFeet);
+  const distanceMiles = amount(value.distanceMiles);
+  if (!id || !AREA_ID.test(id) || !name || !point) return undefined;
+  if (elevationFeet === undefined || distanceMiles === undefined) return undefined;
+  // A kind Medi doesn't know yet is still a place.
+  const kind = PLACE_KINDS.find((k) => k === value.kind) ?? "other";
+  return { id, name, kind, ...point, elevationFeet, distanceMiles };
+}
+
+/** GET /places/nearby, untrusted: at most SHARED_PLACES_MAX places, each checked, or undefined. */
+export function toSharedPlaces(body: unknown): SharedPlace[] | undefined {
+  if (!isRecord(body) || !Array.isArray(body.places)) return undefined;
+  if (body.places.length > SHARED_PLACES_MAX) return undefined;
+  return listOf(body.places, sharedPlaceOf);
 }
 
 /** Whole days from `from` to `to`, or undefined when either isn't a date. */

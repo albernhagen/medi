@@ -86,9 +86,28 @@ describe("createArea (POST /areas)", () => {
     expect(headers.authorization).toBe("Bearer token-1");
   });
 
+  it("GivenASharedPlaceAndElevations_WhenCreated_ThenPostsThemToo", async () => {
+    const { client, fetch } = api(() => reply(area, 201));
+    const elevations = [
+      { label: "Pass", feet: null },
+      { label: "Up", feet: 12518 },
+    ];
+    await client.createArea({ ...input, placeId: "p1", kind: "pass", elevations });
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]?.body))).toEqual({
+      ...input,
+      placeId: "p1",
+      kind: "pass",
+      elevations,
+    });
+  });
+
   it.each([
     [400, "invalid_name", "invalid_name"],
     [400, "invalid_point", "invalid_point"],
+    [400, "place_not_found", "place_not_found"],
+    [400, "too_many_elevations", "invalid_elevation"],
+    [400, "invalid_elevation", "invalid_elevation"],
+    [400, "invalid_elevation_label", "invalid_elevation"],
     [409, "area_limit", "area_limit"],
     [422, "not_covered", "not_covered"],
     [400, "invalid_request", "unavailable"],

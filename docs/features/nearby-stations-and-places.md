@@ -1,6 +1,6 @@
 # Nearby stations and places on the forecast page
 
-Each forecast page has a "Nearby stations and places" section under the snow by model table: a small map of the point, a table of up to 3 nearby snow stations with their measurements, and up to 5 nearby peaks, passes and ski areas that save in one press (MEDI-306).
+Each forecast page has a "Nearby stations and places" section under the snow by model table: a small map of the point, a table of up to 3 nearby snow stations with their measurements, and up to 5 nearby peaks, passes and ski areas, each with Save (MEDI-306).
 
 One in, one out: the section replaces the page's single "Measured snow depth" section, whose 30-day chart now opens under each station's row. The new route `GET /places/around` replaces nothing: `GET /places/search` finds places by name, `GET /places/nearby` only lists places users saved within a mile, and neither can answer which named peaks are around a point.
 
@@ -21,7 +21,7 @@ One in, one out: the section replaces the page's single "Measured snow depth" se
   - A British Columbia station's row links to the province's data page and opens no chart, because Medi has no 30-day depth for it. The licence statement shows under the table.
   - Stations in range that didn't answer are named under the table.
 - **No station within 15 miles** (most of Canada, the eastern US): one sentence in the table's place.
-- **Places:** each has its kind, elevation, distance and direction ("Peak, 12,890 ft, 1 mile north"), a link to its forecast, and Save, which saves it under its name and then says "Saved". An elevation USGS doesn't give is left out. The place at the point itself isn't listed. OpenStreetMap and Photon are credited.
+- **Places:** each has its kind, elevation, distance and direction ("Peak, 12,890 ft, 1 mile north"), a link to its forecast, and Save, which opens the [add-place sheet](add-a-place.md) (MEDI-349). A place already saved says "Saved". An elevation USGS doesn't give is left out. The place at the point itself isn't listed. OpenStreetMap and Photon are credited.
 
 To check it: `docker compose up --build`, sign in, open the forecast for Red Mountain Pass and press Stations. Press a square, a row, a dot and Save, at 360 px and 1280 px wide in both themes.
 
@@ -57,7 +57,7 @@ To check it: `docker compose up --build`, sign in, open the forecast for Red Mou
 - **Web domain** (`apps/web/app/forecast/nearby.ts`): the `SnowStationsSource` and `NearbyPlacesSource` ports, the table's rows, the list's lines, the sentences, and the map's pins and first view.
 - **Web adapter** (`apps/web/lib/medi-api-client.ts`): `getNearbyStations` and `getNearbyPlaces`, 15 seconds each. Both answers are untrusted: one odd station or place makes that answer unreadable.
 - **Section** (`nearby-section.tsx`): on the server, three Suspense boundaries over four answers: stations, places, avalanche zones and saved areas. The "Right now" line and Sources read the same stations answer.
-- **Presses** (`nearby-view.tsx`): the client components. `actions.ts` has the two server actions, `stationDepthAction` (`GET /snow/depth` at the station's own place; another station's days are never shown as its own) and `lookUpNearbyAction` (`GET /location/forecast-point`). Save is the existing `saveAreaAction`.
+- **Presses** (`nearby-view.tsx`): the client components. `actions.ts` has the two server actions, `stationDepthAction` (`GET /snow/depth` at the station's own place; another station's days are never shown as its own) and `lookUpNearbyAction` (`GET /location/forecast-point`). Save opens the add-place sheet, or posts `saveAreaAction` without JavaScript.
 - **Shared map** (`apps/web/app/areas/zone-map.tsx`): the map itself, taken out of the Areas map so both pages use it.
 - **Requests:** the section adds two to the page (places and zones), shares the stations answer the page already asked for, and removes the depth request: 13 in all. A row's first opening and a press on an unnamed point make one each. See [rate limit](rate-limit.md).
 - Tests: `nearby.test.ts`, `nearby-page.test.tsx`, `nearby-view.test.tsx` (presses, on a stand-in for the DOM), `lib/nearby-places-client.test.ts`, `lib/snow-stations-client.test.ts`; in the API `internal/places/nearby_test.go`, `internal/providers/photon/client_test.go`, `cmd/api/placesaround_test.go`.

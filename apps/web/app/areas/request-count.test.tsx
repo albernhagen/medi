@@ -4,7 +4,14 @@ import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ForecastPage from "../forecast/page";
 import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
-import { lookupPlaceAction, renameAreaAction, saveAreaAction } from "./actions";
+import {
+  addPlaceAction,
+  lookupPlaceAction,
+  placesAroundAction,
+  renameAreaAction,
+  saveAreaAction,
+  sharedPlacesAction,
+} from "./actions";
 import { SAVE_IDLE } from "./areas";
 import AreasPage from "./page";
 
@@ -172,6 +179,39 @@ describe("API requests per page and action (MEDI-487)", () => {
     // Any revalidatePath in a server action makes Next.js render the current page again in the
     // action's answer: one more forecast page load, so 1 + 13 = 14 requests.
     expect(revalidated).toHaveLength(1);
+  });
+
+  it("GivenTheAddPlaceSheet_WhenItSavesAPlaceAndFiveNearby_ThenFifteenRequestsAndTheNewForecast", async () => {
+    const at = { latitude: 39.11539, longitude: -107.6584 };
+    const before = api.calls.length;
+    await sharedPlacesAction(at.latitude, at.longitude);
+    await placesAroundAction(at.latitude, at.longitude);
+    await lookupPlaceAction(at.latitude, at.longitude);
+    const nearby = [1, 2, 3, 4, 5].map((i) => ({
+      name: `Peak ${i}`,
+      kind: "peak" as const,
+      latitude: 39 + i / 10,
+      longitude: -107,
+    }));
+    const save = addPlaceAction({
+      name: "Mesa Lakes",
+      ...at,
+      placeId: null,
+      elevations: null,
+      nearby,
+    });
+    // It goes to the new area's forecast, whose 13 requests take the place of this page's.
+    await expect(save).rejects.toThrow("NEXT_REDIRECT");
+    const calls = api.calls.slice(before);
+    expect(calls.slice(0, 3)).toEqual([
+      "GET /places/nearby",
+      "GET /places/around",
+      "GET /location/forecast-point",
+    ]);
+    expect(calls.filter((c) => c === "GET /areas")).toHaveLength(1);
+    expect(calls.filter((c) => c === "GET /places/nearby")).toHaveLength(1 + 5);
+    expect(calls.filter((c) => c === "POST /areas")).toHaveLength(6);
+    expect(calls).toHaveLength(15);
   });
 
   it("GivenARename_WhenItAnswers_ThenOneRequestAndTheForecastPageLoadsOnceMore", async () => {
