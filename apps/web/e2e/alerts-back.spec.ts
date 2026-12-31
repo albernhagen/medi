@@ -10,8 +10,10 @@ test("GivenASavedAlert_WhenTheUserLeavesAndPressesBack_ThenItStillShowsAndTheNex
   baseURL,
 }, testInfo) => {
   await keepInside(context, baseURL!);
-  // Its own token, so the stand-in API keeps these saves away from the other tests.
-  const value = `alerts-back-${testInfo.project.name}`;
+  // A new token for each run, repeats and retries too: the stand-in API keeps saves by token until it
+  // stops, and this test needs to start from the choices nobody has changed.
+  const { project, repeatEachIndex, retry } = testInfo;
+  const value = `alerts-back-${project.name}-${repeatEachIndex}-${retry}`;
   await context.addCookies([{ name: SESSION_COOKIE, value, url: baseURL! }]);
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ latitude: 37.8989, longitude: -107.7128 });
