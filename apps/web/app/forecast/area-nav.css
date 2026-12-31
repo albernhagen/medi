@@ -320,7 +320,23 @@ html:has(.area-nav) {
   }
 
   .area-nav ul {
-    gap: var(--space-4);
+    gap: var(--space-3);
+  }
+
+  /* Today's rating goes under "Avalanche", not beside it, so four links fit at 390 px (MEDI-741).
+     The word stays on screen: a danger colour never shows without it (design.md). */
+  .area-nav a {
+    flex-direction: column;
+    gap: 0;
+    /* Two lines fit 48 px; larger text makes the bar taller rather than spilling out of it. */
+    height: auto;
+    min-height: 48px;
+    line-height: 1.25;
+  }
+
+  /* With a rating there, the four names stay on one line. */
+  .area-nav ul:has(.area-nav-danger) a {
+    justify-content: flex-start;
   }
 
   .area-view > .forecast-top {
@@ -335,6 +351,13 @@ html:has(.area-nav) {
   .forecast .area-view .alert {
     padding-top: 0;
     border-top: 0;
+  }
+}
+
+/* The narrowest phones, 360 px: less space between the links, so the same four still fit. */
+@media (max-width: 374px) {
+  .area-nav ul {
+    gap: var(--space-2);
   }
 }
 

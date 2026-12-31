@@ -19,6 +19,8 @@ On the phone, Areas shows its list or its map ([List and Map switch](areas-dashb
 
 The two forecast screens open the area page's first view, Overview, which has no map. Its [other views](area-views.md), with the hourly charts and the nearby map, aren't opened.
 
+`area-nav.spec.ts` takes no screenshot. It opens Rogers Pass at 390, 375 and 360 px and fails when a link of the area page's sub nav is cut off.
+
 The check fails when a screen:
 
 - lacks its `h1`, or never finishes loading a part of the page;
