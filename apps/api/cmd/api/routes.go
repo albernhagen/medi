@@ -97,4 +97,12 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/areas/:id/forecast-scores", app.handleGetForecastScores)
 	// The same scores at the fixed benchmark sites, for the benchmark page (MEDI-369)
 	signedIn.GET("/forecast-scores/benchmark", app.handleGetBenchmarkScores)
+
+	// Phone notifications, each user's own devices (MEDI-583, ADR-0251)
+	notifications := signedIn.Group("/push", app.requirePush)
+	notifications.GET("/key", app.handleGetPushKey)
+	notifications.GET("/devices", app.handleListDevices)
+	notifications.POST("/devices", app.handleAddDevice)
+	notifications.DELETE("/devices/:id", app.handleRemoveDevice)
+	notifications.POST("/devices/:id/test", app.limitPushTests, app.handleSendTestPush)
 }

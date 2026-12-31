@@ -1,0 +1,33 @@
+# Security: phone notifications
+
+Covers the devices people sign up, the calls to browser makers' push servers and the key that signs them (`apps/api/internal/push`, `apps/api/cmd/api/push.go`; MEDI-583, [ADR-0251](../architecture/adr/0251-web-push-notifications.md)).
+
+## Entry points
+
+| Entry point                                                                                                             | Who can reach it                      | Authn/authz                                                                        | Note                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `GET /push/key`, `GET /push/devices`, `POST /push/devices`, `DELETE /push/devices/{id}`, `POST /push/devices/{id}/test` | Invited, signed-in users              | Sign-in; the user ID comes only from the token                                     | The caller's own devices only; bodies up to 4 KB; tests limited to 3 a minute         |
+| Outbound: push servers of Apple, Google, Mozilla and Microsoft                                                          | The API, when it sends a notification | A token signed with `MEDI_PUSH_PRIVATEKEY`, for one server only, good for 12 hours | The address comes from a browser; 10-second timeout; only the answer's status is read |
+
+## Credentials
+
+- **`MEDI_PUSH_PRIVATEKEY`**, a P-256 private key. In prod it comes from Secret Manager, which a separate Terraform change sets up. The API reads it once at start and never makes, stores, logs or returns it. An unreadable key stops the start with an error that names only the setting. Whoever has the key and a device's endpoint and keys can send that device a notification as Medi.
+- **Each device's endpoint and two keys**, in Firestore. An endpoint is a secret address: whoever has it can call it. No route returns one.
+
+## Mitigations in place
+
+- **A hostile address can't make the API call somewhere else.** An endpoint must be https with no port or user name, at `web.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com` or a host under `notify.windows.com`. It is checked when saved and again before every send. Redirects are not followed.
+- **Nothing secret in logs or answers.** Errors from Go's HTTP client name the address, so the adapter replaces them with its own text. Tests run every route and search the log and the answers for the endpoint, the device's keys and the private key.
+- **Only the device can read a notification.** Push servers see the address, the time, the size and Medi's public address, not the text (RFC 8291).
+- **Only invited people.** The sender asks the invite list before each send, with no remembered answer. If the list can't be read, nothing is sent.
+- **Caps.** 10 devices a person, checked in a transaction. 200 notifications a person a UTC day, counted in Firestore before the send. If the count fails, nothing is sent.
+- **No personal email leaves Medi.** The contact push servers get is `MEDI_PUBLIC_URL`.
+- **Browsers can't read the devices.** `firestore.rules` refuse every client.
+
+## Open risks
+
+| ID           | Risk                                                                                                                                                                        | Severity | Status | Owner | Mitigation / next step                                                                                |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----- | ----------------------------------------------------------------------------------------------------- |
+| R-MEDI-583   | Two people who sign in on one browser and both sign it up share its endpoint, so one can see the other's notifications                                                      | low      | open   | Andy  | Only a fixed test message is sent today. The web page should remove the device when someone signs out |
+| R-MEDI-583-2 | A leaked signing key, together with a copy of the devices, lets someone send notifications as Medi                                                                          | low      | open   | Andy  | The key is in Secret Manager and the devices in Firestore. A new key makes every old sign-up useless  |
+| R-MEDI-583-3 | The tests use a fake push server, because the build can't reach a real one or a phone. A server that wants something more shows as `send_failed` with its status in the log | low      | open   | Andy  | Send a test to a real iPhone and an Android phone once the key and the web page exist                 |

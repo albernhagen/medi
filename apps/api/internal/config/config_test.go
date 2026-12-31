@@ -21,6 +21,25 @@ func TestLoad(t *testing.T) {
 			t.Errorf("UserAgent = %q", cfg.App.UserAgent)
 		}
 	})
+	t.Run("reads MEDI_PUSH_PRIVATEKEY with its line breaks, empty by default", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Push.PrivateKey != "" {
+			t.Error("a push key is set by default")
+		}
+		viper.Reset()
+		t.Setenv("MEDI_PUSH_PRIVATEKEY", "line one\nline two\n")
+		if cfg, err = Load(); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Push.PrivateKey != "line one\nline two\n" {
+			t.Errorf("PrivateKey = %q", cfg.Push.PrivateKey)
+		}
+	})
 	t.Run("rate limit defaults to 120 a minute, reads MEDI_RATELIMIT_PERMINUTE and refuses 0", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")

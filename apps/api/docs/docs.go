@@ -1682,6 +1682,283 @@ const docTemplate = `{
                 }
             }
         },
+        "/push/devices": {
+            "get": {
+                "description": "Returns the devices the signed-in user signed up for notifications, oldest first, at most 10. It never returns an endpoint or a key.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "List the caller's devices",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.DevicesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "not_configured, or the devices can't be read (push_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Takes a browser's PushSubscription and a label. The endpoint must be https at Apple's, Google's, Mozilla's or Microsoft's push servers. The same device signed up again gets the new keys and label. At most 10 devices a user.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "Sign a device up for notifications",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "The device",
+                        "name": "device",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.AddDeviceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/main.DeviceResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_request, invalid_endpoint, invalid_keys or invalid_label; nothing saved",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "device_limit: the user has 10 devices already",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "not_configured, or the device can't be saved (push_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/push/devices/{id}": {
+            "delete": {
+                "description": "Deletes one of the signed-in user's devices.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "Stop notifications to a device",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The device's id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "not_found: the user has no such device",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "not_configured, or the device can't be deleted (push_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/push/devices/{id}/test": {
+            "post": {
+                "description": "Sends one fixed notification to one of the signed-in user's devices. 204 means the browser maker's push server took it. At most 3 a minute, and 200 notifications a user in a UTC day. A device its push server says is gone is deleted.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "Send a test notification to a device",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The device's id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "invalid_endpoint: the saved device's push server is no longer allowed; nothing sent",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "not_found: the user has no such device",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "410": {
+                        "description": "device_gone: the device no longer accepts notifications and was deleted",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "rate_limited (over 3 a minute, with Retry-After) or daily_limit",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "send_failed: the push server refused it or could not be reached",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "not_configured, or Medi's own data can't be read (push_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/push/key": {
+            "get": {
+                "description": "Returns the server's Web Push (VAPID) public key. The private key never leaves the API.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "Get the public key a browser needs to sign up for notifications",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.PushKeyResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "phone notifications are not configured (code not_configured)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/snow/depth": {
             "get": {
                 "description": "The nearest active SNOTEL station that reports snow depth, at most 25 miles away in a straight line, and its daily snow depth in inches for the last 30 days, oldest first, ending on the station's today (often not reported yet). A day with no reading is null, never 0; values are not smoothed or corrected. When the nearest station has no reading in the 30 days the next nearest is used, trying at most 3; when none has one, the nearest comes back with every day null. The station list is cached for 24 hours and each station's days for 1 hour.",
@@ -2232,6 +2509,23 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "main.AddDeviceRequest": {
+            "type": "object",
+            "properties": {
+                "endpoint": {
+                    "type": "string",
+                    "example": "https://web.push.apple.com/QExample"
+                },
+                "keys": {
+                    "$ref": "#/definitions/main.DeviceKeysBody"
+                },
+                "label": {
+                    "description": "Label names the device to the person, 1 to 40 characters.",
+                    "type": "string",
+                    "example": "iPhone"
+                }
+            }
+        },
         "main.AdminStatusResponse": {
             "type": "object",
             "properties": {
@@ -4001,6 +4295,53 @@ const docTemplate = `{
                 }
             }
         },
+        "main.DeviceKeysBody": {
+            "type": "object",
+            "properties": {
+                "auth": {
+                    "type": "string",
+                    "example": "BTBZMqHH6r4Tts7J_aSIgg"
+                },
+                "p256dh": {
+                    "type": "string",
+                    "example": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+                }
+            }
+        },
+        "main.DeviceResponse": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-12-31T09:00:00Z"
+                },
+                "id": {
+                    "description": "ID is the hex SHA-256 of the endpoint, so a page can tell which device it runs on.",
+                    "type": "string",
+                    "example": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+                },
+                "label": {
+                    "type": "string",
+                    "example": "iPhone"
+                },
+                "lastSuccessAt": {
+                    "description": "LastSuccessAt is when a push server last took a notification for it, absent when none has.",
+                    "type": "string",
+                    "example": "2026-12-31T09:05:00Z"
+                }
+            }
+        },
+        "main.DevicesResponse": {
+            "type": "object",
+            "properties": {
+                "devices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.DeviceResponse"
+                    }
+                }
+            }
+        },
         "main.EnvironmentCanadaSource": {
             "type": "object",
             "properties": {
@@ -4732,6 +5073,16 @@ const docTemplate = `{
                     "description": "WindSpeed is the unit of the gusts.",
                     "type": "string",
                     "example": "mph"
+                }
+            }
+        },
+        "main.PushKeyResponse": {
+            "type": "object",
+            "properties": {
+                "publicKey": {
+                    "description": "PublicKey is what the browser's pushManager.subscribe takes as applicationServerKey, in base64url.",
+                    "type": "string",
+                    "example": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
                 }
             }
         },

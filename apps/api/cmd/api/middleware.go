@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"medi/internal/auth"
+	"medi/internal/ratelimit"
 
 	"github.com/gin-gonic/gin"
 )
@@ -61,15 +62,20 @@ func (app *App) requireSignIn(c *gin.Context) {
 // rateLimit answers 429 rate_limited, with Retry-After in seconds, when the signed-in user has
 // sent more requests this minute than the limit allows (MEDI-199). It runs after requireSignIn,
 // so it keys on the Firebase user ID.
-func (app *App) rateLimit(c *gin.Context) {
-	if app.limiter == nil {
+func (app *App) rateLimit(c *gin.Context) { limitUser(c, app.limiter) }
+
+// limitPushTests does the same for test notifications, which have their own lower limit (MEDI-583).
+func (app *App) limitPushTests(c *gin.Context) { limitUser(c, app.pushTestLimiter) }
+
+func limitUser(c *gin.Context, limiter *ratelimit.Limiter) {
+	if limiter == nil {
 		return
 	}
 	user, ok := auth.UserFrom(c.Request.Context())
 	if !ok {
 		return
 	}
-	allowed, wait := app.limiter.Allow(user.UID)
+	allowed, wait := limiter.Allow(user.UID)
 	if allowed {
 		return
 	}
