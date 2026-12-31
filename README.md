@@ -109,6 +109,12 @@ From the repo root, covering every pnpm workspace package:
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
+Browser tests of the main screens, with screenshots ([docs/features/browser-tests.md](docs/features/browser-tests.md)):
+
+```sh
+pnpm --filter web exec playwright test
+```
+
 API tests:
 
 ```sh

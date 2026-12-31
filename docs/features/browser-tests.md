@@ -1,0 +1,53 @@
+# Browser tests
+
+Playwright opens Medi's main screens in Chromium at phone and desktop size on every PR, checks that each one works, and saves a full-page screenshot of it (MEDI-523). The required `e2e` check runs it: `.github/workflows/e2e.yml` runs `playwright test` in every folder with a Playwright config, and `apps/web` has one.
+
+One in, one out: adds no screen, setting, store or endpoint. It replaces opening the main screens by hand to see whether a change broke one.
+
+## What runs
+
+| Screen            | Address                                      | Theme          | Screenshot                        |
+| ----------------- | -------------------------------------------- | -------------- | --------------------------------- |
+| Sign-in           | `/sign-in`, signed out                       | Light          | `sign-in`                         |
+| Areas             | `/areas`                                     | Light and dark | `areas`, `areas-dark`             |
+| US forecast       | `/forecast` at Red Mountain Pass, Colorado   | Light and dark | `forecast-us`, `forecast-us-dark` |
+| Canadian forecast | `/forecast` at Rogers Pass, British Columbia | Light          | `forecast-canada`                 |
+
+Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`): 12 screenshots a run, named `<screen>-<size>.png`.
+
+The check fails when a screen:
+
+- lacks its `h1`, or never finishes loading a part of the page;
+- scrolls sideways;
+- logs an error in the browser's console;
+- has a map that doesn't load (the plain map in its place doesn't count);
+- asks for anything from an outside service.
+
+How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.
+
+## Run it
+
+```sh
+pnpm --filter web exec playwright install chromium   # once
+pnpm --filter web exec playwright test
+```
+
+It needs Node.js 24 (`.nvmrc`), and no Docker, account or `.env`. It builds the web app, then serves it on port 3100 with the stand-in API on 3101; both ports must be free. Add `-g areas` for some screens or `--project phone` for one size.
+
+The screenshots go to `apps/web/e2e-screenshots/`, one flat folder, and beside each test's own files in `apps/web/test-results/`. Git ignores both.
+
+## Add a screen
+
+1. Add it to `SCREENS` in `apps/web/e2e/screens.spec.ts`: its name, address, `h1` and number of maps.
+2. If its page calls an API route the stand-in doesn't have, the run prints `404 GET <route>` and the section shows as failed. Add the answer, in the API's shape, to each place's file in `apps/web/e2e/fixtures/`, under the route's path. The dates in it move to today by themselves, counted from the file's `recordedAt`.
+3. Add the new call to `apps/web/e2e/answers.test.mjs`, which puts every answer through the web app's own API client.
+
+The repo is public: fixtures hold no real account, email or secret.
+
+## How it works
+
+- `apps/web/playwright.config.ts` starts two servers: the stand-in API, and `next build` then `next start` with `MEDI_API_URL` pointing at it. `next start` warns that it doesn't work with `output: standalone`; it serves these pages all the same.
+- **Session:** the web server only looks for the `medi_session` cookie and leaves the token to the API ([signed-in-api.md](signed-in-api.md)). The spec sets a made-up cookie and the stand-in accepts any token, so no Firebase emulator runs.
+- **Stand-in API** (`stand-in-api.mjs`, with its answers in `answers.mjs` and `recorded-weather.mjs`): two places with a fixture file each. The weather, the avalanche zones and the weather office's discussion come from the recorded answers in `apps/api/internal/**/testdata`. The weather was recorded at Grand Mesa and serves for both places. The chances and the sky are made up from its hours, and the season's snowpack is the unit tests' made-up one. The numbers are for looking at, not for checking a forecast.
+- **Outside services** (`outside-hosts.ts`): the browser's calls to the map's two tile hosts get a blank map style and flat terrain, and any other outside address is refused. The map still draws the zones and pins itself.
+- Vitest runs the `*.test.*` files in `apps/web/e2e/`, and Playwright runs the `*.spec.ts` ones.

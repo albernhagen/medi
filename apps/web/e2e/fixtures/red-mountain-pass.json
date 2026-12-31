@@ -1,0 +1,461 @@
+{
+  "recordedAt": "2026-12-28T18:00:00Z",
+  "timeZone": "America/Denver",
+  "area": {
+    "id": "red-mountain-pass",
+    "name": "Red Mountain Pass",
+    "latitude": 37.8989,
+    "longitude": -107.7128,
+    "placeName": "Red Mountain Pass, San Juan County, Colorado",
+    "createdAt": "2026-12-01T18:00:00Z",
+    "elevations": [
+      {
+        "label": "Pass",
+        "feet": 11018
+      },
+      {
+        "label": "1,500 ft up",
+        "feet": 12518
+      }
+    ]
+  },
+  "point": {
+    "latitude": 37.8989,
+    "longitude": -107.7128,
+    "elevation": 11018,
+    "elevationSource": "usgs",
+    "name": "Red Mountain Pass, Ouray County",
+    "county": "San Juan County",
+    "state": "Colorado",
+    "country": "United States",
+    "countryCode": "us",
+    "timeZone": "America/Denver"
+  },
+  "answers": {
+    "/areas/glance": {
+      "elevationFeet": 11018,
+      "weather": {
+        "status": "ok",
+        "snow": {
+          "low": 3.1,
+          "middle": 6.4,
+          "high": 9.8
+        },
+        "noSnow": false,
+        "modelsDisagree": true,
+        "gustMph": 41,
+        "next24h": {
+          "average": 3.2,
+          "likelyLow": 2.1,
+          "likelyHigh": 4.4,
+          "modelsSplit": false
+        },
+        "next3d": {
+          "average": 9.6,
+          "likelyLow": 6.8,
+          "likelyHigh": 12.1,
+          "modelsSplit": true
+        },
+        "next7d": {
+          "average": 12.8,
+          "likelyLow": 9.5,
+          "likelyHigh": 16.2,
+          "modelsSplit": false
+        }
+      },
+      "avalanche": {
+        "status": "rated",
+        "level": 4,
+        "rating": "high",
+        "day": "today",
+        "date": "2026-12-28",
+        "center": "Colorado Avalanche Information Center",
+        "centerShortName": "CAIC",
+        "warning": true,
+        "today": {
+          "above": 4,
+          "near": 4,
+          "below": 3
+        },
+        "tomorrow": {
+          "above": 3,
+          "near": 3,
+          "below": 3
+        },
+        "problems": ["Persistent Slab", "Wind Slab"],
+        "issuedDate": "2026-12-27"
+      },
+      "station": {
+        "name": "Red Mountain Pass",
+        "distanceMiles": 0.5,
+        "date": "2026-12-28",
+        "newSnow24hInches": 4,
+        "depthInches": 44
+      },
+      "elevations": [
+        {
+          "label": "Pass",
+          "feet": 11018,
+          "next24h": {
+            "average": 3.2,
+            "likelyLow": 2.1,
+            "likelyHigh": 4.4,
+            "modelsSplit": false
+          },
+          "next3d": {
+            "average": 9.6,
+            "likelyLow": 6.8,
+            "likelyHigh": 12.1,
+            "modelsSplit": true
+          },
+          "next7d": {
+            "average": 12.8,
+            "likelyLow": 9.5,
+            "likelyHigh": 16.2,
+            "modelsSplit": false
+          }
+        },
+        {
+          "label": "1,500 ft up",
+          "feet": 12518,
+          "next24h": {
+            "average": 3.9,
+            "likelyLow": 2.8,
+            "likelyHigh": 5.1,
+            "modelsSplit": false
+          },
+          "next3d": {
+            "average": 11.4,
+            "likelyLow": 8.2,
+            "likelyHigh": 14,
+            "modelsSplit": false
+          },
+          "next7d": {
+            "average": 15.1,
+            "likelyLow": 11.3,
+            "likelyHigh": 18.9,
+            "modelsSplit": false
+          }
+        }
+      ],
+      "snowpack": {
+        "percentOfNormal": 124,
+        "percentReason": null,
+        "waterInches": 11.8,
+        "normalInches": 9.5,
+        "percentOfPeak": 47,
+        "date": "2026-12-28",
+        "stationName": "Red Mountain Pass",
+        "distanceMiles": 0.5,
+        "source": {
+          "name": "USDA NRCS SNOTEL",
+          "url": "https://wcc.sc.egov.usda.gov/",
+          "attribution": ""
+        }
+      },
+      "rowDanger": 4
+    },
+    "/areas/summary": {
+      "status": "ready",
+      "summary": "Heavy snow and strong wind through tonight, about 10 inches in 3 days. Avalanche danger is high near and above treeline.",
+      "suggestions": {
+        "ride": [
+          {
+            "title": "",
+            "where": "S and SW, below treeline",
+            "places": [
+              {
+                "aspects": ["S", "SW"],
+                "bands": ["below"]
+              }
+            ],
+            "reason": "No listed problem on south and southwest slopes below treeline."
+          }
+        ],
+        "avoid": [
+          {
+            "title": "Persistent Slab",
+            "where": "NW to E, all elevations",
+            "places": [
+              {
+                "aspects": ["NW", "N", "NE", "E"],
+                "bands": ["below", "near", "above"]
+              }
+            ],
+            "reason": "Likelihood very likely, size 1 to 2."
+          }
+        ]
+      },
+      "watch": ["Wind loading on ridges", "New snow on a weak base"],
+      "gaps": [],
+      "createdAt": "2026-12-28T14:00:00Z",
+      "forecastUrl": "https://avalanche.state.co.us/"
+    },
+    "/areas/video-summary": {
+      "summary": "The San Juans pick up the most snow of this storm, with the heaviest hours overnight.",
+      "video": {
+        "title": "Invented video title for tests",
+        "url": "https://www.youtube.com/watch?v=invented",
+        "publishedAt": "2026-12-28T13:00:00Z"
+      }
+    },
+    "/avalanche/forecast": {
+      "zone": {
+        "id": 2660,
+        "name": "CAIC zone",
+        "state": "CO",
+        "url": "https://avalanche.state.co.us/"
+      },
+      "center": {
+        "id": "CAIC",
+        "name": "Colorado Avalanche Information Center",
+        "url": "https://avalanche.state.co.us/"
+      },
+      "author": "",
+      "issuedAt": "2026-12-28T06:00:00Z",
+      "expiresAt": "2026-12-29T06:00:00Z",
+      "expired": false,
+      "kind": "forecast",
+      "linkOnly": false,
+      "overallDanger": null,
+      "danger": [
+        {
+          "day": "today",
+          "lower": {
+            "level": 3,
+            "rating": "considerable"
+          },
+          "middle": {
+            "level": 4,
+            "rating": "high"
+          },
+          "upper": {
+            "level": 4,
+            "rating": "high"
+          }
+        },
+        {
+          "day": "tomorrow",
+          "lower": {
+            "level": 3,
+            "rating": "considerable"
+          },
+          "middle": {
+            "level": 3,
+            "rating": "considerable"
+          },
+          "upper": {
+            "level": 3,
+            "rating": "considerable"
+          }
+        }
+      ],
+      "problems": [
+        {
+          "name": "Persistent Slab",
+          "rank": 1,
+          "likelihood": "veryLikely",
+          "size": {
+            "min": 1,
+            "max": 2
+          },
+          "locations": [
+            {
+              "aspect": "northwest",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "north",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "east",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "east",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "north",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "northwest",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "northwest",
+              "elevation": "lower"
+            },
+            {
+              "aspect": "north",
+              "elevation": "lower"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "lower"
+            },
+            {
+              "aspect": "east",
+              "elevation": "lower"
+            }
+          ],
+          "discussion": ""
+        },
+        {
+          "name": "Wind Slab",
+          "rank": 2,
+          "likelihood": "possible",
+          "size": {
+            "min": 1,
+            "max": 2
+          },
+          "locations": [
+            {
+              "aspect": "north",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "north",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "east",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "east",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "southeast",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "southeast",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "south",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "south",
+              "elevation": "upper"
+            }
+          ],
+          "discussion": ""
+        }
+      ],
+      "bottomLine": "<p>The Avalanche Warning has been extended through Friday. The biggest storm so far this season is bringing strong winds and feet of snow to an unusually shallow and very weak snowpack. You can easily trigger large and dangerous avalanches on most steep slopes, and some will release naturally. Travel in or below avalanche terrain is not recommended.</p>",
+      "discussion": "",
+      "forecastUrl": "https://avalanche.state.co.us/?lat=37.8989&lng=-107.7128"
+    },
+    "/avalanche/discussion": {
+      "status": "link_only"
+    },
+    "/snow/stations": {
+      "stations": [
+        {
+          "id": "713",
+          "network": "SNOTEL",
+          "name": "Red Mountain Pass",
+          "elevationFeet": 11060,
+          "distanceMiles": 0.5,
+          "latitude": 37.89168,
+          "longitude": -107.71389,
+          "url": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713",
+          "date": "2026-12-28",
+          "depthInches": 44,
+          "newSnow24hInches": 4,
+          "newSnow3dInches": 9,
+          "newSnow7dInches": 13,
+          "waterInches": 11.8,
+          "airTempF": 14.2
+        },
+        {
+          "id": "538",
+          "network": "SNOTEL",
+          "name": "Idarado",
+          "elevationFeet": 9800,
+          "distanceMiles": 2.8,
+          "latitude": 37.93,
+          "longitude": -107.68,
+          "url": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538",
+          "date": "2026-12-28",
+          "depthInches": 31,
+          "newSnow24hInches": 3,
+          "newSnow3dInches": 7,
+          "newSnow7dInches": 10,
+          "waterInches": 7.9,
+          "airTempF": 18.5
+        },
+        {
+          "id": "629",
+          "network": "SNOTEL",
+          "name": "Mineral Creek",
+          "elevationFeet": 10040,
+          "distanceMiles": 3.5,
+          "latitude": 37.85,
+          "longitude": -107.73,
+          "url": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=629",
+          "date": "2026-12-28",
+          "depthInches": 29,
+          "newSnow24hInches": 3,
+          "newSnow3dInches": 6,
+          "newSnow7dInches": 9,
+          "waterInches": 7.2,
+          "airTempF": 17.1
+        }
+      ],
+      "unavailable": [],
+      "sources": [
+        {
+          "network": "SNOTEL",
+          "name": "USDA NRCS SNOTEL",
+          "attribution": "",
+          "status": "ok"
+        }
+      ]
+    },
+    "/places/around": {
+      "places": [
+        {
+          "name": "Red Mountain No 3",
+          "kind": "peak",
+          "latitude": 37.9124,
+          "longitude": -107.7187,
+          "elevationFeet": 12890,
+          "distanceMiles": 1,
+          "bearingDegrees": 340
+        },
+        {
+          "name": "Ophir Pass",
+          "kind": "pass",
+          "latitude": 37.8506,
+          "longitude": -107.7784,
+          "elevationFeet": 11789,
+          "distanceMiles": 4.9,
+          "bearingDegrees": 227
+        }
+      ]
+    }
+  }
+}
