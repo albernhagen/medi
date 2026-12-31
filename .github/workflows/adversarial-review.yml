@@ -52,7 +52,7 @@ jobs:
 
       - name: Scope
         id: scope
-        uses: albernhagen/andy-intelligence/platform/actions/review-owner-check@e4440c8d74f2303520679b886ee5e43b6fcf1297 # main
+        uses: albernhagen/andy-intelligence/platform/actions/review-owner-check@d7528ed393a30b43c86e9d3b905894ea84dae01c # main
         with:
           mode: scope
           base-sha: ${{ github.event.pull_request.base.sha }}
@@ -76,8 +76,9 @@ jobs:
       contents: read
       pull-requests: write # sticky comment + removing the override label
     outputs:
-      # The verdict for adversarial-review-record; empty unless the agent ran and succeeded.
-      findings: ${{ steps.prep.outputs.mode == 'review' && steps.review.outcome == 'success' && steps.review.outputs.structured_output || '' }}
+      # The verdict for adversarial-review-record; empty unless the agent gave an answer, also one
+      # that finished past its turn limit (AI-1447).
+      findings: ${{ steps.prep.outputs.mode == 'review' && (steps.review.outcome == 'success' && steps.review.outputs.structured_output || steps.finish.outputs.recovered-findings) || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,7 +88,7 @@ jobs:
       - name: Prepare
         id: prep
         if: needs.adversarial-review-scope.outputs.owner != 'true'
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@e4440c8d74f2303520679b886ee5e43b6fcf1297 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@d7528ed393a30b43c86e9d3b905894ea84dae01c # main
         with:
           label: review-accepted
           marker: "<!-- adversarial-review -->"
@@ -129,8 +130,9 @@ jobs:
             --json-schema '${{ steps.prep.outputs.schema }}'
 
       - name: Finish
+        id: finish
         if: needs.adversarial-review-scope.outputs.owner != 'true'
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@e4440c8d74f2303520679b886ee5e43b6fcf1297 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@d7528ed393a30b43c86e9d3b905894ea84dae01c # main
         with:
           role: adversarial
           marker: "<!-- adversarial-review -->"
@@ -147,7 +149,7 @@ jobs:
 
       - name: Andy reviews this PR himself
         if: needs.adversarial-review-scope.outputs.owner == 'true'
-        uses: albernhagen/andy-intelligence/platform/actions/review-owner-check@e4440c8d74f2303520679b886ee5e43b6fcf1297 # main
+        uses: albernhagen/andy-intelligence/platform/actions/review-owner-check@d7528ed393a30b43c86e9d3b905894ea84dae01c # main
         with:
           mode: report
           role: adversarial
@@ -175,7 +177,7 @@ jobs:
       - name: Record findings
         # Best effort; also lets the PR that adds this action pass while its base lacks it.
         continue-on-error: true
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@e4440c8d74f2303520679b886ee5e43b6fcf1297 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@d7528ed393a30b43c86e9d3b905894ea84dae01c # main
         with:
           role: adversarial
           findings: ${{ needs.adversarial-review.outputs.findings }}
