@@ -24,7 +24,7 @@ Open http://localhost:3000/sign-in and sign in as one of the test people:
 
 Email arrives at http://localhost:8025. The emulator UI on port 4000 is off in this stack, because each new container would have to download it.
 
-A restart starts over: `docker compose -f compose.yaml -f compose.mock.yaml down`, then the command above. The seed step fills the emulators again each time.
+A restart starts over: `docker compose -f compose.yaml -f compose.mock.yaml down`, then the command above. The seed step fills the emulators again each time, with the same data.
 
 ## Run the video job and the email once
 
@@ -71,7 +71,9 @@ Set the video before the first run of the video job. A summary stored earlier st
 - **Forecast times:** every avalanche, weather office and town forecast is dated 04:00 in its zone's own time and lasts 36 hours. Between midnight and 04:00 the one from the day before is still in force, so the email finds a forecast at any hour.
 - **Alerts:** a Winter Storm Warning at Red Mountain Pass and a snowfall warning at Rogers Pass.
 - **Places:** the search knows 17 places in Colorado, Washington, Wyoming, Utah, British Columbia and Alberta. Any other point takes the county of the nearest one, up to 400 miles away.
-- **Snow stations:** real names and positions with made-up readings, this season and past ones.
+- **Past weather:** a storm every week, a dry spell from November 14 to December 7 and a storm cycle from December 8 to 13, each winter.
+- **Stored history:** a season of past days for Red Mountain Pass and Rogers Pass ([made-up season](mock-season.md)).
+- **Snow stations:** real names and positions with made-up readings, this season and past ones, which follow the past weather.
 - **Video and summaries:** written for this tool, and they say they are made up. No real transcript is used.
 
 ## Phone notifications
@@ -103,9 +105,9 @@ A new path on a known host doesn't fail that test. It answers 502 and shows unde
 - `apps/api/cmd/mockproviders` is an HTTPS proxy. Go programs send outside calls through the proxy that `HTTPS_PROXY` names, so `compose.mock.yaml` points the API and the jobs at it. Their images and code are the normal ones. `NO_PROXY` keeps the emulators and Mailpit direct.
 - For each host it makes a certificate and answers by itself. It has no code that connects out. A host or path with no stand-in gets 502.
 - At start it makes a certificate authority. Only the public certificate leaves the process: it is written to a volume that the API and jobs read through `SSL_CERT_FILE`. After a restart of `mockproviders`, restart `api` too, because the certificate is new.
-- `apps/api/cmd/mockseed` adds the test people and areas through Medi's own invite and area stores. Running it again changes nothing.
+- `apps/api/cmd/mockseed` adds the test people, their areas and the [stored history](mock-season.md) through Medi's own stores. Running it again changes nothing.
 - Both are in their own image, `apps/api/cmd/mockproviders/Dockerfile`. The production image has neither.
-- `apps/api/cmd/mockproviders/smoke.sh` is what CI runs against the started stack: pages for a US and a Canadian area, the video job, the digest, and an empty `unmocked` list.
+- `apps/api/cmd/mockproviders/smoke.sh` is what CI runs against the started stack: pages for a US and a Canadian area, both areas' stored history, the video job, the digest, and an empty `unmocked` list.
 
 ## Without Docker
 

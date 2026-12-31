@@ -8,6 +8,7 @@ coverage.*
 # The made-up data tools have their own image: cmd/mockproviders/Dockerfile (MEDI-669).
 cmd/mockproviders/
 cmd/mockseed/
+internal/mockseason/
 .run/
 .idea/
 .vscode/
