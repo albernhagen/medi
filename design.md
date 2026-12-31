@@ -461,6 +461,12 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 - One line under the page's heading on Areas, and on a forecast page whose forecast didn't load ("Tried 6:55 AM"): "Updated 6:55 AM" in quiet text, in the viewer's time zone, with a quiet button, Refresh, at least 44 px tall, beside it. It wraps at 360 px. While the data loads the button reads "Refreshing…" and is dimmed; the page behind it stays. A reason not to refresh is one sentence under the line.
 
+**Kept page (MEDI-651, Medi's choice)**
+
+- A page shown again without a connection has a banner in the page flow under the header: one bold sentence in ink on the raised ground, above a 1 px rule. "No connection. Showing the forecast loaded Tue 6:55 PM." No icon and no colour, since the warning colours are for danger ratings. It goes when new data arrives.
+- An avalanche forecast past its valid time has no rating and no danger colour there. It says "No new avalanche forecast since Mon, Dec 28", never "expired".
+- With nothing kept: the heading "No connection", one sentence why, and the links Try again and Areas, each 44 px tall. It follows the system's light or dark setting and uses the system font.
+
 **Install note (MEDI-648)**
 
 - For a signed-in person on a phone browser (a touch screen 700 px wide or narrower) who isn't in the installed app. No modal, banner over content or pop-up.

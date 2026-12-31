@@ -1,7 +1,7 @@
 ---
 version: 4
-last_reviewed: 2026-12-26
-reviewed_by: MEDI-99 build
+last_reviewed: 2026-12-31
+reviewed_by: MEDI-651 build
 ---
 
 # Threat model
@@ -36,6 +36,7 @@ Severity: `critical` (exploitable now, big blast radius) · `high` (exploitable 
 ## Trust boundaries
 
 - **Browser to web portal:** the only part of Medi on the public internet ([web-portal.md](web-portal.md)). Without an account it shows sign-in and one marketing page with no user data ([public-marketing-page.md](public-marketing-page.md)).
+- **Web portal to the person's device:** the installed app keeps private pages on the device, the last Areas page and forecasts, until the session ends. Whoever can open the app on that device can read them ([install-as-app.md](install-as-app.md)).
 - **Web server to Go API:** the API is private in prod, and it checks the user on every route but the health checks ([go-api.md](go-api.md)).
 - **Medi to outside services:** every response is untrusted input ([go-api.md](go-api.md)).
 - **Outside text to an AI model, and the model's answer back:** both are untrusted ([ai-summary.md](ai-summary.md)).

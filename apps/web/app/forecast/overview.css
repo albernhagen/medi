@@ -151,7 +151,8 @@
   padding-block: 0 var(--space-2);
 }
 
-.area-view:has(.readings) > .forecast-top > section {
+.area-view:has(.readings) > .forecast-top > section,
+.area-view:has(.readings) > .forecast-top > .while-valid > section {
   gap: var(--space-3);
 }
 

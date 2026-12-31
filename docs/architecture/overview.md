@@ -77,6 +77,7 @@ flowchart LR
   api -->|welcome emails, prod only| resend
   api -->|phone notifications, encrypted and signed| pushservers[Push servers of Apple, Google, Mozilla and Microsoft]
   pushservers -->|notifications, shown by the web portal's service worker| user
+  user -->|installed app with no signal, ADR-0328| kept[Service worker: last Areas page and forecasts, on the device]
   digest -->|real project only: Firestore, Identity Toolkit, service account token| gcp[Google Firestore, Firebase Auth, metadata server]
   videoforecast[videoforecast command] -->|newest video, API key| youtubeapi[YouTube Data API]
   videoforecast -->|transcript, API key| geminiapi[Gemini API]

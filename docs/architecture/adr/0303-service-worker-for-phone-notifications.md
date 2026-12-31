@@ -1,6 +1,6 @@
 ---
 title: A service worker shows notifications and keeps nothing, and its script answers without sign-in
-status: proposed
+status: proposed; its "no fetch handler, keeps nothing" superseded by ADR-0328
 date: 2026-12-31
 ---
 

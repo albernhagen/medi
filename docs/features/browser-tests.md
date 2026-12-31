@@ -39,6 +39,8 @@ The check fails when a screen:
 
 `notifications.spec.ts` turns on notifications, hands the real service worker a push, checks that the browser's caches stay empty, and signs out. The sign-up with a push server, the permission and the drawing of the notification are stand-ins.
 
+`kept-pages.spec.ts` opens Medi as its installed app does, loads Areas and a forecast, and turns the network off (MEDI-651). Both must open with the banner, with no danger rating once the clock is 5 days on, and be gone after signing out or for another account.
+
 How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.
 
 ## Run it

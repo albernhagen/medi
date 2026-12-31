@@ -9,6 +9,7 @@ import {
   namedElevation,
 } from "../areas/elevations";
 import { ManageArea, SaveArea } from "../areas/save-area";
+import { ForecastMark } from "../../lib/kept-pages-mark";
 import { DataAge } from "../reload/data-age";
 import { AccuracySlot } from "./accuracy-section";
 import { AiSummarySlot } from "./ai-summary";
@@ -57,11 +58,12 @@ import { NearbySection } from "./nearby-section";
 import { RememberForecast } from "./remember-forecast";
 import { asksSnowSeason } from "./season-snowpack";
 import { SeasonSnowpackSlot, SnowpackLineSlot } from "./season-snowpack-section";
-import { DangerSummarySlot, WarningsSlot } from "./overview-view";
+import { AvalancheWarningsSlot, DangerSummarySlot, WeatherWarningsSlot } from "./overview-view";
 import { showsSection, type SectionId } from "./page-sections";
 import { nearestReading } from "./right-now";
 import { SnowReadingSlot } from "./right-now-view";
 import { AvalancheReportsSlot } from "./reports";
+import { whileDiscussionValid, whileForecastValid } from "./while-valid";
 import {
   avalancheLinks,
   caicLinks,
@@ -158,6 +160,8 @@ export async function generateMetadata({
 //   when it was issued, read or made (MEDI-756).
 // - The browser keeps the forecast shown as the last one opened, and /forecast with no point goes
 //   to it, else to the first saved area (MEDI-645).
+// - A saved area's page may be shown again without a connection (MEDI-651). It says which area it is
+//   about, and each part that goes by the avalanche forecast also comes as it is once that is over.
 export default async function ForecastPage({
   searchParams,
 }: {
@@ -248,22 +252,36 @@ export default async function ForecastPage({
   const notes = ready ? state.forecast.derived?.notes : undefined;
   const linkName = linkNameInput(params);
   const givenName = area?.name ?? linkName;
-  const ai = (part: "paragraph" | "suggestions") =>
-    saved && parsed.ok && ready ? (
+  // Only a saved area's page is kept on the device, so only it needs both.
+  const dated: typeof whileForecastValid = (result, draw, options) =>
+    area ? whileForecastValid(result, draw, options) : draw(result);
+  // Asked for once, however often it is drawn.
+  let summary: ReturnType<typeof loadAreaSummary> | undefined;
+  const loadSummary = (areaId: string) => (summary ??= loadAreaSummary(input, areaId));
+  const ai = (part: "paragraph" | "suggestions") => {
+    if (!saved || !parsed.ok || !ready) return null;
+    const draw = (result: typeof avalanche) => (
       <AiSummarySlot
         part={part}
         areas={saved}
         point={parsed.coordinates}
-        avalanche={avalanche}
-        load={(areaId) => loadAreaSummary(input, areaId)}
+        avalanche={result}
+        load={loadSummary}
         now={now}
         zone={zone}
       />
-    ) : null;
+    );
+    return avalanche ? dated(avalanche, draw) : draw(null);
+  };
   // It sits inside the center's text when there is some; `top` is the same text shown on its own,
   // headed one level higher (MEDI-290).
-  const regional = (top: boolean) =>
-    caic ? <CaicDiscussionSlot result={caic} zone={zone} top={top} /> : null;
+  const regional = (top: boolean) => {
+    if (!caic) return null;
+    const draw = (result: typeof caic) => (
+      <CaicDiscussionSlot result={result} zone={zone} top={top} />
+    );
+    return area ? whileDiscussionValid(caic, draw) : draw(caic);
+  };
   const screen = (
     <ForecastScreen
       state={state}
@@ -272,7 +290,13 @@ export default async function ForecastPage({
       tabs={tabs}
       query={query}
       day={asked.get(DAY_PARAM)}
-      danger={avalanche ? <DangerChipSlot result={avalanche} now={now} zone={zone} /> : null}
+      danger={
+        avalanche
+          ? dated(avalanche, (r) => <DangerChipSlot result={r} now={now} zone={zone} />, {
+              inline: true,
+            })
+          : null
+      }
       givenName={givenName}
       remember={
         // Without the areas, a saved area would be kept as a bare point and outlive its delete.
@@ -284,6 +308,7 @@ export default async function ForecastPage({
           />
         ) : null
       }
+      keptMark={area && ready ? <ForecastMark areaId={area.id} /> : null}
       dataAge={
         state.status === "form" ? null : (
           <DataAge loadedAt={now.toISOString()} failed={state.status === "failed"} />
@@ -352,40 +377,47 @@ export default async function ForecastPage({
       }
       alerts={
         shown === "overview" ? (
-          <WarningsSlot
-            town={town}
-            avalanche={avalanche}
-            zone={zone}
-            query={query}
-            announce={canadian}
-          />
+          <>
+            <WeatherWarningsSlot town={town} zone={zone} query={query} announce={canadian} />
+            {avalanche
+              ? dated(avalanche, (r) => (
+                  <AvalancheWarningsSlot avalanche={r} zone={zone} query={query} />
+                ))
+              : null}
+          </>
         ) : town && shows("alerts") ? (
           <AlertsSlot result={town} zone={zone} announce={canadian} />
         ) : null
       }
       avalanche={
-        avalanche && shown === "overview" ? (
-          <DangerSummarySlot
-            result={avalanche}
-            now={now}
-            zone={zone}
-            canadian={canadian}
-            query={query}
-          />
-        ) : avalanche && shows("avalanche") ? (
-          <AvalancheSlot result={avalanche} zone={zone} canadian={canadian} now={now} />
-        ) : null
+        avalanche && shown === "overview"
+          ? dated(avalanche, (r) => (
+              <DangerSummarySlot
+                result={r}
+                now={now}
+                zone={zone}
+                canadian={canadian}
+                query={query}
+              />
+            ))
+          : avalanche && shows("avalanche")
+            ? dated(avalanche, (r) => (
+                <AvalancheSlot result={r} zone={zone} canadian={canadian} now={now} />
+              ))
+            : null
       }
       avalancheText={
         centerText ? (
           <>
             {ai("suggestions")}
-            <AvalancheDetailsSlot
-              result={centerText}
-              zone={zone}
-              more={regional(false)}
-              moreAlone={regional(true)}
-            />
+            {dated(centerText, (r) => (
+              <AvalancheDetailsSlot
+                result={r}
+                zone={zone}
+                more={regional(false)}
+                moreAlone={regional(true)}
+              />
+            ))}
             {reports ? <AvalancheReportsSlot result={reports} /> : null}
           </>
         ) : null

@@ -179,7 +179,8 @@
           "below": 2
         },
         "problems": ["Wind Slab", "Deep Persistent Slab"],
-        "issuedDate": "2026-12-28"
+        "issuedDate": "2026-12-28",
+        "expiresAt": "2026-12-29T06:00:00Z"
       },
       "station": null,
       "elevations": [

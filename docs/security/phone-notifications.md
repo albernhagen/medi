@@ -30,7 +30,7 @@ Covers the devices people sign up, the calls to browser makers' push servers and
 - **Caps.** 10 devices a person, checked in a transaction. 200 notifications a person a UTC day, counted in Firestore before the send. If the count fails, nothing is sent.
 - **No personal email leaves Medi.** The contact push servers get is `MEDI_PUBLIC_URL`.
 - **Browsers can't read the devices.** `firestore.rules` refuse every client.
-- **Nothing stays on the device.** The service worker has no `fetch` handler and uses no store. `service-worker.test.ts` runs the real script and fails if it listens for more than a push and a tap. A browser test checks that the caches stay empty.
+- **A notification leaves nothing on the device.** The worker stores no push. The pages it keeps in the installed app are covered in [install-as-app.md](install-as-app.md). A browser test checks that a browser with notifications on, where the installed app never opened, keeps nothing.
 - **A notification can't open another site.** The worker compares the parsed address with its own origin. iOS 18.4 and later opens the address itself, and the API builds that one from `MEDI_PUBLIC_URL`.
 - **One person's notifications don't follow the next.** Sign-out removes the device from the API and ends the sign-up in the browser; either alone is enough. If someone else signs in without that, the first page they open ends the old sign-up. Turning on always makes a new one, so two people never share an endpoint.
 - **No one is signed up without asking.** A page makes a new sign-up by itself only for the account that turned it on in that browser, and only while permission is granted.

@@ -109,35 +109,36 @@ async function LiveAvalancheWarnings({
 }
 
 /**
- * The warning lines at the top of Overview: nothing at all without a warning. The two sources stream
- * in on their own. `announce` says the weather's are being checked, once the point is known Canadian.
+ * The weather's warning lines at the top of Overview: nothing at all without a warning. `announce`
+ * says they are being checked, once the point is known to be Canadian.
  */
-export function WarningsSlot({
-  town,
-  avalanche,
-  zone,
-  query,
+export function WeatherWarningsSlot({
   announce,
-}: WarningsProps & { announce: boolean }) {
+  ...props
+}: Pick<WarningsProps, "town" | "zone" | "query"> & { announce: boolean }) {
   return (
-    <>
-      <Suspense
-        fallback={
-          announce ? (
-            <div className="forecast-wrap warning-lines">
-              <p className="note quiet" role="status">
-                Checking Environment Canada for weather alerts.
-              </p>
-            </div>
-          ) : null
-        }
-      >
-        <LiveWeatherWarnings town={town} zone={zone} query={query} />
-      </Suspense>
-      <Suspense fallback={null}>
-        <LiveAvalancheWarnings avalanche={avalanche} zone={zone} query={query} />
-      </Suspense>
-    </>
+    <Suspense
+      fallback={
+        announce ? (
+          <div className="forecast-wrap warning-lines">
+            <p className="note quiet" role="status">
+              Checking Environment Canada for weather alerts.
+            </p>
+          </div>
+        ) : null
+      }
+    >
+      <LiveWeatherWarnings {...props} />
+    </Suspense>
+  );
+}
+
+/** The avalanche center's, after them: they stream in on their own. */
+export function AvalancheWarningsSlot(props: Pick<WarningsProps, "avalanche" | "zone" | "query">) {
+  return (
+    <Suspense fallback={null}>
+      <LiveAvalancheWarnings {...props} />
+    </Suspense>
   );
 }
 

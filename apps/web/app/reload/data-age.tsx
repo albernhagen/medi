@@ -8,6 +8,7 @@
 // check that Medi can be reached, which comes before a reload, is tried a few times.
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { noteLoad } from "../../lib/kept-pages-browser";
 import { formIsOpen, useFormIsOpen } from "./open-forms";
 import { answerReload, loadedText, retryAfterMs, type ReloadAsk } from "./reload";
 
@@ -66,6 +67,9 @@ export function useReload(loadedAt: string): Reload {
   useEffect(() => {
     if (!running) busy.current = false;
   }, [running]);
+
+  // New data ends a page kept from earlier (MEDI-651).
+  useEffect(() => noteLoad(loadedAt), [loadedAt]);
 
   function reload(why: ReloadAsk["why"]) {
     busy.current = true;

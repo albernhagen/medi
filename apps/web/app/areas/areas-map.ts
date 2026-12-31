@@ -4,6 +4,7 @@
 // The API's shapes are in docs/features/avalanche-zones.md and docs/features/location-lookup.md.
 import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
+import { isOver } from "../../lib/kept-pages";
 import { DANGER_WORDS } from "./glance";
 
 /** A danger level on the North American Public Avalanche Danger Scale. */
@@ -19,6 +20,8 @@ export interface MapZone {
   center: string;
   /** Today's rating, or null when the center gave none (off-season, expired). */
   danger: DangerLevel | null;
+  /** When the rating ends, ISO 8601; null or missing when the source gave no usable time. */
+  validUntil?: string | null;
   polygons: LonLat[][][];
 }
 
@@ -66,6 +69,20 @@ export const MAP_ID = "areas-map";
 
 export const ZONES_UNAVAILABLE =
   "Avalanche danger isn't available right now, so the zones aren't shaded. Reload the page in a few minutes.";
+
+/**
+ * The zones as they stand at `now`, for a page kept from earlier (MEDI-651): one whose rating is over
+ * has none. A null `now` is a page from the network, which the API has checked.
+ */
+export function zonesAt(zones: ZonesResult, now: number | null): ZonesResult {
+  if (now === null || !zones.ok) return zones;
+  return {
+    ...zones,
+    zones: zones.zones.map((zone) =>
+      isOver(zone.validUntil, now) ? { ...zone, danger: null } : zone,
+    ),
+  };
+}
 
 /** Whether `point` is inside a ring, by counting crossings (the ray-casting test). */
 function inRing(ring: readonly LonLat[], { latitude: y, longitude: x }: Coordinates): boolean {

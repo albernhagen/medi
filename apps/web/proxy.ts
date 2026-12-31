@@ -7,6 +7,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { contentSecurityPolicy, NONCE_HEADER, newNonce } from "./lib/content-security-policy";
 import { renewFirebaseTokens } from "./lib/auth-client";
+import { ACCOUNT_HEADER, NO_ACCOUNT } from "./lib/kept-pages";
 import {
   REFRESH_COOKIE,
   renewalBudget,
@@ -20,6 +21,7 @@ import {
   signInMode,
   signInRedirect,
 } from "./app/sign-in/session";
+import { accountMark } from "./app/shell/nav-slot";
 
 const CSP = "content-security-policy";
 
@@ -44,6 +46,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // both cookies, and the action reads the new ones from the request.
   if (isAction(request)) response.headers.delete("x-middleware-set-cookie");
   response.headers.set(CSP, policy);
+  // The service worker keeps pages for one account, and deletes them when this changes (ADR-0328).
+  const account = accountMark(request.cookies.get(SESSION_COOKIE)?.value);
+  response.headers.set(ACCOUNT_HEADER, account ?? NO_ACCOUNT);
   return response;
 }
 

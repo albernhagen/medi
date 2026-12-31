@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { NONCE_HEADER } from "../lib/content-security-policy";
+import { KeptPages } from "../lib/kept-pages-view";
 import { GROUND, THEME_SCRIPT } from "../lib/theme";
 import "./globals.css";
 import {
@@ -97,6 +98,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           themeSwitch={signedIn ? <ThemeSwitch /> : null}
           installEntry={signedIn ? <InstallEntry /> : null}
         >
+          {signedIn ? <KeptPages /> : null}
           {children}
         </AppShell>
         {signedIn ? (

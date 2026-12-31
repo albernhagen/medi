@@ -3,6 +3,7 @@
 // MEDI-318). Pure functions only: no React, no fetch, no clock.
 
 import { noNewSince } from "../../lib/no-new-forecast";
+import { isOver } from "../../lib/kept-pages";
 import type { RateLimited } from "../../lib/rate-limit";
 
 /** One value across the models. */
@@ -120,6 +121,8 @@ export interface ApiGlanceAvalanche {
   problems: string[];
   /** The day the center published the forecast, YYYY-MM-DD in the area's time zone; "" when unknown. */
   issuedDate: string;
+  /** When the forecast stops being valid, ISO 8601; null or missing when the center doesn't say. */
+  expiresAt?: string | null;
 }
 
 export interface ApiGlance {
@@ -252,6 +255,46 @@ export function dangerLine(avalanche: ApiGlanceAvalanche): DangerLine {
     default:
       return sentence("The avalanche forecast didn't load.");
   }
+}
+
+/** The answers that come from a forecast with a valid time, whether or not it has ratings. */
+const DATED: ReadonlySet<GlanceAvalancheStatus> = new Set([
+  "rated",
+  "no_rating",
+  "early_season",
+  "summary",
+  "link_only",
+]);
+
+/**
+ * A glance as it stands at `now`, for a page kept from earlier (MEDI-651): once its avalanche
+ * forecast is over, the same answer the API gives for an expired one, with no rating. A null `now` is
+ * a page from the network, which the API has checked.
+ */
+export function glanceAt(result: GlanceResult, now: number | null): GlanceResult {
+  if (now === null || !result.ok) return result;
+  const { avalanche } = result.glance;
+  if (!DATED.has(avalanche.status) || !isOver(avalanche.expiresAt, now)) return result;
+  return {
+    ok: true,
+    glance: {
+      ...result.glance,
+      avalanche: {
+        ...avalanche,
+        status: "expired",
+        level: null,
+        day: "",
+        dayName: "",
+        today: null,
+        tomorrow: null,
+        problems: [],
+        // The API sends no end of its own for a warning, so it goes with its forecast.
+        warning: false,
+        bulletin: null,
+      },
+      rowDanger: null,
+    },
+  };
 }
 
 /** Whether any area's snow and wind stopped at Open-Meteo's daily limit: the page says so once. */

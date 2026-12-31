@@ -10,6 +10,7 @@
 // /areas-table.
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { AreasMark } from "../../lib/kept-pages-mark";
 import { StreamedDailyLimitNotice } from "./area-glance";
 import { AreasMapLoading, AreasMapSlot } from "./areas-map-slot";
 import { AreasView } from "./areas-view";
@@ -27,16 +28,23 @@ export default async function AreasPage() {
   const glances = await areaGlances(result.ok ? result.areas : []);
   const byArea = Object.fromEntries(glances);
   return (
-    <AreasView
-      result={result}
-      glances={byArea}
-      fetchedAt={fetchedAt}
-      notice={<StreamedDailyLimitNotice glances={[...glances.values()]} />}
-      map={
-        <Suspense fallback={<AreasMapLoading />}>
-          <AreasMapSlot result={result} zones={zones} glances={byArea} />
+    <>
+      <AreasView
+        result={result}
+        glances={byArea}
+        fetchedAt={fetchedAt}
+        notice={<StreamedDailyLimitNotice glances={[...glances.values()]} />}
+        map={
+          <Suspense fallback={<AreasMapLoading />}>
+            <AreasMapSlot result={result} zones={zones} glances={byArea} />
+          </Suspense>
+        }
+      />
+      {result.ok ? (
+        <Suspense fallback={null}>
+          <AreasMark glances={glances} />
         </Suspense>
-      }
-    />
+      ) : null}
+    </>
   );
 }

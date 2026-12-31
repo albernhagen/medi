@@ -125,6 +125,20 @@ describe("proxy", () => {
     }
   });
 
+  it("GivenASession_WhenAPageIsOpened_ThenTheAnswerSaysWhichAccountItIsFor", async () => {
+    // The service worker keeps pages for one account only (ADR-0328).
+    const token = (sub: string) =>
+      `h.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.s`;
+    const account = async (path: string, session?: string) =>
+      (await visit(path, session ? { session } : {})).headers.get("x-medi-account");
+    const ann = await account("/areas", token("ann"));
+    expect(ann).toMatch(/^[\w-]{43}$/);
+    expect(await account("/notifications", token("ann"))).toBe(ann);
+    expect(await account("/areas", token("bob"))).not.toBe(ann);
+    expect(await account("/sign-in")).toBe("none");
+    expect(await account("/areas")).toBe("none");
+  });
+
   it("GivenAnyCookies_WhenThePublicPageIsOpened_ThenNoneReachesThePage", async () => {
     const response = await visit("/welcome", { cookie: "medi_session=a; medi_refresh=b" });
     expect(response.status).toBe(200);

@@ -789,7 +789,8 @@ button:disabled {
   padding-bottom: var(--space-14);
 }
 
-.forecasters > section {
+.forecasters > section,
+.forecasters > .while-valid > section {
   border-top: 1px solid var(--rule);
   padding-top: var(--space-10);
 }
@@ -797,6 +798,11 @@ button:disabled {
 /* Neither forecaster has anything to show, such as a point with no avalanche zone in a failed
    NWS answer: no empty band. Suspense leaves only comments, which :empty ignores. */
 .forecasters:empty {
+  display: none;
+}
+
+/* The same for a saved area, whose parts are each in a box that is always there. */
+.forecasters:not(:has(> :not(.while-valid), > .while-valid > *)) {
   display: none;
 }
 
@@ -821,7 +827,8 @@ button:disabled {
 
   /* A point with no avalanche section has no danger block, so the next storm takes the whole
      row. */
-  .forecast-top > :only-child {
+  .forecast-top > :only-child,
+  .forecast-top > .while-valid:only-child > * {
     grid-column: 1 / -1;
   }
 }
@@ -832,10 +839,38 @@ button:disabled {
 }
 
 @media (max-width: 1000px) {
-  .forecast-top > section + section {
+  .forecast-top > section + section,
+  .forecast-top > .while-valid:has(> section) + section {
     border-top: 1px solid var(--rule);
     padding-top: var(--space-8);
   }
+}
+
+/* A part that goes by the avalanche forecast, which adds no box of its own (MEDI-651). On a page kept
+   from earlier it is out of sight until the browser has checked it against the time now, as are the
+   Areas table's rows and its sentence. */
+.while-valid {
+  display: contents;
+}
+
+html[data-kept]
+  :is(.while-valid, .areas-table tbody tr, .areas-sentence, .areas-map):not([data-checked]) {
+  visibility: hidden;
+}
+
+/* The age of a page kept from earlier, under the header (MEDI-651). Empty on every other page. */
+.kept-banner {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--rule);
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 700;
+  text-align: center;
+}
+
+.kept-banner:empty {
+  display: none;
 }
 
 /* The snow field: a full-width band, white snow on it. */

@@ -1557,6 +1557,8 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
     tomorrow,
     problems,
     issuedDate: shortText(value.issuedDate ?? "", 10) ?? "",
+    // A time Medi can't read is no time: a kept page then shows no rating (MEDI-651).
+    expiresAt: timeOrNull(value.expiresAt) ?? null,
   };
 }
 
@@ -1917,7 +1919,8 @@ function zoneOf(value: unknown): MapZone | undefined {
   const polygons = polygonsOf(value.geometry);
   if (id === undefined || zone === undefined || center === undefined) return undefined;
   if (danger === undefined || !polygons) return undefined;
-  return { id, zone, center, danger, polygons };
+  const validUntil = timeOrNull(properties.validUntil) ?? null;
+  return { id, zone, center, danger, validUntil, polygons };
 }
 
 function zoneSourceOf(value: unknown): ZoneSourceCredit | undefined {

@@ -4,7 +4,8 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { returnPath, signInRedirect } from "../sign-in/session";
 
-// public/sw.js (MEDI-588, ADR-0303), run as the browser runs it, on stand-ins for what it may use.
+// public/sw.js's notifications (MEDI-588, ADR-0303), run as the browser runs it, on stand-ins for what
+// it may use. The pages it keeps have their own test, lib/kept-pages-worker.test.ts.
 
 const SITE = "https://medi.example.com";
 const SCRIPT = readFileSync(join(import.meta.dirname, "../../public/sw.js"), "utf8");
@@ -41,7 +42,7 @@ function worker(windows: string[] = []) {
     registration,
     addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
   };
-  // Nothing else is there: no caches, indexedDB or fetch, so using one would throw.
+  // Nothing else is there: no caches or fetch, so a push or a tap that used one would throw.
   runInNewContext(SCRIPT, { self, URL });
 
   /** Sends an event, and waits for the work the worker asked the browser to wait for. */
@@ -68,11 +69,11 @@ function worker(windows: string[] = []) {
 }
 
 describe("the service worker", () => {
-  it("GivenTheScript_ThenItListensOnlyForPushesAndTapsAndTouchesNoStoreOrRequest", async () => {
-    // No fetch handler: the browser never hands it a page or an API answer.
-    expect([...worker().handlers.keys()].sort()).toEqual(["notificationclick", "push"]);
+  it("GivenTheScript_ThenItListensForNothingElseAndTouchesNoOtherStoreOrScript", () => {
+    const listens = ["activate", "fetch", "install", "notificationclick", "push"];
+    expect([...worker().handlers.keys()].sort()).toEqual(listens);
     const code = SCRIPT.replaceAll(/^\s*(\/\/|\/\*).*$/gm, "");
-    expect(code).not.toMatch(/\b(caches|indexedDB|fetch|importScripts|cookieStore)\b/);
+    expect(code).not.toMatch(/\b(indexedDB|importScripts|cookieStore)\b/);
   });
 
   it("GivenAPush_ThenItsTitleAndTextShow", async () => {

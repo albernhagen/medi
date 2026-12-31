@@ -362,6 +362,8 @@ function FieldSlot({
 interface Parts {
   /** Keeps this forecast as the last one opened (MEDI-645). */
   remember?: ReactNode;
+  /** Tells the service worker which saved area the page is about (MEDI-651). */
+  keptMark?: ReactNode;
   /** A saved area's elevation switch: in Charts over the charts, in every other view in the header. */
   elevationSwitch?: ReactNode;
   /** Where another elevation's numbers come from, while one is shown; under the header's switch. */
@@ -394,6 +396,7 @@ export function LiveForecast({
   nav,
   day,
   remember,
+  keptMark,
   elevationSwitch,
   elevationNote,
   byElevation,
@@ -535,6 +538,7 @@ export function LiveForecast({
   return (
     <main className="forecast">
       {remember}
+      {keptMark}
       <div className="forecast-wrap forecast-intro">
         <AreaHead
           name={view.name}

@@ -88,7 +88,7 @@ describe("RootLayout", () => {
     // Signed in, the switch sits in the footer, after the page, not in the top bar (MEDI-290).
     expect(bar).not.toContain("theme-switch");
     expect(html).toMatch(
-      /<div id="content" class="shell-content"><p>child<\/p><\/div><footer class="shell-foot"><div class="shell-foot-inner"><div class="theme-switch" role="group" aria-label="Theme">[^]*<\/footer><\/body><\/html>$/,
+      /<div id="content" class="shell-content"><p class="kept-banner" role="status"><\/p><p>child<\/p><\/div><footer class="shell-foot"><div class="shell-foot-inner"><div class="theme-switch" role="group" aria-label="Theme">[^]*<\/footer><\/body><\/html>$/,
     );
     // The install entry follows the switch, and the head script may stop Chrome's banner.
     expect(html).toContain("<i>install-entry</i></div></footer>");

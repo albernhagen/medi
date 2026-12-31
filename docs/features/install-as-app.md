@@ -41,7 +41,18 @@ Open <https://medi.andybernhagen.com> first. Signed out, it shows the [marketing
   - Sign-in leads on to Areas or the page you came from. Already signed in, it also shows the logo and the page links.
 - Links to other sites, such as an avalanche center, are outside the app. The phone or browser opens them in its own view, with a way back.
 - The app has no reload button. The Areas and forecast pages have a Refresh button instead, and load their data again when you open the app and it is more than 15 minutes old ([refresh-page-data.md](refresh-page-data.md)).
-- It needs a connection. There are no offline pages. It can get [notifications](phone-notifications.md).
+- It can get [notifications](phone-notifications.md).
+
+### With no signal
+
+The installed app keeps the last Areas page and the last forecast you loaded for each saved area, and shows them when there is no connection, or when Medi takes more than 5 seconds to answer (MEDI-651). One in, one out: they replace the phone's own error page.
+
+- A banner under the header says how old the page is: "No connection. Showing the forecast loaded Tue 6:55 PM.", in the phone's time zone, with the date too after 6 days. When Medi was only slow it starts "Slow connection."
+- Once the avalanche forecast's valid time has passed, its danger ratings, colours, problems and warnings go, and the page says "No new avalanche forecast since …". The AI summary and its suggestions go too.
+- One page is kept for each area: the last view opened with a full page load. Another view of that area leads to the kept one. A refresh in place, or moving between a forecast's views, doesn't renew it; opening the area from Areas does.
+- A page that wasn't loaded before says so, with links to try again and to Areas.
+- Not kept: map tiles, places that aren't saved, and every other page. The first page opened after installing isn't kept either.
+- Signing out deletes every kept page, and so does another account signing in. Deleting an area deletes its forecast the next time Areas loads.
 
 To remove it, delete the icon as for any app.
 
@@ -53,7 +64,8 @@ To remove it, delete the icon as for any app.
 4. In the iPhone's Safari, signed in, open Areas. The note shows the Share steps under the "Updated" line, with no sideways scrolling in light or dark. Inside the installed app, neither the note nor the footer entry shows.
 5. On an Android phone, signed in to the site in Chrome with Medi not installed, open Areas. Press **Install Medi**: Chrome's install window opens. Cancel it, and the button gives way to the menu words. Reload, install, and the note goes.
 6. In either browser, press **Dismiss**, reload, and check the note stays away and **Install Medi on this phone** is in the footer.
-7. Open a forecast, scroll down and move the snow stake. Go to the home screen for 20 minutes, then open Medi again. The time under the heading changes to now, and the page and the stake stay where they were.
+7. Open Areas twice and a saved forecast, then turn on airplane mode. Close the app and open it again: both pages show, with the banner. Turn airplane mode off and sign out, then turn it on: neither shows.
+8. Open a forecast, scroll down and move the snow stake. Go to the home screen for 20 minutes, then open Medi again. The time under the heading changes to now, and the page and the stake stay where they were.
 
 ## Architecture
 

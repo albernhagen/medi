@@ -190,7 +190,8 @@
           "below": 3
         },
         "problems": ["Persistent Slab", "Wind Slab"],
-        "issuedDate": "2026-12-27"
+        "issuedDate": "2026-12-27",
+        "expiresAt": "2026-12-29T06:00:00Z"
       },
       "station": {
         "name": "Red Mountain Pass",

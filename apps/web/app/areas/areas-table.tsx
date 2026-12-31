@@ -12,6 +12,7 @@
 import { Fragment, Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Measure } from "../../components/measure";
+import { useKeptNow } from "../../lib/kept-pages-browser";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { useAreaChoice } from "./area-choice";
 import { areaForecastPath, type ApiArea } from "./areas";
@@ -63,6 +64,7 @@ import {
 import {
   dangerLine,
   DANGER_WORDS,
+  glanceAt,
   type ApiBandDangers,
   type ApiGlance,
   type ApiSnowRange,
@@ -241,6 +243,8 @@ function AreaRow({
 }) {
   const { choice, choose } = useAreaChoice();
   const row = useRef<HTMLTableRowElement | null>(null);
+  // A kept page hides its rows until each has been checked against the time now (globals.css).
+  const checked = useKeptNow() !== null;
   const chosen = choice?.id === area.id;
   useEffect(() => {
     if (choice?.id !== area.id || choice.by !== "map") return;
@@ -256,6 +260,7 @@ function AreaRow({
       role="row"
       className={className}
       aria-current={chosen || undefined}
+      data-checked={checked || undefined}
       onClick={(event) => {
         if ((event.target as Element).closest("a, button")) return;
         choose({ id: area.id, by: "table" });
@@ -402,7 +407,8 @@ interface RowProps {
 }
 
 /** A row whose glance came back: every column's numbers or words, then its open sub-rows. */
-function GlanceRow({ area, result, scale, elevations }: RowProps & { result: GlanceResult }) {
+function GlanceRow({ area, result: sent, scale, elevations }: RowProps & { result: GlanceResult }) {
+  const result = glanceAt(sent, useKeptNow());
   if (!result.ok && "failure" in result) {
     // The user's per-minute API limit held this row back (MEDI-487): say so once across the row.
     return (
@@ -557,6 +563,7 @@ export function AreasTable({
   const [openAreas, setOpenAreas] = useState<readonly string[]>([]);
   // Each glance is noted as it arrives, so the table sorts by what has loaded so far.
   const loaded = useLoadedGlances(glances);
+  const now = useKeptNow();
 
   // The saved sort and the open areas are read after the first paint, so the server's markup and
   // the browser's agree. The saved sort's column shows, so the rows' order is explained on screen.
@@ -573,7 +580,11 @@ export function AreasTable({
   // An area with no promise has nothing coming: it counts as not loaded, not as loading.
   const rows = areas.map((area) => ({
     area,
-    result: loaded[area.id] ?? (glances[area.id] ? null : ({ ok: false } as const)),
+    result: loaded[area.id]
+      ? glanceAt(loaded[area.id]!, now)
+      : glances[area.id]
+        ? null
+        : ({ ok: false } as const),
   }));
   const sorted = sortRows(rows, sort);
   const sentence = leadSentence(rows);
@@ -594,7 +605,7 @@ export function AreasTable({
   return (
     <>
       {sentence ? (
-        <p className="areas-sentence">
+        <p className="areas-sentence" data-checked={now !== null || undefined}>
           <Measure text={sentence} />
         </p>
       ) : loading ? (

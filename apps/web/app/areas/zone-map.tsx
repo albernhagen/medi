@@ -20,6 +20,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Coordinates } from "../../lib/coordinates";
+import { useKeptNow } from "../../lib/kept-pages-browser";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { spokenLengths } from "../../lib/units";
 import { forecastPath } from "../sign-in/session";
@@ -52,6 +53,7 @@ import {
   viewBox,
   zonePath,
   zoneLine,
+  zonesAt,
   zoom,
   type MapPoint,
   type MapView,
@@ -333,7 +335,7 @@ export function ZoneMap({
   help,
   status,
   pins,
-  zones,
+  zones: sent,
   first,
   centreOn = null,
   lazy = false,
@@ -373,6 +375,9 @@ export function ZoneMap({
   lookup: Lookup;
   save: SaveAction;
 }) {
+  // On a page kept from earlier, a rating that is over isn't drawn (MEDI-651).
+  const now = useKeptNow();
+  const zones = useMemo(() => zonesAt(sent, now), [sent, now]);
   const [view, setView] = useState<MapView>(() => first ?? initialView(pins));
   const [picked, setPicked] = useState<{ point: Coordinates; seq: number } | null>(null);
   const [card, setCard] = useState<CardLookup>({ status: "loading" });
@@ -595,7 +600,13 @@ export function ZoneMap({
     }),
   );
   return (
-    <section id={id} className="areas-map" aria-labelledby={`${id}-heading`} onKeyDown={onEscape}>
+    <section
+      id={id}
+      className="areas-map"
+      data-checked={now !== null || undefined}
+      aria-labelledby={`${id}-heading`}
+      onKeyDown={onEscape}
+    >
       {heading}
       <div ref={frameBox} className="map-frame" data-base={base}>
         <div
@@ -714,7 +725,13 @@ export function ZoneMap({
       ) : (
         pinCard
       )}
-      <ZonesNote zones={zones} />
+      {now !== null && zones.ok && zones.zones.every((zone) => zone.danger === null) ? (
+        <p className="map-note">
+          This map&apos;s avalanche danger is out of date, so it isn&apos;t shown.
+        </p>
+      ) : (
+        <ZonesNote zones={zones} />
+      )}
     </section>
   );
 }
