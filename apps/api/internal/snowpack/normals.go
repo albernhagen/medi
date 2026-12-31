@@ -156,6 +156,16 @@ type SnowpackSummary struct {
 	FetchedAt time.Time
 }
 
+// ReadingAt is when the water on Date was read, as in StationReadings. It is zero when the source gives only the
+// day, as British Columbia's daily file does, and Alberta's days as Medi reads them.
+func (s SnowpackSummary) ReadingAt() time.Time {
+	day, err := time.Parse(dateLayout, s.Date)
+	if err != nil || s.Station.Network != NetworkSNOTEL {
+		return time.Time{}
+	}
+	return snotelReadingAt(day, s.FetchedAt.In(s.Station.TimeZone()))
+}
+
 // SnowSeason is the summary and the season's history at the same station.
 type SnowSeason struct {
 	Summary SnowpackSummary

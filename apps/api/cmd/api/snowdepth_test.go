@@ -50,6 +50,15 @@ func (s *stubSnowDepthService) GetMapStations(float64, float64) (snowpack.MapSta
 	return snowpack.MapStations{Stations: s.stations, Sources: s.sources}, s.err
 }
 
+func (s *stubSnowDepthService) GetStationReadings(st snowpack.Station) (*snowpack.StationReadings, error) {
+	for _, r := range s.stations {
+		if r.Station.ID == st.ID {
+			return &r, s.err
+		}
+	}
+	return nil, s.err
+}
+
 func (s *stubSnowDepthService) ListStations() ([]snowpack.Station, error) {
 	return nil, s.err
 }

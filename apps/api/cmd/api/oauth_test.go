@@ -87,8 +87,18 @@ func TestOAuth_GivenTheSDKsOwnClient_ThenItConnectsCallsWhoamiAndRefreshes(t *te
 	defer func() { _ = session.Close() }()
 
 	tools, err := session.ListTools(context.Background(), nil)
-	if err != nil || len(tools.Tools) != 1 || tools.Tools[0].Name != "whoami" || !tools.Tools[0].Annotations.ReadOnlyHint {
-		t.Errorf("tools = %+v, %v", tools, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whoami := false
+	for _, tool := range tools.Tools {
+		whoami = whoami || tool.Name == "whoami"
+		if !tool.Annotations.ReadOnlyHint {
+			t.Errorf("%s is not marked as only reading", tool.Name)
+		}
+	}
+	if !whoami {
+		t.Errorf("tools = %+v, want whoami among them", tools)
 	}
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "whoami"})
 	if err != nil {

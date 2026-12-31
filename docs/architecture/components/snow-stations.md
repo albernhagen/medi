@@ -29,3 +29,7 @@ The Areas page's glance can't wait for a cold start, so `SummaryKeeper` in `inte
 ## Station history by day
 
 `HistoryService` in `internal/snowpack` returns a station's depth, new snow, snow water and low and high temperature for each day of a range of up to 366 days. It picks the nearest station within 25 miles with readings, SNOTEL's, British Columbia's and Alberta's together, and lists the values a source doesn't publish. It calls SNOTEL through the `HistoryProvider` port and British Columbia through `DailySeasonNetwork`, which the same `bcsnow` client implements, and reads Alberta's published and saved days. Each station's days stay in memory, so only days not held are asked for. No route calls it yet ([ADR-0272](../adr/0272-station-history-by-day.md), [feature](../../features/station-history.md)).
+
+## Claude's tools
+
+Three tools on Claude's endpoint, `/mcp`, read the services above: percent of normal for up to 10 places, one season, and the stations round a place. They add no source, cache or stored data ([feature](../../features/claude-snowpack-tools.md)).
