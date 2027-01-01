@@ -211,6 +211,13 @@ func TestGetSnowpack_GivenTooEarlyAndNoPeakAndNoDepth_ThenEachNullHasItsReason(t
 	place = got["places"].([]any)[0].(map[string]any)
 	wantFields(t, place, map[string]any{"status": "ok", "percentOfNormal": 124.0, "depthInches": nil,
 		"depthReason": "The station's snow depth could not be read this time."})
+
+	station := redMountainSeason().Summary.Station
+	got, _ = newSnowTools(t, &stubSnowDepthService{stations: []snowpack.StationReadings{{Station: station, DepthLeftOut: true}}},
+		&stubSnowSeasonService{season: redMountainSeason()}).call(t, "get_snowpack", passArguments(1))
+	place = got["places"].([]any)[0].(map[string]any)
+	wantFields(t, place, map[string]any{"status": "ok", "percentOfNormal": 124.0, "depthInches": nil,
+		"depthReason": "The station's newest snow depth is less than the water in its snow, which can't be right, so it is left out."})
 }
 
 func TestGetSnowpack_GivenASlowPlaceAndAPanic_ThenTheOthersAnswerInTime(t *testing.T) {

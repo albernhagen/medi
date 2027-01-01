@@ -239,6 +239,8 @@ func (app *App) snowpackOf(ctx context.Context, place snowToolPlace) (snowToolSn
 		out.DepthReason = new("The station's snow depth could not be read this time.")
 	case depth != nil && depth.DepthIn != nil:
 		out.DepthInches, out.DepthReadingDate, out.DepthReadingAt = depth.DepthIn, &depth.Date, fetchedAt(depth.ReadingAt)
+	case depth != nil && depth.DepthLeftOut:
+		out.DepthReason = new("The station's newest snow depth is less than the water in its snow, which can't be right, so it is left out.")
 	case sum.Station.Network == snowpack.NetworkAB:
 		out.DepthReason = new("Medi reads no snow depth from Alberta's stations.")
 	default:

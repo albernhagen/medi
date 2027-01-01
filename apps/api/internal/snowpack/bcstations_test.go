@@ -329,3 +329,29 @@ func TestGetNearbyStations_GivenTheNearestBCStationsAreStale_ThenAFresherOneFurt
 		t.Errorf("stations = %+v, want Fresh 4", got.Stations)
 	}
 }
+
+// MEDI-934: the adapter leaves out a depth that is less than the water in its snow.
+func TestMapHourly_GivenADepthLeftOut(t *testing.T) {
+	series := func(leftOut time.Time, depth ...Reading) StationSeries {
+		return StationSeries{DepthIn: depth, WaterIn: []Reading{hoursAgo(1, 23.2)}, DepthLeftOut: []time.Time{leftOut}}
+	}
+	t.Run("the newest: no depth or new snow, not the older one, and the water stands", func(t *testing.T) {
+		for _, depth := range [][]Reading{{hoursAgo(26, 79), hoursAgo(5, 79.9)}, nil} {
+			r, ok := mapHourly(series(hoursAgo(2, 0).Time, depth...), bcNow)
+			if !ok || r.DepthIn != nil || !r.DepthLeftOut || r.NewSnow24hIn != nil {
+				t.Errorf("found %v, depth %v, left out %v, 24h %v", ok, r.DepthIn, r.DepthLeftOut, r.NewSnow24hIn)
+			}
+			is(t, "water", r.WaterIn, 23.2)
+			if !r.ReadingAt.Equal(hoursAgo(1, 0).Time) {
+				t.Errorf("reading at %v, want the water's hour", r.ReadingAt)
+			}
+		}
+	})
+	t.Run("an older one: the newer depth stands", func(t *testing.T) {
+		r, ok := mapHourly(series(hoursAgo(5, 0).Time, hoursAgo(1, 79.9)), bcNow)
+		if !ok || r.DepthLeftOut {
+			t.Fatalf("found %v, left out %v", ok, r.DepthLeftOut)
+		}
+		is(t, "depth", r.DepthIn, 79.9)
+	})
+}
