@@ -35,17 +35,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # Each is about twice what one pass sends, for the one retry. An Open-Meteo request here counts as at
-      # most 8 of its calls, so 6 stay under 50.
+      # Each is at least twice the most one attempt can send, so the one retry is never refused: NOAA's client
+      # sends a failed call again, and a failed or empty answer can make the tests ask another station or
+      # Avalanche Canada. An Open-Meteo request here counts as at most 8 of its calls, so 6 stay under 50.
       LIVE_REQUEST_CAPS: |
         open-meteo.com=6
         api.avalanche.org=18
-        api.avalanche.ca=4
+        api.avalanche.ca=6
         api.weather.gov=10
         api.weather.gc.ca=14
-        wcc.sc.egov.usda.gov=26
+        wcc.sc.egov.usda.gov=30
         gov.bc.ca=32
-        mapservices.weather.noaa.gov=12
+        mapservices.weather.noaa.gov=24
         epqs.nationalmap.gov=3
         nominatim.openstreetmap.org=2
         photon.komoot.io=4

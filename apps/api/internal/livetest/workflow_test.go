@@ -122,3 +122,35 @@ func TestWorkflow_CapsEverySourceInBothJobs(t *testing.T) {
 		t.Errorf("the weekly run can cost %d Open-Meteo calls, want under 50", calls)
 	}
 }
+
+// TestWorkflow_CapsLeaveRoomForARetry fails when a cap could refuse a source's second attempt, which the run
+// would report as the source failing twice.
+func TestWorkflow_CapsLeaveRoomForARetry(t *testing.T) {
+	// The most requests one attempt at a source's live tests sends, every client retry and fallback included.
+	most := map[string]int{
+		"open-meteo.com":    3,
+		"api.avalanche.org": 9, // the map again for an empty forecast, and a warning's text
+		"api.avalanche.ca":  3, // the zones' two, and the point forecast when avalanche.org's map fails
+		"api.weather.gov":   4, // the point can be redirected to four decimals
+		"api.weather.gc.ca": 7, // the towns, five boxes of alerts and one box again
+		// 3 from the client's tests, then three services that each read the list and up to 3 stations.
+		"wcc.sc.egov.usda.gov":         15,
+		"gov.bc.ca":                    14,
+		"mapservices.weather.noaa.gov": 12, // 6 calls, each sent again when it fails
+		"epqs.nationalmap.gov":         1,
+		"nominatim.openstreetmap.org":  1,
+		"photon.komoot.io":             2,
+	}
+	caps, err := ParseCaps(readWorkflow(t).Jobs["check"].Env[CapsEnv])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for host, limit := range caps {
+		if most[host] == 0 {
+			t.Errorf("%s: say here the most requests one attempt sends it", host)
+		}
+		if limit < 2*most[host] {
+			t.Errorf("%s: cap %d, want at least %d for two attempts", host, limit, 2*most[host])
+		}
+	}
+}

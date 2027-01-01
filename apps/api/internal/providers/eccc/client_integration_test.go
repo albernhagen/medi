@@ -48,6 +48,9 @@ func TestClient_GetCityPages_Integration(t *testing.T) {
 	if len(resp.Features) == 0 {
 		t.Fatal("no town in the box")
 	}
+	if err := checkMatched(resp.pageInfo, len(resp.Features)); err != nil {
+		t.Error(err)
+	}
 	var periods []ForecastPeriod
 	for _, f := range resp.Features {
 		t.Logf("%s: %s, %d periods", f.Properties.Identifier, f.Properties.Name.En, len(f.Properties.ForecastGroup.Forecasts))
@@ -107,6 +110,9 @@ func TestClient_GetAlerts_Integration(t *testing.T) {
 		resp, err := c.GetAlerts(b.box[0], b.box[1], b.box[2], b.box[3])
 		if err != nil {
 			t.Fatalf("%s: %v", b.name, err)
+		}
+		if err := checkMatched(resp.pageInfo, len(resp.Features)); err != nil {
+			t.Errorf("%s: %v", b.name, err)
 		}
 		var current, severe []AlertFeature
 		for _, f := range resp.Features {
