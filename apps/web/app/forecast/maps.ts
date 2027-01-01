@@ -1,18 +1,23 @@
 // Domain for the area page's Maps view (MEDI-811, docs/features/area-maps.md): the ports for NOAA's snow
 // analysis and the snow stations round a point, the choices an address holds, the key's colours, the map's
-// pins and the view's sentences. Pure functions only: no React, no fetch, no clock.
+// pins and the view's sentences. The rules for the reported avalanches on it (MEDI-812) are the Areas map's,
+// in areas/avalanche-layer.ts. Pure functions only: no React, no fetch, no clock.
 // The API's shapes are in docs/features/snow-map.md and docs/features/snow-stations-map.md.
 import { type Coordinates } from "../../lib/coordinates";
+import { httpsUrl } from "../../lib/https-url";
 import type { RateLimited } from "../../lib/rate-limit";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { distance, elevation, length, type UnitSystem } from "../../lib/units";
 import { savedAt, type ApiArea } from "../areas/areas";
+import { NEAR_RANGES } from "../areas/avalanche-layer";
 import { SNOW_ZOOMS, type ZoneMapPin } from "../areas/map-style";
-import type { AvalancheResult } from "./avalanche-forecast";
+import { AVALANCHE_ORG_URL, observationsLink, type AvalancheResult } from "./avalanche-forecast";
+import { MIN_NAME, MIN_URL } from "./avalanche-reports";
 import type { ForecastState, Value } from "./forecast";
 import { dayText } from "./measured-depth";
 import { nearbyStationName, type NearbyPlace, type NearbyStation } from "./nearby";
 import { sourceLink, type SourceLink } from "./sources";
+import { isCanadian } from "./town-forecast";
 
 // --- The ports and what comes through them ---
 
@@ -120,15 +125,30 @@ export const BACKGROUND_LABELS: Record<Background, string> = {
 export const SWITCHES = [
   { name: "stations", label: "Stations", on: true },
   { name: "places", label: "Places", on: false },
+  // Last, so its time range stands beside it.
+  { name: "avalanches", label: "Avalanches", on: true },
 ] as const;
 export type SwitchName = (typeof SWITCHES)[number]["name"];
+
+/** How far back the reported avalanches go. */
+export type MapRange = (typeof NEAR_RANGES)[number][0];
+const FIRST_RANGE: MapRange = "30";
 
 export interface MapChoices {
   background: Background;
   shown: Record<SwitchName, boolean>;
+  range: MapRange;
 }
 
 const BACKGROUND_PARAM = "map";
+const RANGE_PARAM = "range";
+
+/** The range a parameter or a select names; anything else is the first. */
+export const mapRange = (value: string | null): MapRange =>
+  NEAR_RANGES.find(([range]) => range === value)?.[0] ?? FIRST_RANGE;
+
+/** What a link to the map with the reported avalanches takes out of the address: their switch's "off". */
+export const MAP_LINK_CHANGES = { avalanches: null } as const;
 
 /** The choices an address holds; anything missing or unknown is as the view first opens. */
 export function choicesFrom(query: string): MapChoices {
@@ -140,13 +160,18 @@ export function choicesFrom(query: string): MapChoices {
     }),
   ) as MapChoices["shown"];
   const background = BACKGROUNDS.find((one) => one === params.get(BACKGROUND_PARAM)) ?? "depth";
-  return { background, shown };
+  return { background, shown, range: mapRange(params.get(RANGE_PARAM)) };
 }
 
 /** The address's parameters for these choices, for forecastHref; null takes one out. */
-export function choiceParams({ background, shown }: MapChoices): Record<string, string | null> {
+export function choiceParams({
+  background,
+  shown,
+  range,
+}: MapChoices): Record<string, string | null> {
   return {
     [BACKGROUND_PARAM]: background,
+    [RANGE_PARAM]: range === FIRST_RANGE ? null : range,
     ...Object.fromEntries(
       SWITCHES.map(({ name, on }) => [
         name,
@@ -409,6 +434,24 @@ export function mapPins({
           ],
     ),
   ];
+}
+
+// --- Where else the reported avalanches are listed ---
+
+/**
+ * The center's own list of reports, or its site when Medi knows of no list; Avalanche Canada's public
+ * reports in Canada; and avalanche.org when the center isn't known.
+ */
+export function reportsList(
+  state: ForecastState,
+  avalanche: AvalancheResult | null,
+): { text: string; url: string } {
+  if (isCanadian(state)) return { text: MIN_NAME, url: MIN_URL };
+  const center = avalanche?.ok ? avalanche.forecast.center : null;
+  const link = center ? observationsLink(center) : null;
+  const url = link ? httpsUrl(link.url) : null;
+  if (!url) return { text: "avalanche.org", url: AVALANCHE_ORG_URL };
+  return { text: link!.reports ? `${center!.name} field reports` : center!.name, url };
 }
 
 // --- "Other maps" ---

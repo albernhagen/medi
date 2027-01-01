@@ -585,7 +585,7 @@ export function recentShown(
   };
 }
 
-/** The Areas page with its map centred on a point. */
+/** The Areas page with its map centred on a point and its Avalanches layer on. */
 export function mapHref({ latitude, longitude }: Coordinates): string {
   return `/areas?latitude=${latitude}&longitude=${longitude}`;
 }

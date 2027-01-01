@@ -96,14 +96,16 @@ test("GivenHiddenCopiesOfTheBlocks_ThenTheTestsReadTheOnesOnScreen", async ({ pa
   await expect(block(page)).toContainText("6 avalanches reported within 31 miles");
 });
 
-test("GivenSeeOnTheMap_WhenPressed_ThenTheAreasMapShowsCentredOnThePoint", async ({
+test("GivenSeeOnTheMap_WhenPressed_ThenThisAreasMapsTabShowsWithAvalanchesOn", async ({
   page,
 }, testInfo) => {
   await page.goto(US);
   await block(page).getByRole("link", { name: "See on the map" }).click();
-  await expect(page).toHaveURL("/areas?latitude=37.8989&longitude=-107.7128");
+  await expect(page).toHaveURL(/\/forecast\?.*view=maps#maps$/);
   // React keeps a hidden copy of a part that streams in until it is in its place.
-  const map = page.locator(".map-frame:visible");
+  const map = page.locator("#nearby-map .map-frame:visible");
   await expect(map).toHaveAttribute("data-base", "ready");
+  await expect(page.getByRole("checkbox", { name: "Avalanches" })).toBeChecked();
+  await expect(page.locator(".avalanche-status:visible")).toContainText("in the last 30 days");
   await page.screenshot({ path: testInfo.outputPath("see-on-the-map.png") });
 });

@@ -972,6 +972,7 @@ describe("the account's units (MEDI-899)", () => {
     expect((await parts(point)).manage.props.units).toBe("metric");
     expect((await parts({ ...point, latitude: "40" })).saveArea.props.units).toBe("metric");
     expect((await parts({ ...point, view: "snowpack" })).nearby.props.units).toBe("metric");
+    expect((await parts({ ...point, view: "maps" })).maps.props.units).toBe("metric");
     answering("imperial");
     expect((await parts(point)).manage.props.units).toBe("imperial");
   });

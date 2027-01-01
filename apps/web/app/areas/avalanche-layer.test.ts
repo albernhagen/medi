@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { keySteps, SNOW_LAYERS } from "../forecast/maps";
 import {
   areaInView,
   atSamePoint,
@@ -15,14 +17,16 @@ import {
   readQuery,
 } from "./avalanche-layer";
 import {
+  AVALANCHE_LAYER,
   avalancheLayers,
   avalanchesGeoJson,
   circleRadius,
   dotRadius,
   groupsGeoJson,
+  RING,
 } from "./avalanche-layer-style";
 import { avalanche } from "./avalanche-sample";
-import { LAYER } from "./map-style";
+import { LAYER, readMapColours, SNOW_OPACITY } from "./map-style";
 
 const BOX = { west: -109.1, south: 36.9, east: -102, north: 41.1 };
 const AREA = { ...BOX, widthPx: 420 };
@@ -165,6 +169,51 @@ describe("the dots", () => {
     ]);
     expect(JSON.stringify(points)).not.toMatch(/"d\d"/);
     expect(Object.values(LAYER)).not.toContain(points!.id);
+  });
+});
+
+describe("a ringed dot on the snow (MEDI-812)", () => {
+  const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+  const colours = readMapColours(
+    (name) => css.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`, "i"))?.[1] ?? "",
+  );
+  const rgb = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  const luminance = (channels: number[]) => {
+    const [r, g, b] = channels.map((c) =>
+      c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4,
+    );
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const contrast = (a: number[], b: number[]) => {
+    const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+    return (high! + 0.05) / (low! + 0.05);
+  };
+
+  it("GivenARingedMap_ThenTheRingIsUnderTheDot_AndOutsideItsOutline", () => {
+    const [ring, points] = avalancheLayers(colours, ["Noto"], true);
+    expect([ring!.id, points!.id]).toEqual([AVALANCHE_LAYER.rings, AVALANCHE_LAYER.points]);
+    expect(ring!.paint).toMatchObject({
+      "circle-radius": ["+", ["get", "radius"], points!.paint!["circle-stroke-width"], RING.light],
+      "circle-color": colours.halo,
+      "circle-stroke-color": colours.pin,
+      "circle-stroke-width": RING.dark,
+    });
+    expect(avalancheLayers(colours, ["Noto"]).map(({ id }) => id)).not.toContain(
+      AVALANCHE_LAYER.rings,
+    );
+  });
+
+  it("GivenAnyOfNoaasSnowColours_ThenTheRingsLightOrDarkStandsOut_InBothThemes", () => {
+    // The base map is light in both themes, so its tokens have one value each.
+    expect(css.match(/--map-(ground|ink):/g)).toHaveLength(2);
+    const ground = rgb(colours.halo);
+    for (const layer of SNOW_LAYERS) {
+      for (const { colour } of keySteps(layer, "imperial")) {
+        const drawn = rgb(colour).map((c, i) => c * SNOW_OPACITY + ground[i]! * (1 - SNOW_OPACITY));
+        const best = Math.max(contrast(drawn, ground), contrast(drawn, rgb(colours.pin)));
+        expect(best, `${layer} ${colour}`).toBeGreaterThanOrEqual(3);
+      }
+    }
   });
 });
 
