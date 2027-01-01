@@ -20,7 +20,7 @@ Covers the area page's Maps view and its three web routes (MEDI-811, [feature](.
 - No new outside host is added to the content security policy, and no page of another site is embedded.
 - The map's tile hosts see the map area viewed, as on the [Areas map](areas-map.md). NOAA sees only Medi's server.
 - The [per-user rate limit](rate-limit.md) counts every call. One opening makes at most 13 of the 140 a minute.
-- Reported avalanches (MEDI-812): no new route. The view asks the Areas map's `GET /areas/avalanches`, with the same checks, and each report's words are a stranger's, drawn as plain text ([Areas map](areas-map.md)). It is asked once each time the map stops somewhere new, only while the switch is on. Which records come back is the API's choice by account; the page never filters by account.
+- Reported avalanches (MEDI-812): no new route. The view asks the Areas map's `GET /areas/avalanches`, with the same checks, and each report's words are a stranger's, drawn as plain text ([Areas map](areas-map.md)). It is asked once each time the map stops somewhere new or the range changes, and once more when the page's data is loaded again, only while the switch is on. Which records come back is the API's choice by account; the page never filters by account.
 - `range` and `avalanches` in the address are compared with fixed words, like the other choices. The link to the center's own list is `https` or Medi's fixed avalanche.org address.
 
 ## Open risks
