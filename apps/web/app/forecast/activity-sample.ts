@@ -31,7 +31,7 @@ export const avalancheBody = (change: object = {}) => ({
 /** One report with the avalanches given; its words are a stranger's, with HTML in them. */
 export const reportBody = (n: number, avalanches: object[], change: object = {}) => ({
   source: "caic",
-  id: `r${n}`,
+  id: `report-r${n}`,
   url: `https://avalanche.state.co.us/invented/${n}`,
   date: `2026-02-${String(20 - n).padStart(2, "0")}`,
   latitude: 39.1,
@@ -74,10 +74,12 @@ export function activityBody(
     }
   }
   const sizes = all.flatMap((a) => a.size ?? []);
+  // A CAIC avalanche record with no field report is an entry the API doesn't count as one.
+  const fieldReports = (reports as ReturnType<typeof reportBody>[]).filter(
+    (r) => r.source !== "caic" || r.id.startsWith("report-"),
+  );
   const noted = (sign: string) =>
-    (reports as { instability?: { sign: string }[] }[]).filter((r) =>
-      r.instability?.some((s) => s.sign === sign),
-    ).length;
+    fieldReports.filter((r) => r.instability?.some((s) => s.sign === sign)).length;
   return {
     days,
     radiusKm: 50,
@@ -88,7 +90,7 @@ export function activityBody(
       largestSize: sizes.length > 0 ? Math.max(...sizes) : null,
       personTriggered: all.filter((a) => a.trigger === "person").length,
       rose: [...cells.values()],
-      reports: reports.length,
+      reports: fieldReports.length,
       reportsWithCracking: noted("cracking"),
       reportsWithCollapsing: noted("collapsing"),
     },

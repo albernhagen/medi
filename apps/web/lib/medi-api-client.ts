@@ -199,7 +199,9 @@ import {
 } from "../app/areas/summary";
 import {
   videoLines,
+  type ApiVideo,
   type ApiVideoSummary,
+  type VideoSummaryAnswer,
   type VideoSummaryResult,
   type VideoSummarySource,
 } from "../app/forecast/video-summary";
@@ -219,6 +221,7 @@ import {
   type AdminStatusResult,
   type AdminStatusSource,
   type PlaceCandidate,
+  type TomerVideo,
   type CapStatus,
   type JobStatus,
 } from "../app/admin/status";
@@ -1501,12 +1504,12 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         log(`${name} returned HTTP ${answer.status}`);
         return rateLimited(answer) ?? { ok: false };
       }
-      const video = toApiVideoSummary(answer.body);
-      if (video === undefined) {
+      const summary = toApiVideoSummary(answer.body);
+      if (!summary) {
         log(`${name} returned an unexpected shape`);
         return { ok: false };
       }
-      return { ok: true, video };
+      return summary;
     },
   };
 }
@@ -1672,6 +1675,18 @@ function glanceStationOf(value: unknown): ApiGlanceStation | undefined {
   return { name, distanceMiles, date, newSnow24hInches, depthInches };
 }
 
+/**
+ * When the forecast that rated today ended, as the area's local time with its offset. An odd one makes
+ * the part unreadable: without it, today's rating would read as the new forecast's (MEDI-885).
+ */
+function glanceEndedTodayOf(value: unknown): ApiGlanceAvalanche["endedToday"] | undefined {
+  if (!isRecord(value)) return undefined;
+  const { endedAt, until } = value;
+  if (typeof endedAt !== "string" || typeof until !== "string") return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:/.test(endedAt)) return undefined;
+  return timeOrNull(endedAt) && timeOrNull(until) ? { endedAt, until } : undefined;
+}
+
 function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
   if (
     !isRecord(value) ||
@@ -1683,7 +1698,9 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
   const today = nullable(value.today, bandDangersOf);
   const tomorrow = nullable(value.tomorrow, bandDangersOf);
   const problems = problemNamesOf(value.problems);
+  const endedToday = nullable(value.endedToday, glanceEndedTodayOf);
   if (today === undefined || tomorrow === undefined || problems === undefined) return undefined;
+  if (endedToday === undefined) return undefined;
   return {
     status: value.status as ApiGlanceAvalanche["status"],
     level: dangerLevelOf(value.level) ?? null,
@@ -1695,6 +1712,7 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
     centerShortName: shortText(value.centerShortName ?? "", 40) ?? "",
     today,
     tomorrow,
+    endedToday,
     problems,
     issuedDate: shortText(value.issuedDate ?? "", 10) ?? "",
     expiresAt: timeOrNull(value.expiresAt ?? null) ?? null,
@@ -1899,20 +1917,16 @@ export function toApiSummary(body: unknown): ApiSummary | undefined {
   return { status, summary, ride, avoid, watch, gaps, createdAt, forecastUrl };
 }
 
-/**
- * GET /areas/{id}/video-summary's answer, which is untrusted input: null when there is nothing to
- * show, undefined for a shape that isn't the API's.
- */
-export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undefined {
+/** GET /areas/{id}/video-summary's answer, which is untrusted input: undefined for another shape. */
+export function toApiVideoSummary(body: unknown): VideoSummaryAnswer | undefined {
   if (!isRecord(body)) return undefined;
-  if (body.video === null) return null;
-  if (!isRecord(body.video)) return undefined;
+  // A bad link to the newest video drops only itself. An API from before MEDI-907 sends none.
+  const newest = videoOf(body.newestVideo) ?? null;
+  if (body.video === null) return { ok: true, video: null, newest };
+  const from = videoOf(body.video);
   // The API leaves the takeaway out when it failed its check and only lines are left (MEDI-772).
   const summary = shortText(body.summary ?? "", SUMMARY_TEXT_MAX_CHARS);
-  const title = shortText(body.video.title, SUMMARY_TEXT_MAX_CHARS);
-  const url = httpsUrl(body.video.url);
-  const publishedAt = timeOrNull(body.video.publishedAt);
-  if (summary === undefined || title === undefined || !url || !publishedAt) return undefined;
+  if (summary === undefined || !from) return undefined;
   // A line that is missing or odd drops only itself: the rest is still worth showing.
   const line = (value: unknown) => shortText(value, SUMMARY_TEXT_MAX_CHARS) ?? "";
   const video = {
@@ -1924,9 +1938,17 @@ export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undef
     windAndTemperature: line(body.windAndTemperature),
     restOfState: line(body.restOfState),
     state: line(body.state),
-    video: { title, url, publishedAt },
+    video: from,
   };
-  return summary || videoLines(video).length > 0 ? video : undefined;
+  return summary || videoLines(video).length > 0 ? { ok: true, video, newest } : undefined;
+}
+
+function videoOf(value: unknown): ApiVideo | undefined {
+  if (!isRecord(value)) return undefined;
+  const title = shortText(value.title, SUMMARY_TEXT_MAX_CHARS);
+  const url = httpsUrl(value.url);
+  const publishedAt = timeOrNull(value.publishedAt);
+  return title === undefined || !url || !publishedAt ? undefined : { title, url, publishedAt };
 }
 
 function videoStormOf(value: unknown): ApiVideoSummary["storms"][number] | undefined {
@@ -2061,7 +2083,11 @@ function zoneOf(value: unknown): MapZone | undefined {
   const polygons = polygonsOf(value.geometry);
   if (id === undefined || zone === undefined || center === undefined) return undefined;
   if (danger === undefined || !polygons) return undefined;
-  return { id, zone, center, danger, polygons };
+  // A later day's rating must be named: a date that can't be read would pass it off as today's.
+  const date = properties.ratingDate ?? null;
+  if (date === null) return { id, zone, center, danger, polygons };
+  if (typeof date !== "string" || !isDay(date)) return undefined;
+  return { id, zone, center, danger, polygons, ratingDate: date };
 }
 
 function zoneSourceOf(value: unknown): ZoneSourceCredit | undefined {
@@ -2159,6 +2185,7 @@ function toAdminStatus(body: unknown):
       caps: CapStatus[];
       dayEndsAt: string | null;
       candidates: PlaceCandidate[] | null;
+      tomerVideo: TomerVideo | null;
     }
   | undefined {
   if (!isRecord(body) || !Array.isArray(body.jobs) || !Array.isArray(body.caps)) return undefined;
@@ -2185,7 +2212,24 @@ function toAdminStatus(body: unknown):
     }),
     dayEndsAt: momentOf(body.dayEndsAt) ?? null,
     candidates: toPlaceCandidates(body.candidates),
+    tomerVideo: toTomerVideo(body.tomerVideo),
   };
+}
+
+/** How far the newest video's summaries are; null for a missing or odd part. */
+function toTomerVideo(value: unknown): TomerVideo | null {
+  if (!isRecord(value) || !Array.isArray(value.refused)) return null;
+  const written = finite(value.written);
+  const publishedAt = value.publishedAt === undefined ? null : momentOf(value.publishedAt);
+  const refused = value.refused.map((item: unknown) => {
+    const rule = isRecord(item) ? shortText(item.rule, 300) : undefined;
+    const counties = isRecord(item) ? finite(item.counties) : undefined;
+    return rule && counties !== undefined ? { rule, counties } : undefined;
+  });
+  if (written === undefined || publishedAt === undefined || !refused.every((item) => item)) {
+    return null;
+  }
+  return { publishedAt, written, refused: refused.filter((item) => item !== undefined) };
 }
 
 /** A time the page can format, as the API sent it. */
@@ -2636,6 +2680,15 @@ function problemOf(value: unknown): ApiAvalancheProblem | undefined {
   };
 }
 
+/** Today's danger from the forecast that ended: its day needs a date, so it can't pass for another day's. */
+function endedTodayOf(value: unknown): ApiAvalancheForecast["endedToday"] | undefined {
+  if (!isRecord(value)) return undefined;
+  const danger = dangerDayOf(value.danger);
+  const endedAt = setTimeOrNull(value.endedAt);
+  const until = setTimeOrNull(value.until);
+  return danger?.date && endedAt && until ? { danger, endedAt, until } : undefined;
+}
+
 /**
  * The API's avalanche forecast JSON is untrusted input. Every danger band must be a level of 1 to
  * 5 with its own word, or no rating; one odd band, day or problem makes the whole answer unreadable,
@@ -2681,6 +2734,8 @@ export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | un
     if (!day) return undefined;
     danger.push(day);
   }
+  const endedToday = nullable(body.endedToday, endedTodayOf);
+  if (endedToday === undefined) return undefined;
   const problems: ApiAvalancheProblem[] = [];
   for (const p of rawProblems) {
     const problem = problemOf(p);
@@ -2739,6 +2794,7 @@ export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | un
     linkOnly,
     overallDanger,
     danger,
+    endedToday,
     problems,
     bottomLine,
     discussion,

@@ -129,6 +129,13 @@ func TestForecastsForGivenGoodSnowThenTheRoutesReasonAndDanger(t *testing.T) {
 			if fc.Outlook.GoodSnow != c.want || fc.DangerToday != c.today || fc.DangerTomorrow != c.tomorrow {
 				t.Errorf("good snow %q, danger %d and %d; want %q, %d and %d", fc.Outlook.GoodSnow, fc.DangerToday, fc.DangerTomorrow, c.want, c.today, c.tomorrow)
 			}
+			wantIn, wantDay := 0.0, ""
+			if c.want != "" {
+				wantIn, wantDay = 9.2, "Friday"
+			}
+			if fc.Outlook.GoodSnowIn != wantIn || fc.Outlook.GoodSnowDay != wantDay {
+				t.Errorf("good snow %v inches by %q; want %v by %q", fc.Outlook.GoodSnowIn, fc.Outlook.GoodSnowDay, wantIn, wantDay)
+			}
 		})
 	}
 }

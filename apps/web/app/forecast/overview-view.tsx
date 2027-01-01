@@ -8,6 +8,8 @@ import {
   AvalancheLoading,
   AvalancheTop,
   Credit,
+  endedMarks,
+  EndedNote,
   IssuedLine,
   NoNewForecast,
   WhileValid,
@@ -222,8 +224,9 @@ function DangerLevel({ row }: { row: DangerRow }) {
 
 function ShortDay({ day }: { day: DangerDayShown }) {
   return (
-    <div>
+    <div {...endedMarks(day)}>
       <h3>{day.heading}</h3>
+      <EndedNote {...day} />
       {noRating(day.rows) ? (
         <p className="quiet">No rating</p>
       ) : (
@@ -288,6 +291,7 @@ export function DangerSummary({
         <AvalancheFrame>
           <WhileValid forecast={forecast} zone={zone}>
             <CenterLine forecast={forecast} forDay={shown.forDay} zone={zone} />
+            {shown.noToday ? <p>{shown.noToday}</p> : null}
             {days.length === 0 ? (
               <NoDays forecast={forecast} text={text} />
             ) : (

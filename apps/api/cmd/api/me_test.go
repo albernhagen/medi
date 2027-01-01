@@ -11,10 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/areas/areastest"
 	"medi/internal/auth"
 	"medi/internal/auth/authtest"
 	"medi/internal/auth/firestoreinvites/invitestest"
 	"medi/internal/config"
+	"medi/internal/units"
+	"medi/internal/units/unitstest"
 
 	"github.com/gin-gonic/gin"
 )
@@ -38,9 +41,10 @@ func newMeTestAppWithInvites(t *testing.T, keys auth.KeySource, invites auth.Inv
 		t.Fatal(err)
 	}
 	app := &App{
-		router:    gin.New(),
-		logger:    slog.New(slog.DiscardHandler),
-		meService: auth.NewService(verifier, invites, func() time.Time { return meNow }, slog.New(slog.DiscardHandler)),
+		router:       gin.New(),
+		logger:       slog.New(slog.DiscardHandler),
+		meService:    auth.NewService(verifier, invites, func() time.Time { return meNow }, slog.New(slog.DiscardHandler)),
+		unitsService: units.NewService(unitstest.NewStore(), areaZones{store: areastest.NewStore()}),
 	}
 	app.registerRoutes()
 	return app

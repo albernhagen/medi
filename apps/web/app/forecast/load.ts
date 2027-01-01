@@ -426,8 +426,7 @@ export function loadAreaSummary(point: LookupInput, areaId: string): Promise<Sum
 }
 
 /**
- * What Chris Tomer's newest video says for one saved area (MEDI-408). It rejects only with the
- * redirect to sign-in: any other failure shows nothing.
+ * What Chris Tomer says for one saved area (MEDI-408). It rejects only with the redirect to sign-in.
  */
 export function loadAreaVideoSummary(
   point: LookupInput,

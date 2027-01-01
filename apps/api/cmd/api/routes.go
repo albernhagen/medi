@@ -32,6 +32,8 @@ func (app *App) registerRoutes() {
 
 	// Sign-in: who the caller is (ADR-0059)
 	signedIn.GET("/me", app.handleGetMe)
+	// The caller's own choice of inches or metric, which GET /me returns (MEDI-897, ADR-0385)
+	signedIn.PUT("/me/units", app.handleSetUnits)
 
 	// The invite list, for the owner only (MEDI-362, ADR-0149). An email never goes in an address, so
 	// removing one is a POST with a body.

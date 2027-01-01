@@ -23,6 +23,7 @@ import {
   toggled,
   writeHidden,
   type HiddenStore,
+  valueAtEdge,
 } from "./model-lines";
 
 const EIGHT = [
@@ -315,5 +316,19 @@ describe("lines kept on the device", () => {
     expect(parseHidden("not json")).toEqual([]);
     expect(parseHidden('{"a":1}')).toEqual([]);
     expect(parseHidden('["EcmwIfs", 3, null]')).toEqual(["EcmwIfs"]);
+  });
+});
+
+describe("a line at the chart's right edge", () => {
+  it("GivenTheEdgesHour_WhenRead_ThenItIsTheValueThereOrTheLastBeforeAGapAndNoneOnceTheRunStopped", () => {
+    const values = [1, 2, null, 4, 5, null, null];
+    expect(valueAtEdge(values, 1)).toBe(2);
+    expect(valueAtEdge(values, 2)).toBe(2);
+    expect(valueAtEdge(values, 3)).toBe(4);
+    // The run stops at hour 4, which has an "ends" label.
+    expect(valueAtEdge(values, 4)).toBeNull();
+    expect(valueAtEdge(values, 6)).toBeNull();
+    expect(valueAtEdge([1, 2, 3], 2)).toBe(3);
+    expect(valueAtEdge([null, null], 1)).toBeNull();
   });
 });

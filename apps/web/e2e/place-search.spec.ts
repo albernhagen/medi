@@ -4,12 +4,15 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { SESSION_COOKIE } from "../app/sign-in/session";
+import { addHiddenCopy } from "./hidden-copy";
 import { keepInside } from "./outside-hosts";
 
 const SCREENSHOTS = join(import.meta.dirname, "..", "e2e-screenshots");
 const MAP_DOWN = "Search of the wider map isn't working right now. Try again in a few minutes.";
 
 const box = (page: Page) => page.getByRole("combobox", { name: "Search places" });
+// Visible: React keeps a hidden copy of a part that streams in until it is in its place.
+const results = (page: Page) => page.locator(".search-results:visible");
 const group = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 
 async function save(page: Page, name: string, testInfo: TestInfo) {
@@ -85,7 +88,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await signIn(page, "no-map-search", baseURL!);
     await page.emulateMedia({ colorScheme });
     await page.goto("/search?q=molas");
-    await expect(page.locator(".search-results")).toContainText(MAP_DOWN);
+    await expect(results(page)).toContainText(MAP_DOWN);
     await save(page, `place-search-page-map-down${suffix}`, testInfo);
     await box(page).pressSequentially("molas");
     await expect(page.getByRole("option")).toHaveText([/^Molas Pass/]);
@@ -94,3 +97,11 @@ for (const colorScheme of ["light", "dark"] as const) {
     await save(page, `place-search-map-down${suffix}`, testInfo);
   });
 }
+
+test("GivenAHiddenCopyOfTheResults_ThenTheTestsReadTheOneOnScreen", async ({ page, baseURL }) => {
+  await signIn(page, "no-map-search", baseURL!);
+  await page.goto("/search?q=molas");
+  await expect(results(page)).toContainText(MAP_DOWN);
+  await addHiddenCopy(results(page));
+  await expect(results(page)).toContainText(MAP_DOWN);
+});

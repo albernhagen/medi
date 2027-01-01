@@ -113,9 +113,11 @@ type ActivitySummaryResponse struct {
 	Rose []ActivityRoseResponse `json:"rose"`
 }
 
-// ActivityReportSummaryResponse also counts the reports found, listed or not.
+// ActivityReportSummaryResponse also counts the field reports found, listed or not.
 type ActivityReportSummaryResponse struct {
 	ActivitySummaryResponse
+	// Reports counts the field reports. A CAIC avalanche listed by itself, without one, is in reports and total
+	// but not in this count, also when it has text.
 	Reports int `json:"reports" example:"12"`
 	// ReportsWithCracking and ReportsWithCollapsing count the reports with that sign of instability.
 	ReportsWithCracking   int `json:"reportsWithCracking" example:"3"`
@@ -176,13 +178,14 @@ func (app *App) handleGetAvalancheActivity(c *gin.Context) {
 }
 
 func toAvalancheActivityResponse(found avalanchelog.Found, days int) AvalancheActivityResponse {
+	fieldReports := avalanchelog.OnlyFieldReports(found.Reports)
 	resp := AvalancheActivityResponse{
 		Days: days, RadiusKm: avalanchelog.RadiusKm, Total: len(found.Reports),
 		Reports: []ActivityReportResponse{}, Sources: toActivitySources(found.Credits),
 		Summary: ActivityReportSummaryResponse{
-			ActivitySummaryResponse: toActivitySummary(avalanchelog.Summarise(found.Reports)), Reports: len(found.Reports),
-			ReportsWithCracking:   avalanchelog.WithSign(found.Reports, avalanchelog.SignCracking),
-			ReportsWithCollapsing: avalanchelog.WithSign(found.Reports, avalanchelog.SignCollapsing),
+			ActivitySummaryResponse: toActivitySummary(avalanchelog.Summarise(found.Reports)), Reports: len(fieldReports),
+			ReportsWithCracking:   avalanchelog.WithSign(fieldReports, avalanchelog.SignCracking),
+			ReportsWithCollapsing: avalanchelog.WithSign(fieldReports, avalanchelog.SignCollapsing),
 		},
 	}
 	for _, r := range avalanchelog.Newest(found.Reports, maxActivityReports) {

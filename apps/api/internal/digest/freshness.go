@@ -85,6 +85,25 @@ func videoFreshness(v Video, now time.Time) string {
 	return "Chris Tomer, " + dayAndTime(v.PublishedAt, now, location(v.TimeZone)) + "."
 }
 
+// videoDay is "Mon, Dec 28": the day a video came out, in the area's zone.
+func videoDay(at time.Time, v Video) string {
+	return at.In(location(v.TimeZone)).Format("Mon, Jan 2")
+}
+
+// oldVideo says that the video is older than yesterday's, in the area's zone, or "" when it isn't
+// (apps/web/app/forecast/video-summary.ts has the page's).
+func oldVideo(v Video, now time.Time) string {
+	if v.PublishedAt.IsZero() {
+		return ""
+	}
+	today := now.In(location(v.TimeZone))
+	yesterday := time.Date(today.Year(), today.Month(), today.Day()-1, 0, 0, 0, 0, today.Location())
+	if !v.PublishedAt.Before(yesterday) {
+		return ""
+	}
+	return "From his video of " + videoDay(v.PublishedAt, v) + ". Medi has no newer summary for this area yet."
+}
+
 // summaryFreshness is "Made today 5:31 AM.", from when the AI summary was made.
 func summaryFreshness(madeAt, now time.Time, loc *time.Location) string {
 	if madeAt.IsZero() {
