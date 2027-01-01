@@ -560,15 +560,14 @@ func (app *App) mcpListNearbyAvalanches(ctx context.Context, _ *mcp.CallToolRequ
 	if !access.CAIC && caiclog.Covers(point) {
 		out.Limited = "Some records are limited: Medi shows the avalanches and field reports sent to the Colorado Avalanche Information Center (CAIC) only to some accounts, and not to this one. None are in this answer. See " + caicURL
 	}
-	found, err := app.avalancheLog.Near(ctx, in.Latitude, in.Longitude, days, access)
+	// The limits go into the search, so that an avalanche within them isn't lost with a field report outside them.
+	found, err := app.avalancheLog.NearWithin(ctx, in.Latitude, in.Longitude, days, access, func(r avalanchelog.Nearby) bool {
+		return r.ObservedOn >= out.From && r.ObservedOn <= out.To && r.DistanceMiles() <= out.MaxMiles
+	})
 	if err != nil {
 		app.logger.Error("avalanches near a place for Claude can't be read", "error", err)
 		return nil, none, errors.New("the avalanche reports can't be read right now; ask again in a minute")
 	}
-	found.Reports = slices.DeleteFunc(slices.Clone(found.Reports), func(r avalanchelog.Nearby) bool {
-		return r.ObservedOn < out.From || r.ObservedOn > out.To || r.DistanceMiles() > out.MaxMiles
-	})
-
 	// The same mapping as GET /avalanche/activity, which lists at most 200.
 	site := toAvalancheActivityResponse(found, days)
 	out.Total, out.Sources = site.Total, site.Sources
@@ -599,13 +598,22 @@ func (app *App) mcpListNearbyAvalanches(ctx context.Context, _ *mcp.CallToolRequ
 		texts = append(texts, &out.Reports[i].Text, &out.Reports[i].WeakLayers)
 	}
 	shortenTexts(&out, &out.LeftOut, texts)
-	for cut := out.LeftOut; ; out.Reports = out.Reports[:len(out.Reports)-1] {
+	for cut := out.LeftOut; ; {
 		if missing := out.Total - len(out.Reports); missing > 0 {
-			out.LeftOut = strings.TrimSpace(fmt.Sprintf("%d reports were left out, the oldest first. Ask for fewer days or miles to get them. %s", missing, cut))
+			out.LeftOut = strings.TrimSpace(fmt.Sprintf("%d reports were left out, the oldest without an avalanche first. Ask for fewer days or miles to get them. %s", missing, cut))
 		}
 		if len(out.Reports) == 0 || !tooLongForClaude(out) {
 			return nil, out, nil
 		}
+		// As in avalanchelog.Newest: quiet field reports never push an avalanche out.
+		drop := len(out.Reports) - 1
+		for i := drop; i >= 0; i-- {
+			if len(out.Reports[i].Avalanches) == 0 {
+				drop = i
+				break
+			}
+		}
+		out.Reports = slices.Delete(out.Reports, drop, drop+1)
 	}
 }
 

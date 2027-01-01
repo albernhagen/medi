@@ -8,7 +8,7 @@ CAIC is the Colorado Avalanche Information Center. The same people get its full 
 
 They get the field reports without an avalanche from `GET /avalanche/activity` and from Claude. No page shows those yet.
 
-This page also says how to [start reading the avalanches again](#start-reading-the-avalanches-again) after CAIC refused Medi, and how to [stop and delete them](#stop-and-delete-the-avalanches).
+This page also says how to [start reading the avalanches again](#start-reading-the-avalanches-again) after CAIC refused Medi, how to [link older avalanches to their field reports](#link-avalanches-stored-before-field-reports), and how to [stop and delete them](#stop-and-delete-the-avalanches).
 
 Use the switch on Medi's Admin page. It needs no deploy ([ADR-0239](../architecture/adr/0239-the-owner-picks-caic-readers-on-the-admin-page.md)). At most 3 people see the full text. CAIC's terms prohibit automated reading, so turning someone on means accepting that risk for them.
 
@@ -45,6 +45,15 @@ When CAIC answers 401, 403 or 429, or its robots.txt disallows a feed, Medi stop
 2. Open [Firestore](https://console.cloud.google.com/firestore), pick Medi's project, then the `(default)` database, the `avalancheSources` collection and the `caic` document.
 3. Delete the field `blockedAt`. Change nothing else. The document `caic_reports` beside it has no such field: this one covers both.
 4. Check: open the Avalanche view of a point in Colorado, then reload the document. Turning on Avalanches on the Areas map with Colorado in view, or asking Claude for avalanches near a Colorado pass, starts the same collection. `collectedAt` is then the time you did that. If it didn't move and the document has a `leaseUntil`, Medi was still making the map's lists: open the view again 30 minutes after that time. If `blockedAt` is back, CAIC refused again: leave it.
+
+## Link avalanches stored before field reports
+
+Do this once, after the release that added field reports. Avalanches that Medi stored before it have no `reportId`. They join their field report only when both carry the same address of the original report. Otherwise Medi lists one event twice.
+
+1. Open Avalanches on the Areas map with Colorado in view. In Firestore, check that `avalancheSources/caic_reports` has a `collectedAt`.
+2. In `avalancheReports`, filter by `source` equal to `caic`. Look at avalanches from 1 October of this season or later that have no `reportId`. Compare each one's `url` with the `url` of its field report (ID starting `caic_report-`, about the same day and place). If the addresses are the same, stop here. If they differ, or are `https://avalanche.state.co.us/`, go on.
+3. In the `avalancheSources/caic` document, note whether there is a `backfillDoneAt`. Then delete the fields `backfillPage`, `backfillEmptyAt` and `backfillDoneAt`. Change nothing else. Medi reads CAIC's avalanches again, newest first, 5 older pages a collection.
+4. Only if there was a `backfillDoneAt` in step 3: field reports go back only to 1 October, so nothing older is needed. The log line `avalanche backfill` with `source` `caic` gives each page's `oldest` day. Once that is before 1 October, add `backfillDoneAt` again, with the type **timestamp** and the time now. Without it, Medi reads CAIC's whole history again. If there was none, leave it: Medi was still reading the history and goes on by itself.
 
 ## Stop and delete the avalanches
 

@@ -46,6 +46,12 @@ func (s stubAvalancheLog) Near(context.Context, float64, float64, int, avalanche
 	return s.found, s.err
 }
 
+func (s stubAvalancheLog) NearWithin(_ context.Context, _, _ float64, _ int, _ avalanchelog.Access, keep func(avalanchelog.Nearby) bool) (avalanchelog.Found, error) {
+	found := s.found
+	found.Reports = slices.DeleteFunc(slices.Clone(found.Reports), func(r avalanchelog.Nearby) bool { return !keep(r) })
+	return found, s.err
+}
+
 // getActivity asks the whole router, signed in as someone who doesn't read CAIC.
 func getActivity(t *testing.T, log AvalancheLog, query string) *httptest.ResponseRecorder {
 	t.Helper()

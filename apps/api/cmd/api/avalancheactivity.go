@@ -16,6 +16,7 @@ const maxActivityReports = 200
 // AvalancheLog is Medi's stored avalanche reports, near a point or on a map. avalanchelog.Service satisfies it.
 type AvalancheLog interface {
 	Near(ctx context.Context, latitude, longitude float64, days int, access avalanchelog.Access) (avalanchelog.Found, error)
+	NearWithin(ctx context.Context, latitude, longitude float64, days int, access avalanchelog.Access, keep func(avalanchelog.Nearby) bool) (avalanchelog.Found, error)
 	Map(ctx context.Context, q avalanchelog.MapQuery, access avalanchelog.Access) (avalanchelog.MapAnswer, error)
 }
 

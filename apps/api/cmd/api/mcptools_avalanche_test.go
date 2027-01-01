@@ -11,6 +11,8 @@ import (
 
 	"medi/internal/avalanche"
 	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/caiclog/caicfeedtest"
+	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/invites"
 )
 
@@ -547,6 +549,61 @@ func TestListNearbyAvalanches_GivenDatesAndMiles_ThenOnlyThoseReports(t *testing
 	}
 }
 
+// A slide within the caller's miles and days is listed, also when its field report is outside them.
+func TestListNearbyAvalanches_GivenAFieldReportOutsideTheLimits_ThenItsAvalancheStays(t *testing.T) {
+	tools := caicTools(t, "friend@example.com")
+	record := func(id, reportID, day string, latitude float64, avalanches ...avalanchelog.Avalanche) avalanchelog.Report {
+		return avalanchelog.Report{Source: avalanchelog.CAIC, SourceID: id, ReportID: reportID, ObservedOn: day, Latitude: latitude, Longitude: -105.78,
+			URL: "https://example.invalid/" + id, Text: id, Avalanches: avalanches}
+	}
+	slide := avalanchelog.Avalanche{Trigger: avalanchelog.TriggerNatural, Aspects: []string{}, Elevations: []string{}}
+	store := memorylog.New()
+	if err := store.Save(t.Context(), []avalanchelog.Report{
+		record("report-far", "report-far", "2026-12-24", 39.9), // about 7 miles north
+		record("slide-of-far", "report-far", "2026-12-24", 39.81, slide),
+		record("report-late", "report-late", "2026-12-26", 39.8),
+		record("slide-of-late", "report-late", "2026-12-23", 39.8, slide),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, list := range []string{"caic", "caic_reports"} {
+		_ = store.UpdateState(t.Context(), list, func(avalanchelog.State) (avalanchelog.State, bool) {
+			return avalanchelog.State{CollectedAt: activityNow(), BackfillPage: 1, BackfilledTo: "2020-01-01"}, true
+		})
+	}
+	tools.app.avalancheLog = newAvalancheLog(avalancheFeeds{canada: noCanada{}, colorado: caicfeedtest.New(t).Client()}, caicfeedtest.UserAgent, tools.app.logger, store, activityNow)
+
+	got, failed := tools.call(t, "list_nearby_avalanches", `{"latitude":39.8,"longitude":-105.78,"maxMiles":5,"to":"2026-12-25"}`)
+	if failed != "" {
+		t.Fatal(failed)
+	}
+	var listed []string
+	for _, r := range got["reports"].([]any) {
+		report := r.(map[string]any)
+		listed = append(listed, fmt.Sprintf("%s:%d", report["text"], len(report["avalanches"].([]any))))
+	}
+	if got["total"] != 2.0 || strings.Join(listed, " ") != "slide-of-far:1 slide-of-late:1" {
+		t.Errorf("total %v, listed %v", got["total"], listed)
+	}
+}
+
+func TestListNearbyAvalanches_GivenTooManyToFit_ThenAnOlderAvalancheOutlivesQuietReports(t *testing.T) {
+	found := avalanchelog.Found{}
+	for i := range 199 {
+		found.Reports = append(found.Reports, reportOn("2026-12-24", float64(i)/10, strings.Repeat("long ", 300)))
+	}
+	accident := reportOn("2026-12-19", 1, "accident")
+	accident.Avalanches = []avalanchelog.Avalanche{{Trigger: avalanchelog.TriggerPerson, Aspects: []string{}, Elevations: []string{}}}
+	found.Reports = append(found.Reports, accident)
+	tools := newAvalancheTools(t)
+	tools.app.avalancheLog = stubAvalancheLog{found: found}
+	got, _ := tools.call(t, "list_nearby_avalanches", `{"latitude":51.3,"longitude":-117.5}`)
+	reports := got["reports"].([]any)
+	if last := reports[len(reports)-1].(map[string]any); len(reports) >= 200 || last["text"] != "accident" {
+		t.Errorf("%d reports, the last is from %v", len(reports), last["date"])
+	}
+}
+
 func TestListNearbyAvalancheDays(t *testing.T) {
 	now := time.Date(2026, 12, 25, 23, 0, 0, 0, time.UTC)
 	for given, want := range map[[2]string]string{
@@ -573,7 +630,7 @@ func TestListNearbyAvalanches_GivenTooManyToFit_ThenTheOldestAreLeftOutAndCounte
 	got, _ := tools.call(t, "list_nearby_avalanches", `{"latitude":51.3,"longitude":-117.5}`)
 	reports := got["reports"].([]any)
 	leftOut, _ := got["leftOut"].(string)
-	if len(reports) < 50 || got["total"] != 230.0 || !strings.Contains(leftOut, fmt.Sprintf("%d reports were left out, the oldest first", 230-len(reports))) || !strings.Contains(leftOut, "were cut") {
+	if len(reports) < 50 || got["total"] != 230.0 || !strings.Contains(leftOut, fmt.Sprintf("%d reports were left out, the oldest without an avalanche first", 230-len(reports))) || !strings.Contains(leftOut, "were cut") {
 		t.Errorf("%d reports, total %v, left out %q", len(reports), got["total"], leftOut)
 	}
 	if first := reports[0].(map[string]any); first["distanceMiles"] != 0.0 || !strings.HasSuffix(first["text"].(string), avalancheToolCutMark) {

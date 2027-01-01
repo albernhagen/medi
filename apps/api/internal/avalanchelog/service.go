@@ -238,6 +238,13 @@ type named interface{ Info() Info }
 // Without access to a source, the answer is the same as if it had no reports and didn't exist. A field report
 // holds its avalanches, also when the source publishes those apart.
 func (s *Service) Near(ctx context.Context, latitude, longitude float64, days int, access Access) (Found, error) {
+	return s.NearWithin(ctx, latitude, longitude, days, access, nil)
+}
+
+// NearWithin is Near with only the records keep accepts; nil accepts all. Each is asked about on its own, by
+// its own day and distance, before the avalanches are put into their field reports. So an avalanche within a
+// caller's limits stays, listed by itself, when its field report is outside them.
+func (s *Service) NearWithin(ctx context.Context, latitude, longitude float64, days int, access Access, keep func(Nearby) bool) (Found, error) {
 	found := Found{Reports: []Nearby{}}
 	from := day(s.opts.Now().UTC().AddDate(0, 0, -days))
 	point := Box{MinLatitude: latitude, MaxLatitude: latitude, MinLongitude: longitude, MaxLongitude: longitude}
@@ -258,8 +265,9 @@ func (s *Service) Near(ctx context.Context, latitude, longitude float64, days in
 	}
 	for _, r := range stored {
 		km := DistanceKm(latitude, longitude, r.Latitude, r.Longitude)
-		if r.RemovedAt.IsZero() && km <= RadiusKm {
-			found.Reports = append(found.Reports, Nearby{Report: r, DistanceKm: km})
+		near := Nearby{Report: r, DistanceKm: km}
+		if r.RemovedAt.IsZero() && km <= RadiusKm && (keep == nil || keep(near)) {
+			found.Reports = append(found.Reports, near)
 		}
 	}
 	slices.SortFunc(found.Reports, newestFirst)

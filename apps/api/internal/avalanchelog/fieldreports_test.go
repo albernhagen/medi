@@ -1,6 +1,7 @@
 package avalanchelog_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -166,6 +167,44 @@ func TestNear_PutsAvalanchesIntoTheirFieldReport(t *testing.T) {
 		if merged := len(last.Avalanches) > 0; last.SawAvalanche != merged || last.Incident != merged {
 			t.Errorf("%s: saw %v, incident %v", name, last.SawAvalanche, last.Incident)
 		}
+	}
+}
+
+// Avalanches stored before they had a ReportID, with an address their field report doesn't share, link once
+// the pages are read again, as docs/runbooks/caic-readers.md says to do.
+func TestFieldReports_ReadingThePagesAgainLinksAvalanchesStoredWithoutAReportID(t *testing.T) {
+	p := fieldLog(1)
+	p.feed.post(700, "2026-12-21")
+	old := &p.feed.reports[149] // on the second page, which a later collection doesn't ask for
+	old.ReportID, old.Avalanches = "report-00000", []avalanchelog.Avalanche{{Trigger: avalanchelog.TriggerNatural}}
+	p.collectBoth(t)
+	stored := *old
+	stored.ReportID, stored.URL = "", "https://example.invalid/another-address"
+	if err := p.store.Save(context.Background(), []avalanchelog.Report{stored}); err != nil {
+		t.Fatal(err)
+	}
+	linked := func() int {
+		for _, r := range p.read(t, 7, reader).Reports {
+			if r.SourceID == "report-00000" {
+				return len(r.Avalanches)
+			}
+		}
+		t.Fatal("the field report is gone")
+		return 0
+	}
+	p.collectBoth(t)
+	if n := linked(); n != 0 {
+		t.Fatalf("before reading again, %d avalanches linked", n)
+	}
+	if err := p.store.UpdateState(context.Background(), avalanchelog.CAIC, func(s avalanchelog.State) (avalanchelog.State, bool) {
+		s.BackfillPage, s.BackfillEmptyAt, s.BackfillDoneAt = 0, time.Time{}, time.Time{}
+		return s, true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p.collectBoth(t)
+	if n := linked(); n != 1 {
+		t.Errorf("after reading again, %d avalanches linked", n)
 	}
 }
 
