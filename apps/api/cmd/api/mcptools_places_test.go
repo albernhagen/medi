@@ -148,7 +148,7 @@ func TestGetWeatherWarnings_GivenEitherCountry_ThenThatServicesWarnings(t *testi
 func TestGetForecastDiscussion_GivenEitherCountry_ThenTheForecastersWords(t *testing.T) {
 	tools := placeTools(t, &placeProvider{}, nil)
 	issued := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
-	us := &stubWeatherService{discussion: &weather.ForecastDiscussion{OfficeID: "GJT", ProductName: "Area Forecast Discussion", IssuedAt: issued,
+	us := &stubWeatherService{discussion: &weather.ForecastDiscussion{OfficeID: "GJT", OfficeName: "Grand Junction", ProductName: "Area Forecast Discussion", IssuedAt: issued,
 		Text: ".DISCUSSION...\nSnow <likely> & windy.", URL: "https://forecast.weather.gov/product.php?site=GJT"}}
 	canada := &stubTownForecastService{err: weather.ErrNotInCanada}
 	tools.app.weatherService, tools.app.townForecastService = us, canada
@@ -156,7 +156,7 @@ func TestGetForecastDiscussion_GivenEitherCountry_ThenTheForecastersWords(t *tes
 	if failure != "" {
 		t.Fatal(failure)
 	}
-	wantFields(t, got["discussion"].(map[string]any), map[string]any{"officeId": "GJT", "text": ".DISCUSSION...\nSnow <likely> & windy.",
+	wantFields(t, got["discussion"].(map[string]any), map[string]any{"officeId": "GJT", "officeName": "Grand Junction", "text": ".DISCUSSION...\nSnow <likely> & windy.",
 		"issuedAt": "2026-12-25T10:00:00Z", "url": "https://forecast.weather.gov/product.php?site=GJT"})
 	us.err = errors.New("10.0.0.1 refused")
 	if _, failure = tools.call(t, "get_forecast_discussion", `{"latitude":37.9,"longitude":-107.7}`); !strings.Contains(failure, "ask again") || strings.Contains(failure, "10.0.0.1") {

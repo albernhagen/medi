@@ -25,7 +25,7 @@ const field = (props: { closed?: ChartId[]; hour?: number; phone?: boolean } = {
       days={view.fieldDays}
       start={props.hour ?? SNOWY}
       nights={view.nights}
-      startAsPhone={props.phone ?? true}
+      startAsPhone={props.phone ?? false}
       startDays={3}
       startClosed={props.closed ?? []}
       elevation={view.elevation}
@@ -180,10 +180,15 @@ describe("sky", () => {
 });
 
 describe("a 360 px phone", () => {
-  it("GivenEveryChartOpen_WhenDrawnAtPhoneWidth_ThenNoChartIsWiderThanThePlot", () => {
-    const html = field({ phone: true });
-    const widths = [...html.matchAll(/<svg width="(\d+)"/g)].map((m) => Number(m[1]));
-    expect(widths.length).toBeGreaterThanOrEqual(7);
+  it("GivenEveryChartOpen_WhenDrawnAtPhoneWidth_ThenNoChartIsWiderThanThePlotOrItsWindow", () => {
+    // Only a drawing in a track may be wider: its window cuts it off (globals.css).
+    const html = field({ phone: true }).replace(
+      /(?<=<div class="chart-track"[^>]*>)<svg.*?<\/svg>(?=<svg class="chart-edges"|<\/div>)/g,
+      "",
+    );
+    expect(html).toContain('<div class="chart-window">');
+    const widths = [...html.matchAll(/<svg [^>]*?\bwidth="([\d.]+)"/g)].map((m) => Number(m[1]));
+    expect(widths.length).toBeGreaterThanOrEqual(6);
     expect(Math.max(...widths)).toBeLessThanOrEqual(328);
   });
 });

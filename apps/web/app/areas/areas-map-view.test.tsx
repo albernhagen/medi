@@ -205,6 +205,21 @@ describe("PlaceCard", () => {
     expect(html).toContain('name="latitude" value="39.5"');
   });
 
+  it("GivenTomorrowsRatingInTheEvening_WhenTheCardAndZoneShow_ThenNeitherCallsItToday", () => {
+    const evening: ZonesResult = {
+      ...zones,
+      zones: [{ ...zone("a", 2, -108), ratingDate: "2027-01-01" }],
+    };
+    expect(card(found, evening)).toContain("Danger Fri Jan 1: 2 Moderate");
+    expect(card(found, evening)).not.toContain("Danger today");
+    const map = plain(
+      renderToStaticMarkup(<AreasMap pins={pins} zones={evening} lookup={lookup} save={save} />),
+    );
+    expect(map).toContain("Colorado Avalanche Information Center: 2 Moderate, Fri Jan 1");
+    expect(map).toContain("Some zones show a later day's: select one to see which.");
+    expect(map).not.toContain("Today's avalanche danger");
+  });
+
   it("GivenAPlaceAlreadySaved_WhenTheCardShows_ThenItSaysSoInPlaceOfSave", () => {
     const html = renderToStaticMarkup(
       <PlaceCard point={point} lookup={found} zones={zones} save={save} savedAs="Our lakes" />,

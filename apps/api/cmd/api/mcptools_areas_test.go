@@ -60,6 +60,13 @@ func (s *videoStore) Newest(context.Context) (videoforecast.Transcript, bool, er
 	return *s.transcript, true, s.err
 }
 
+func (s *videoStore) Recent(context.Context, int) ([]videoforecast.Video, error) {
+	if s.transcript == nil {
+		return nil, s.err
+	}
+	return []videoforecast.Video{s.transcript.Video}, s.err
+}
+
 func (s *videoStore) Get(_ context.Context, key string) (videosummary.Summary, bool, error) {
 	out, ok := s.stored[key]
 	return out, ok, s.err
@@ -69,7 +76,10 @@ var errOnlyReads = errors.New("a tool may only read summaries")
 
 func (s *videoStore) Put(context.Context, videosummary.Summary) error { return errOnlyReads }
 func (s *videoStore) OfVideo(context.Context, string) ([]videosummary.Summary, error) {
-	return nil, errOnlyReads
+	return nil, s.err
+}
+func (s *videoStore) Find(context.Context, []string) (map[string]videosummary.Summary, error) {
+	return nil, s.err
 }
 func (s *videoStore) Covered(context.Context, string) (string, error)   { return "", errOnlyReads }
 func (s *videoStore) MarkCovered(context.Context, string, string) error { return errOnlyReads }
@@ -285,6 +295,9 @@ func TestAreaTools_GivenSomeoneElsesArea_ThenTheSameAnswerAsForNone(t *testing.T
 	}
 }
 
+// claudesTestShare is Claude's share of the day's calls, as in production. It is enough for the weather of 25 areas.
+const claudesTestShare = openmeteo.DefaultDailyCap * weather.MCPCapShare
+
 // liveCompare gives the site and Claude their own today service over one cache, with budgets of their own.
 func (at *areaTools) liveCompare(t *testing.T, host *countingHost) (budget, claudes *openmeteo.DailyBudget) {
 	t.Helper()
@@ -293,8 +306,8 @@ func (at *areaTools) liveCompare(t *testing.T, host *countingHost) (budget, clau
 	if err != nil {
 		t.Fatal(err)
 	}
-	budget = openmeteo.NewDailyBudget(1000, at.clock, at.app.logger)
-	claudes = budget.Share(250, "mcp")
+	budget = openmeteo.NewDailyBudget(openmeteo.DefaultDailyCap, at.clock, at.app.logger)
+	claudes = budget.Share(claudesTestShare, "mcp")
 	opts := openmeteo.CacheOptions{Now: at.clock, Store: newStore()}
 	page := openmeteo.NewCachingClient(host, budget, opts, at.app.logger)
 	glance := openmeteo.NewCachingClient(host, budget.Share(250, "glance"), opts, at.app.logger)
@@ -418,7 +431,7 @@ func TestCompareAreas_GivenClaudesShareIsUsedUp_ThenTheReasonAndTheRestOfTheRowA
 	at := newAreaTools(t)
 	id := at.save(t, at.friend, "First", 39)
 	_, claudes := at.liveCompare(t, &countingHost{})
-	if err := claudes.Spend(250); err != nil {
+	if err := claudes.Spend(claudesTestShare); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := at.friend.call(t, "compare_areas", `{}`)
@@ -429,6 +442,35 @@ func TestCompareAreas_GivenClaudesShareIsUsedUp_ThenTheReasonAndTheRestOfTheRowA
 	}
 	if w := at.send(http.MethodGet, "/areas/"+id+"/glance", at.firebaseToken("friend@example.com"), "", ""); !strings.Contains(w.Body.String(), `"weather":{"status":"ok"`) {
 		t.Errorf("the page: %s", w.Body)
+	}
+}
+
+func TestCompareAreas_GivenTheEvening_ThenTodaysDangerSaysWhereItIsFrom(t *testing.T) {
+	for _, tc := range []struct {
+		center string
+		saved  *avalanche.SavedDay
+		level  int
+		note   string
+	}{
+		{"CAIC", savedThisMorning(), 4, endedTodayNote("2026-12-31T16:30:00-07:00")}, {"CAIC", nil, 0, noSavedTodayNote}, {"BTAC", nil, 2, ""},
+	} {
+		at := newAreaTools(t)
+		at.save(t, at.friend, "First", 39)
+		at.app.avalancheService, at.app.glanceNow = eveningAt1815(tc.center, tc.saved)
+		at.app.timezones = denverTimezone{}
+		got, failure := at.friend.call(t, "compare_areas", `{}`)
+		if failure != "" {
+			t.Fatal(failure)
+		}
+		danger := got["areas"].([]any)[0].(map[string]any)["avalanche"].(map[string]any)
+		level := 0
+		if today, ok := danger["today"].(map[string]any); ok {
+			level = int(today["level"].(float64))
+		}
+		note, _ := danger["todayNote"].(string)
+		if level != tc.level || note != tc.note || danger["tomorrow"] == nil {
+			t.Errorf("%s: today %d, %q, tomorrow %v; want %d, %q", tc.center, level, note, danger["tomorrow"], tc.level, tc.note)
+		}
 	}
 }
 
@@ -454,6 +496,12 @@ func TestCompareAreas_Given25AreasWithEverythingThereIs_ThenAShortAnswerThatName
 	leftOut, _ := got["leftOut"].(string)
 	if n < 20 || n == areas.MaxAreas || n+strings.Count(leftOut, "A mountain pass") != areas.MaxAreas {
 		t.Errorf("%d areas, left out %q", n, leftOut)
+	}
+	// An area without weather is much shorter, and then the answer may fit with nothing left out.
+	for _, a := range got["areas"].([]any) {
+		if area := a.(map[string]any); area["weatherStatus"] != glanceWeatherOK {
+			t.Errorf("%s: weather %v, want everything there is", area["name"], area["weatherStatus"])
+		}
 	}
 }
 
@@ -503,6 +551,11 @@ func TestGetAreaSummary_GivenWhatIsStored_ThenItAndNothingIsEverAskedOfClaudeOrG
 		"nothing":              {func(*areaTools) {}, "none", "none", "no current AI summary stored"},
 		"a summary of 2 days":  {func(at *areaTools) { at.putSummary(t, meNow.Add(-48*time.Hour)) }, "none", "none", "no current AI summary stored"},
 		"a video, not written": {func(at *areaTools) { at.videos.transcript = &video }, "none", "none", "no current AI summary stored"},
+		"a video of 10 days ago": {func(at *areaTools) {
+			old := video
+			old.Video.PublishedAt = meNow.AddDate(0, 0, -10)
+			at.videos.transcript, at.videos.stored = &old, stored
+		}, "none", "stored", "no current AI summary stored"},
 		"the avalanche forecast fails": {func(at *areaTools) {
 			at.app.claudeAreas.bundles = summary.NewBuilder(summary.Sources{Avalanche: &stubAvalancheService{err: errors.New("down")}}, at.clock)
 		}, "failed", "none", "can't tell"},
@@ -534,6 +587,10 @@ func TestGetAreaSummary_GivenWhatIsStored_ThenItAndNothingIsEverAskedOfClaudeOrG
 				}
 			} else if note, _ := sum["note"].(string); !strings.Contains(note, c.note) || sum["text"] != nil {
 				t.Errorf("summary = %v, want a note with %q", sum, c.note)
+			}
+			if fromVideo, ok := tomer["fromVideo"].(map[string]any); name == "a video, not written" &&
+				(!ok || fromVideo["newestVideo"] == nil || fromVideo["summary"] != nil || !strings.Contains(fmt.Sprint(tomer["note"]), "doesn't mean he said nothing")) {
+				t.Errorf("chrisTomer = %v, want the newest video and no claim about it", tomer)
 			}
 			if at.siteSummaries.calls != 0 || len(at.siteVideos.asked) != 0 || at.summaries.Puts() != puts {
 				t.Error("a service that can ask Claude was called, or something was stored")
@@ -671,7 +728,7 @@ func TestGetForecastScores_GivenAnAreaOrNone_ThenItsScoresOrTheBenchmarkSites(t 
 
 type stubAdminStatus struct{ calls, candidateReads int }
 
-func (s *stubAdminStatus) ReadWithCandidates(ctx context.Context) adminstatus.Status {
+func (s *stubAdminStatus) ReadForPage(ctx context.Context) adminstatus.Status {
 	s.candidateReads++
 	return s.Read(ctx)
 }

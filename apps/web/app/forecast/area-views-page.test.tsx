@@ -302,9 +302,9 @@ describe("Sources and the loading state", () => {
       .find((li) => li.includes('aria-current="page"'));
     expect(plain(current!)).toContain("Avalanche");
     expect(html).toContain("Loading the forecast");
-    // A saved area usually has a Tomer tab, so its place is held too.
+    // A saved area always has a Tomer tab (MEDI-907).
     address.query = new URLSearchParams({ ...point, area: "a1" });
-    expect(nav(renderToStaticMarkup(<Loading />))).toContain('data-name="Tomer"');
+    expect(plain(nav(renderToStaticMarkup(<Loading />)))).toContain("DiscussionTomerSnowpack");
     // No point in the address: no area, so no views.
     address.query = new URLSearchParams();
     expect(renderToStaticMarkup(<Loading />)).not.toContain("Area sections");

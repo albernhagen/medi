@@ -209,6 +209,27 @@ func TestFieldReports_ReadingThePagesAgainLinksAvalanchesStoredWithoutAReportID(
 	}
 }
 
+func TestOnlyFieldReports_LeavesOutAnAvalancheWithoutOne(t *testing.T) {
+	// A CAIC avalanche record whose field report isn't stored, changed as each case says.
+	for name, tc := range map[string]struct {
+		change func(*avalanchelog.Report)
+		want   bool
+	}{
+		"it has no words":                      {func(*avalanchelog.Report) {}, false},
+		"it has the observer's comment":        {func(r *avalanchelog.Report) { r.Text = "Ran far." }, false},
+		"stored before it had a report's ID":   {func(r *avalanchelog.Report) { r.ReportID = "" }, false},
+		"a field report with no words":         {func(r *avalanchelog.Report) { r.ReportID = r.SourceID }, true},
+		"an Avalanche Canada report, no words": {func(r *avalanchelog.Report) { r.Source, r.ReportID = avalanchelog.AvalancheCanada, "" }, true},
+	} {
+		r := avalanchelog.Nearby{Report: avalanchelog.Report{Source: avalanchelog.CAIC, SourceID: "9000001", ReportID: "report-9",
+			Avalanches: []avalanchelog.Avalanche{{}}}}
+		tc.change(&r.Report)
+		if got := len(avalanchelog.OnlyFieldReports([]avalanchelog.Nearby{r})) == 1; got != tc.want {
+			t.Errorf("%s: a field report %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 func TestNear_GivesASourcesStoredReportsMedisSigns(t *testing.T) {
 	r := report("a", "2026-12-24")
 	r.Instability = []string{"cracking"}

@@ -20,7 +20,7 @@ State lives in the bucket `<project-id>-tfstate`. GitHub Actions applies `infra/
 
 Terraform never picks the running image: `.github/workflows/deploy-prod.yml` builds and ships both images on every merge to `main`, with the settings Terraform keeps in Secret Manager ([ADR-0110](../adr/0110-deploy-from-github-actions-and-terraform-never-picks-the-image.md), [runbook](../../runbooks/deploys.md)).
 
-A deploy that brings server errors goes back on its own, alerts go out by email, the database is backed up daily, and a workflow takes the site offline at $20 a month ([ADR-0111](../adr/0111-alerts-backups-rollback-and-a-spending-stop.md), [runbook](../../runbooks/alerts.md)).
+A deploy that brings server errors goes back on its own, alerts go out by email, the database is backed up daily, and a workflow takes the site offline at $20 a month ([ADR-0111](../adr/0111-alerts-backups-rollback-and-a-spending-stop.md), [runbook](../../runbooks/alerts.md)). `.github/workflows/restore-practice.yml`, started by hand, restores the newest backup into a separate database, counts it and deletes it ([ADR-0373](../adr/0373-practice-a-database-restore-from-github.md)).
 
 A second Cloud Run job, `medi-video-forecast`, runs `apps/api/cmd/videoforecast` hourly in the morning as its own account; its Gemini key is copied from GitHub by each deploy and Terraform makes its YouTube key ([ADR-0153](../adr/0153-video-job-and-how-its-two-keys-get-there.md)). The job `medi-alerts` runs `apps/api/cmd/alerts` every 30 minutes, day and night, as its own account ([ADR-0337](../adr/0337-alert-check-every-30-minutes.md)).
 

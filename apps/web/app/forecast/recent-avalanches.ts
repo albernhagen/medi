@@ -425,6 +425,14 @@ function signWords(signs: readonly ApiActivitySign[]): string | null {
 /** The id of the source whose reports GET /avalanche/reports also lists, under the same ids. */
 const PUBLIC_SOURCE = "avcan";
 
+/**
+ * Whether an entry counts as a field report, by the rule summary.reports is counted with. CAIC's
+ * avalanches are records of their own: one listed by itself, with or without the observer's comment, has
+ * an id that doesn't start as a field report's does.
+ */
+const isFieldReport = ({ source, id }: ApiActivityReport) =>
+  source !== "caic" || id.startsWith("report-");
+
 const published = (answer: ReportsShown | null): ReportShown[] =>
   answer?.kind === "list" ? answer.reports : [];
 
@@ -557,7 +565,7 @@ export function recentShown(
     })),
     fieldCount: summary.reports,
     fieldSentence: fieldText(summary, days),
-    fieldReports: reports.map((report) => ({
+    fieldReports: reports.filter(isFieldReport).map((report) => ({
       source: report.source,
       id: report.id,
       day: reportDay(report.date),

@@ -18,7 +18,7 @@ const (
 	videoNew = "new"
 	// videoNone is a channel with no forecast video.
 	videoNone = "none"
-	// videoOld is a newest video over 48 hours old, too old to show.
+	// videoOld is a newest video over videosummary.MaxAge old: too old for a new summary, and for the email.
 	videoOld = "old"
 	// videoBad is a new video whose takeaway holds an amount nobody says in it, in every answer. Medi must
 	// refuse it and show the other lines.
@@ -36,7 +36,7 @@ func (p *proxy) video() (id string, published time.Time, ok bool) {
 	case videoNone:
 		return "", time.Time{}, false
 	case videoOld:
-		published = published.AddDate(0, 0, -3)
+		published = published.AddDate(0, 0, -9)
 	}
 	return "mk" + published.Format("20060102") + scenario[:1], published, true
 }

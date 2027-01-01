@@ -51,6 +51,9 @@ type AvalancheForecast struct {
 	Message string
 	// OtherForecast links the other source's forecast when both cover the point. Nil otherwise.
 	OtherForecast *Link
+	// EndedToday is today's danger from the forecast this one replaced, when this one starts tomorrow. Nil
+	// otherwise, when Medi saved none, and from a Service without KeepToday.
+	EndedToday *EndedToday
 }
 
 // Source is a forecast source with its public site.

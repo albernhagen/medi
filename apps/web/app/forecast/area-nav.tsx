@@ -29,9 +29,6 @@ function HeldTab({ view }: { view: AreaView }) {
   return <li className="area-nav-held" aria-hidden="true" data-name={VIEW_LABELS[view]} />;
 }
 
-/** "held" keeps a tab's place for the page that is loading. */
-type NavTab = AreaTab | { view: AreaView; has: "held" };
-
 const isLate = <T,>(answer: T | Promise<T>): answer is Promise<T> =>
   typeof (answer as Promise<T> | null)?.then === "function";
 
@@ -100,7 +97,7 @@ export function AreaNavView({
   onRowScroll,
   onChoose,
 }: {
-  tabs: readonly NavTab[];
+  tabs: readonly AreaTab[];
   /** The address's query, which every link keeps. */
   query: string;
   /** Today's danger, after the word "Avalanche". */
@@ -128,7 +125,6 @@ export function AreaNavView({
         <div ref={rowRef} className="area-nav-row" onScroll={onRowScroll}>
           <ul ref={listRef}>
             {tabs.map(({ view, has }) => {
-              if (has === "held") return <HeldTab key={view} view={view} />;
               const href = viewHref(query, view);
               return (
                 <Tab key={view} view={view} has={has}>
@@ -345,16 +341,16 @@ export function AreaNav({
 
 /**
  * Loading: the name the link gave, and every view a point usually has, with the asked one marked. The
- * danger's place is held, and Tomer's for a saved area, so the names stay put when the page comes.
+ * danger's place is held, so the names stay put when the page comes. Tomer is for a saved area only.
  */
 export function AreaLoadingHead() {
   const params = useSearchParams();
   // An address with no point has no area, so it has no views either.
   if (!params?.get("latitude") || !params.get("longitude")) return null;
   const current = viewNamed(params.get("view")) ?? "overview";
-  const tabs = AREA_VIEWS.flatMap((view): NavTab[] => {
-    if (view === current || (view !== "tomer" && view !== "history")) return [{ view, has: true }];
-    return view === "tomer" && params.get("area") ? [{ view, has: "held" }] : [];
+  const tabs = AREA_VIEWS.flatMap((view): AreaTab[] => {
+    const usual = view === "tomer" ? params.has("area") : view !== "history";
+    return view === current || usual ? [{ view, has: true }] : [];
   });
   return (
     <ViewChange current={current}>

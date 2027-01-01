@@ -128,6 +128,31 @@ func TestDue_GivenAnUndatedForecastTheNextMorning_ThenItsTomorrowIsToday(t *test
 	}
 }
 
+// At 18:15 Colorado's forecast, published at 16:30, is for the next day: today's danger is the ended one's.
+func TestDue_GivenTheEvening_ThenTodaysDangerIsTheOneThatEnded(t *testing.T) {
+	evening := func(ended *avalanche.EndedToday) *avalanche.AvalancheForecast {
+		f := forecast(2, 1)
+		f.PublishedTime, f.ExpiresTime, f.EndedToday = at(16, 30), at(16, 30).AddDate(0, 0, 1), ended
+		return f
+	}
+	ended := &avalanche.EndedToday{Danger: rating("current", 4, 3, 2), EndedAt: at(16, 30), Until: at(24, 0)}
+	for _, c := range []struct {
+		name     string
+		f        *avalanche.AvalancheForecast
+		now      time.Time
+		id, text string
+	}{
+		{"saved", evening(ended), at(18, 15), "2026-12-30/4", "Avalanche danger today 4 High (from the forecast that ended at 4:30 PM), tomorrow 2 Moderate."},
+		{"none saved", evening(nil), at(18, 15), "2026-12-30/2", "Avalanche danger tomorrow 2 Moderate."},
+		{"after midnight", evening(ended), at(24, 5), "2026-12-31/2", "Avalanche danger today 2 Moderate, tomorrow 1 Low."},
+		{"a morning forecast", forecast(3, 2), at(18, 15), "2026-12-30/3", "Avalanche danger today 3 Considerable, tomorrow 2 Moderate."},
+	} {
+		if got := Due(dangerFrom(2), c.f, c.now, denver); len(got) != 1 || got[0].ID != c.id || got[0].Text != c.text {
+			t.Errorf("%s: %+v, want %s %q", c.name, got, c.id, c.text)
+		}
+	}
+}
+
 func TestDue_Warning(t *testing.T) {
 	on := choose(map[alerts.Type]alerts.Choice{alerts.AvalancheWarning: {Email: true}})
 	ids := func(notices ...avalanche.Notice) string {
