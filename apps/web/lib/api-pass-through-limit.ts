@@ -3,12 +3,13 @@
 // one caller with made-up tokens could use those up and stop Claude for everybody (R-MEDI-830-2). Pure:
 // the caller passes the time in.
 
-/** Failed calls one address may make in a minute. After that every call from it waits. */
+/** Failed calls one address may make in any 60 seconds. After that every call from it waits. */
 export const FAILED_CALLS_PER_MINUTE = 30;
 /**
  * Calls from one address that may wait for the API at once. A call counts as failed only once the API
- * has answered, so without this a burst sent all at once would pass. The two together stay under the
- * API's 120. A call that works frees its place and leaves no count.
+ * has answered, so without this a burst sent all at once would pass. The two together keep one address
+ * under the API's 120 in any 60 seconds, wherever the API's own minute starts. A call that works frees
+ * its place and leaves no count.
  */
 export const CALLS_AT_ONCE = 60;
 /** The most addresses remembered, so a flood from many can't fill the memory. */
@@ -16,7 +17,8 @@ export const MAX_ADDRESSES = 10_000;
 
 const WINDOW_MS = 60_000;
 
-type Count = { failed: number; sinceMs: number; open: number };
+/** `failures` holds when the last failed calls ended, oldest first, and no more than the limit needs. */
+type Count = { failures: number[]; open: number };
 
 export type FailedCallLimit = {
   /** Null when the call may go on, and then `end` must follow. Otherwise the seconds to wait. */
@@ -27,12 +29,17 @@ export type FailedCallLimit = {
 export function failedCallLimit(): FailedCallLimit {
   /** Only addresses with a call open or a failure in the last minute. */
   const counts = new Map<string, Count>();
-  const isOver = (count: Count, nowMs: number) => nowMs - count.sinceMs >= WINDOW_MS;
+  /** Drops the failures that are a minute old or more. */
+  function forgetOld({ failures }: Count, nowMs: number) {
+    const recent = failures.findIndex((atMs) => nowMs - atMs < WINDOW_MS);
+    failures.splice(0, recent === -1 ? failures.length : recent);
+  }
 
   function makeRoom(nowMs: number) {
     if (counts.size < MAX_ADDRESSES) return;
     for (const [address, count] of counts) {
-      if (count.open === 0 && isOver(count, nowMs)) counts.delete(address);
+      forgetOld(count, nowMs);
+      if (count.open === 0 && count.failures.length === 0) counts.delete(address);
     }
     const [oldest] = counts.keys();
     if (counts.size >= MAX_ADDRESSES && oldest !== undefined) counts.delete(oldest);
@@ -43,11 +50,13 @@ export function failedCallLimit(): FailedCallLimit {
       let count = counts.get(address);
       if (!count) {
         makeRoom(nowMs);
-        count = { failed: 0, sinceMs: nowMs, open: 0 };
+        count = { failures: [], open: 0 };
         counts.set(address, count);
       }
-      if (count.failed >= FAILED_CALLS_PER_MINUTE && !isOver(count, nowMs)) {
-        return Math.ceil((count.sinceMs + WINDOW_MS - nowMs) / 1000);
+      forgetOld(count, nowMs);
+      const [oldest] = count.failures;
+      if (count.failures.length >= FAILED_CALLS_PER_MINUTE && oldest !== undefined) {
+        return Math.ceil((oldest + WINDOW_MS - nowMs) / 1000);
       }
       if (count.open >= CALLS_AT_ONCE) return 1;
       count.open += 1;
@@ -57,12 +66,12 @@ export function failedCallLimit(): FailedCallLimit {
       const count = counts.get(address);
       if (!count) return;
       count.open = Math.max(0, count.open - 1);
-      if (isOver(count, nowMs)) count.failed = 0;
+      forgetOld(count, nowMs);
       if (failed) {
-        if (count.failed === 0) count.sinceMs = nowMs;
-        count.failed += 1;
+        count.failures.push(nowMs);
+        if (count.failures.length > FAILED_CALLS_PER_MINUTE) count.failures.shift();
       }
-      if (count.open === 0 && count.failed === 0) counts.delete(address);
+      if (count.open === 0 && count.failures.length === 0) counts.delete(address);
     },
   };
 }
