@@ -44,6 +44,17 @@ func threeAreas() []AreaForecast {
 	return []AreaForecast{{vail, Forecast{Avalanche: Avalanche{Note: "The avalanche center is off-season."}}}, {redMountain, red}, {wolfCreek, wolf}}
 }
 
+// The good-snow label's inches and day are for a later email in the reader's own units: today's text is the
+// sentence alone.
+func TestComposeGivenTheGoodSnowFieldsThenTheTextIsTheSame(t *testing.T) {
+	without, with := threeAreas(), threeAreas()
+	with[1].Forecast.Outlook.GoodSnowIn, with[1].Forecast.Outlook.GoodSnowDay = 6.2, "Friday"
+	a, b := compose(t, without...), compose(t, with...)
+	if a.HTML != b.HTML || a.Body != b.Body || a.Subject != b.Subject {
+		t.Error("the fields changed the email")
+	}
+}
+
 // tableRows is each row of the HTML part's first table, as its cells' text.
 func tableRows(t *testing.T, doc string) [][]string {
 	t.Helper()

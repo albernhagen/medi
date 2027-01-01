@@ -17,7 +17,7 @@ import { FreshnessLine } from "./freshness-line";
 import { buildDiscussionView } from "./view";
 
 export interface DiscussionView {
-  /** "GJT". */
+  /** "NWS Grand Junction", or "NWS GJT" when the office's name isn't known. */
   office: string;
   /** When the office issued it, in the point's zone. */
   issued: Dated;
@@ -45,11 +45,17 @@ function Block({ block, title }: { block: DiscussionBlock; title: string }) {
   }
 }
 
-/** The section's frame: its id is what the Discussion navigation item opens. */
-export function DiscussionFrame({ children }: { children: ReactNode }) {
+/**
+ * The section's frame: its id is what the Discussion navigation item opens. The office that wrote
+ * the discussion is under the heading once the text is here (MEDI-882).
+ */
+export function DiscussionFrame({ office, children }: { office?: string; children: ReactNode }) {
   return (
     <section id="discussion" className="discussion" aria-labelledby="discussion-heading">
-      <h2 id="discussion-heading">What the weather office says</h2>
+      <hgroup>
+        <h2 id="discussion-heading">What the weather office says</h2>
+        {office ? <p className="row-heading">{office}</p> : null}
+      </hgroup>
       {children}
     </section>
   );
@@ -85,7 +91,7 @@ export function DiscussionText({ discussion }: { discussion: DiscussionView }) {
   return (
     <>
       <p className="note quiet">
-        The full text, word for word, from National Weather Service {discussion.office}.{" "}
+        The full text, word for word, from the National Weather Service.{" "}
         <FreshnessLine what="Issued" at={discussion.issued} />.{" "}
         <a className="standalone-link" href={discussion.url} rel="noreferrer">
           Original discussion
@@ -108,7 +114,7 @@ export function DiscussionText({ discussion }: { discussion: DiscussionView }) {
 
 export function Discussion({ discussion }: { discussion: DiscussionView }) {
   return (
-    <DiscussionFrame>
+    <DiscussionFrame office={discussion.office}>
       <DiscussionText discussion={discussion} />
     </DiscussionFrame>
   );

@@ -68,7 +68,7 @@ func Due(choices alerts.Choices, f *avalanche.AvalancheForecast, now time.Time, 
 		g := avalanche.Glance(f, nil)
 		level := g.RowDanger()
 		if level.Rated() && int(level) >= choices[alerts.Danger].Level {
-			out = append(out, danger(date, level, g))
+			out = append(out, danger(date, level, g, zone))
 		}
 	}
 	if wanted(alerts.AvalancheWarning) {
@@ -93,7 +93,7 @@ func current(f *avalanche.AvalancheForecast, now time.Time, zone *time.Location)
 	return out
 }
 
-func danger(date string, level avalanche.DangerLevel, g avalanche.DangerGlance) Event {
+func danger(date string, level avalanche.DangerLevel, g avalanche.DangerGlance, zone *time.Location) Event {
 	id := func(l avalanche.DangerLevel) string { return date + "/" + strconv.Itoa(int(l)) }
 	e := Event{Type: alerts.Danger, ID: id(level)}
 	for l := level + 1; l <= avalanche.DangerExtreme; l++ {
@@ -102,6 +102,9 @@ func danger(date string, level avalanche.DangerLevel, g avalanche.DangerGlance) 
 	e.Text = "Avalanche danger"
 	if today := g.Today.Highest(); today.Rated() {
 		e.Text += " today " + dangerWords(today)
+		if g.EndedToday != nil {
+			e.Text += " (from the forecast that ended at " + g.EndedToday.EndedAt.In(zone).Format("3:04 PM") + ")"
+		}
 	}
 	if tomorrow := g.Tomorrow.Highest(); tomorrow.Rated() {
 		if g.Today.Highest().Rated() {

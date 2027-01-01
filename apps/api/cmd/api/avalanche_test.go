@@ -25,6 +25,25 @@ func (s *stubAvalancheService) GetForecast(latitude, longitude float64) (*avalan
 	return s.forecast, s.err
 }
 
+func TestGetAvalancheForecast_GivenTheEvening_ThenTodaysDangerIsApartFromTheNewForecasts(t *testing.T) {
+	for _, tc := range []struct {
+		center string
+		saved  *avalanche.SavedDay
+		want   string
+	}{
+		{"CAIC", savedThisMorning(), `"endedToday":{"danger":{"day":"today","date":"2026-12-31","label":"","lower":{"level":2,`},
+		{"CAIC", nil, `"endedToday":null`},
+		{"BTAC", savedThisMorning(), `"endedToday":null`},
+	} {
+		svc, _ := eveningAt1815(tc.center, tc.saved)
+		w := httptest.NewRecorder()
+		newAvalancheTestApp(svc).router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/avalanche/forecast?latitude=39.1&longitude=-107.6", nil))
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.want) || strings.Count(w.Body.String(), `"date":null`) != 2 {
+			t.Errorf("%s: %d %s, want %s beside the forecast's own two days", tc.center, w.Code, w.Body, tc.want)
+		}
+	}
+}
+
 func newAvalancheTestApp(svc avalanche.Service) *App {
 	gin.SetMode(gin.TestMode)
 	app := &App{router: gin.New(), logger: slog.New(slog.DiscardHandler), avalancheService: svc}

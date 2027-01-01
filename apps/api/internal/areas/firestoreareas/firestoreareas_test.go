@@ -310,6 +310,20 @@ func TestCreateThenList_GivenAnArea_ThenItIsStoredUnderTheUserAndReadBack(t *tes
 	}
 }
 
+func TestCreate_GivenAPersonWithAChoiceOfUnits_ThenTheirDocumentKeepsItsOtherFields(t *testing.T) {
+	f, store := newFake(t)
+	f.docs[root+"users/uid-1"] = json.RawMessage(`{"devicesChangedAt":{"timestampValue":"2026-12-26T09:00:00Z"},"units":{"stringValue":"metric"}}`)
+	if _, err := store.Create(context.Background(), "uid-1", newArea("Mesa Lakes", 0), areas.MaxAreas, false); err != nil {
+		t.Fatal(err)
+	}
+	user := string(f.docs[root+"users/uid-1"])
+	for _, want := range []string{`"units":{"stringValue":"metric"}`, `"devicesChangedAt"`, `"areasChangedAt"`} {
+		if !strings.Contains(user, want) {
+			t.Errorf("user document = %s, want %s", user, want)
+		}
+	}
+}
+
 func TestCreate_GivenTheUserIsAtTheLimit_ThenErrLimitReachedAndRolledBack(t *testing.T) {
 	f, store := newFake(t)
 	ctx := context.Background()

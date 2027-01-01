@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -324,5 +325,17 @@ func TestHandleGetAvalancheZones_GivenAvalancheCanadaFails_ThenUSZonesWith200And
 	}
 	if !body.Stale || len(body.Features) != 118 || sources.Sources[1].Status != "stale" || sources.Sources[0].Status != "ok" {
 		t.Errorf("stale %v, %d features, sources %+v", body.Stale, len(body.Features), sources.Sources)
+	}
+}
+
+func TestAvalancheZones_GivenARatingForALaterDay_ThenItsDate(t *testing.T) {
+	resp := toAvalancheZonesResponse(&avalanche.ZoneMap{Zones: []avalanche.ZoneOutline{
+		{ID: "2747", Danger: avalanche.DangerModerate, LaterDate: "2027-01-01"}, {ID: "2852", Danger: avalanche.DangerHigh}}})
+	body, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(body), `"ratingDate"`) != 1 || !strings.Contains(string(body), `"danger":2,"ratingDate":"2027-01-01"`) {
+		t.Errorf("body = %s, want the date on the later rating alone", body)
 	}
 }

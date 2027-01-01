@@ -170,7 +170,7 @@ func TestTheForecastPagesSourcesAnswerForEverySeededArea(t *testing.T) {
 				if !errors.Is(err, weather.ErrNotCovered) {
 					t.Errorf("NWS covers a Canadian point: %v", err)
 				}
-			} else if err != nil || discussion.OfficeID != area.office || !strings.Contains(discussion.Text, "Made-up") {
+			} else if err != nil || discussion.OfficeID != area.office || discussion.OfficeName == "" || !strings.Contains(discussion.Text, "Made-up") {
 				t.Errorf("discussion %+v, %v", discussion, err)
 			}
 

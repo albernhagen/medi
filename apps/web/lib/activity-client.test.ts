@@ -36,7 +36,7 @@ describe("getAvalancheActivity", () => {
     expect(result.activity.reports).toHaveLength(6);
     expect(result.activity.reports[0]).toEqual({
       source: "caic",
-      id: "r1",
+      id: "report-r1",
       url: "https://avalanche.state.co.us/invented/1",
       date: "2026-02-19",
       distanceMiles: 3.24,
@@ -80,7 +80,7 @@ describe("toApiActivity", () => {
       reportBody(6, [avalancheBody({ aspects: "N" })]),
     ];
     const body = { ...activityBody([]), reports };
-    expect(toApiActivity(body)!.reports.map((r) => r.id)).toEqual(["r1"]);
+    expect(toApiActivity(body)!.reports.map((r) => r.id)).toEqual(["report-r1"]);
   });
 
   it("GivenOddOrLongWords_ThenTheyAreCutOrLeftOutButTheReportStays", () => {

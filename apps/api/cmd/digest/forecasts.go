@@ -389,6 +389,9 @@ func outlookFrom(t *weather.Today, g avalanche.DangerGlance) *digest.Outlook {
 	today, tomorrow := g.KnownDanger(t.Date, t.TimeZone)
 	o := &digest.Outlook{Snow24h: span(t.Next24h), Snow3d: span(t.Next3d), Snow7d: span(t.Next7d),
 		GoodSnow: t.GoodSnowReason(weather.AvalancheDanger{Today: int(today), Tomorrow: int(tomorrow), Warning: g.Warning})}
+	if o.GoodSnow != "" {
+		o.GoodSnowIn, o.GoodSnowDay = t.GoodSnow.AverageInches, t.GoodSnow.LastDay.String()
+	}
 	if t.Thaw != nil {
 		o.ThawNote = t.Thaw.Text()
 	}
@@ -618,7 +621,7 @@ func addForecastText(fc *digest.Forecast, b *summary.Bundle) {
 	case d.Missing != "" || d.Text == nil || strings.TrimSpace(d.Text.Text) == "":
 		fc.DiscussionNote = "No forecast discussion could be read for this area."
 	default:
-		fc.Discussion = &digest.Discussion{OfficeID: d.OfficeID, TimeZone: b.TimeZone, Text: d.Text.Text, Cut: d.Text.Truncated}
+		fc.Discussion = &digest.Discussion{OfficeID: d.OfficeID, OfficeName: d.OfficeName, TimeZone: b.TimeZone, Text: d.Text.Text, Cut: d.Text.Truncated}
 		if d.IssuedAt != nil {
 			fc.Discussion.IssuedAt = *d.IssuedAt
 		}

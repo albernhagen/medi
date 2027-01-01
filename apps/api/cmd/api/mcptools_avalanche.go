@@ -91,11 +91,13 @@ type avalancheToolForecastDetail struct {
 	Zone   string                `json:"zone" jsonschema:"the center's forecast zone that holds the place"`
 	Center AvalancheLinkResponse `json:"center"`
 	// ForecastURL is the center's own page of this forecast.
-	ForecastURL   string                       `json:"forecastUrl" jsonschema:"the forecast on the center's site: always give it"`
-	Source        AvalancheLinkResponse        `json:"source" jsonschema:"where Medi read it; credit it"`
-	IssuedAt      *time.Time                   `json:"issuedAt" jsonschema:"UTC; null when the center gave none"`
-	ExpiresAt     *time.Time                   `json:"expiresAt" jsonschema:"UTC; null when the center gave none"`
-	Danger        []AvalancheDangerDayResponse `json:"danger" jsonschema:"today and tomorrow by elevation band: level 1 (Low) to 5 (Extreme), null when not rated, and the center's words in display; empty when the forecast has expired or has no ratings"`
+	ForecastURL string                       `json:"forecastUrl" jsonschema:"the forecast on the center's site: always give it"`
+	Source      AvalancheLinkResponse        `json:"source" jsonschema:"where Medi read it; credit it"`
+	IssuedAt    *time.Time                   `json:"issuedAt" jsonschema:"UTC; null when the center gave none"`
+	ExpiresAt   *time.Time                   `json:"expiresAt" jsonschema:"UTC; null when the center gave none"`
+	Danger      []AvalancheDangerDayResponse `json:"danger" jsonschema:"today and tomorrow by elevation band: level 1 (Low) to 5 (Extreme), null when not rated, and the center's words in display; empty when the forecast has expired or has no ratings"`
+	// EndedToday is the route's.
+	EndedToday    *AvalancheEndedTodayResponse `json:"endedToday,omitempty" jsonschema:"today's danger, when this forecast starts tomorrow: from the center's earlier forecast, which ended at endedAt; say so. Every other field is from the new forecast"`
 	BandNames     *AvalancheBandNamesResponse  `json:"bandNames" jsonschema:"the center's names for upper, middle and lower; null for above, near and below treeline"`
 	OverallDanger *AvalancheDangerBandResponse `json:"overallDanger" jsonschema:"the zone's single rating, only for a center that keeps its forecast on its own site"`
 	Problems      []avalancheToolProblem       `json:"problems"`
@@ -157,7 +159,8 @@ type avalancheToolZone struct {
 	CenterID   string     `json:"centerId"`
 	Latitude   float64    `json:"latitude" jsonschema:"roughly the middle of the zone"`
 	Longitude  float64    `json:"longitude" jsonschema:"roughly the middle of the zone"`
-	Danger     *int       `json:"danger" jsonschema:"today's single rating for the zone, 1 to 5; in Canada the highest of its three bands; null when there is none"`
+	Danger     *int       `json:"danger" jsonschema:"the zone's single rating, 1 to 5, for today unless ratingDate is there; in Canada the highest of its three bands; null when there is none"`
+	RatingDate string     `json:"ratingDate,omitempty" jsonschema:"set when the rating is not for today but for this later day, from a forecast published this afternoon: say which day, and use get_avalanche_forecast for today's danger"`
 	Rating     string     `json:"rating" jsonschema:"low, moderate, considerable, high, extreme, expired (the last rating is too old) or noRating (off-season, or the center gave none)"`
 	ValidUntil *time.Time `json:"validUntil" jsonschema:"when the rating expires, in UTC"`
 	Link       string     `json:"link" jsonschema:"the center's page; empty when there is none"`
@@ -226,7 +229,7 @@ func init() {
 		mcp.AddTool(server, &mcp.Tool{
 			Name:  "list_avalanche_danger",
 			Title: "Avalanche danger by zone",
-			Description: "Lists the US and Canadian avalanche forecast zones in a region or a box on the map, each with its single danger rating for today. Give region, box or both. " +
+			Description: "Lists the US and Canadian avalanche forecast zones in a region or a box on the map, each with its single danger rating for today, or for the day in ratingDate. Give region, box or both. " +
 				"Use get_avalanche_forecast for the danger by elevation and the problems. When expiredNotice is there, say it first." + avalancheToolRules,
 			Annotations: readOnly,
 		}, app.mcpListAvalancheDanger)
@@ -295,14 +298,31 @@ func (app *App) avalancheForecastOf(ctx context.Context, place snowToolPlace, fu
 		if err != nil {
 			return avalancheToolForecast{}, err
 		}
+		// An evening forecast's first day is tomorrow, and a day that is over isn't today's.
+		f = f.OnDay(app.clock(), app.forecastZone(f, place.Latitude, place.Longitude))
 		// The same mapping as GET /avalanche/forecast, which leaves out the danger of an expired forecast.
-		return newAvalancheToolForecast(toAvalancheForecastResponse(f), fullText), nil
+		out := newAvalancheToolForecast(toAvalancheForecastResponse(f), fullText)
+		if f.StartsAfterToday() && out.Note == "" {
+			out.Note = noSavedTodayNote
+			if e := f.EndedToday; e != nil {
+				out.Note = endedTodayNote(e.EndedAt.In(e.Until.Location()).Format(time.RFC3339))
+			}
+		}
+		return out, nil
 	})
 	if err != nil {
 		out.Status, out.Note = app.avalancheToolFailure(place, err)
 	}
 	out.Place, out.Latitude, out.Longitude = place.label(), place.Latitude, place.Longitude
 	return out
+}
+
+// noSavedTodayNote is what Claude's tools say when the forecast in force starts tomorrow and Medi has none for today.
+const noSavedTodayNote = "The center's forecast now starts tomorrow, and Medi has no saved rating for today. That doesn't mean no danger today."
+
+// endedTodayNote says where today's danger is from, given when its forecast ended, in local time.
+func endedTodayNote(endedAt string) string {
+	return fmt.Sprintf("The center's forecast now starts tomorrow. Today's danger is from its earlier forecast, which ended at %s.", endedAt)
 }
 
 func newAvalancheToolForecast(site AvalancheForecastResponse, fullText bool) avalancheToolForecast {
@@ -360,12 +380,13 @@ func newAvalancheToolForecastDetail(site AvalancheForecastResponse, fullText boo
 	for _, day := range site.Danger {
 		// A day the center gave no date for is "later" too, but may be today.
 		if day.Day != "later" || day.Date == nil {
-			day.Label = plainWords(day.Label)
-			for _, band := range []*AvalancheDangerBandResponse{&day.Lower, &day.Middle, &day.Upper} {
-				band.Display = plainWords(band.Display)
-			}
-			out.Danger = append(out.Danger, day)
+			out.Danger = append(out.Danger, plainDay(day))
 		}
+	}
+	if site.EndedToday != nil {
+		ended := *site.EndedToday
+		ended.Danger = plainDay(ended.Danger)
+		out.EndedToday = &ended
 	}
 	for i, notice := range site.Notices {
 		out.Notices[i] = avalancheToolNotice{Kind: notice.Kind, Text: summary.HTMLToText(notice.Content)}
@@ -399,6 +420,15 @@ func newAvalancheToolForecastDetail(site AvalancheForecastResponse, fullText boo
 		}
 	}
 	return out
+}
+
+// plainDay is a day with the center's words as plain text.
+func plainDay(day AvalancheDangerDayResponse) AvalancheDangerDayResponse {
+	day.Label = plainWords(day.Label)
+	for _, band := range []*AvalancheDangerBandResponse{&day.Lower, &day.Middle, &day.Upper} {
+		band.Display = plainWords(band.Display)
+	}
+	return day
 }
 
 // byElevation groups a problem's aspects by elevation band, in the order the bands come.
@@ -488,7 +518,7 @@ func (app *App) mcpListAvalancheDanger(_ context.Context, _ *mcp.CallToolRequest
 		switch {
 		case z.Danger.Rated():
 			level := int(z.Danger)
-			zone.Danger, zone.Rating = &level, dangerRatingNames[z.Danger]
+			zone.Danger, zone.Rating, zone.RatingDate = &level, dangerRatingNames[z.Danger], z.LaterDate
 		case z.Expired:
 			zone.Rating = "expired"
 			expired++
