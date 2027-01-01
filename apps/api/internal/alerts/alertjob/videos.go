@@ -84,24 +84,31 @@ func (s *savedVideos) Newest(ctx context.Context) (*alertcheck.Video, error) {
 	return out, nil
 }
 
-// Place looks the point up once a check, at most one a second, and no more after maxFailedReads failures.
+// Place looks the point up once a check, at most one a second, and no more after maxFailedReads failures or once
+// ctx ends.
 func (s *savedVideos) Place(ctx context.Context, latitude, longitude float64) (string, error) {
 	// 5 decimals, about 1 m, as the location service rounds.
 	point := [2]float64{math.Round(latitude*1e5) / 1e5, math.Round(longitude*1e5) / 1e5}
 	answer, known := s.places[point]
 	if !known {
 		if s.failed >= maxFailedReads || s.asked >= maxLookups {
-			return "", fmt.Errorf("not asked in this check, after %d lookups of which %d failed", s.asked, s.failed)
+			return "", fmt.Errorf("%w, after %d lookups of which %d failed", alertcheck.ErrNotAsked, s.asked, s.failed)
+		}
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("%w: %w", alertcheck.ErrNotAsked, ctx.Err())
 		}
 		if s.asked > 0 {
 			select {
 			case <-ctx.Done():
-				return "", ctx.Err()
+				return "", fmt.Errorf("%w: %w", alertcheck.ErrNotAsked, ctx.Err())
 			case <-time.After(s.pause):
 			}
 		}
 		s.asked++
-		found, err := s.lookup(point[0], point[1])
+		found, answered, err := s.ask(ctx, point)
+		if !answered {
+			return "", fmt.Errorf("%w: %w", alertcheck.ErrNotAsked, ctx.Err())
+		}
 		if err != nil || found == nil {
 			s.failed++
 			answer.err = lookupFailure(err)
@@ -114,6 +121,26 @@ func (s *savedVideos) Place(ctx context.Context, latitude, longitude float64) (s
 		return "", answer.err
 	}
 	return videosummary.Key(s.video.ID, answer.place), nil
+}
+
+// ask makes one lookup, and gives up on it when ctx ends: the lookup takes no context and can take 30 seconds.
+func (s *savedVideos) ask(ctx context.Context, point [2]float64) (found *openstreetmap.LookupAPIResponse, answered bool, err error) {
+	type reply struct {
+		found *openstreetmap.LookupAPIResponse
+		err   error
+	}
+	done := make(chan reply, 1) // buffered, so a lookup given up on still ends
+	lookup := s.lookup
+	go func() {
+		found, err := lookup(point[0], point[1])
+		done <- reply{found, err}
+	}()
+	select {
+	case r := <-done:
+		return r.found, true, r.err
+	case <-ctx.Done():
+		return nil, false, nil
+	}
 }
 
 // lookupStatus is the part of a lookup's error that is fit for the log.

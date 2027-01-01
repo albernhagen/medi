@@ -204,7 +204,7 @@ type endpoints struct {
 // open builds the check over the emulators and Mailpit, or over Google and Resend with the job's service
 // account.
 func open(s settings, e endpoints) (checker, error) {
-	var mailer digest.Mailer
+	var mailer, followUps digest.Mailer
 	var err error
 	if !s.real {
 		// First: it refuses a mail server that is not local before anything is read.
@@ -231,7 +231,7 @@ func open(s settings, e endpoints) (checker, error) {
 		return nil, err
 	}
 	if s.real {
-		if mailer, err = alertjob.NewMailer(store, s.resendKey, s.from, s.now, s.logger, e.resend); err != nil {
+		if mailer, followUps, err = alertjob.NewMailers(store, s.resendKey, s.from, s.now, s.logger, e.resend); err != nil {
 			return nil, err
 		}
 	}
@@ -247,5 +247,5 @@ func open(s settings, e endpoints) (checker, error) {
 	return alertjob.New(alertjob.Options{Client: store, Invites: invites, Accounts: auth,
 		Avalanche: avalanche.NewAvalancheService(s.logger, s.userAgent, zones).GetForecast, Zones: zones,
 		Weather: alertjob.NewWeather(s.userAgent, zones, s.now, s.logger), Lookup: alertjob.NewLookup(s.userAgent),
-		Mailer: mailer, Phone: phone, Portal: s.portal, Cutoff: s.cutoff, Now: s.now, Logger: s.logger}), nil
+		Mailer: mailer, FollowUpMailer: followUps, Phone: phone, Portal: s.portal, Cutoff: s.cutoff, Now: s.now, Logger: s.logger}), nil
 }

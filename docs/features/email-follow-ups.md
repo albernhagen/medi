@@ -17,6 +17,7 @@ From Utah Avalanche Center.
 
 - Once for each area and day, whatever the center updates later that day.
 - "Up from" or "Down from" compares today's highest danger with what the email gave for today. It is left out when the email had no rating for today, as when yesterday's forecast had expired.
+- A center's "summary", which has no danger ratings, is not a forecast and sends nothing.
 - "Today's" is the digest's rule: in force at noon America/Denver and published by then. One published after noon that ends before the next noon also counts. So a center's evening forecast, which is for tomorrow, is never sent.
 - Nothing goes before the day's email is out, for an area that was not in it, or when it had the forecast.
 
@@ -34,8 +35,15 @@ What changed: It's a day later than he said before.
 - Areas in the same county share a summary, so it shows once, with their names and a link to the first one's page.
 - The takeaway and "What changed" are the stored lines, unchanged. A summary with neither says that the rest is on the area's page.
 - An area the video says nothing for is left out. With none left, nothing is sent.
-- The video job writes one county after the other. While one of the person's counties has no summary, the message waits, at most 30 minutes from the video's first summary. Then it goes without that area.
+- The video job writes one county after the other. While one of the person's counties has no summary, the message waits, at most 30 minutes from the video's first summary. Then it goes without that area. This includes a county whose lookup failed.
+- When a check does not look a county up at all (60 lookups, 3 failed ones or 2 minutes of lookups are used up), nothing goes and a later check asks.
 - It goes when it is outside quiet hours at every one of the person's areas with it on.
+
+**Safety alerts come first.**
+
+- The check sends everyone's avalanche, snow and weather alerts before it looks up any county for the video.
+- A late forecast shares an email with a safety alert for the same person. The video then has its own email. Without a safety alert, the late forecast and the video share one.
+- Of the 20 alert emails a day, an email with only follow-ups goes only while fewer than 10 have gone. The rest are kept for safety alerts, which people turn on themselves. A stopped follow-up is tried again while it still holds.
 
 The prod check runs every 30 minutes, so a follow-up arrives within about 35 minutes of the forecast or summary, or up to an hour when it waits for a county.
 
@@ -55,4 +63,4 @@ All in `apps/api`:
 - `internal/digest`: after each send, `SentLog.Carried` records a `SentArea` for each area. `PublishedFor` says which day a forecast is for, for the email and the check alike. `firestoresent` keeps it in the `digestSent` document ([data.md](../architecture/data.md)).
 - `internal/alerts/alertjob/videos.go`: reads the stored transcript and summaries and looks up counties as the video job does.
 
-Tests: `alertcheck/followups_test.go` (both rules, grouping, sending once with checks at the same time), `alertjob/videos_test.go` (the whole check over what the other jobs store, with no other host called), `digest/carried_test.go` and `firestoresent_test.go`.
+Tests: `alertcheck/followups_test.go` (both rules, grouping, safety alerts first, sending once with checks at the same time), `alertjob/videos_test.go` (the whole check over what the other jobs store, with no other host called), `digest/carried_test.go` and `firestoresent_test.go`.

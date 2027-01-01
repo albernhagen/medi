@@ -61,6 +61,8 @@ type Options struct {
 	Lookup Lookup
 	Zones  alertcheck.Zones
 	Mailer digest.Mailer
+	// FollowUpMailer is NewMailers' second answer; nil outside a real project, where nothing is capped.
+	FollowUpMailer digest.Mailer
 	// Phone is NewPhone's answer; nil leaves notifications off.
 	Phone  alertcheck.Phone
 	Portal string
@@ -72,17 +74,18 @@ type Options struct {
 // New builds the check.
 func New(o Options) *alertcheck.Service {
 	return alertcheck.NewService(alertcheck.Options{
-		Invites:   o.Invites,
-		Accounts:  o.Accounts,
-		Areas:     savedAreas{firestoreareas.New(o.Client)},
-		Avalanche: o.Avalanche,
-		Weather:   o.Weather,
-		Zones:     o.Zones,
-		Sent:      firestorealerts.New(o.Client, o.Now),
-		Mailer:    o.Mailer,
-		Phone:     o.Phone,
-		Snow:      savedSnow{answers: firestoreanswers.New(o.Client), now: o.Now},
-		Emailed:   firestoresent.New(o.Client, o.Now),
+		Invites:        o.Invites,
+		Accounts:       o.Accounts,
+		Areas:          savedAreas{firestoreareas.New(o.Client)},
+		Avalanche:      o.Avalanche,
+		Weather:        o.Weather,
+		Zones:          o.Zones,
+		Sent:           firestorealerts.New(o.Client, o.Now),
+		Mailer:         o.Mailer,
+		FollowUpMailer: o.FollowUpMailer,
+		Phone:          o.Phone,
+		Snow:           savedSnow{answers: firestoreanswers.New(o.Client), now: o.Now},
+		Emailed:        firestoresent.New(o.Client, o.Now),
 		Videos: &savedVideos{transcripts: firestorevideos.New(o.Client), summaries: firestorevideosummaries.New(o.Client),
 			lookup: o.Lookup, pause: lookupPause, now: o.Now, places: map[[2]float64]placeAnswer{}},
 		Portal: o.Portal,
@@ -152,11 +155,21 @@ func untilItFails[T any](failed *int, request func() (*T, error)) (*T, error) {
 	return answer, err
 }
 
-// NewMailer sends the alert emails through Resend: at most alertcheck.MaxEmailsPerDay a UTC day, inside the
-// 50 that every email shares. url is empty outside tests.
-func NewMailer(client *firestorerest.Client, apiKey, from string, now func() time.Time, logger *slog.Logger, url string) (digest.Mailer, error) {
-	return resendmail.New(resendmail.Options{APIKey: apiKey, From: from, Now: now, Logger: logger, Key: resendmail.AlertKey, URL: url,
-		Counter: digest.CappedCounter(firestoresends.NewIn(client, firestorealerts.EmailsCollection), alertcheck.MaxEmailsPerDay, firestoresends.New(client))})
+// NewMailers sends the alert emails through Resend: at most alertcheck.MaxEmailsPerDay a UTC day, inside the
+// 50 that every email shares. followUps is for the emails with only follow-ups to the daily email: it counts in
+// the same record and stops at alertcheck.MaxFollowUpEmailsPerDay. url is empty outside tests.
+func NewMailers(client *firestorerest.Client, apiKey, from string, now func() time.Time, logger *slog.Logger, url string) (all, followUps digest.Mailer, err error) {
+	upTo := func(most int) (digest.Mailer, error) {
+		return resendmail.New(resendmail.Options{APIKey: apiKey, From: from, Now: now, Logger: logger, Key: resendmail.AlertKey, URL: url,
+			Counter: digest.CappedCounter(firestoresends.NewIn(client, firestorealerts.EmailsCollection), most, firestoresends.New(client))})
+	}
+	if all, err = upTo(alertcheck.MaxEmailsPerDay); err != nil {
+		return nil, nil, err
+	}
+	if followUps, err = upTo(alertcheck.MaxFollowUpEmailsPerDay); err != nil {
+		return nil, nil, err
+	}
+	return all, followUps, nil
 }
 
 // PhoneOptions is what notifications need.

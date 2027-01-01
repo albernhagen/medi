@@ -3,6 +3,7 @@ package alertcheck_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -28,14 +29,26 @@ type videoDesk struct {
 	err      error
 	counties map[float64]string
 	placeErr error
-	lookups  int
+	// notAsked are the latitudes it does not ask about in this check.
+	notAsked map[float64]bool
+	// slow, when set, is a lookup that takes until the check gives up on it.
+	slow    func()
+	lookups int
 }
 
 func (d *videoDesk) Newest(context.Context) (*alertcheck.Video, error) { return d.video, d.err }
 
-func (d *videoDesk) Place(_ context.Context, latitude, _ float64) (string, error) {
+func (d *videoDesk) Place(ctx context.Context, latitude, _ float64) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.slow != nil {
+		d.slow()
+		<-ctx.Done()
+		return "", fmt.Errorf("%w: %w", alertcheck.ErrNotAsked, ctx.Err())
+	}
+	if d.notAsked[latitude] {
+		return "", alertcheck.ErrNotAsked
+	}
 	d.lookups++
 	if d.placeErr != nil {
 		return "", d.placeErr
@@ -95,11 +108,12 @@ func TestForecastAfterEmail_GivenAnythingElse_ThenNothing(t *testing.T) {
 		"only yesterday's email is recorded": func(w *world) {
 			w.emailed = map[string]map[string]digest.SentArea{friend + " 2026-12-29": {"id-Alta": {}}}
 		},
-		"the area was not in the email": func(w *world) { w.emailed[friend+" "+day] = map[string]digest.SentArea{"id-Brighton": {}} },
-		"the forecast is for tomorrow":  func(w *world) { w.forecasts[40.6], w.now = center(at(16, 30), 3, 3, 3), at(16, 40) },
-		"no zone":                       func(w *world) { delete(w.forecasts, 40.6) },
-		"quiet hours":                   func(w *world) { w.now = at(21, 10) },
-		"both switches are off":         func(w *world) { w.areas["uid-1"][0].Choices[alerts.ForecastAfterEmail] = alerts.Choice{} },
+		"a center's summary, not a forecast": func(w *world) { w.forecasts[40.6].Kind = avalanche.KindSummary },
+		"the area was not in the email":      func(w *world) { w.emailed[friend+" "+day] = map[string]digest.SentArea{"id-Brighton": {}} },
+		"the forecast is for tomorrow":       func(w *world) { w.forecasts[40.6], w.now = center(at(16, 30), 3, 3, 3), at(16, 40) },
+		"no zone":                            func(w *world) { delete(w.forecasts, 40.6) },
+		"quiet hours":                        func(w *world) { w.now = at(21, 10) },
+		"both switches are off":              func(w *world) { w.areas["uid-1"][0].Choices[alerts.ForecastAfterEmail] = alerts.Choice{} },
 	} {
 		w := lateWorld()
 		change(w)
@@ -208,15 +222,97 @@ func TestNewVideo_GivenEachRouteAndArea_ThenOnlyWhatIsOnAndCoveredIsTold(t *test
 	}
 }
 
-func TestNewVideo_GivenOtherAlertsToo_ThenOneEmailHasBoth(t *testing.T) {
+func TestNewVideo_GivenASafetyAlertToo_ThenItGoesFirstInItsOwnEmail(t *testing.T) {
 	w := videoWorld()
 	w.areas["uid-1"] = []alertcheck.Area{area("Red Mountain Pass", 37.9, on{alerts.NewVideo: {Email: true}, alerts.WeatherWarning: {Email: true}})}
 	w.warnings = map[float64][]weather.WeatherAlert{37.9: {{ID: "urn:1", Type: "warning", Name: "Winter Storm Warning", Status: "issued", Issuer: "NWS"}}}
-	if r := w.check(t); r != (alertcheck.Report{Emails: 1}) {
+	if r := w.check(t); r != (alertcheck.Report{Emails: 2}) {
 		t.Fatalf("report %+v", r)
 	}
-	if m := w.mail[0]; m.Subject != "Medi alerts: Red Mountain Pass and Chris Tomer's new video" || !strings.Contains(m.Body, "Winter Storm Warning") || !strings.Contains(m.Body, "A big storm lands Friday.") {
-		t.Errorf("email %q:\n%s", m.Subject, m.Body)
+	if m := w.mail[0]; m.Subject != "Medi alert: Red Mountain Pass" || !strings.Contains(m.Body, "Winter Storm Warning") || strings.Contains(m.Body, "A big storm") {
+		t.Errorf("the warning's email %q:\n%s", m.Subject, m.Body)
+	}
+	if m := w.mail[1]; m.Subject != "Medi alert: Chris Tomer's new video" || !strings.Contains(m.Body, "A big storm lands Friday.") {
+		t.Errorf("the video's email %q:\n%s", m.Subject, m.Body)
+	}
+}
+
+// warnedWorld is videoWorld with a second person, after the first, who has a weather warning and a late forecast.
+func warnedWorld() *world {
+	w := videoWorld()
+	const other = "other@example.com"
+	w.invited, w.accounts[other] = []string{friend, other}, []string{"uid-2"}
+	w.areas["uid-2"] = []alertcheck.Area{area("Alta", 40.6, on{alerts.WeatherWarning: {Email: true}, alerts.ForecastAfterEmail: {Email: true}})}
+	w.warnings = map[float64][]weather.WeatherAlert{40.6: {{ID: "urn:1", Type: "warning", Name: "Winter Storm Warning", Status: "issued", Issuer: "NWS"}}}
+	w.forecasts[40.6] = center(at(7, 5), 3, 3, 2)
+	w.emailed = map[string]map[string]digest.SentArea{other + " " + day: {"id-Alta": {ID: "id-Alta"}}}
+	return w
+}
+
+func TestNewVideo_GivenCountyLookupsPastTheRunsDeadline_ThenTheWarningsHaveGone(t *testing.T) {
+	w := warnedWorld()
+	ctx, cancel := context.WithCancel(context.Background())
+	w.videos.slow = cancel // the run's time is up during the first lookup
+	r, err := w.service().Run(ctx)
+	if !errors.Is(err, context.Canceled) || r != (alertcheck.Report{Emails: 1}) {
+		t.Fatalf("report %+v, err %v", r, err)
+	}
+	if m := w.mail[0]; m.To != "other@example.com" || !strings.Contains(m.Body, "Winter Storm Warning") || !strings.Contains(m.Body, "Today's avalanche forecast is out") {
+		t.Errorf("email to %q:\n%s", m.To, m.Body)
+	}
+}
+
+func TestNewVideo_GivenTheLookupTimeIsUp_ThenTheLateForecastStillGoesAndTheVideoLater(t *testing.T) {
+	w := lateWorld()
+	w.areas["uid-1"][0].Choices[alerts.NewVideo] = alerts.Choice{Email: true}
+	videos := videoWorld().videos
+	videos.counties[40.6], videos.slow = "grand", func() {}
+	w.videos, w.now = videos, at(9, 40)
+	opts := w.options()
+	opts.LookupTime = time.Millisecond
+	r, err := alertcheck.NewService(opts).Run(context.Background())
+	if err != nil || r != (alertcheck.Report{Emails: 1, Notifications: 1}) || strings.Contains(w.mail[0].Body, "Light snow") {
+		t.Fatalf("report %+v, err %v, email %v", r, err, w.mail)
+	}
+	w.videos.slow = nil
+	if r := w.check(t); r != (alertcheck.Report{Emails: 1}) || !strings.Contains(w.mail[1].Body, "Light snow") {
+		t.Errorf("the next check: %+v, email %v", r, w.mail)
+	}
+}
+
+// The wait for a county's summary has passed, but a county that was never looked up must not be left out.
+func TestNewVideo_GivenACountyNotAskedInThisCheck_ThenNothingIsClaimedAndALaterCheckTellsAll(t *testing.T) {
+	w := videoWorld()
+	w.now = at(9, 40)
+	w.videos.notAsked = map[float64]bool{39.8: true}
+	if r := w.check(t); r != (alertcheck.Report{}) || len(w.claims) != 0 || len(w.mail)+len(w.pushed) != 0 {
+		t.Fatalf("report %+v, claims %v, email %v", r, w.claims, w.mail)
+	}
+	w.videos.notAsked = nil
+	if r := w.check(t); r != (alertcheck.Report{Emails: 1, Notifications: 1}) || !strings.Contains(w.mail[0].Body, "Berthoud Pass") {
+		t.Errorf("the next check: %+v, email %v", r, w.mail)
+	}
+}
+
+// followUpsFull is the follow-ups' mailer once the day's ceiling for them is reached.
+type followUpsFull struct{}
+
+func (followUpsFull) Send(context.Context, digest.Message) error { return digest.ErrDailyLimit }
+
+func TestFollowUps_GivenTheirCeilingIsReached_ThenSafetyAlertsStillGo(t *testing.T) {
+	w := warnedWorld()
+	opts := w.options()
+	opts.FollowUpMailer = followUpsFull{}
+	r, err := alertcheck.NewService(opts).Run(context.Background())
+	// The warning's email, with its late forecast, goes. The video's email is stopped; the phone's is not.
+	if err != nil || r != (alertcheck.Report{Emails: 1, Notifications: 1, Capped: 1}) {
+		t.Fatalf("report %+v, err %v", r, err)
+	}
+	if !strings.Contains(w.mail[0].Body, "Winter Storm Warning") {
+		t.Errorf("email:\n%s", w.mail[0].Body)
+	}
+	if r := w.check(t); r != (alertcheck.Report{Emails: 1}) || w.mail[1].To != friend {
+		t.Errorf("the capped video is still to be sent: %+v, %v", r, w.mail)
 	}
 }
 

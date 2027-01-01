@@ -70,7 +70,7 @@ func TestFollowUps_EndToEnd_CallNoForecastOrClaudeHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.DiscardHandler)
-	mailer, err := NewMailer(client, "re_key", "Medi <digest@medi.example>", clock, logger, "http://"+host+"/emails")
+	mailer, _, err := NewMailers(client, "re_key", "Medi <digest@medi.example>", clock, logger, "http://"+host+"/emails")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,5 +177,36 @@ func TestPlace_GivenRepeatedPointsAndFailures_ThenEachPointIsAskedOnceAndNoneAft
 	}
 	if calls != 2+maxFailedReads {
 		t.Errorf("%d lookups, want %d", calls, 2+maxFailedReads)
+	}
+	// A point it no longer asks about is told apart from one whose lookup failed.
+	if _, err := read.Place(ctx, 39.5, -107.7); !errors.Is(err, alertcheck.ErrNotAsked) {
+		t.Errorf("after the failures: %v", err)
+	}
+	if _, err := read.Place(ctx, 39.1, -107.7); err == nil || errors.Is(err, alertcheck.ErrNotAsked) {
+		t.Errorf("a point that failed: %v", err)
+	}
+}
+
+func TestPlace_GivenTheCapOrAnEndedContext_ThenNotAsked(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	ctx, cancel := context.WithCancel(context.Background())
+	read := savedVideos{places: map[[2]float64]placeAnswer{}, asked: maxLookups,
+		lookup: func(float64, float64) (*openstreetmap.LookupAPIResponse, error) {
+			cancel() // the time is up while the lookup is still waiting
+			<-release
+			return placeIn("Ouray County"), nil
+		}}
+	if _, err := read.Place(ctx, 37.9, -107.7); !errors.Is(err, alertcheck.ErrNotAsked) {
+		t.Errorf("at the cap: %v", err)
+	}
+	read.asked = 0
+	for _, when := range []string{"during the lookup", "before it"} {
+		if _, err := read.Place(ctx, 37.9, -107.7); !errors.Is(err, alertcheck.ErrNotAsked) {
+			t.Errorf("ended %s: %v", when, err)
+		}
+	}
+	if read.asked != 1 || len(read.places) != 0 {
+		t.Errorf("%d lookups, kept %v", read.asked, read.places)
 	}
 }

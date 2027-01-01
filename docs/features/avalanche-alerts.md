@@ -41,7 +41,7 @@ At the cutoff, an area whose forecast is missing says `avalanche forecast not ou
 
 ## Limits
 
-- At most 20 alert emails a UTC day, inside the 50 that all of Medi's emails share. At most 200 notifications a person a day ([phone notifications](phone-notifications.md)). An alert that a limit stops is logged and tried again by later checks while it still holds.
+- At most 20 alert emails a UTC day, inside the 50 that all of Medi's emails share. An email with only [follow-ups](email-follow-ups.md) goes only while fewer than 10 have gone. At most 200 notifications a person a day ([phone notifications](phone-notifications.md)). An alert that a limit stops is logged and tried again by later checks while it still holds.
 - Every send asks the invite list first. Someone taken off it gets nothing.
 - Each point's avalanche forecast is read once a check, however many people saved it, through the avalanche service's own cache (one entry for each US zone).
 - No Open-Meteo or Claude call. A test runs the whole check over fakes of its sources and fails on a request to any host but Firestore, Resend and the push servers.

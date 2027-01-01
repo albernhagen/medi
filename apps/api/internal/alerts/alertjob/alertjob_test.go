@@ -220,7 +220,7 @@ func TestCheck_EndToEnd_CallsNoForecastOrClaudeHost(t *testing.T) {
 	if _, err := phone.(*push.Service).Add(context.Background(), "uid-1", browser.Subscription, "iPhone"); err != nil {
 		t.Fatal(err)
 	}
-	mailer, err := NewMailer(client, "re_key", "Medi <digest@medi.example>", clock, logger, "http://"+host+"/emails")
+	mailer, _, err := NewMailers(client, "re_key", "Medi <digest@medi.example>", clock, logger, "http://"+host+"/emails")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestNewMailer_GivenTwentyAlertEmailsToday_ThenNoMoreAndTheDigestsCountIsLef
 	if err != nil {
 		t.Fatal(err)
 	}
-	mailer, err := NewMailer(client, "re_key", "Medi <digest@medi.example>",
+	mailer, _, err := NewMailers(client, "re_key", "Medi <digest@medi.example>",
 		func() time.Time { return time.Date(2026, 12, 30, 13, 30, 0, 0, time.UTC) }, slog.New(slog.DiscardHandler), "http://"+host+"/emails")
 	if err != nil {
 		t.Fatal(err)
@@ -283,6 +283,28 @@ func TestNewMailer_GivenTwentyAlertEmailsToday_ThenNoMoreAndTheDigestsCountIsLef
 	err = mailer.Send(context.Background(), digest.Message{To: "friend@example.com", Subject: "s", Body: "b"})
 	if !errors.Is(err, digest.ErrDailyLimit) || len(b.emails) != 0 || len(b.docs) != 1 {
 		t.Errorf("err %v, %d emails, records %v", err, len(b.emails), b.docs)
+	}
+}
+
+func TestNewMailers_GivenTenAlertEmailsToday_ThenOnlyFollowUpsStop(t *testing.T) {
+	b := &backend{t: t, docs: map[string]map[string]any{}}
+	host := invitestest.Start(t, &invitestest.Server{}, b)
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, followUps, err := NewMailers(client, "re_key", "Medi <digest@medi.example>",
+		func() time.Time { return time.Date(2026, 12, 30, 13, 30, 0, 0, time.UTC) }, slog.New(slog.DiscardHandler), "http://"+host+"/emails")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.docs["alertSends/2026-12-30"] = map[string]any{"count": map[string]any{"integerValue": "10"}}
+	message := digest.Message{To: "friend@example.com", Subject: "s", Body: "b"}
+	if err := followUps.Send(context.Background(), message); !errors.Is(err, digest.ErrDailyLimit) || len(b.emails) != 0 {
+		t.Errorf("a follow-up: err %v, %d emails", err, len(b.emails))
+	}
+	if err := all.Send(context.Background(), message); err != nil || len(b.emails) != 1 {
+		t.Errorf("a safety alert: err %v, %d emails", err, len(b.emails))
 	}
 }
 

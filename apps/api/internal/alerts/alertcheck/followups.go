@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -34,12 +35,16 @@ type Emailed interface {
 	Areas(ctx context.Context, email, day string) (map[string]digest.SentArea, error)
 }
 
+// ErrNotAsked is Videos.Place's answer for a point it did not ask about in this check. A later check may.
+var ErrNotAsked = errors.New("the county was not looked up in this check")
+
 // Videos reads Chris Tomer's newest video and its stored summaries. It must never ask Claude.
 type Videos interface {
 	// Newest returns the newest video, or nil when none is recent enough to show.
 	Newest(ctx context.Context) (*Video, error)
 	// Place names the county a point is in, as Video.Summaries does, or "" when the lookup names none. It keeps
-	// each answer for the check. Its errors never hold the point.
+	// each answer for the check. It returns an error wrapping ErrNotAsked when it has no answer and will not ask,
+	// because a limit of the check is reached or ctx ends. Its errors never hold the point.
 	Place(ctx context.Context, latitude, longitude float64) (string, error)
 }
 
@@ -61,10 +66,10 @@ type VideoSummary struct {
 	Nothing bool
 }
 
-// afterEmail is today's avalanche forecast when it is out and the person's daily email went out without it.
+// afterEmail is today's avalanche forecast (not a center's summary, which is no forecast) when it is out and the person's daily email went out without it.
 func (r *run) afterEmail(ctx context.Context, email string, a Area, f *avalanche.AvalancheForecast, now time.Time, zone *time.Location, who slog.Attr) []Event {
 	f, day := current(f, now, zone), digest.Day(now)
-	if r.Emailed == nil || f.Expired || !digest.PublishedFor(day, digest.AvalancheForecast{Published: f.PublishedTime, Expires: f.ExpiresTime}) {
+	if r.Emailed == nil || f.Expired || f.Kind != avalanche.KindForecast || !digest.PublishedFor(day, digest.AvalancheForecast{Published: f.PublishedTime, Expires: f.ExpiresTime}) {
 		return nil
 	}
 	sent, ok := r.emailed[email]
@@ -194,7 +199,8 @@ func (r *run) newest(ctx context.Context) *Video {
 }
 
 // videoFor is what the newest video says for the areas, or nil: none of them has a summary, it was told before,
-// it is quiet hours at one of them, or a summary is still being written. key has no Event yet.
+// it is quiet hours at one of them, a county was not looked up in this check, or a summary is still being written.
+// key has no Event yet.
 //
 // Areas it says nothing for cost a place lookup each, so that answer is recorded for these areas and these
 // summaries. A later check then looks nothing up until one of them changes.
@@ -228,7 +234,12 @@ func (r *run) videoFor(ctx context.Context, key Key, areas []Area, who slog.Attr
 	parts := map[string]int{} // by place
 	unwritten, failed := false, false
 	for i, a := range areas {
-		place, err := r.Videos.Place(ctx, a.Latitude, a.Longitude)
+		place, err := r.Videos.Place(r.lookups, a.Latitude, a.Longitude)
+		if errors.Is(err, ErrNotAsked) {
+			// A message now would leave this area out for good. Nothing is claimed, so a later check asks.
+			r.Logger.Warn("alerts: the new video waits for a later check", who, "reason", err)
+			return nil
+		}
 		if err != nil {
 			r.fail("could not look up an area's county for the new video", who, "error", err)
 			failed = true
