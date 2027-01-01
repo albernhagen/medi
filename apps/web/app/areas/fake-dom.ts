@@ -15,7 +15,13 @@ export class FakeNode {
   childNodes: FakeNode[] = [];
   attributes = new Map<string, string>();
   listeners: { type: string; listener: Listener; capture: boolean }[] = [];
-  style = { setProperty: () => {} };
+  /** React hides what an `<Activity>` holds with `display`, and shows it again through the same. */
+  style = {
+    display: "",
+    setProperty(name: string, value: string) {
+      if (name === "display") this.display = value;
+    },
+  };
   namespaceURI = "http://www.w3.org/1999/xhtml";
   nodeValue = "";
   clientWidth = 420;
@@ -27,6 +33,11 @@ export class FakeNode {
   ) {}
   get tagName() {
     return this.nodeName;
+  }
+  /** `textContent` without what is hidden. */
+  get shownText(): string {
+    if (this.style.display === "none") return "";
+    return this.nodeValue + this.childNodes.map((child) => child.shownText).join("");
   }
   get firstChild(): FakeNode | null {
     return this.childNodes[0] ?? null;

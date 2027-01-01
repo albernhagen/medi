@@ -31,6 +31,7 @@ import {
 } from "./avalanche-forecast";
 import { hasWords, parseCenterHtml, type HtmlNode } from "./center-html";
 import { dated } from "./freshness";
+import { LateDanger } from "./area-nav";
 import { AspectRose } from "./aspect-rose";
 import { FreshnessLine } from "./freshness-line";
 
@@ -579,8 +580,10 @@ export function AvalancheSlot(props: SlotProps) {
   );
 }
 
-async function LiveDanger({ result, now, zone }: Pick<SlotProps, "result" | "now" | "zone">) {
-  const answer = await result;
+function dangerChip(
+  answer: AvalancheResult | null,
+  { now, zone }: Pick<SlotProps, "now" | "zone">,
+): ReactNode {
   const level = todaysDanger(answer, { now, zone });
   if (level === null) return null;
   const [number, word] = dangerLabel(level).split(" ");
@@ -601,13 +604,10 @@ async function LiveDanger({ result, now, zone }: Pick<SlotProps, "result" | "now
  * Today's highest danger beside the sub nav's "Avalanche" (MEDI-706), so the link is named
  * "Avalanche, danger 4 High". Until the forecast loads, an empty space as wide as the longest word, so
  * the tabs after it don't move when the rating arrives (MEDI-757). Without a current rating, nothing.
+ * While another view loads, the last rating stays (MEDI-922).
  */
-export function DangerChipSlot(props: Pick<SlotProps, "result" | "now" | "zone">) {
-  return (
-    <Suspense fallback={<span className="area-nav-danger" />}>
-      <LiveDanger {...props} />
-    </Suspense>
-  );
+export function DangerChipSlot({ result, now, zone }: Pick<SlotProps, "result" | "now" | "zone">) {
+  return <LateDanger chip={result.then((answer) => dangerChip(answer, { now, zone }))} />;
 }
 
 // --- The problem rows, and the center's words under "What the avalanche center says" ---

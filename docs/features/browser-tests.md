@@ -24,6 +24,8 @@ On the phone, Areas shows its list or its map ([List and Map switch](areas-dashb
 
 The two forecast screens open the area page's first view, Overview, which has no map. `area-nav.spec.ts` opens the [other views](area-views.md) at 360 and 390 px wide, to check the sub nav above them (MEDI-757): one row that scrolls, the current tab in view, names on one line, targets of 48 px, no name moving when the danger rating comes late, and the current tab's bar at 200% text size. The stand-in API holds the avalanche forecast back 2.5 seconds for the made-up session `slow-danger`.
 
+It also presses the tabs at 390 px on a touch screen while the API is slow (MEDI-922): the tab is marked and the old view gone within 200 ms, one late answer doesn't hold back the others, and the last of two quick presses wins. Back, Forward, the pinned bar, a failed load and no connection are covered too. A test makes its own session's answers late, all or some, with `PUT /test/delays` on the stand-in API. It saves `area-nav-loading` screenshots in `test-results/`.
+
 The check fails when a screen:
 
 - lacks its `h1`, or never finishes loading a part of the page;

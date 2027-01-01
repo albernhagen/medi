@@ -1571,11 +1571,6 @@ export function SnowField({
   // The range: the reader's saved choice once the browser has read it, else the width's default
   // (MEDI-301). A day chosen on Overview past the range also sets it, without saving it. Every chart, the day band and the slider take the range's first hours.
   const [savedRange, setSavedRange] = useState<RangeDays | null>(null);
-  useEffect(() => {
-    const dates = days.map((d) => d.date);
-    // Once: after that the range is the reader's.
-    setSavedRange(firstRange(readRange(storage()), dates, startDay));
-  }, []);
   const span = savedRange ?? startDays ?? defaultRange(phone);
   const dates = useMemo(() => days.map((d) => d.date), [days]);
   const hourly = useMemo(
@@ -1621,9 +1616,6 @@ export function SnowField({
   };
   // Which chart groups are closed: snow depth at first, then the reader's saved choice.
   const [closed, setClosed] = useState<ChartId[]>([...startClosed]);
-  useEffect(() => {
-    setClosed(readClosed(storage()));
-  }, []);
   const toggleGroup = (id: ChartId) => setClosed(toggleClosed(closed, id, storage()));
   // The stake's day goes in the address, so Overview marks it and the next view opens on it.
   const report = useStakeReport();
@@ -1661,11 +1653,6 @@ export function SnowField({
   }, []);
   const [hidden, setHidden] = useState<string[]>(startHidden);
   const [openCard, setOpenCard] = useState<string | null>(null);
-  // After the first render, the reader's stored choice replaces the starting one (model-lines.ts
-  // holds the rule, so it is tested without a browser).
-  useEffect(() => {
-    setHidden((started) => hiddenAfterLoad(started, storage()));
-  }, []);
   const toggleLine = (id: string) => setHidden(toggleAndKeep(hidden, id, storage()));
   const soloLine = (id: string) =>
     setHidden(
@@ -1685,10 +1672,6 @@ export function SnowField({
   // The model family, like the lines, starts from the default so the server's and the browser's first
   // render match, then takes the reader's saved choice (MEDI-300).
   const [choices, setChoices] = useState<ChartChoices>({ ...DEFAULT_CHOICES, ...startChoices });
-  useEffect(() => {
-    const saved = readChoices(storage());
-    if (saved) setChoices(saved);
-  }, []);
   const choose = (next: ChartChoices) => {
     setChoices(next);
     writeChoices(storage(), next);
@@ -1697,8 +1680,20 @@ export function SnowField({
   const ensemble = ready ? pickEnsemble(ready, choices.ensemble) : null;
   // The explainer starts open on a phone that hasn't shown it, and closed after that (MEDI-654).
   const [helpOpen, setHelpOpen] = useState(true);
+  // After the first render, what this browser has saved replaces the starting choices. Once: after
+  // that they are the reader's, and the effect runs again when a view that was hidden while another
+  // loaded is shown again (view-change.tsx).
+  const savedRead = useRef(false);
   useEffect(() => {
-    if (readHelpSeen(storage())) setHelpOpen(false);
+    if (savedRead.current) return;
+    savedRead.current = true;
+    const store = storage();
+    setSavedRange(firstRange(readRange(store), dates, startDay));
+    setClosed(readClosed(store));
+    setHidden((started) => hiddenAfterLoad(started, store));
+    const saved = readChoices(store);
+    if (saved) setChoices(saved);
+    if (readHelpSeen(store)) setHelpOpen(false);
   }, []);
   const helpShown = phone && ensemble !== null;
   useEffect(() => {

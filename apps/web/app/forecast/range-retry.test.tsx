@@ -1,6 +1,6 @@
 // "Try again" for the likely range and its explainer on a phone (MEDI-654), pressed on the stand-in for
 // the DOM in fake-dom.ts.
-import { act } from "react";
+import { act, Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import { CHOICES_KEY, HELP_SEEN_KEY } from "../../lib/chart-choices";
@@ -29,19 +29,25 @@ const load = vi.fn(
 );
 const answer = (result: ProbabilityResult | null) => act(async () => answers.shift()!(result));
 
-const show = (first: ProbabilityResult | null, hours = times) => {
+const show = (
+  first: ProbabilityResult | null,
+  hours = times,
+  mode: "visible" | "hidden" = "visible",
+) => {
   const panel = Promise.resolve(probabilityPanel(first, hours));
   return act(async () =>
     page.root.render(
-      <StreamedSnowField
-        hourly={{ ...view.hourly, times: hours }}
-        days={view.fieldDays}
-        start={35}
-        elevation={11018}
-        panel={panel}
-        load={load}
-        zone={view.timeZone}
-      />,
+      <Activity mode={mode}>
+        <StreamedSnowField
+          hourly={{ ...view.hourly, times: hours }}
+          days={view.fieldDays}
+          start={35}
+          elevation={11018}
+          panel={panel}
+          load={load}
+          zone={view.timeZone}
+        />
+      </Activity>,
     ),
   );
 };
@@ -205,6 +211,22 @@ describe("the explainer on a phone (MEDI-654)", () => {
     await show(READY);
     expect(isOpen()).toBe(false);
   });
+
+  it.each(["on a first visit", "by hand on a later one"])(
+    "GivenItIsOpen_%s_WhenChartsIsHiddenAndShownAgain_ThenItIsStillOpen (MEDI-922)",
+    async (visit) => {
+      const later = visit !== "on a first visit";
+      if (later) stored[HELP_SEEN_KEY] = "1";
+      await show(READY);
+      expect(isOpen()).toBe(!later);
+      if (later) await toggle(true);
+      expect(stored[HELP_SEEN_KEY]).toBeDefined();
+      // As a press on another tab and back does while that view loads (view-change.tsx).
+      await show(READY, times, "hidden");
+      await show(READY);
+      expect(isOpen()).toBe(true);
+    },
+  );
 
   it("GivenOnlyAnError_WhenChartsOpens_ThenItDoesNotCountAsSeen", async () => {
     await show(FAILED);
