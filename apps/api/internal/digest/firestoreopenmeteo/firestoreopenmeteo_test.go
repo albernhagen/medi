@@ -16,6 +16,7 @@ import (
 	"medi/internal/digest/firestoreopenmeteo"
 	"medi/internal/firestorerest"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/weather"
 )
 
 const doc = "projects/demo-medi/databases/(default)/documents/digestOpenMeteoCalls/"
@@ -181,6 +182,36 @@ func TestNewBackfill_GivenANewRun_ThenTheSharesCountIsKeptAndTheDigestsTotalCoun
 	}
 	if f.counts[doc+"2026-12-29"] != 290 {
 		t.Errorf("a refused call was counted in the digest's total: %v", f.counts)
+	}
+}
+
+func TestNewMCP_GivenTheAPIRestarts_ThenClaudesShareIsStillUsedUpAndThePagesCanSpend(t *testing.T) {
+	f := &fakeFirestore{counts: map[string]int{}}
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := func() time.Time { return time.Date(2026, 12, 29, 13, 0, 0, 0, time.UTC) }
+	start := func() (api, share *openmeteo.DailyBudget) {
+		api = openmeteo.NewDailyBudget(8000, clock, slog.New(slog.DiscardHandler)).WithSharedTotal(firestoreopenmeteo.NewAPI(client))
+		return api, weather.MCPShare(api, firestoreopenmeteo.NewMCP(client))
+	}
+	_, share := start()
+	if err := share.Spend(1995); err != nil {
+		t.Fatal(err)
+	}
+	const documents = "projects/demo-medi/databases/(default)/documents/"
+	if f.counts[documents+"mcpOpenMeteoCalls/2026-12-29"] != 1995 || f.counts[documents+"apiOpenMeteoCalls/2026-12-29"] != 1995 {
+		t.Fatalf("counts = %v, want 1995 in both collections", f.counts)
+	}
+	api, share := start()
+	if err := share.Spend(8); !errors.Is(err, openmeteo.ErrDailyLimit) {
+		t.Errorf("after a restart: %v, want the daily limit past 2000", err)
+	}
+	if err := api.Spend(8); err != nil {
+		t.Errorf("a page: %v", err)
 	}
 }
 

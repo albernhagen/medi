@@ -23,6 +23,15 @@ func (s *stubTownForecastService) GetTownForecast(float64, float64) (*weather.To
 	return s.report, s.err
 }
 
+type stubCanadaAlertService struct {
+	alerts []weather.WeatherAlert
+	err    error
+}
+
+func (s *stubCanadaAlertService) GetAlerts(float64, float64) ([]weather.WeatherAlert, error) {
+	return s.alerts, s.err
+}
+
 // getTownForecast serves the route with no weather service at all, so a call to the NWS side would panic.
 func getTownForecast(t *testing.T, svc weather.TownForecastService, query string) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()

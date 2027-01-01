@@ -98,6 +98,8 @@ type App struct {
 	reportsService avalanche.ReportsService
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
+	// canadaAlertService is townForecastService's alerts alone, from the same cache, for Claude's warnings tool.
+	canadaAlertService weather.CanadaAlertService
 	// usAlertService serves GET /weather/alerts from the National Weather Service.
 	usAlertService weather.USAlertService
 	// snowDepthService serves GET /snow/depth from the nearest SNOTEL station (MEDI-191, ADR-0077) and
@@ -169,6 +171,9 @@ type App struct {
 	pushService PushService
 	// pushTestLimiter caps each user's test notifications per minute. Nil means no limit.
 	pushTestLimiter *ratelimit.Limiter
+	// claude is what Claude's tools call in place of locationService, weatherService and probabilityService: the
+	// same answers, with new Open-Meteo calls spent from Claude's share of the day's cap (MEDI-832, ADR-0365).
+	claude claudeWeather
 	// mcp connects Claude to Medi: its OAuth sign-in and POST /mcp (MEDI-830, ADR-0333). Nil when
 	// MEDI_PUBLIC_URL is empty: none of its routes exist.
 	mcp *mcpConnection
@@ -376,7 +381,9 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	locationSvc := location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget)
+	// Every tool Claude calls spends its Open-Meteo calls from this one share, a quarter of the cap (ADR-0365).
+	claudeShare := weather.MCPShare(budget, firestoreopenmeteo.NewMCP(fsClient))
+	locationSvc, claudeLocations := location.NewLocationServicesWithShare(logger, cfg.App.UserAgent, tzSvc, budget, claudeShare)
 	areasSvc := newAreasService(fsClient, officialPlaces, areaLocator{locations: locationSvc})
 	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
 	avalancheLog := newAvalancheLog(avalancheFeeds{
@@ -388,7 +395,12 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// cache, so the page's own forecast is normally reused (ADR-0109).
 	// The adjusted water and chances read the same stored station fits (MEDI-357, MEDI-339).
 	var stationFits weather.StationFits = weather.NoStationFits{}
-	probabilitySvc := weather.NewProbabilityService(cfg, logger, budget, weatherSvc, answers, stationFits)
+	ensembleCache := weather.NewEnsembleCache(cfg, logger, budget, answers)
+	probabilitySvc := weather.NewProbabilityServiceWithProvider(ensembleCache, weatherSvc, stationFits, logger)
+	claudeSvc, err := newClaudeWeather(cfg, logger, claudeShare, claudeLocations, forecastCache, ensembleCache, stationFits)
+	if err != nil {
+		return nil, err
+	}
 
 	// GET /snow/stations also lists British Columbia's stations for a point near the province (MEDI-354,
 	// ADR-0174).
@@ -436,6 +448,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheLog:          avalancheLog,
 		reportsService:        reportsSvc,
 		townForecastService:   townSvc,
+		canadaAlertService:    townSvc,
 		usAlertService:        usAlertSvc,
 		limiter:               ratelimit.New(ratelimit.PerInstance(cfg.RateLimit.PerMinute, cfg.RateLimit.MaxInstances), time.Now),
 		pushService:           pushSvc,
@@ -461,6 +474,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			tzSvc, logger, time.Now),
 		forecastScoresService: scoresSvc,
 		benchmarkScores:       benchmarkSvc,
+		claude:                claudeSvc,
 		mcp:                   newMCPConnection(cfg, logger, fsClient, meSvc, nil),
 	}
 

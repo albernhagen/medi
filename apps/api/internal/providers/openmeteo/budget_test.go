@@ -309,6 +309,37 @@ func TestDailyBudgetShareSpendsFromTheParentsSharedTotal(t *testing.T) {
 	}
 }
 
+func TestDailyBudgetAlsoWithinHoldsBothSharesAndChargesTheParentOnce(t *testing.T) {
+	clock := &fakeClock{t: time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)}
+	whole := NewDailyBudget(100, clock.Now, discardLogger())
+	half, mcp := whole.Share(50, "ensemble"), whole.Share(25, "mcp")
+	both := mcp.AlsoWithin(half)
+
+	if err := both.Spend(20); err != nil {
+		t.Fatal(err)
+	}
+	if whole.Used() != 20 || half.Used() != 20 || mcp.Used() != 20 {
+		t.Fatalf("used %v, half %v, mcp %v, want 20 in each", whole.Used(), half.Used(), mcp.Used())
+	}
+	// Past mcp's limit: nothing stays counted in the half.
+	if err := both.Spend(10); !errors.Is(err, ErrDailyLimit) {
+		t.Fatalf("past the share: %v", err)
+	}
+	if whole.Used() != 20 || half.Used() != 20 {
+		t.Errorf("after a refusal by the share: used %v, half %v, want 20", whole.Used(), half.Used())
+	}
+	// Past the half: nothing is counted in the share.
+	if err := half.Spend(29); err != nil {
+		t.Fatal(err)
+	}
+	if err := both.Spend(2); !errors.Is(err, ErrDailyLimit) {
+		t.Fatalf("past the half: %v", err)
+	}
+	if whole.Used() != 49 || mcp.Used() != 20 {
+		t.Errorf("after a refusal by the half: used %v, mcp %v, want 49 and 20", whole.Used(), mcp.Used())
+	}
+}
+
 // slowTotal is a SharedTotal whose Spend waits until release is closed, like a slow Firestore.
 type slowTotal struct {
 	started chan struct{}

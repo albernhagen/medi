@@ -222,24 +222,22 @@ type probabilityService struct {
 // EnsembleCapShare is the part of the daily cap ensemble calls may use. The forecast always keeps the rest.
 const EnsembleCapShare = 0.5
 
-// NewProbabilityService builds the service on the ensemble caching client. budget must be the one the
-// forecast spends from: ensemble calls count toward the same daily cap, and may use at most
-// EnsembleCapShare of it (ADR-0048, ADR-0052). forecasts gives what the single models say of each hour; pass
-// the weather service built on the shared forecast cache, so the page's own forecast is normally reused. store saves
-// ensemble answers for later API instances (nil keeps them in memory only). fits gives the stored station
-// fit behind the adjusted chances; nil means no fit anywhere.
-func NewProbabilityService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, forecasts ForecastSource, store openmeteo.Store, fits StationFits) ProbabilityService {
-	provider := openmeteo.NewEnsembleCachingClient(
+// NewEnsembleCache is the cached ensemble client, NewForecastCache's counterpart. budget must be the one the
+// forecast spends from: ensemble calls count toward the same daily cap, and may use at most EnsembleCapShare of it
+// (ADR-0048, ADR-0052). store saves ensemble answers for later API instances; nil keeps them in memory only.
+func NewEnsembleCache(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, store openmeteo.Store) *openmeteo.EnsembleCachingClient {
+	return openmeteo.NewEnsembleCachingClient(
 		openmeteo.NewClient(logger, cfg.App.UserAgent),
 		budget.Share(budget.Limit()*EnsembleCapShare, "ensemble"),
 		openmeteo.CacheOptions{TTL: cfg.OpenMeteo.EnsembleCacheTTL, StaleTTL: cfg.OpenMeteo.StaleTTL, Store: store},
 		logger,
 	)
-	return NewProbabilityServiceWithProvider(provider, forecasts, fits, logger)
 }
 
-// NewProbabilityServiceWithProvider builds the service on any EnsembleProvider, ForecastSource and
-// StationFits; a nil StationFits means no fit anywhere.
+// NewProbabilityServiceWithProvider builds the service on any EnsembleProvider, such as NewEnsembleCache's.
+// forecasts gives what the single models say of each hour; pass the weather service built on the shared forecast
+// cache, so the page's own forecast is normally reused. fits gives the stored station fit behind the adjusted
+// chances; nil means no fit anywhere.
 func NewProbabilityServiceWithProvider(provider EnsembleProvider, forecasts ForecastSource, fits StationFits, logger *slog.Logger) ProbabilityService {
 	return &probabilityService{provider: provider, forecasts: forecasts, fits: fits, logger: logger.With("component", "probability-service")}
 }

@@ -68,6 +68,17 @@ func (c *Cache[V]) Load(key string, now time.Time, fetch func() (V, error), ttl 
 	return f.value, f.err
 }
 
+// Get returns the stored value for key, and false when there is none or it is a failure. It never fetches.
+func (c *Cache[V]) Get(key string, now time.Time) (V, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.entries[key]; ok && e.err == nil && now.Before(e.expiresAt) {
+		return e.value, true
+	}
+	var none V
+	return none, false
+}
+
 // put stores e until it expires. An entry that has already expired is not stored.
 func (c *Cache[V]) put(key string, e entry[V], now time.Time) {
 	if !now.Before(e.expiresAt) {
