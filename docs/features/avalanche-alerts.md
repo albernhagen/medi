@@ -20,6 +20,7 @@ One in, one out: adds a command and two Firestore collections. Nothing goes, bec
 - **Quiet hours:** from 21:00 to 06:00 in the area's own time zone nothing goes. What still holds at 06:00 goes then.
 - **Grouped:** everything new for a person in one check is one email, and one notification for each area.
 - **Snow and weather warnings** are two more alerts of the same check: [snow-and-weather-alerts.md](snow-and-weather-alerts.md).
+- **Follow-ups to the morning email** are two more, for an avalanche forecast that came out after it and for Chris Tomer's new video: [email-follow-ups.md](email-follow-ups.md).
 - **The check runs every 30 minutes, day and night**, at 10 and 40 minutes past the hour (MEDI-590, [ADR-0337](../architecture/adr/0337-alert-check-every-30-minutes.md)). So an avalanche warning or a forecast published in the afternoon arrives within about 45 minutes, outside quiet hours.
 
 A notification has the area's name as its title and opens the area's page:
@@ -65,7 +66,7 @@ Any other project is the real one: `/app/alerts -project <id>` in the API image,
 
 All in `apps/api`:
 
-- `internal/alerts/alertcheck`: the rules (`rules.go`: `Due`, `Quiet`), the wording (`message.go`) and one check (`alertcheck.go`) over its own ports: saved areas, avalanche forecasts, weather warnings, time zones, claims, email, phone and saved snow.
+- `internal/alerts/alertcheck`: the rules (`rules.go`: `Due`, `Quiet`), the wording (`message.go`) and one check (`alertcheck.go`) over its own ports: saved areas, avalanche forecasts, weather warnings, time zones, claims, email, phone, saved snow, what the daily email carried and the stored video summaries.
 - `internal/alerts/firestorealerts`: the claims, `alertSent` in [data.md](../architecture/data.md).
 - `internal/alerts/alertjob`: wires both to Firestore, Resend, the push servers and the saved Open-Meteo answers. `cmd/alerts` and `cmd/digest/alerts.go` use it.
 - `push.Service.Notify` sends to every device of a person. It worked when one push server took it, so a failing second device never makes the first one ring twice.

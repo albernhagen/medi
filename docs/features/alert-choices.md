@@ -1,19 +1,21 @@
 # Alert choices
 
-Each person can choose, for each saved area, which alerts they want and whether by email, phone or both (MEDI-582, [ADR-0250](../architecture/adr/0250-alert-choices-on-the-area.md)). This is the stored data and its API. People choose on the [Alerts page](notifications-page.md) (MEDI-585). The [daily email](daily-digest.md) reads the email switch of `daily`: an area with it off is left out (MEDI-586). The [alert check](avalanche-alerts.md) reads the phone switch of `daily`, `danger`, `avalancheWarning` and `newForecast` (MEDI-587), and [`snow` and `weatherWarning`](snow-and-weather-alerts.md) (MEDI-589). Security notes: [alert-choices.md](../security/alert-choices.md).
+Each person can choose, for each saved area, which alerts they want and whether by email, phone or both (MEDI-582, [ADR-0250](../architecture/adr/0250-alert-choices-on-the-area.md)). This is the stored data and its API. People choose on the [Alerts page](notifications-page.md) (MEDI-585). The [daily email](daily-digest.md) reads the email switch of `daily`: an area with it off is left out (MEDI-586). The [alert check](avalanche-alerts.md) reads the phone switch of `daily`, `danger`, `avalancheWarning` and `newForecast` (MEDI-587), [`snow` and `weatherWarning`](snow-and-weather-alerts.md) (MEDI-589), and [`newVideo` and `forecastAfterEmail`](email-follow-ups.md) (MEDI-783). Security notes: [alert-choices.md](../security/alert-choices.md).
 
 One in, one out: adds three routes and one field on the area document. Nothing goes, because Medi had no per-area alert settings.
 
 ## Product
 
-| Type               | What it alerts to                                | Email | Phone | Amount                      |
-| ------------------ | ------------------------------------------------ | ----- | ----- | --------------------------- |
-| `daily`            | The morning summary of the area                  | on    | off   | none                        |
-| `danger`           | Avalanche danger at or above `level`             | off   | on    | `level` 3 to 5, default 4   |
-| `avalancheWarning` | A warning from the avalanche center              | off   | on    | none                        |
-| `newForecast`      | A newly published avalanche forecast             | off   | off   | none                        |
-| `snow`             | `inches` or more forecast over the next 24 hours | off   | off   | `inches` 1 to 36, default 6 |
-| `weatherWarning`   | A warning from the weather service               | off   | off   | none                        |
+| Type                 | What it alerts to                                     | Email | Phone | Amount                      |
+| -------------------- | ----------------------------------------------------- | ----- | ----- | --------------------------- |
+| `daily`              | The morning summary of the area                       | on    | off   | none                        |
+| `danger`             | Avalanche danger at or above `level`                  | off   | on    | `level` 3 to 5, default 4   |
+| `avalancheWarning`   | A warning from the avalanche center                   | off   | on    | none                        |
+| `newForecast`        | A newly published avalanche forecast                  | off   | off   | none                        |
+| `snow`               | `inches` or more forecast over the next 24 hours      | off   | off   | `inches` 1 to 36, default 6 |
+| `weatherWarning`     | A warning from the weather service                    | off   | off   | none                        |
+| `newVideo`           | A new Chris Tomer video with a summary for the area   | on    | off   | none                        |
+| `forecastAfterEmail` | Today's avalanche forecast, out after the daily email | on    | off   | none                        |
 
 The Email and Phone columns are the defaults.
 
@@ -23,7 +25,7 @@ The Email and Phone columns are the defaults.
 | `PUT /areas/{id}/alert-choices` | `{"choices": {...}}` | 200, that area's entry                                  |
 | `PUT /areas/alert-choices`      | `{"choices": {...}}` | 200, the same as the `GET`, every area with the choices |
 
-An entry is `{"areaId": "...", "choices": {"daily": {"email": true, "phone": false}, "danger": {"email": false, "phone": true, "level": 4}, ...}}`, always with all six types. The lists are `{"areas": [entry, ...]}`, oldest area first.
+An entry is `{"areaId": "...", "choices": {"daily": {"email": true, "phone": false}, "danger": {"email": false, "phone": true, "level": 4}, ...}}`, always with every type. The lists are `{"areas": [entry, ...]}`, oldest area first.
 
 - **A `PUT` replaces every choice.** A type, switch or amount left out goes back to its default, so a client sends all it shows. `{"choices": {}}` is all defaults.
 - **All areas at once:** every area changes or none does. An area saved later starts with the defaults.

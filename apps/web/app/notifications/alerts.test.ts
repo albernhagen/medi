@@ -17,18 +17,22 @@ const defaults: AlertChoices = {
   newForecast: { email: false, phone: false },
   snow: { email: false, phone: false, inches: 6 },
   weatherWarning: { email: false, phone: false },
+  newVideo: { email: true, phone: false },
+  forecastAfterEmail: { email: true, phone: false },
 };
 const none: AlertChoices = {
   ...defaults,
   daily: { email: false, phone: false },
   danger: { email: false, phone: false, level: 4 },
   avalancheWarning: { email: false, phone: false },
+  newVideo: { email: false, phone: false },
+  forecastAfterEmail: { email: false, phone: false },
 };
 
 describe("choicesInWords", () => {
   it("GivenTheDefaults_ThenNamesEachWayWithItsAlertsAndTheDangerLevel", () => {
     expect(choicesInWords(defaults)).toBe(
-      "Email: morning summary. Phone: danger 4 High or above, avalanche warnings",
+      "Email: morning summary, late avalanche forecasts, new Chris Tomer videos. Phone: danger 4 High or above, avalanche warnings",
     );
   });
 
@@ -41,9 +45,11 @@ describe("choicesInWords", () => {
       newForecast: on,
       snow: { ...on, inches: 12 },
       weatherWarning: on,
+      newVideo: on,
+      forecastAfterEmail: on,
     };
     expect(choicesInWords(all)).toBe(
-      "Email: morning summary, danger 5 Extreme, avalanche warnings, new avalanche forecasts, 12″ or more of snow in 24 hours, weather warnings",
+      "Email: morning summary, danger 5 Extreme, avalanche warnings, new avalanche forecasts, late avalanche forecasts, 12″ or more of snow in 24 hours, weather warnings, new Chris Tomer videos",
     );
   });
 
@@ -53,7 +59,7 @@ describe("choicesInWords", () => {
 });
 
 describe("readAlertChoices", () => {
-  it("GivenAllSixAlerts_ThenKeepsThemAndDropsAnythingElse", () => {
+  it("GivenEveryAlert_ThenKeepsThemAndDropsAnythingElse", () => {
     const more = {
       ...defaults,
       newer: { email: true, phone: true },

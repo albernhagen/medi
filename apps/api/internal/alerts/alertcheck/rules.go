@@ -47,6 +47,8 @@ type Event struct {
 	Seen string
 	// Text is the sentence that tells it.
 	Text string
+	// Detail is the center's own bottom line, for the forecast follow-up; empty for every other event.
+	Detail string
 	// Credit is the line its source's licence asks for, in the email; zero for none.
 	Credit Credit
 }

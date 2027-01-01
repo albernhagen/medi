@@ -33,6 +33,9 @@ func TestSavedAreasGivesTheDailyEmailChoice(t *testing.T) {
 		if err != nil || len(list) != 1 {
 			t.Fatalf("%s: %+v, %v", name, list, err)
 		}
+		if saved, _ := store.List(context.Background(), "uid"); list[0].ID == "" || list[0].ID != saved[0].ID {
+			t.Errorf("%s: ID %q, want the saved area's", name, list[0].ID)
+		}
 		if list[0].EmailOff != c.emailOff || list[0].ChoiceUnread != c.unread {
 			t.Errorf("%s: off %v, unread %v; want %v and %v", name, list[0].EmailOff, list[0].ChoiceUnread, c.emailOff, c.unread)
 		}

@@ -39,6 +39,7 @@ For failed runs, [Cloud Run jobs](https://console.cloud.google.com/run/jobs), `m
 - **"could not read the weather warnings":** the National Weather Service or Environment Canada doesn't answer. It ends on its own.
 - **"environment canada sent warnings with no colour level":** alerts still go out, but a rise from yellow to orange or red is not told. If every Canadian warning is logged this way, Environment Canada's field has another name than `risk_colour_en`: correct it in `apps/api/internal/providers/eccc/models.go`.
 - **"could not read a saved forecast":** Firestore didn't answer, or the forecast it holds can't be used. The next forecast saved for the area replaces it.
+- **"could not read what the new video says for an area":** OpenStreetMap or Firestore didn't answer. The follow-up about Chris Tomer's video waits for the next check, or goes without that area.
 - **"could not send":** Resend or a push server refused. Look at [Resend](https://resend.com/overview) for the emails.
 - **"Nothing was sent":** a setting is missing or wrong, and the line names it. Run [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml), which ships the settings again.
 - **No line from Medi at all:** the job still has the empty image it was made with. Run Deploy.

@@ -82,6 +82,9 @@ func (c boxClaims) Claim(_ context.Context, email, _ string) (bool, error) {
 	return true, nil
 }
 func (c boxClaims) Release(_ context.Context, email, _ string) error { delete(c, email); return nil }
+func (c boxClaims) Record(context.Context, string, string, map[string]digest.SentArea) error {
+	return nil
+}
 
 // usedUp is the shared daily count with no request left.
 type usedUp struct{}

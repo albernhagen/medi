@@ -1,6 +1,6 @@
 "use client";
 // The Alerts page's list (MEDI-585): a row per saved area with its choices in words, which opens to
-// the six alerts. Every change saves at once through a server action. The page shows a change
+// every alert. Every change saves at once through a server action. The page shows a change
 // straight away; when a save fails it goes back to what is really saved and says so. Saves run one
 // at a time, in order, and a change made while another waits replaces it: each save sends all of an
 // area's choices, so only the newest one matters. alerts-session.ts holds the choices and runs the

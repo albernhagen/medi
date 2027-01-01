@@ -1,6 +1,6 @@
 ---
 title: Alerts are claimed one by one in Firestore, by a check that the digest and a command of its own both run
-status: proposed; which command runs the check in prod changed by ADR-0337 (a job of its own every 30 minutes, not the digest)
+status: proposed; which command runs the check in prod changed by ADR-0337 (a job of its own every 30 minutes, not the digest); a new video is claimed once a person, with no area (ADR-0972)
 date: 2026-12-31
 ---
 

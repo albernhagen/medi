@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,13 +19,17 @@ import (
 	"medi/internal/auth/firestoreinvites/invitestest"
 	"medi/internal/avalanche"
 	"medi/internal/digest"
+	"medi/internal/digest/firestoresent"
 	"medi/internal/firestorerest"
 	"medi/internal/providers/eccc"
 	"medi/internal/providers/nws"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
+	"medi/internal/providers/openstreetmap"
 	"medi/internal/push"
 	"medi/internal/push/pushtest"
+	"medi/internal/videosummary"
+	"medi/internal/videosummary/firestorevideosummaries"
 	"medi/internal/weather"
 )
 
@@ -73,13 +78,27 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(path, ":runQuery"), r.Method == http.MethodGet && (strings.HasSuffix(path, "/areas") || strings.HasSuffix(path, "/devices")):
 		parent, query := strings.CutSuffix(path, ":runQuery")
 		prefix := path + "/"
+		var ask struct {
+			StructuredQuery struct {
+				From  []struct{ CollectionID string }
+				Where struct {
+					FieldFilter struct{ Value map[string]any }
+				}
+			}
+		}
 		if query && parent == "" {
-			prefix = firestoreanswers.Collection + "/"
+			raw, _ := json.Marshal(body)
+			_ = json.Unmarshal(raw, &ask)
+			prefix = ask.StructuredQuery.From[0].CollectionID + "/"
 		} else if query {
 			prefix = parent + "/devices/"
 		}
 		entries, list := []any{map[string]any{"readTime": "2026-12-30T13:30:00Z"}}, []any{}
 		for id, fields := range b.docs {
+			if video := ask.StructuredQuery.Where.FieldFilter.Value["stringValue"]; prefix == firestorevideosummaries.Collection+"/" &&
+				(fields["videoId"] == nil || fields["videoId"].(map[string]any)["stringValue"] != video) {
+				continue
+			}
 			if strings.HasPrefix(id, prefix) {
 				doc := map[string]any{"name": "projects/demo-medi/databases/(default)/documents/" + id, "fields": fields}
 				entries, list = append(entries, map[string]any{"document": doc}), append(list, doc)
@@ -90,14 +109,15 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		answer(map[string]any{"documents": list})
-	case r.Method == http.MethodPost && path == "alertSent":
-		id := "alertSent/" + r.URL.Query().Get("documentId")
+	case r.Method == http.MethodPost && (path == "alertSent" || path == firestoresent.Collection):
+		id := path + "/" + r.URL.Query().Get("documentId")
 		if _, ok := b.docs[id]; ok {
 			w.WriteHeader(http.StatusConflict)
 			_, _ = io.WriteString(w, `{"error":{"status":"ALREADY_EXISTS"}}`)
 			return
 		}
 		b.docs[id] = body["fields"].(map[string]any)
+		answer(map[string]any{})
 	case r.Method == http.MethodDelete:
 		delete(b.docs, path)
 	case r.Method == http.MethodPatch:
@@ -411,5 +431,157 @@ func TestNext24h_GivenNoFreshAnswer_ThenNoSnowAndNoError(t *testing.T) {
 	area.DefaultElevationFeet = &lower
 	if at, err := snow.Next24h(context.Background(), area); err != nil || at == nil || at.HighIn >= own.HighIn {
 		t.Errorf("at 6,000 ft: %v, %v; want less than %v", at, err, own)
+	}
+}
+
+// counties is a place lookup by latitude. An unknown one fails, with the point in its error.
+type counties struct {
+	byLatitude map[float64]string
+	asked      int
+}
+
+func (c *counties) Lookup(latitude, longitude float64) (*openstreetmap.LookupAPIResponse, error) {
+	c.asked++
+	county, ok := c.byLatitude[latitude]
+	if !ok {
+		return nil, fmt.Errorf("Get https://nominatim.example/reverse?lat=%f&lon=%f: timeout", latitude, longitude)
+	}
+	out := &openstreetmap.LookupAPIResponse{}
+	out.Address.County, out.Address.State, out.Address.CountryCode = county, "Colorado", "us"
+	return out, nil
+}
+
+// TestFollowUps_EndToEnd runs the two follow-ups of MEDI-783 as the commands wire them, over a fake Firestore and
+// Resend. Ouray County's own answer was refused and its neighbor San Juan County's was written, so Ouray's area shows the
+// neighbor's text, as the area's page does (ADR-0952). No request goes to Claude, Open-Meteo or any other host.
+func TestFollowUps_EndToEnd(t *testing.T) {
+	watch := &watched{next: http.DefaultTransport, hosts: map[string]int{}}
+	http.DefaultTransport = watch
+	t.Cleanup(func() { http.DefaultTransport = watch.next })
+
+	ctx := context.Background()
+	now := time.Date(2026, 12, 30, 16, 40, 0, 0, time.UTC) // 09:40 in Denver
+	clock := func() time.Time { return now }
+	b := &backend{t: t, docs: map[string]map[string]any{}}
+	host := invitestest.Start(t, &invitestest.Server{Invited: func() []string { return []string{"friend@example.com"} }}, b)
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: "demo-medi", EmulatorHost: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, a := range map[string]struct {
+		name     string
+		latitude float64
+	}{"A1": {"Ouray Ice Park", 38.01}, "A2": {"Red Mountain Pass", 37.9}, "A3": {"Montrose", 38.5}, "A4": {"Nowhere", 39.9}} {
+		b.docs["users/uid-1/areas/"+id] = map[string]any{"name": str(a.name), "latitude": map[string]any{"doubleValue": a.latitude},
+			"longitude": map[string]any{"doubleValue": -107.7}, "createdAt": map[string]any{"timestampValue": "2026-12-0" + id[1:] + "T00:00:00Z"}}
+	}
+	// The daily email of 07:30 had yesterday's forecast for A1 and today's for A2. A3 and A4 have no zone.
+	sent := firestoresent.New(client, clock)
+	if _, err := sent.Claim(ctx, "friend@example.com", "2026-12-30"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sent.Record(ctx, "friend@example.com", "2026-12-30", map[string]digest.SentArea{"A1": {Danger: 2}, "A2": {Forecast: true, Danger: 2}, "A3": {}, "A4": {}}); err != nil {
+		t.Fatal(err)
+	}
+	const video = "aaaaaaaaaa1"
+	b.docs["videoTranscripts/"+video] = map[string]any{"videoId": str(video), "title": str("Mountain Weather Update"),
+		"publishedAt": map[string]any{"timestampValue": "2026-12-30T15:45:00Z"}}
+	place := func(county string) videosummary.Place {
+		return videosummary.Place{County: county, State: "Colorado", Country: "US"}
+	}
+	store := firestorevideosummaries.New(client)
+	made := now.Add(-33 * time.Minute)
+	for _, s := range []videosummary.Summary{
+		{VideoID: video, Place: place("Ouray County"), Format: videosummary.CurrentFormat, MadeAt: made, Failures: 1, Refusal: "takeaway: no words"},
+		{VideoID: video, Place: place("San Juan County"), Format: videosummary.CurrentFormat, MadeAt: made, Content: videosummary.Content{
+			Takeaway: "Next storm for the San Juans is Jan 2 to 4.", Changed: "More for San Juan County than yesterday."}},
+		// An older video's text is never told as news.
+		{VideoID: "aaaaaaaaaa0", Place: place("Montrose County"), Format: videosummary.CurrentFormat, MadeAt: made, Content: videosummary.Content{Takeaway: "Old words."}},
+	} {
+		if err := store.Put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var log bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&log, nil))
+	mailer, err := NewMailer(client, "re_key", "Medi <digest@medi.example>", clock, logger, "http://"+host+"/emails")
+	if err != nil {
+		t.Fatal(err)
+	}
+	forecast := &avalanche.AvalancheForecast{Center: avalanche.AvalancheCenter{Name: "CAIC"}, Kind: avalanche.KindForecast,
+		PublishedTime: now.Add(-2 * time.Hour), ExpiresTime: now.Add(22 * time.Hour), BottomLine: "<p>Wind slabs.</p>",
+		DangerRatings: []avalanche.DangerRating{{ValidDay: "current", Upper: 3, Middle: 3, Lower: 2}}}
+	lookup := &counties{byLatitude: map[float64]string{38.01: "Ouray County", 37.9: "San Juan County", 38.5: "Montrose County"}}
+	check := New(Options{Client: client, Invites: invites, Accounts: accounts{}, Zones: denver{}, Mailer: mailer, Weather: warnings,
+		Places: placesFrom(lookup, 0),
+		Avalanche: func(latitude, _ float64) (*avalanche.AvalancheForecast, error) {
+			if latitude > 38.1 {
+				return nil, avalanche.ErrNoZone
+			}
+			return forecast, nil
+		},
+		Portal: "https://medi.example", Now: clock, Logger: logger})
+
+	report, err := check.Run(ctx)
+	if err != nil || report != (alertcheck.Report{Emails: 1, Failed: 1}) { // the one failure is Nowhere's county
+		t.Fatalf("report %+v, err %v, log:\n%s", report, err, log.String())
+	}
+	text, _ := b.emails[0]["text"].(string)
+	for _, want := range []string{"Danger today 3 Considerable, up from 2 Moderate in your morning email.", "Wind slabs.",
+		// The line that names the neighbor's county is left out for Ouray, as on its page.
+		"Ouray Ice Park\nNext storm for the San Juans is Jan 2 to 4.\nOuray Ice Park in Medi\n",
+		"Red Mountain Pass\nNext storm for the San Juans is Jan 2 to 4.\nWhat changed: More for San Juan County than yesterday.\n", "Published Wed Dec 30, 8:45 AM MST."} {
+		if strings.Count(text, want) != 1 {
+			t.Errorf("the email should have %q once:\n%s", want, text)
+		}
+	}
+	for _, unwanted := range []string{"Montrose", "Nowhere", "Old words"} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("the email has %q:\n%s", unwanted, text)
+		}
+	}
+
+	// Ouray County's own text is stored later: the video is not told again, and no county is looked up.
+	if err := store.Put(ctx, videosummary.Summary{VideoID: video, Place: place("Ouray County"), Format: videosummary.CurrentFormat, MadeAt: now,
+		Content: videosummary.Content{Takeaway: "Ouray's own."}}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	asked := lookup.asked
+	if again, err := check.Run(ctx); err != nil || again != (alertcheck.Report{}) || lookup.asked != asked || len(b.emails) != 1 {
+		t.Errorf("a later check: %+v, %v, %d more lookups", again, err, lookup.asked-asked)
+	}
+	if len(watch.hosts) != 1 || watch.hosts[host] == 0 {
+		t.Errorf("hosts called: %v, want only the fake Firestore and Resend at %s", watch.hosts, host)
+	}
+	if strings.Contains(log.String(), "39.9") || strings.Contains(log.String(), "friend@") {
+		t.Errorf("the log holds a saved point or an address:\n%s", log.String())
+	}
+}
+
+func TestPlacesFrom_GivenAFailingLookup_ThenItIsAskedOnlyThreeTimes(t *testing.T) {
+	lookup := &counties{}
+	places := placesFrom(lookup, 0)
+	for range 5 {
+		if _, err := places(context.Background(), 37.9, -107.7); !errors.Is(err, errNoPlace) {
+			t.Errorf("err %v, want one that holds no point", err)
+		}
+	}
+	if lookup.asked != maxFailedReads {
+		t.Errorf("%d requests, want %d", lookup.asked, maxFailedReads)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	slow := placesFrom(&counties{byLatitude: map[float64]string{37.9: "Ouray County"}}, time.Hour)
+	if _, err := slow(ctx, 37.9, -107.7); err != nil {
+		t.Errorf("the first lookup waits for nothing: %v", err)
+	}
+	if _, err := slow(ctx, 37.9, -107.7); !errors.Is(err, context.Canceled) {
+		t.Errorf("a stopped check: %v", err)
 	}
 }

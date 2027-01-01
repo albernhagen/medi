@@ -49,6 +49,9 @@ type world struct {
 	pushErr   error
 	now       time.Time
 	log       bytes.Buffer
+	// emailed is what the day's daily email carried, by address and day.
+	emailed map[string]map[string]digest.SentArea
+	videos  videoBox
 }
 
 func (w *world) List(context.Context) ([]string, error) { return w.invited, nil }
@@ -156,7 +159,7 @@ func newWorld() *world {
 
 func (w *world) service() *alertcheck.Service {
 	return alertcheck.NewService(alertcheck.Options{Invites: w, Accounts: w, Areas: areaList{w}, Avalanche: w.forecast, Weather: w.weatherAt, Zones: w,
-		Sent: w, Mailer: w, Phone: w, Snow: w, Portal: "https://medi.example", Now: func() time.Time { return w.now },
+		Sent: w, Mailer: w, Phone: w, Snow: w, Emailed: w, Videos: &w.videos, Portal: "https://medi.example", Now: func() time.Time { return w.now },
 		Logger: slog.New(slog.NewTextHandler(&w.log, nil))})
 }
 

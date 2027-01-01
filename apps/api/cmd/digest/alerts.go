@@ -68,7 +68,7 @@ func openAlerts(s settings, a adapters, forecast func(lat, lon float64) (*avalan
 	}
 	return alertStep{logger: s.logger, check: alertjob.New(alertjob.Options{Client: a.client, Invites: a.invites,
 		Accounts: a.accounts, Avalanche: forecast, Zones: zones,
-		Weather: alertjob.NewWeather(s.userAgent, zones, time.Now, s.logger), Mailer: mailer, Phone: phone, Portal: s.portal,
+		Weather: alertjob.NewWeather(s.userAgent, zones, time.Now, s.logger), Places: alertjob.NewPlaces(s.userAgent), Mailer: mailer, Phone: phone, Portal: s.portal,
 		Cutoff: s.cutoff, Now: time.Now, Logger: s.logger})}.run
 }
 

@@ -1,7 +1,8 @@
 // Command alerts runs the alert check once (MEDI-587, ADR-0323): it tells each invited person, by email or
 // phone as they chose for each saved area, about avalanche danger at or above their level, an avalanche
 // warning, a new avalanche forecast, snow on the way and a weather warning (MEDI-589), and sends the phone's
-// morning summary. The digest command runs the same check after its emails; both may run at once, since each
+// morning summary. It also follows up the daily email with an avalanche forecast that came out after it and with
+// Chris Tomer's new video (MEDI-783). The digest command runs the same check after its emails; both may run at once, since each
 // alert is claimed in Firestore first.
 //
 // The project decides where it runs, as for the digest (ADR-0103):
@@ -19,9 +20,10 @@
 // MEDI_DIGEST_SCHEDULE_END (default 07:30, America/Denver) is when the morning summary stops waiting for an
 // avalanche forecast.
 //
-// It reads avalanche.org, Avalanche Canada, the National Weather Service and Environment Canada, and never
-// calls Open-Meteo or Claude: its snow comes from saved forecasts. Exit codes: 0 when nothing failed; 1 when a read or send failed or the run stopped early; 2 for a bad setting, which it names
-// without its value.
+// It reads avalanche.org, Avalanche Canada, the National Weather Service and Environment Canada, and asks
+// OpenStreetMap for an area's county while there is a new video to tell. It never calls Open-Meteo or Claude: its
+// snow comes from saved forecasts and his words from stored summaries. Exit codes: 0 when nothing failed; 1 when a
+// read or send failed or the run stopped early; 2 for a bad setting, which it names without its value.
 package main
 
 import (
@@ -254,5 +256,6 @@ func open(s settings, e endpoints) (checker, error) {
 	return alertjob.New(alertjob.Options{Client: store, Invites: invites, Accounts: auth,
 		Avalanche: forecasts.GetForecast, Zones: zones,
 		Weather: alertjob.NewWeather(s.userAgent, zones, s.now, s.logger),
+		Places:  alertjob.NewPlaces(s.userAgent),
 		Mailer:  mailer, Phone: phone, Portal: s.portal, Cutoff: s.cutoff, Now: s.now, Logger: s.logger}), nil
 }
