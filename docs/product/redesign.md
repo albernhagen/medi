@@ -27,7 +27,7 @@ Andy asked for a sub nav and a less overwhelming area page. The next day Andy as
 - Every day or chart that not all models reach says how many models back it. A model's line ends with a label where its data ends. It never drops to zero.
 - A map never asks for a forecast while it pans, or for each marker. A forecast loads when a place is opened.
 - Chances stay off the Areas table. They cost about five times a forecast in Open-Meteo calls.
-- **Days 8 to 14 show snow like days 1 to 7 (MEDI-619).** Andy decided on 2026-12-30: "Not worried about 7+ days being uncertain, i think that's understood." Each day card shows the models' snow range, and each model's snow total line and snowfall bars run as far as that model does, with no "less certain" styling or wording. This replaced the rule from MEDI-342 that model snow stops at day 7. The chance bands and the chance of snow by day also cover all 14 days. A storm headline that reaches past day 7 is still a low-to-high range, and the daily email still stops at day 7. See `docs/features/long-range-chances.md`.
+- **Days 8 to 14 show snow like days 1 to 7 (MEDI-619).** Andy decided on 2026-12-30: "Not worried about 7+ days being uncertain, i think that's understood." Each day card shows the models' snow range, and each model's snow total line and snowfall bars run as far as that model does, with no "less certain" styling or wording. This replaced the rule from MEDI-342 that model snow stops at day 7. The chance bands and the chance of snow by day also cover all 14 days. A storm headline that reaches past day 7 is still a low-to-high range, and the daily email shows no day past day 7, only a 14-day snow total (MEDI-767). See `docs/features/long-range-chances.md`.
 - Charts stay plain SVG with no chart library. The map is the one place a library is used.
 - Each piece works at 360 px wide with no sideways page scroll, in light and dark.
 
@@ -143,7 +143,7 @@ Andy, 2026-12-29: "Maybe there should be some onboarding for a location to pick 
 
 ## Daily email
 
-1. A table with a row per area: danger today and tomorrow, average snow with its likely range for the next 24 hours, 3 days and 7 days, any warning, and a rain, thaw or good-snow note when there is one.
+1. A table with a row per area, by name from A to Z: danger today and tomorrow, average snow with its likely range for the next 24 hours, 3 days and 7 days, average 14-day snow, today's wind and peak gust in one line, any warning, and a rain, thaw or good-snow note when there is one. On a phone each area is a stacked block, without the ranges (MEDI-767).
 2. A short block per area: bottom line, problems with likelihood and size, three days of weather, and a link into Medi.
 3. A link to the Areas map.
 4. The full avalanche forecast and discussion text for each area, at the end.

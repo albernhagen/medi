@@ -117,15 +117,17 @@ The email used to show only a summary the API had stored, so an area nobody open
 
 Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the same order and with the same words; clients that can't show HTML show the text. Its first screen answers "where is it good and where is it dangerous" (MEDI-305, `docs/product/redesign.md`, "Daily email"). In this order:
 
-1. **Overview table**, one row per area, the most 7-day snow first (the average the table shows, then the highest model's total, then the name; an area with no 7-day snow, or whose forecast failed, comes last). It shows the same values as the area glance, the API answer behind the Areas page ([area-glance.md](area-glance.md), MEDI-638). A missing value is `–`, never 0. Each row has:
+1. **Overview table**, one row per area, by name from A to Z, ignoring case and accents: the order the Areas page opens in (MEDI-767). An area whose forecast failed keeps its place. On a phone each row is [a stacked block](#layout). It shows the same values as the area glance, the API answer behind the Areas page ([area-glance.md](area-glance.md), MEDI-638). A missing value is `–`, never 0. Each row has:
    - **Name**, a link to the area's page in Medi (Gmail drops links within an email, so the name does not link to the short block; with no portal address set it falls back to that in-page link).
    - **Danger** today and tomorrow, each the day's highest at any elevation as number and word, such as `Today 3 Considerable`, or `–` for a day with no current rating (off-season, expired, no zone, link only). US ratings carry no date, so a forecast from yesterday morning that is still valid gives its "tomorrow" as today and `–` for tomorrow; the area's block and the quiet line use the same day. The colour of the higher of the two is the row's left border. With neither day rated there is no colour.
    - **Warning** when the avalanche center has a warning in effect or Environment Canada or the National Weather Service (NWS) has a warning out, else `Avalanche watch` or `Special avalanche bulletin` when the center has one of those in effect (MEDI-165). These show even for a forecast that is link-only or expired.
    - **Rain or thaw note**, such as `Rain possible Thu afternoon`, only when the area has one.
    - **Good snow**, such as `Good snow: 9″ of dry snow by Friday, light wind`, only when the area meets the good-snow rule. A metric email writes its own sentence, with the same words, from the snow and day that come with it (`GoodSnowIn`, `GoodSnowDay`).
-   - **Snow** for the next 24 hours, 3 days and 7 days: the models' average, such as `6″`, with the likely range (25% to 75% of the models) under it in smaller text, such as `4–8″`. Screen readers hear "6 inches" and "likely 4 to 8 inches" (MEDI-424).
+   - **Snow** for the next 24 hours, 3 days and 7 days: the models' average, such as `6″`, with the likely range (25% to 75% of the models) under it in smaller text, such as `4–8″`. The stacked block leaves the range out. Screen readers hear "6 inches" and "likely 4 to 8 inches" (MEDI-424).
+   - **14-day snow**: the average alone, to the end of the forecast's 14th day ([how it is worked out](area-glance.md), MEDI-766). It is `–` when fewer than 2 models reach that far.
+   - **Wind** today, in one line with no ranges, such as `14 mph, gusts 32 W at 2 PM`: the models' average daytime wind, then their average strongest gust of the day, where it comes from and when, in the area's time zone. These are the numbers in the Areas page's Wind columns (MEDI-640). The direction is one of 16 points, as in the block's weather lines; the page has 8. A missing part is left out, and the unit then follows the gust: `gusts 32 mph W at 2 PM`. With neither wind nor gust it is `–`.
 
-   There is no gust or freezing level column. In the plain-text part each row is the name and one line with the same values, such as `Danger today 3 Considerable, tomorrow 3 Considerable. Snow 24 h 0.3" (likely 0–0.6"), 3 days 6" (likely 4–8"), 7 days 9" (likely 7–11"). Rain possible Mon afternoon.` It writes inches with a straight double quote, since a plain-text mail app may lack the double prime.
+   There is no freezing level column. In the plain-text part each row is the name and one line with the same values, such as `Danger today 3 Considerable, tomorrow 3 Considerable. Snow 24 h 0.3" (likely 0–0.6"), 3 days 6" (likely 4–8"), 7 days 9" (likely 7–11"), 14 days 14". Wind 14 mph, gusts 32 W at 2 PM. Rain possible Mon afternoon.` It writes inches with a straight double quote, since a plain-text mail app may lack the double prime.
 
 2. The note naming areas whose avalanche forecast was not out yet, when the digest went past the cutoff without one. An area whose block says it has yesterday's forecast, or an older one, still in force, is not named. One whose "for today" forecast ends this morning is.
 3. **One short block per area** that is not quiet, in the table's order (MEDI-472):
@@ -135,7 +137,7 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
    - The center, zone and expiry time in the area's time zone; a link to the center's forecast; and **Avalanche forecast in Medi**, a link to the area's forecast page at its avalanche section (`#avalanche`).
    - **Summary**: the area's AI summary, made from its current avalanche forecast ([how it is made or found](#summaries)), and when it was made. Left out when there is none.
    - **What Chris Tomer says**: the newest summary Medi has stored for the area ([which one](tomer-video-summary.md)): the takeaway, then its labelled lines (Storms, How much, Rest of the state, How sure he is, What changed, Wind and temperature), only those with content, as on the page. The label for the rest of the state names it, such as "Rest of Colorado", and that line shows once a state: from the newest video among the blocks that have it, and in the first of those. When the takeaway could not be checked, the lines come alone. Then the video's day and time, and its link. When the video is older than yesterday's, the block opens with "From his video of Mon, Dec 28. Medi has no newer summary for this area yet." When there is a newer video without a summary, a link names it and its day. Left out when nothing is stored, or when the video is over 7 days old.
-   - **Weather**: today and the next 2 days, one line each, such as `Mon Dec 28: 2.0–9.0″ of snow (Light), gusts 35 to 52 mph from W`: the lowest and highest model, the word for the kind of snow, and the wind direction most models give. The word is the forecast page's for that day ([how it is picked](forecast-water-and-snow-math.md), MEDI-426); a day with under 0.5″ of average snow and no rain has none. The overview table shows neither the word nor a ratio. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one. The email never shows a day or total past day 7 (`MaxEmailDays`), and makes no ensemble calls; tests guard both (MEDI-342, [days 8 to 14](long-range-chances.md)).
+   - **Weather**: today and the next 2 days, one line each, such as `Mon Dec 28: 2.0–9.0″ of snow (Light), gusts 35 to 52 mph from W`: the lowest and highest model, the word for the kind of snow, and the wind direction most models give. The word is the forecast page's for that day ([how it is picked](forecast-water-and-snow-math.md), MEDI-426); a day with under 0.5″ of average snow and no rain has none. The overview table shows neither the word nor a ratio. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one. The email never shows a day past day 7 (`MaxEmailDays`), only the table's 14-day snow total goes further, and it makes no ensemble calls; tests guard both (MEDI-342, [days 8 to 14](long-range-chances.md)).
    - **Alerts**: every weather alert's title on one line, or a sentence when they could not be read or were not checked: Environment Canada's alerts for a Canadian area, the [NWS warnings and watches](us-weather-warnings.md) for a US one. An NWS avalanche warning is left out when the center's own is in effect. The Canadian text is in Medi; the US text is on the NWS forecast page linked under the weather.
    - **NWS Grand Junction forecast discussion in Medi**: a link to the area's forecast page at its discussion section (`#discussion`). It names the forecast office that wrote the area's discussion, by its code (`NWS GJT`) when the name isn't known (MEDI-882). When the discussion could not be read it says **Forecast discussion in Medi**; for a Canadian area, **Town forecast and alerts in Medi**.
    - **Open in Medi**: a link to the portal's forecast page for the point, built from `MEDI_PUBLIC_URL`. Unset means `http://localhost:3000` for a `demo-` project; a real project needs an https address. A value that is not an http or https address, or has a path, query or fragment, stops the run. Only `http` and `https` links are shown. With no portal address, the block has no links into Medi.
@@ -149,7 +151,7 @@ Medi's site needs sign-in, so a link into Medi opens the sign-in page first for 
 Each email is in its reader's units (MEDI-900, [how an account gets its units](unit-choice.md)). The examples on this page are in inches.
 
 - **Which units.** The saved choice of the account with that email address. When several accounts share the address, the first one that has a choice decides, in the order Firebase Auth lists them. With no choice, the email is in metric when every area in it is in Canada, else in inches. An area with its email off doesn't count.
-- **In metric**, snow is in centimetres and gusts in km/h, in the HTML part, the plain-text part and the words screen readers hear: `14 cm` over `10–21 cm` in the table, `Mon Dec 28: 5–23 cm of snow (Light), gusts 57 to 84 km/h from W`, `Good snow: 23 cm of dry snow by Friday, light wind`. Centimetres are whole from 1 cm, with one decimal under it. The line over the table says `Snow in centimetres`.
+- **In metric**, snow is in centimetres and wind and gusts in km/h, in the HTML part, the plain-text part and the words screen readers hear: `14 cm` over `10–21 cm` and `23 km/h, gusts 51 W at 2 PM` in the table, `Mon Dec 28: 5–23 cm of snow (Light), gusts 57 to 84 km/h from W`, `Good snow: 23 cm of dry snow by Friday, light wind`. Centimetres are whole from 1 cm, with one decimal under it. The line over the table says `Snow in centimetres`.
 - **The quiet rule is the same** in both: under 1 inch at the highest model. A metric email writes it as `under 2.5 cm`.
 - **Not converted:** the AI summary, Chris Tomer's summary and the avalanche center's own words, which can still say inches.
 - **When the units can't be read**, the email goes out in inches and the log says `could not read the units; writing the email in inches`, with the hashed recipient. The exit code stays the same.
@@ -182,9 +184,18 @@ The table's snow, notes and danger are the [area glance](area-glance.md)'s (MEDI
 
 **Default elevation** (MEDI-652, [area elevations](area-elevations.md)): when the user picked a default elevation other than the place's own, the table's snow, rain or thaw note and good-snow label, and the block's Weather lines, are worked out at it. The point is still read once however many people saved it, and the run keeps that forecast until it ends, up to 60 points, since the Open-Meteo memory cache holds only 20. Each area's default is worked out from it (`cmd/digest/elevations.go`), with no Open-Meteo call. When it is out of range for the point, or the point has no forecast, that area's weather is all at the place's own elevation. Danger, gusts, alerts and the AI summary are the point's at every default, so the summary's snow can differ from the table's.
 
-The layout follows `design.md`: white ground, ink text, 1 px rules, the five danger colours only with a rating's number and word, Sofia Sans with system fonts as fallback, nothing smaller than 14 px. Styles are inline. No element has a fixed width over 375 px, so it fits a phone; a test checks this. The email is light only.
+### Layout
 
-The overview is an HTML table with inline styles and the `width` attribute, which Gmail, Apple Mail and Outlook keep. It has four columns (area with danger, warning and notes, 24 h, 3 days, 7 days) at 14 px, with the average snow at 16 px. The danger colour is the first cell's 6 px left border, white in a row with no rating, so the names line up. Snow shows in whole inches, or tenths under 1 inch, so each cell is short, and every cell can wrap: names anywhere, ranges after the dash. A test can't open a mail app, so it estimates each column's narrowest width from its longest word at 0.6 em a character and checks the columns fit the 288 px a 320 px screen leaves inside the email's padding (about 258 px). Outlook on Windows draws no rule between rows.
+The layout follows `design.md`: white ground, ink text, 1 px rules, the five danger colours only with a rating's number and word, Sofia Sans with system fonts as fallback, nothing smaller than 14 px. Styles are inline, but for the overview table's columns. No element has a fixed width over 375 px, so it fits a phone; a test checks this. The email is light only.
+
+The overview table has two forms (MEDI-767). Its text is 14 px, with the average snow at 16 px, and the danger colour is the row's 6 px left border, white in a row with no rating, so the names line up.
+
+- **Stacked**, on a screen under 480 px: each area is a block. First its name with today's and tomorrow's danger and any warning, then `24 h 6″ · 3 d 13″ · 7 d 20″ · 14 d 31″`, then `Wind 14 mph, gusts 32 W at 2 PM`, then any rain, thaw or good-snow note. The likely ranges and the headings are hidden.
+- **Columns**, from 480 px: area and danger, 24 h, 3 days, 7 days and 14 days, and wind with the notes.
+
+The stacked form is the inline styles alone. The columns come from a small style sheet with one media query in the email's head. So a mail app that drops the style sheet or the media query, as Gmail does for some accounts, shows the stacked form at any width, with nothing to scroll sideways.
+
+`apps/web/e2e/daily-email.spec.ts` draws two saved emails (`apps/api/internal/digest/testdata`) in Chromium, in inches and metric: at 320, 360 and 479 px with and without the style sheet, and at 480, 600 and 1280 px. It checks that nothing reaches past the screen, the stacked order and the columns. A Go test fails when the saved emails are not what the template writes; its comment has the command that rewrites them. No test opens a real mail app. Outlook on Windows ignores media queries and styles on table rows, so expect no rules between rows and no danger colour there; the number and word still show.
 
 Example plain-text part, for Red Mountain Pass, Colorado (CAIC zone 2660), and a quiet Berthoud Pass, with made-up values from the tests:
 
@@ -192,14 +203,14 @@ Example plain-text part, for Red Mountain Pass, Colorado (CAIC zone 2660), and a
 Your Medi areas
 You have 2 saved areas in Medi.
 
-Overview, most snow in 7 days first
-Snow in inches for the next 24 hours, 3 days and 7 days: the models' average, then the likely range (the middle half of the models). Danger is the day's highest at any elevation.
-
-Red Mountain Pass
-Danger today 3 Considerable, tomorrow 3 Considerable. Snow 24 h 0.3" (likely 0–0.6"), 3 days 6" (likely 4–8"), 7 days 9" (likely 7–11"). Rain possible Mon afternoon.
+Overview, A to Z
+Snow in inches for the next 24 hours, 3 days, 7 days and 14 days: the models' average, then, where it shows, the likely range (the middle half of the models). Wind is today's daytime average, then the day's strongest gust. Danger is the day's highest at any elevation.
 
 Berthoud Pass
-Danger today 2 Moderate, tomorrow 1 Low. Snow 24 h 0.1" (likely 0–0.1"), 3 days 0.4" (likely 0.2–0.6"), 7 days 0.5" (likely 0.2–0.7").
+Danger today 2 Moderate, tomorrow 1 Low. Snow 24 h 0.1" (likely 0–0.1"), 3 days 0.4" (likely 0.2–0.6"), 7 days 0.5" (likely 0.2–0.7"), 14 days –. Wind 9 mph, gusts 20 NW at 11 AM.
+
+Red Mountain Pass
+Danger today 3 Considerable, tomorrow 3 Considerable. Snow 24 h 0.3" (likely 0–0.6"), 3 days 6" (likely 4–8"), 7 days 9" (likely 7–11"), 14 days 14". Wind 14 mph, gusts 32 W at 2 PM. Rain possible Mon afternoon.
 
 ------------------------------------------------------------
 
@@ -265,7 +276,7 @@ Avalanche danger and bottom lines are quoted from each avalanche center.
 
 ### Size
 
-Gmail clips a message over about 102 KB. A typical email is far under. The worst case is 25 busy areas (no quiet ones), each with every text at its limit, a 60-character name, both notes in its row and 6 problems: then the blocks end before the HTML part reaches 100 KB, and one line after the last block names the rest, such as `No room in this email for Area 3, Area 2. Their rows above have today's danger and snow. Open each in Medi for the rest.` Every area keeps its table row. A test builds that case for US and Canadian areas: the HTML stays under 100 KB with 7 or 8 blocks, and both parts stay under the mailers' 192 KB. With three such areas every block stays.
+Gmail clips a message over about 102 KB. A typical email is far under. The worst case is 25 busy areas (no quiet ones), each with every text at its limit, a 60-character name, both notes in its row and 6 problems: then the blocks end before the HTML part reaches 100 KB, and one line after the last block names the rest, such as `No room in this email for Area 24, Area 25. Their rows above have today's danger and snow. Open each in Medi for the rest.` Every area keeps its table row. A test builds that case for US and Canadian areas: the HTML stays under 100 KB with 7 blocks, and both parts stay under the mailers' 192 KB. With three such areas every block stays.
 
 ## Forecasters' own words (MEDI-178)
 
@@ -280,6 +291,6 @@ The email no longer quotes the NWS discussion, Environment Canada's town forecas
 - `apps/api/internal/digest/firestoresent`: claims and releases the sent records in Firestore.
 - `apps/api/cmd/digest/areas.go`: adapts the saved areas to the digest's `Areas` port, and the stored choice of units with the rule in `internal/units` to its `Units` port (`recipientUnits`).
 - `apps/api/cmd/digest/avalanche.go`: adapts `internal/avalanche` to the digest's `AvalancheSource` port.
-- `apps/api/cmd/digest`: the command; reads the invite list and saved areas, each with its daily email choice, through the existing Firestore adapters, and adapts `summary.Builder` and the shared `summary.Service` (`summaries.go`) to the digest's `Conditions` port (`forecasts.go`, which also maps the bundle's avalanche text to the full forecast and the problems, and the area glance to the overview table's snow, notes and danger).
+- `apps/api/cmd/digest`: the command; reads the invite list and saved areas, each with its daily email choice, through the existing Firestore adapters, and adapts `summary.Builder` and the shared `summary.Service` (`summaries.go`) to the digest's `Conditions` port (`forecasts.go`, which also maps the bundle's avalanche text to the full forecast and the problems, and the area glance to the overview table's snow, wind, notes and danger).
 
 Security: [docs/security/daily-digest.md](../security/daily-digest.md).

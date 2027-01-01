@@ -63,6 +63,8 @@ The check fails when a screen:
 
 `place-search.spec.ts` types in the header's [search box](place-search.md) and opens `/search` (MEDI-844), in light and dark at both sizes: "Medi places" and "Other map results" each label their own places, the arrow keys cross from one to the other with the highlighted place in sight, and Enter opens the official place's own point. For the made-up session `no-map-search` the map can't be searched, and the page must say so. It saves `place-search` screenshots.
 
+`daily-email.spec.ts` draws the [daily email](daily-digest.md#layout) the Go tests save, in inches and metric, with and without its style sheet (MEDI-767). Under 480 px each area must be a stacked block, and from there the table must have columns. Nothing may reach past the screen or be under 14 px. It opens no page of the web app. It saves `daily-email` screenshots in `test-results/`.
+
 How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.
 
 ## Run it
