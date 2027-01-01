@@ -306,6 +306,20 @@ describe("a place picked by name (MEDI-488)", () => {
     expect(sent()).toMatchObject({ name: "Wolf Creek Pass", placeId });
   });
 
+  it("GivenAnOfficialPlaceOfAnotherNameIsChosen_ThenThePickedNameStaysAndIsSentWithIt", async () => {
+    await open("Grand Mesa Summit");
+    await page.press(box("Red Mountain Pass"));
+    expect(box("Red Mountain Pass").checked).toBe(true);
+    expect(nameField().value).toBe("Grand Mesa Summit");
+    await press("Save area");
+    expect(sent()).toMatchObject({
+      name: "Grand Mesa Summit",
+      latitude: pass.latitude,
+      longitude: pass.longitude,
+      placeId: "p1",
+    });
+  });
+
   it.each([
     [
       "Save this area",

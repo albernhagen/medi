@@ -13,7 +13,7 @@ One in, one out: the first screen replaces the three steps with their Back, Skip
 
 From top to bottom:
 
-1. **Name**, filled in with the place's name. "Only you see this name." The area gets the name in this field. Until the user types, it follows the place chosen below. Under it, when there is nothing to choose, one line says which kind of place it is (next section). A looked-up name is cut at its first comma ("Red Mountain Pass", not the full address), and so is the official place's label under "Forecast for". A name the user picked or typed is never cut, and coordinates stay whole.
+1. **Name**, filled in with the place's name. "Only you see this name." The area gets the name in this field. A looked-up name follows the place chosen below until the user types. A name the user picked from a search or a nearby list stays, whichever place is chosen. Under it, when there is nothing to choose, one line says which kind of place it is (next section). A looked-up name is cut at its first comma ("Red Mountain Pass", not the full address), and so is the official place's label under "Forecast for". A name the user picked or typed is never cut, and coordinates stay whole.
 2. **Forecast for**, only when an official place is near but not at the point (next section).
 3. **Elevations to forecast:** the place's own as a fixed line, then a ticked checkbox, "Also 12,807 ft, 1,500 ft higher", when that is at most 20,500 ft. Unticked, the area follows only the place's own. Labels, other heights and a third elevation are in [Edit elevations](forecast-elevations.md) on the area's page.
 
