@@ -46,6 +46,14 @@ func TestRedact_GivenSomethingPrivate_ThenItIsReplaced(t *testing.T) {
 		"from 203.0.113.7:443 and [2001:db8::1]:443":    "from [ip]:443 and [[ip]]:443",
 		"addr:2001:db8::1: refused; ::ffff:203.0.113.7": "addr:[ip]: refused; [ip]",
 		"peer 2001:db8:0:0:0:0:0:1:443 gone":            "peer [ip]:443 gone",
+		"from 10.10.10.11,10.10.10.12":                  "from [ip],[ip]",
+		// Coordinates of a place.
+		`msg="failed to get snow depth" latitude=39.6403 longitude=-105.8719 error=timeout`: `msg="failed to get snow depth" latitude=[removed] longitude=[removed] error=timeout`,
+		`{"Latitude":40,"longitude": "-1.05e+02","n":1}`:                                    `{"Latitude":[removed],"longitude": "[removed]","n":1}`,
+		"no time zone for coordinates lat=39.640300, lon=-105.871900":                       "no time zone for coordinates lat=[removed], lon=[removed]",
+		"could not store the history point=3964_-10587 error=timeout":                       "could not store the history point=[removed] error=timeout",
+		`Get "https://api.example.com/points/39.640300,-105.871900": timeout`:               `Get "https://api.example.com/points/[removed]": timeout`,
+		"GET /summaries/39.6403_-105.8719 and /points/39.6403%2C-105.8719":                  "GET /summaries/[removed] and /points/[removed]",
 	} {
 		if got := Redact(in); got != want {
 			t.Errorf("%q\n got %q\nwant %q", in, got, want)
@@ -63,11 +71,25 @@ func TestRedact_GivenWhatTheLogsAreReadFor_ThenItStays(t *testing.T) {
 		"medi-api-00042-abc started on :8080 in 12:30:45",
 		"/home/app/gin@v1.10.0/context.go:185 +0x2c",
 		"Container called exit(1). What went wrong?",
+		"water history backfill: ran points=12 took 1.25s, 2.5 a point; too long: 30s, flat=3",
 		"no_station_within_fifty_miles_of_the_place_that_was_asked_for",
 	} {
 		if got := Redact(line); got != line {
 			t.Errorf("%q became %q", line, got)
 		}
+	}
+}
+
+// The API writes the point of a failed lookup as two numbers (MEDI-904).
+func TestEntryLine_GivenTheCoordinatesOfALookup_ThenTheyAreReplacedAtAnyDepth(t *testing.T) {
+	line := Entry{Fields: map[string]any{
+		"msg": "nothing at a point for Claude could be read", "latitude": 39.6403, "longitude": -105.8719, "error": "timeout",
+		"place": map[string]any{"latitude": 39.6403, "longitude": -105.8719, "elevation_ft": 11990.0},
+	}}.line()
+	want := `nothing at a point for Claude could be read error=timeout latitude=[removed] longitude=[removed] ` +
+		`place={"elevation_ft":11990,"latitude":[removed],"longitude":[removed]}`
+	if line.Text != want {
+		t.Errorf("\n got %q\nwant %q", line.Text, want)
 	}
 }
 

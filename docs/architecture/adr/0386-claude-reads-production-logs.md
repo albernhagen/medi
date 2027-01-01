@@ -14,11 +14,11 @@ Work on Medi often ends with a question that only a line in the production log a
 
 ## Decision
 
-- **One tool, `read_logs`, for the owner only.** It is registered with `addOwnerMCPTools` (ADR-0376), so for anyone else it is neither listed nor callable. The tool checks the account again before it looks at the input.
+- **One tool, `read_logs`, for the owner only.** It is registered with `addOwnerMCPTools` (ADR-0376), so for anyone else it is neither listed nor callable. A call from another account gets the protocol's own "unknown tool" error. MEDI-904 first asked for the refusal "only Medi's owner can do this"; Andy changed that on 2026-12-31 to follow ADR-0376. The tool checks the account again before it looks at the input. That check, which would answer with the refusal, is reached only if the tool is ever put on another account's server by mistake.
 - **The API's account gets `roles/logging.viewer` on the project** and nothing else new. The role covers more than the tool shows: every log of the project but the data access audit logs. Google's narrower role needs a log view of its own (below).
 - **The API asks for only Cloud Run's own logs** of the service or job that was named, from a fixed list, and only for the fields it shows. Caller addresses and browsers never reach it.
 - **The text filter stays in the API.** It is compared with each line after private parts are taken out. So query syntax in it has no meaning, and a search can't be used to find out what was taken out.
-- **Private parts are replaced by pattern** in `internal/prodlogs/redact.go`: email and IP addresses, URL queries, request headers, tokens, keys and codes. When in doubt it takes out too much.
+- **Private parts are replaced by pattern** in `internal/prodlogs/redact.go`: email and IP addresses, URL queries, request headers, tokens, keys, codes, and the coordinates of a place someone looked up or saved. When in doubt it takes out too much.
 - **Limits:** 48 hours and 200 lines a call, 10 pages of 1,000 entries, 20 seconds of paging, and one search at a time in the API.
 
 ## Alternatives

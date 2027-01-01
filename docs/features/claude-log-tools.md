@@ -20,7 +20,7 @@ The answer has `lines`, newest first, at most 200 and 60,000 characters in all. 
 
 - **Severity** is Cloud Logging's. When that has none, it is the level written in the line, which is how the API and the jobs write it. Otherwise it is `unknown`.
 - **A request** shows as its method, path, status and duration, such as `GET /forecast 200 35 ms`.
-- **Private parts are replaced:** `[email]`, `[ip]`, and `[removed]` for URL queries, request headers, tokens, keys, codes and any run of 32 or more letters and digits. `text` is compared with the line as shown, so a replaced part can't be searched for.
+- **Private parts are replaced:** `[email]`, `[ip]`, and `[removed]` for URL queries, request headers, tokens, keys, codes, coordinates (`latitude=39.64`, `39.64,-105.87` or `3964_-10587`) and any run of 32 or more letters and digits. `text` is compared with the line as shown, so a replaced part can't be searched for.
 - **A line** over 2,000 characters is cut and says so.
 - **`cut`** is true when more lines matched, and **`incomplete`** when the search stopped before it reached `start`. `note` says which `end` to ask with next.
 

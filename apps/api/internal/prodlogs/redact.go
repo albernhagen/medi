@@ -36,10 +36,16 @@ var (
 	opaque = regexp.MustCompile(`[\w+-]{32,}`)
 	ipv4   = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}\b`)
 	ipv6   = regexp.MustCompile(`[0-9A-Fa-f]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*`)
+	// coordinate is half of a point that someone looked up or saved, with its name, as Medi's own lines write it.
+	coordinate = regexp.MustCompile(`(?i)\b([\w-]*(?:latitude|longitude)|lat|lon|lng)(["'\\]*\s*[:=]\s*["'\\]*)-?\d+(?:\.\d+)?(?:e[+-]?\d+)?`)
+	// point is both halves without a name, such as 39.64,-105.87 in the path of a request, or 3964_-10587 in the key
+	// of a stored forecast.
+	point = regexp.MustCompile(`-?\d{1,3}\.\d{2,}(?:,\s?|_|%2[Cc])-?\d{1,3}\.\d{2,}|\d{4}_-\d{4,5}`)
 )
 
 // Redact takes out of a log line what must not leave Medi: email and IP addresses, request headers, the query of a
-// URL, tokens, keys and sign-in codes. It would rather take out too much, such as a long ID.
+// URL, tokens, keys, sign-in codes and the coordinates of a place someone looked up or saved. It would rather
+// take out too much, such as a long ID.
 func Redact(text string) string {
 	// Characters that can't be seen could split an address in two.
 	text = strings.Map(func(r rune) rune {
@@ -63,7 +69,10 @@ func Redact(text string) string {
 		return match
 	})
 	text = ipv6.ReplaceAllStringFunc(text, withoutIPv6)
-	return ipv4.ReplaceAllString(text, ipRemoved)
+	text = ipv4.ReplaceAllString(text, ipRemoved)
+	text = coordinate.ReplaceAllString(text, "${1}${2}"+removed)
+	// After the IP addresses: two of them with a comma between look like a point.
+	return point.ReplaceAllString(text, removed)
 }
 
 // withoutSecretValue replaces the value of a secretValue match. "access token: metadata server answered 403" and

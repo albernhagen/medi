@@ -25,7 +25,7 @@ Covers `read_logs` on `/mcp` (`apps/api/cmd/api/mcptools_logs.go`, `internal/pro
 - **Only Medi's services and jobs.** The name must be in a fixed list. The query names the service and Cloud Run's four logs, so audit logs are never asked for.
 - **No text from the caller reaches the query.** The text filter is compared in the API, after private parts are taken out, so it can't widen the search or confirm a hidden value.
 - **Little comes back.** The API asks Google for the time, severity, text and, for a request, its method, address, status and duration. Callers' IP addresses, browsers and other fields of the request log are never sent to it.
-- **Private parts are replaced** before a line is shown: email and IP addresses, URL queries, request headers, tokens, keys, codes and long random text. Invisible characters are removed first, so that they can't split an address.
+- **Private parts are replaced** before a line is shown: email and IP addresses, URL queries, request headers, tokens, keys, codes, coordinates and long random text. Medi's own lines often hold the coordinates someone looked up or saved. Invisible characters are removed first, so that they can't split an address.
 - **Google's error text is dropped.** Claude gets a fixed sentence, and the API's log only the status.
 - **No real credential in the made-up-data stack.** The API sends the word `made-up`, and the stand-in refuses any other token.
 

@@ -93,7 +93,8 @@ func TestReadLogs_GivenAnyoneElse_ThenNotListedNoSuchToolAndNoSearch(t *testing.
 			"no input":    `{}`,
 		} {
 			got := post(tools, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_logs","arguments":%s}}`, arguments))
-			if !strings.Contains(got, `"error"`) || !strings.Contains(got, "unknown tool") || strings.Contains(got, `"result"`) {
+			// The protocol's own error, not the refusal "only Medi's owner can do this" (ADR-0386).
+			if !strings.Contains(got, `"error"`) || !strings.Contains(got, "unknown tool") || strings.Contains(got, `"result"`) || strings.Contains(got, "owner") {
 				t.Errorf("%s, %s: %s", who, name, got)
 			}
 		}
