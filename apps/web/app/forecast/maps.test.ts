@@ -102,8 +102,8 @@ describe("the key", () => {
 
   it("GivenMetric_ThenCentimetresOfSnowAndMillimetresOfWater", () => {
     expect(froms("depth", "metric").join(" ")).toBe("1 5 10 25 50 100 150 250 500 750 1000");
-    expect(noColourText("depth", "metric")).toContain("less than 1 centimetres");
-    expect(noColourText("water", "metric")).toContain("millimetres, or no NOAA data");
+    expect(noColourText("depth", "metric")).toContain("less than 1 centimetre, or no NOAA data");
+    expect(noColourText("water", "metric")).toContain("less than 1 millimetre, or no NOAA data");
     expect(noColourText("depth", "imperial")).toContain("less than 0.39 inches, or no NOAA data");
   });
 
@@ -171,10 +171,15 @@ describe("the stations", () => {
   });
 
   it("GivenNoneOrASourceThatFailed_ThenItSaysWhich", () => {
-    expect(stationsNote(answer)).toBeNull();
-    expect(stationsNote({ ...answer, stations: [] })).toContain("within 50 miles");
-    expect(stationsNote({ ...answer, sourceFailed: true })).toContain("some may be missing");
-    expect(stationsNote({ ...answer, stations: [], sourceFailed: true })).toContain("didn't load");
+    expect(stationsNote(answer, "imperial")).toBeNull();
+    expect(stationsNote({ ...answer, stations: [] }, "imperial")).toContain("within 50 miles");
+    expect(stationsNote({ ...answer, stations: [] }, "metric")).toContain("within 80 km");
+    expect(stationsNote({ ...answer, sourceFailed: true }, "imperial")).toContain(
+      "some may be missing",
+    );
+    expect(stationsNote({ ...answer, stations: [], sourceFailed: true }, "imperial")).toContain(
+      "didn't load",
+    );
   });
 });
 

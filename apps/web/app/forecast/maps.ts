@@ -226,8 +226,10 @@ export function keySteps(layer: SnowLayer, system: UnitSystem): KeyStep[] {
 
 /** What no colour means: NOAA's pictures are clear for both, so the map can't tell them apart. */
 export function noColourText(layer: SnowLayer, system: UnitSystem): string {
-  const [first] = keySteps(layer, system);
-  return `No colour: less than ${first!.from} ${keyUnit(layer, system)}, or no NOAA data. Select a place to see which.`;
+  const { from } = keySteps(layer, system)[0]!;
+  const units = keyUnit(layer, system);
+  const unit = from === "1" ? units.slice(0, -1) : units;
+  return `No colour: less than ${from} ${unit}, or no NOAA data. Select a place to see which.`;
 }
 
 // --- What NOAA has at the area's own point ---
@@ -309,14 +311,14 @@ export function stationFacts(
 export const STATIONS_FAILED = "The snow stations didn't load.";
 
 /** What to say about the stations under the map, or null when they are all there. */
-export function stationsNote(result: MapStations): string | null {
+export function stationsNote(result: MapStations, system: UnitSystem): string | null {
   if (result.sourceFailed) {
     return result.stations.length === 0
       ? STATIONS_FAILED
       : "One source of snow stations didn't answer, so some may be missing.";
   }
   return result.stations.length === 0
-    ? `No snow station is within ${STATION_MILES} miles of this area.`
+    ? `No snow station is within ${distance(STATION_MILES, system)} of this area.`
     : null;
 }
 

@@ -135,6 +135,7 @@ const pressBase = (name: "onPin" | "onPick", given: unknown) =>
 describe("the Maps view as it opens", () => {
   it("GivenNoaaHasData_ThenSnowDepthTheStationsTheKeyAndTheAnalysissDate", async () => {
     await show();
+    expect(text()).toContain("On a phone, use two fingers to move the map.");
     expect(base.snow!.tiles).toContain(
       "http://medi/forecast/maps/snow/depth/{z}/{x}/{y}?at=2026-12-31",
     );
@@ -196,6 +197,28 @@ describe("the Maps view as it opens", () => {
     expect(text()).toContain("Snow depth, centimetres.");
     expect(card().textContent).toContain("87 cm of snow, holding 298 mm of water");
     expect(base.pins[1]!.snow).toBe("112 cm");
+    expect(card().textContent).toContain("3,211 m");
+    expect(card().textContent).not.toContain(" ft");
+    // A pressed place, then a saved area's pin.
+    await pressBase("onPick", { latitude: 39.2, longitude: -107.5 });
+    expect(card().textContent).toContain("3,145 m");
+    const lakes = {
+      id: "a1",
+      name: "Lakes",
+      placeName: "Mesa Lakes",
+      createdAt: "2026-12-01T00:00:00Z",
+    };
+    const away = { latitude: 39.05, longitude: -108.05 };
+    await act(async () =>
+      page.root.render(
+        view("", {
+          system: "metric",
+          areas: [{ ...lakes, ...away, elevations: [{ label: "Top", feet: 10_000 }] }],
+        }),
+      ),
+    );
+    await pressBase("onPin", "area:a1");
+    expect(card().textContent).toContain("3,048 m");
   });
 });
 
@@ -333,6 +356,9 @@ describe("when the snow can't show", () => {
     expect(isOff("Snow depth")).toBe(true);
     expect(all(hasClass("danger-3"))).toHaveLength(1);
     expect(all((n) => n.nodeName === "rect")).toHaveLength(3);
+    // The plain map can't be moved with two fingers, so a phone is sent to the buttons.
+    expect(text()).toContain("On a phone, use the + and − buttons to zoom the map.");
+    expect(text()).not.toContain("two fingers");
   });
 
   it("GivenNoaaIsLoading_ThenNoPicturesYet_SoBareGroundIsNotSaid", async () => {

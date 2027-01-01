@@ -4,6 +4,7 @@
 // The API's shapes are in docs/features/avalanche-zones.md and docs/features/location-lookup.md.
 import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
+import { elevation, type UnitSystem } from "../../lib/units";
 import { dateWords } from "../forecast/avalanche-forecast";
 import { DANGER_WORDS } from "./glance";
 
@@ -350,9 +351,7 @@ export function lookupFailureText(result: Exclude<PlaceLookupResult, { ok: true 
   return "Medi couldn't look up this place. Try again in a few minutes.";
 }
 
-const feet = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-
-/** "10,318 ft", or null without an elevation. */
-export function elevationText(place: PlaceFacts): string | null {
-  return place.elevationFeet === null ? null : `${feet.format(place.elevationFeet)} ft`;
+/** "10,318 ft", or "3,145 m" in metric; null without an elevation. */
+export function elevationText(place: PlaceFacts, system?: UnitSystem): string | null {
+  return place.elevationFeet === null ? null : elevation(place.elevationFeet, system);
 }

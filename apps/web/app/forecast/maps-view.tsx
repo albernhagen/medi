@@ -379,7 +379,7 @@ export function MapsView({
     around === null
       ? "Loading the snow stations."
       : around.ok
-        ? stationsNote(around)
+        ? stationsNote(around, system)
         : failedText(around, STATIONS_FAILED);
   const placesSay =
     places === null
@@ -489,7 +489,10 @@ export function MapsView({
         </h3>
       }
       shows={`${name} with its snow, snow stations and avalanche zones`}
-      help="The ringed dot is this area. Select a square for that snow station's measurements, or any other place for its snow and avalanche danger. On a phone, use two fingers to move the map."
+      // The plain map has no two-finger move: its buttons are a phone's way to change it.
+      help={`The ringed dot is this area. Select a square for that snow station's measurements, or any other place for its snow and avalanche danger. On a phone, ${
+        noBaseMap ? "use the + and − buttons to zoom the map" : "use two fingers to move the map"
+      }.`}
       pins={pins}
       zones={zones}
       first={view}
@@ -505,6 +508,7 @@ export function MapsView({
           lookup={{ status: "done", result: { ok: true, place: { name, elevationFeet } } }}
           zones={zones}
           save={save}
+          system={system}
           savedAs={savedAt(areas, point)?.name ?? null}
           more={
             <>
@@ -522,6 +526,7 @@ export function MapsView({
       lookup={lookup}
       save={save}
       layer={mapLayer}
+      system={system}
     />
   );
 }
