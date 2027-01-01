@@ -1,0 +1,3183 @@
+# The official places Medi knows by name (MEDI-840, ADR-0336). Change this file only in a pull request.
+#
+# Every entry has every field. An id is never changed and never used again for another place, because saved
+# data may point at it. How to add or correct a place: docs/runbooks/official-places.md. Checked by
+# internal/officialplaces and, against the live lookups, by `go run ./cmd/officialplaces check`.
+#
+# A pass's point is its highest point on the road or trail, a peak's its summit, and a ski area's usually
+# its base lodge. The four benchmark sites have the point config.yaml gives them.
+
+# Colorado
+
+- id: red-mountain-pass-co
+  name: Red Mountain Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 37.898
+  longitude: -107.713
+  elevationFeet: 11017
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: molas-pass-co
+  name: Molas Pass
+  alsoCalled: [Molas Divide]
+  kind: pass
+  latitude: 37.7383
+  longitude: -107.698
+  elevationFeet: 10910
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: coal-bank-pass-co
+  name: Coal Bank Pass
+  alsoCalled: [Coal Bank Hill]
+  kind: pass
+  latitude: 37.699
+  longitude: -107.778
+  elevationFeet: 10640
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: lizard-head-pass-co
+  name: Lizard Head Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 37.8119
+  longitude: -107.907
+  elevationFeet: 10222
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: wolf-creek-pass-co
+  name: Wolf Creek Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 37.4829
+  longitude: -106.8018
+  elevationFeet: 10857
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: wolf-creek-ski-area-co
+  name: Wolf Creek Ski Area
+  alsoCalled: [Wolf Creek]
+  kind: ski area
+  latitude: 37.4722
+  longitude: -106.793
+  elevationFeet: 10640
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: cumbres-pass-co
+  name: Cumbres Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 37.0206
+  longitude: -106.4494
+  elevationFeet: 10022
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: slumgullion-pass-co
+  name: Slumgullion Pass
+  alsoCalled: [Slumgullion Summit]
+  kind: pass
+  latitude: 37.9847
+  longitude: -107.2231
+  elevationFeet: 11530
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: ophir-pass-co
+  name: Ophir Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 37.8508
+  longitude: -107.7795
+  elevationFeet: 11789
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: telluride-ski-resort-co
+  name: Telluride Ski Resort
+  alsoCalled: [Telluride, Telluride Ski Area, Mountain Village]
+  kind: ski area
+  latitude: 37.933
+  longitude: -107.8507
+  elevationFeet: 9540
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: silverton-mountain-co
+  name: Silverton Mountain
+  alsoCalled: [Silverton Mountain Ski Area]
+  kind: ski area
+  latitude: 37.8846
+  longitude: -107.6659
+  elevationFeet: 10400
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: purgatory-co
+  name: Purgatory
+  alsoCalled: [Purgatory Resort, Durango Mountain Resort]
+  kind: ski area
+  latitude: 37.6303
+  longitude: -107.814
+  elevationFeet: 8793
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: mount-sneffels-co
+  name: Mount Sneffels
+  alsoCalled: []
+  kind: peak
+  latitude: 38.0038
+  longitude: -107.7923
+  elevationFeet: 14158
+  region: San Juans
+  state: Colorado
+  country: US
+
+- id: crested-butte-mountain-resort-co
+  name: Crested Butte Mountain Resort
+  alsoCalled: [Crested Butte, Mount Crested Butte]
+  kind: ski area
+  latitude: 38.8995
+  longitude: -106.966
+  elevationFeet: 9380
+  region: Elk and West Elk Mountains
+  state: Colorado
+  country: US
+
+- id: aspen-mountain-co
+  name: Aspen Mountain
+  alsoCalled: [Ajax]
+  kind: ski area
+  latitude: 39.1867
+  longitude: -106.8193
+  elevationFeet: 7945
+  region: Elk and West Elk Mountains
+  state: Colorado
+  country: US
+
+- id: aspen-highlands-co
+  name: Aspen Highlands
+  alsoCalled: []
+  kind: ski area
+  latitude: 39.1825
+  longitude: -106.8559
+  elevationFeet: 8040
+  region: Elk and West Elk Mountains
+  state: Colorado
+  country: US
+
+- id: buttermilk-co
+  name: Buttermilk
+  alsoCalled: [Buttermilk Mountain]
+  kind: ski area
+  latitude: 39.2069
+  longitude: -106.8605
+  elevationFeet: 7870
+  region: Elk and West Elk Mountains
+  state: Colorado
+  country: US
+
+- id: snowmass-co
+  name: Snowmass
+  alsoCalled: [Snowmass Ski Area, Aspen Snowmass]
+  kind: ski area
+  latitude: 39.2084
+  longitude: -106.949
+  elevationFeet: 8470
+  region: Elk and West Elk Mountains
+  state: Colorado
+  country: US
+
+- id: kebler-pass-co
+  name: Kebler Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 38.8497
+  longitude: -107.0997
+  elevationFeet: 10007
+  region: Elk and West Elk Mountains
+  state: Colorado
+  country: US
+
+- id: mcclure-pass-co
+  name: McClure Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 39.1289
+  longitude: -107.2845
+  elevationFeet: 8755
+  region: Elk and West Elk Mountains
+  state: Colorado
+  country: US
+
+- id: grand-mesa-co
+  name: Grand Mesa
+  alsoCalled: [Skyway, Skyway Point]
+  kind: other
+  latitude: 39.0433
+  longitude: -108.0671
+  elevationFeet: 10621
+  region: Grand Mesa
+  state: Colorado
+  country: US
+
+- id: powderhorn-co
+  name: Powderhorn
+  alsoCalled: [Powderhorn Mountain Resort]
+  kind: ski area
+  latitude: 39.0698
+  longitude: -108.1508
+  elevationFeet: 8200
+  region: Grand Mesa
+  state: Colorado
+  country: US
+
+- id: sunlight-mountain-resort-co
+  name: Sunlight Mountain Resort
+  alsoCalled: [Ski Sunlight, Sunlight]
+  kind: ski area
+  latitude: 39.3997
+  longitude: -107.3388
+  elevationFeet: 7885
+  region: Flat Tops
+  state: Colorado
+  country: US
+
+- id: ripple-creek-pass-co
+  name: Ripple Creek Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 40.1083
+  longitude: -107.295
+  elevationFeet: 10343
+  region: Flat Tops
+  state: Colorado
+  country: US
+
+- id: steamboat-co
+  name: Steamboat
+  alsoCalled: [Steamboat Ski Resort, Mount Werner]
+  kind: ski area
+  latitude: 40.4573
+  longitude: -106.8045
+  elevationFeet: 6900
+  region: Park Range
+  state: Colorado
+  country: US
+
+- id: howelson-hill-co
+  name: Howelson Hill
+  alsoCalled: [Howelson Hill Ski Area]
+  kind: ski area
+  latitude: 40.483
+  longitude: -106.839
+  elevationFeet: 6696
+  region: Park Range
+  state: Colorado
+  country: US
+
+- id: rabbit-ears-pass-co
+  name: Rabbit Ears Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 40.3847
+  longitude: -106.6117
+  elevationFeet: 9426
+  region: Park Range
+  state: Colorado
+  country: US
+
+- id: buffalo-pass-co
+  name: Buffalo Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 40.5436
+  longitude: -106.685
+  elevationFeet: 10300
+  region: Park Range
+  state: Colorado
+  country: US
+
+- id: mount-zirkel-co
+  name: Mount Zirkel
+  alsoCalled: []
+  kind: peak
+  latitude: 40.8314
+  longitude: -106.6631
+  elevationFeet: 12180
+  region: Park Range
+  state: Colorado
+  country: US
+
+- id: cameron-pass-co
+  name: Cameron Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 40.5208
+  longitude: -105.8925
+  elevationFeet: 10276
+  region: northern Front Range
+  state: Colorado
+  country: US
+
+- id: berthoud-pass-co
+  name: Berthoud Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 39.7982
+  longitude: -105.777
+  elevationFeet: 11307
+  region: northern Front Range
+  state: Colorado
+  country: US
+
+- id: loveland-pass-co
+  name: Loveland Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 39.6637
+  longitude: -105.879
+  elevationFeet: 11990
+  region: northern Front Range
+  state: Colorado
+  country: US
+
+- id: guanella-pass-co
+  name: Guanella Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 39.5957
+  longitude: -105.7108
+  elevationFeet: 11670
+  region: northern Front Range
+  state: Colorado
+  country: US
+
+- id: winter-park-co
+  name: Winter Park
+  alsoCalled: [Winter Park Resort, Mary Jane]
+  kind: ski area
+  latitude: 39.8868
+  longitude: -105.7625
+  elevationFeet: 9000
+  region: northern Front Range
+  state: Colorado
+  country: US
+
+- id: loveland-ski-area-co
+  name: Loveland Ski Area
+  alsoCalled: [Loveland Basin]
+  kind: ski area
+  latitude: 39.68
+  longitude: -105.8979
+  elevationFeet: 10800
+  region: northern Front Range
+  state: Colorado
+  country: US
+
+- id: eldora-co
+  name: Eldora
+  alsoCalled: [Eldora Mountain Resort]
+  kind: ski area
+  latitude: 39.9372
+  longitude: -105.5827
+  elevationFeet: 9200
+  region: northern Front Range
+  state: Colorado
+  country: US
+
+- id: granby-ranch-co
+  name: Granby Ranch
+  alsoCalled: [Ski Granby Ranch, SolVista Basin]
+  kind: ski area
+  latitude: 40.0447
+  longitude: -105.906
+  elevationFeet: 8202
+  region: northern Front Range
+  state: Colorado
+  country: US
+
+- id: echo-mountain-co
+  name: Echo Mountain
+  alsoCalled: [Echo Mountain Resort]
+  kind: ski area
+  latitude: 39.6846
+  longitude: -105.5194
+  elevationFeet: 10455
+  region: northern Front Range
+  state: Colorado
+  country: US
+
+- id: longs-peak-co
+  name: Longs Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 40.2549
+  longitude: -105.616
+  elevationFeet: 14259
+  region: northern Front Range
+  state: Colorado
+  country: US
+
+- id: mount-blue-sky-co
+  name: Mount Blue Sky
+  alsoCalled: [Mount Evans]
+  kind: peak
+  latitude: 39.5883
+  longitude: -105.6438
+  elevationFeet: 14265
+  region: northern Front Range
+  state: Colorado
+  country: US
+
+- id: vail-co
+  name: Vail
+  alsoCalled: [Vail Mountain, Vail Ski Resort]
+  kind: ski area
+  latitude: 39.6403
+  longitude: -106.3742
+  elevationFeet: 8150
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: beaver-creek-co
+  name: Beaver Creek
+  alsoCalled: [Beaver Creek Resort]
+  kind: ski area
+  latitude: 39.6045
+  longitude: -106.5165
+  elevationFeet: 8100
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: breckenridge-co
+  name: Breckenridge
+  alsoCalled: [Breckenridge Ski Resort]
+  kind: ski area
+  latitude: 39.4808
+  longitude: -106.067
+  elevationFeet: 9850
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: copper-mountain-co
+  name: Copper Mountain
+  alsoCalled: [Copper Mountain Resort]
+  kind: ski area
+  latitude: 39.5014
+  longitude: -106.1516
+  elevationFeet: 9712
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: keystone-co
+  name: Keystone
+  alsoCalled: [Keystone Resort]
+  kind: ski area
+  latitude: 39.605
+  longitude: -105.9534
+  elevationFeet: 9280
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: arapahoe-basin-co
+  name: Arapahoe Basin
+  alsoCalled: [A-Basin]
+  kind: ski area
+  latitude: 39.6425
+  longitude: -105.8719
+  elevationFeet: 10780
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: vail-pass-co
+  name: Vail Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 39.53
+  longitude: -106.217
+  elevationFeet: 10662
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: fremont-pass-co
+  name: Fremont Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 39.3664
+  longitude: -106.1878
+  elevationFeet: 11318
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: hoosier-pass-co
+  name: Hoosier Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 39.3617
+  longitude: -106.0622
+  elevationFeet: 11539
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: boreas-pass-co
+  name: Boreas Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 39.4103
+  longitude: -105.9683
+  elevationFeet: 11481
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: quandary-peak-co
+  name: Quandary Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 39.3972
+  longitude: -106.1064
+  elevationFeet: 14265
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: mount-of-the-holy-cross-co
+  name: Mount of the Holy Cross
+  alsoCalled: [Holy Cross]
+  kind: peak
+  latitude: 39.4668
+  longitude: -106.4817
+  elevationFeet: 14005
+  region: Gore and Tenmile Ranges
+  state: Colorado
+  country: US
+
+- id: monarch-mountain-co
+  name: Monarch Mountain
+  alsoCalled: [Monarch, Monarch Ski Area]
+  kind: ski area
+  latitude: 38.5122
+  longitude: -106.3322
+  elevationFeet: 10790
+  region: Sawatch and Mosquito Ranges
+  state: Colorado
+  country: US
+
+- id: monarch-pass-co
+  name: Monarch Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 38.4967
+  longitude: -106.3253
+  elevationFeet: 11312
+  region: Sawatch and Mosquito Ranges
+  state: Colorado
+  country: US
+
+- id: ski-cooper-co
+  name: Ski Cooper
+  alsoCalled: [Cooper]
+  kind: ski area
+  latitude: 39.3602
+  longitude: -106.3012
+  elevationFeet: 10500
+  region: Sawatch and Mosquito Ranges
+  state: Colorado
+  country: US
+
+- id: tennessee-pass-co
+  name: Tennessee Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 39.3631
+  longitude: -106.3114
+  elevationFeet: 10424
+  region: Sawatch and Mosquito Ranges
+  state: Colorado
+  country: US
+
+- id: independence-pass-co
+  name: Independence Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 39.1086
+  longitude: -106.5639
+  elevationFeet: 12095
+  region: Sawatch and Mosquito Ranges
+  state: Colorado
+  country: US
+
+- id: cottonwood-pass-co
+  name: Cottonwood Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 38.8278
+  longitude: -106.4092
+  elevationFeet: 12126
+  region: Sawatch and Mosquito Ranges
+  state: Colorado
+  country: US
+
+- id: kenosha-pass-co
+  name: Kenosha Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 39.4128
+  longitude: -105.7567
+  elevationFeet: 10000
+  region: Sawatch and Mosquito Ranges
+  state: Colorado
+  country: US
+
+- id: mount-elbert-co
+  name: Mount Elbert
+  alsoCalled: []
+  kind: peak
+  latitude: 39.1178
+  longitude: -106.4454
+  elevationFeet: 14440
+  region: Sawatch and Mosquito Ranges
+  state: Colorado
+  country: US
+
+- id: north-la-veta-pass-co
+  name: North La Veta Pass
+  alsoCalled: [La Veta Pass]
+  kind: pass
+  latitude: 37.6139
+  longitude: -105.1911
+  elevationFeet: 9413
+  region: Sangre de Cristo
+  state: Colorado
+  country: US
+
+- id: poncha-pass-co
+  name: Poncha Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 38.4222
+  longitude: -106.0869
+  elevationFeet: 9010
+  region: Sangre de Cristo
+  state: Colorado
+  country: US
+
+- id: crestone-peak-co
+  name: Crestone Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 37.9669
+  longitude: -105.5855
+  elevationFeet: 14299
+  region: Sangre de Cristo
+  state: Colorado
+  country: US
+
+- id: blanca-peak-co
+  name: Blanca Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 37.5775
+  longitude: -105.4856
+  elevationFeet: 14351
+  region: Sangre de Cristo
+  state: Colorado
+  country: US
+
+- id: pikes-peak-co
+  name: Pikes Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 38.8405
+  longitude: -105.0442
+  elevationFeet: 14115
+  region: Pikes Peak
+  state: Colorado
+  country: US
+
+# Utah
+
+- id: beaver-mountain-ut
+  name: Beaver Mountain
+  alsoCalled: [Beaver Mountain Ski Area, The Beav]
+  kind: ski area
+  latitude: 41.9681
+  longitude: -111.5441
+  elevationFeet: 7200
+  region: Bear River Range
+  state: Utah
+  country: US
+
+- id: cherry-peak-ut
+  name: Cherry Peak
+  alsoCalled: [Cherry Peak Resort]
+  kind: ski area
+  latitude: 41.9261
+  longitude: -111.7567
+  elevationFeet: 5775
+  region: Bear River Range
+  state: Utah
+  country: US
+
+- id: tony-grove-lake-ut
+  name: Tony Grove Lake
+  alsoCalled: [Tony Grove]
+  kind: lake
+  latitude: 41.8939
+  longitude: -111.6436
+  elevationFeet: 8050
+  region: Bear River Range
+  state: Utah
+  country: US
+
+- id: logan-canyon-summit-ut
+  name: Logan Canyon Summit
+  alsoCalled: [Bear Lake Summit, Logan Summit]
+  kind: pass
+  latitude: 41.9239
+  longitude: -111.4697
+  elevationFeet: 7800
+  region: Bear River Range
+  state: Utah
+  country: US
+
+- id: alta-ut
+  name: Alta
+  alsoCalled: [Alta Ski Area]
+  kind: ski area
+  latitude: 40.588
+  longitude: -111.638
+  elevationFeet: 8530
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: snowbird-ut
+  name: Snowbird
+  alsoCalled: [Snowbird Ski Resort]
+  kind: ski area
+  latitude: 40.5811
+  longitude: -111.6564
+  elevationFeet: 8100
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: brighton-ut
+  name: Brighton
+  alsoCalled: [Brighton Resort]
+  kind: ski area
+  latitude: 40.598
+  longitude: -111.5832
+  elevationFeet: 8755
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: solitude-ut
+  name: Solitude
+  alsoCalled: [Solitude Mountain Resort]
+  kind: ski area
+  latitude: 40.6199
+  longitude: -111.5919
+  elevationFeet: 8000
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: snowbasin-ut
+  name: Snowbasin
+  alsoCalled: [Snowbasin Resort]
+  kind: ski area
+  latitude: 41.216
+  longitude: -111.8569
+  elevationFeet: 6400
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: powder-mountain-ut
+  name: Powder Mountain
+  alsoCalled: [Powder Mountain Ski Resort, Pow Mow]
+  kind: ski area
+  latitude: 41.379
+  longitude: -111.7807
+  elevationFeet: 8300
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: nordic-valley-ut
+  name: Nordic Valley
+  alsoCalled: [Nordic Valley Resort]
+  kind: ski area
+  latitude: 41.3105
+  longitude: -111.8647
+  elevationFeet: 5450
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: sundance-ut
+  name: Sundance
+  alsoCalled: [Sundance Resort, Sundance Mountain Resort]
+  kind: ski area
+  latitude: 40.3934
+  longitude: -111.5888
+  elevationFeet: 6485
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: guardsman-pass-ut
+  name: Guardsman Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 40.6067
+  longitude: -111.555
+  elevationFeet: 9717
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: white-pine-trailhead-ut
+  name: White Pine Trailhead
+  alsoCalled: [White Pine]
+  kind: trailhead
+  latitude: 40.5755
+  longitude: -111.681
+  elevationFeet: 7700
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: ben-lomond-ut
+  name: Ben Lomond
+  alsoCalled: [Ben Lomond Peak]
+  kind: peak
+  latitude: 41.3631
+  longitude: -111.9608
+  elevationFeet: 9712
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: mount-timpanogos-ut
+  name: Mount Timpanogos
+  alsoCalled: [Timpanogos, Timp]
+  kind: peak
+  latitude: 40.3908
+  longitude: -111.6459
+  elevationFeet: 11752
+  region: Wasatch
+  state: Utah
+  country: US
+
+- id: park-city-mountain-ut
+  name: Park City Mountain
+  alsoCalled: [Park City, Park City Mountain Resort]
+  kind: ski area
+  latitude: 40.6514
+  longitude: -111.508
+  elevationFeet: 6900
+  region: Wasatch Back and Uintas
+  state: Utah
+  country: US
+
+- id: canyons-village-ut
+  name: Canyons Village
+  alsoCalled: [The Canyons, Canyons Resort]
+  kind: ski area
+  latitude: 40.6858
+  longitude: -111.5563
+  elevationFeet: 6800
+  region: Wasatch Back and Uintas
+  state: Utah
+  country: US
+
+- id: deer-valley-ut
+  name: Deer Valley
+  alsoCalled: [Deer Valley Resort]
+  kind: ski area
+  latitude: 40.6374
+  longitude: -111.4783
+  elevationFeet: 7200
+  region: Wasatch Back and Uintas
+  state: Utah
+  country: US
+
+- id: parleys-summit-ut
+  name: Parleys Summit
+  alsoCalled: [Parleys Pass]
+  kind: pass
+  latitude: 40.7514
+  longitude: -111.6161
+  elevationFeet: 7120
+  region: Wasatch Back and Uintas
+  state: Utah
+  country: US
+
+- id: bald-mountain-pass-ut
+  name: Bald Mountain Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 40.688
+  longitude: -110.903
+  elevationFeet: 10715
+  region: Wasatch Back and Uintas
+  state: Utah
+  country: US
+
+- id: daniels-summit-ut
+  name: Daniels Summit
+  alsoCalled: [Daniels Pass]
+  kind: pass
+  latitude: 40.3033
+  longitude: -111.259
+  elevationFeet: 8000
+  region: Wasatch Back and Uintas
+  state: Utah
+  country: US
+
+- id: strawberry-reservoir-ut
+  name: Strawberry Reservoir
+  alsoCalled: [Strawberry]
+  kind: lake
+  latitude: 40.17
+  longitude: -111.13
+  elevationFeet: 7602
+  region: Wasatch Back and Uintas
+  state: Utah
+  country: US
+
+- id: kings-peak-ut
+  name: Kings Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 40.7763
+  longitude: -110.3729
+  elevationFeet: 13528
+  region: Wasatch Back and Uintas
+  state: Utah
+  country: US
+
+- id: fairview-canyon-ut
+  name: Fairview Canyon
+  alsoCalled: [Skyline, Manti Skyline]
+  kind: other
+  latitude: 39.6205
+  longitude: -111.307
+  elevationFeet: 9530
+  region: Wasatch Plateau
+  state: Utah
+  country: US
+
+- id: huntington-reservoir-ut
+  name: Huntington Reservoir
+  alsoCalled: [Huntington Canyon]
+  kind: lake
+  latitude: 39.589
+  longitude: -111.265
+  elevationFeet: 9000
+  region: Wasatch Plateau
+  state: Utah
+  country: US
+
+- id: eagle-point-ut
+  name: Eagle Point
+  alsoCalled: [Eagle Point Ski Resort, Elk Meadows]
+  kind: ski area
+  latitude: 38.3203
+  longitude: -112.3839
+  elevationFeet: 9900
+  region: Tushar Mountains and southern plateaus
+  state: Utah
+  country: US
+
+- id: brian-head-ut
+  name: Brian Head
+  alsoCalled: [Brian Head Resort]
+  kind: ski area
+  latitude: 37.702
+  longitude: -112.85
+  elevationFeet: 9600
+  region: Tushar Mountains and southern plateaus
+  state: Utah
+  country: US
+
+- id: brian-head-peak-ut
+  name: Brian Head Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 37.6811
+  longitude: -112.8311
+  elevationFeet: 11307
+  region: Tushar Mountains and southern plateaus
+  state: Utah
+  country: US
+
+- id: cedar-breaks-ut
+  name: Cedar Breaks
+  alsoCalled: [Cedar Breaks National Monument]
+  kind: other
+  latitude: 37.6119
+  longitude: -112.8378
+  elevationFeet: 10350
+  region: Tushar Mountains and southern plateaus
+  state: Utah
+  country: US
+
+- id: boulder-mountain-ut
+  name: Boulder Mountain
+  alsoCalled: [Boulder Mountain Summit, Aquarius Plateau]
+  kind: other
+  latitude: 38.0869
+  longitude: -111.4341
+  elevationFeet: 11079
+  region: Tushar Mountains and southern plateaus
+  state: Utah
+  country: US
+
+- id: fish-lake-ut
+  name: Fish Lake
+  alsoCalled: []
+  kind: lake
+  latitude: 38.55
+  longitude: -111.71
+  elevationFeet: 8848
+  region: Tushar Mountains and southern plateaus
+  state: Utah
+  country: US
+
+- id: delano-peak-ut
+  name: Delano Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 38.3692
+  longitude: -112.3714
+  elevationFeet: 12174
+  region: Tushar Mountains and southern plateaus
+  state: Utah
+  country: US
+
+- id: geyser-pass-ut
+  name: Geyser Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 38.4881
+  longitude: -109.2319
+  elevationFeet: 10538
+  region: La Sal and Abajo Mountains
+  state: Utah
+  country: US
+
+- id: mount-peale-ut
+  name: Mount Peale
+  alsoCalled: []
+  kind: peak
+  latitude: 38.4385
+  longitude: -109.2292
+  elevationFeet: 12721
+  region: La Sal and Abajo Mountains
+  state: Utah
+  country: US
+
+# Wyoming
+
+- id: jackson-hole-wy
+  name: Jackson Hole
+  alsoCalled: [Jackson Hole Mountain Resort, Teton Village]
+  kind: ski area
+  latitude: 43.592
+  longitude: -110.849
+  elevationFeet: 7985
+  region: Tetons
+  state: Wyoming
+  country: US
+
+- id: snow-king-wy
+  name: Snow King
+  alsoCalled: [Snow King Mountain]
+  kind: ski area
+  latitude: 43.4728
+  longitude: -110.7579
+  elevationFeet: 6237
+  region: Tetons
+  state: Wyoming
+  country: US
+
+- id: grand-targhee-wy
+  name: Grand Targhee
+  alsoCalled: [Grand Targhee Resort, Targhee]
+  kind: ski area
+  latitude: 43.7896
+  longitude: -110.9576
+  elevationFeet: 7850
+  region: Tetons
+  state: Wyoming
+  country: US
+
+- id: teton-pass-wy
+  name: Teton Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 43.4975
+  longitude: -110.955
+  elevationFeet: 8431
+  region: Tetons
+  state: Wyoming
+  country: US
+
+- id: togwotee-pass-wy
+  name: Togwotee Pass
+  alsoCalled: [Togwotee]
+  kind: pass
+  latitude: 43.7525
+  longitude: -110.0675
+  elevationFeet: 9658
+  region: Tetons
+  state: Wyoming
+  country: US
+
+- id: grand-teton-wy
+  name: Grand Teton
+  alsoCalled: []
+  kind: peak
+  latitude: 43.7412
+  longitude: -110.8024
+  elevationFeet: 13775
+  region: Tetons
+  state: Wyoming
+  country: US
+
+- id: salt-river-pass-wy
+  name: Salt River Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 42.5108
+  longitude: -110.9081
+  elevationFeet: 7630
+  region: Wyoming and Salt River Ranges
+  state: Wyoming
+  country: US
+
+- id: wyoming-peak-wy
+  name: Wyoming Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 42.6042
+  longitude: -110.6238
+  elevationFeet: 11378
+  region: Wyoming and Salt River Ranges
+  state: Wyoming
+  country: US
+
+- id: white-pine-ski-resort-wy
+  name: White Pine Ski Resort
+  alsoCalled: [White Pine, White Pine Ski Area]
+  kind: ski area
+  latitude: 42.9806
+  longitude: -109.7583
+  elevationFeet: 8400
+  region: Wind River Range
+  state: Wyoming
+  country: US
+
+- id: south-pass-wy
+  name: South Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 42.3703
+  longitude: -108.9067
+  elevationFeet: 7412
+  region: Wind River Range
+  state: Wyoming
+  country: US
+
+- id: gannett-peak-wy
+  name: Gannett Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 43.1843
+  longitude: -109.6542
+  elevationFeet: 13804
+  region: Wind River Range
+  state: Wyoming
+  country: US
+
+- id: beartooth-pass-wy
+  name: Beartooth Pass
+  alsoCalled: [Beartooth Highway]
+  kind: pass
+  latitude: 44.9692
+  longitude: -109.4711
+  elevationFeet: 10947
+  region: Absaroka and Beartooth Mountains
+  state: Wyoming
+  country: US
+
+- id: sylvan-pass-wy
+  name: Sylvan Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 44.465
+  longitude: -110.13
+  elevationFeet: 8524
+  region: Absaroka and Beartooth Mountains
+  state: Wyoming
+  country: US
+
+- id: dunraven-pass-wy
+  name: Dunraven Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 44.7856
+  longitude: -110.4542
+  elevationFeet: 8859
+  region: Absaroka and Beartooth Mountains
+  state: Wyoming
+  country: US
+
+- id: sleeping-giant-wy
+  name: Sleeping Giant
+  alsoCalled: [Sleeping Giant Ski Area]
+  kind: ski area
+  latitude: 44.4903
+  longitude: -109.9453
+  elevationFeet: 6946
+  region: Absaroka and Beartooth Mountains
+  state: Wyoming
+  country: US
+
+- id: granite-pass-wy
+  name: Granite Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 44.6378
+  longitude: -107.5028
+  elevationFeet: 9033
+  region: Bighorn Mountains
+  state: Wyoming
+  country: US
+
+- id: powder-river-pass-wy
+  name: Powder River Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 44.1467
+  longitude: -107.0692
+  elevationFeet: 9666
+  region: Bighorn Mountains
+  state: Wyoming
+  country: US
+
+- id: antelope-butte-wy
+  name: Antelope Butte
+  alsoCalled: [Antelope Butte Ski Area]
+  kind: ski area
+  latitude: 44.6106
+  longitude: -107.5106
+  elevationFeet: 8400
+  region: Bighorn Mountains
+  state: Wyoming
+  country: US
+
+- id: meadowlark-ski-lodge-wy
+  name: Meadowlark Ski Lodge
+  alsoCalled: [Big Horn Ski Resort]
+  kind: ski area
+  latitude: 44.1747
+  longitude: -107.2156
+  elevationFeet: 8500
+  region: Bighorn Mountains
+  state: Wyoming
+  country: US
+
+- id: burgess-junction-wy
+  name: Burgess Junction
+  alsoCalled: []
+  kind: other
+  latitude: 44.7692
+  longitude: -107.5308
+  elevationFeet: 8000
+  region: Bighorn Mountains
+  state: Wyoming
+  country: US
+
+- id: cloud-peak-wy
+  name: Cloud Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 44.3822
+  longitude: -107.1739
+  elevationFeet: 13167
+  region: Bighorn Mountains
+  state: Wyoming
+  country: US
+
+- id: snowy-range-pass-wy
+  name: Snowy Range Pass
+  alsoCalled: [Snowy Range, Libby Flats]
+  kind: pass
+  latitude: 41.345
+  longitude: -106.305
+  elevationFeet: 10847
+  region: Snowy Range and Sierra Madre
+  state: Wyoming
+  country: US
+
+- id: battle-pass-wy
+  name: Battle Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 41.1538
+  longitude: -106.9809
+  elevationFeet: 9955
+  region: Snowy Range and Sierra Madre
+  state: Wyoming
+  country: US
+
+- id: sherman-summit-wy
+  name: Sherman Summit
+  alsoCalled: [Sherman Hill, "Interstate 80 Summit"]
+  kind: pass
+  latitude: 41.237
+  longitude: -105.437
+  elevationFeet: 8640
+  region: Snowy Range and Sierra Madre
+  state: Wyoming
+  country: US
+
+- id: snowy-range-ski-area-wy
+  name: Snowy Range Ski Area
+  alsoCalled: []
+  kind: ski area
+  latitude: 41.3458
+  longitude: -106.1811
+  elevationFeet: 9000
+  region: Snowy Range and Sierra Madre
+  state: Wyoming
+  country: US
+
+- id: medicine-bow-peak-wy
+  name: Medicine Bow Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 41.3603
+  longitude: -106.3175
+  elevationFeet: 12013
+  region: Snowy Range and Sierra Madre
+  state: Wyoming
+  country: US
+
+# Idaho
+
+- id: schweitzer-id
+  name: Schweitzer
+  alsoCalled: [Schweitzer Mountain Resort]
+  kind: ski area
+  latitude: 48.3681
+  longitude: -116.6228
+  elevationFeet: 4700
+  region: Selkirk and Coeur d'Alene Mountains
+  state: Idaho
+  country: US
+
+- id: silver-mountain-id
+  name: Silver Mountain
+  alsoCalled: [Silver Mountain Resort]
+  kind: ski area
+  latitude: 47.499
+  longitude: -116.114
+  elevationFeet: 5700
+  region: Selkirk and Coeur d'Alene Mountains
+  state: Idaho
+  country: US
+
+- id: lookout-pass-id
+  name: Lookout Pass
+  alsoCalled: [Lookout Pass Ski Area]
+  kind: pass
+  latitude: 47.4561
+  longitude: -115.697
+  elevationFeet: 4710
+  region: Selkirk and Coeur d'Alene Mountains
+  state: Idaho
+  country: US
+
+- id: fourth-of-july-pass-id
+  name: Fourth of July Pass
+  alsoCalled: [Fourth of July Summit]
+  kind: pass
+  latitude: 47.6211
+  longitude: -116.5231
+  elevationFeet: 3069
+  region: Selkirk and Coeur d'Alene Mountains
+  state: Idaho
+  country: US
+
+- id: priest-lake-id
+  name: Priest Lake
+  alsoCalled: []
+  kind: lake
+  latitude: 48.57
+  longitude: -116.86
+  elevationFeet: 2438
+  region: Selkirk and Coeur d'Alene Mountains
+  state: Idaho
+  country: US
+
+- id: lolo-pass-id
+  name: Lolo Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 46.6353
+  longitude: -114.5797
+  elevationFeet: 5233
+  region: Clearwater and Bitterroot Mountains
+  state: Idaho
+  country: US
+
+- id: brundage-mountain-id
+  name: Brundage Mountain
+  alsoCalled: [Brundage, Brundage Mountain Resort]
+  kind: ski area
+  latitude: 45.0054
+  longitude: -116.1555
+  elevationFeet: 5840
+  region: West Central Mountains
+  state: Idaho
+  country: US
+
+- id: tamarack-resort-id
+  name: Tamarack Resort
+  alsoCalled: [Tamarack]
+  kind: ski area
+  latitude: 44.6717
+  longitude: -116.1237
+  elevationFeet: 4900
+  region: West Central Mountains
+  state: Idaho
+  country: US
+
+- id: little-ski-hill-id
+  name: Little Ski Hill
+  alsoCalled: [Payette Lakes Ski Hill]
+  kind: ski area
+  latitude: 44.9361
+  longitude: -116.1611
+  elevationFeet: 5200
+  region: West Central Mountains
+  state: Idaho
+  country: US
+
+- id: bogus-basin-id
+  name: Bogus Basin
+  alsoCalled: [Bogus Basin Ski Area]
+  kind: ski area
+  latitude: 43.764
+  longitude: -116.1028
+  elevationFeet: 6150
+  region: Boise Mountains
+  state: Idaho
+  country: US
+
+- id: mores-creek-summit-id
+  name: Mores Creek Summit
+  alsoCalled: [Mores Creek Pass]
+  kind: pass
+  latitude: 43.9333
+  longitude: -115.6667
+  elevationFeet: 6118
+  region: Boise Mountains
+  state: Idaho
+  country: US
+
+- id: sun-valley-id
+  name: Sun Valley
+  alsoCalled: [Bald Mountain, Baldy]
+  kind: ski area
+  latitude: 43.6717
+  longitude: -114.368
+  elevationFeet: 5750
+  region: Sawtooths
+  state: Idaho
+  country: US
+
+- id: soldier-mountain-id
+  name: Soldier Mountain
+  alsoCalled: [Soldier Mountain Ski Area]
+  kind: ski area
+  latitude: 43.4845
+  longitude: -114.829
+  elevationFeet: 5740
+  region: Sawtooths
+  state: Idaho
+  country: US
+
+- id: galena-summit-id
+  name: Galena Summit
+  alsoCalled: [Galena Pass]
+  kind: pass
+  latitude: 43.8706
+  longitude: -114.7133
+  elevationFeet: 8701
+  region: Sawtooths
+  state: Idaho
+  country: US
+
+- id: banner-summit-id
+  name: Banner Summit
+  alsoCalled: []
+  kind: pass
+  latitude: 44.3022
+  longitude: -115.23
+  elevationFeet: 7056
+  region: Sawtooths
+  state: Idaho
+  country: US
+
+- id: redfish-lake-id
+  name: Redfish Lake
+  alsoCalled: []
+  kind: lake
+  latitude: 44.115
+  longitude: -114.93
+  elevationFeet: 6547
+  region: Sawtooths
+  state: Idaho
+  country: US
+
+- id: borah-peak-id
+  name: Borah Peak
+  alsoCalled: [Mount Borah]
+  kind: peak
+  latitude: 44.1374
+  longitude: -113.7811
+  elevationFeet: 12662
+  region: Sawtooths
+  state: Idaho
+  country: US
+
+- id: lemhi-pass-id
+  name: Lemhi Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 44.9744
+  longitude: -113.4447
+  elevationFeet: 7373
+  region: Lemhi and Beaverhead Mountains
+  state: Idaho
+  country: US
+
+- id: kelly-canyon-id
+  name: Kelly Canyon
+  alsoCalled: [Kelly Canyon Ski Resort]
+  kind: ski area
+  latitude: 43.6461
+  longitude: -111.6297
+  elevationFeet: 5600
+  region: Teton Valley and Island Park
+  state: Idaho
+  country: US
+
+- id: pine-creek-pass-id
+  name: Pine Creek Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 43.5731
+  longitude: -111.2142
+  elevationFeet: 6764
+  region: Teton Valley and Island Park
+  state: Idaho
+  country: US
+
+- id: targhee-pass-id
+  name: Targhee Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 44.6744
+  longitude: -111.2742
+  elevationFeet: 7072
+  region: Teton Valley and Island Park
+  state: Idaho
+  country: US
+
+- id: henrys-lake-id
+  name: Henrys Lake
+  alsoCalled: []
+  kind: lake
+  latitude: 44.64
+  longitude: -111.4
+  elevationFeet: 6472
+  region: Teton Valley and Island Park
+  state: Idaho
+  country: US
+
+- id: palisades-reservoir-id
+  name: Palisades Reservoir
+  alsoCalled: [Palisades]
+  kind: lake
+  latitude: 43.23
+  longitude: -111.12
+  elevationFeet: 5620
+  region: Teton Valley and Island Park
+  state: Idaho
+  country: US
+
+- id: sawtell-peak-id
+  name: Sawtell Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 44.56
+  longitude: -111.4436
+  elevationFeet: 9866
+  region: Teton Valley and Island Park
+  state: Idaho
+  country: US
+
+- id: pebble-creek-id
+  name: Pebble Creek
+  alsoCalled: [Pebble Creek Ski Area]
+  kind: ski area
+  latitude: 42.7781
+  longitude: -112.1597
+  elevationFeet: 6360
+  region: Bear River and Portneuf Ranges
+  state: Idaho
+  country: US
+
+- id: pomerelle-id
+  name: Pomerelle
+  alsoCalled: [Pomerelle Mountain Resort]
+  kind: ski area
+  latitude: 42.3194
+  longitude: -113.6072
+  elevationFeet: 8000
+  region: Albion Mountains and South Hills
+  state: Idaho
+  country: US
+
+- id: magic-mountain-id
+  name: Magic Mountain
+  alsoCalled: [Magic Mountain Resort]
+  kind: ski area
+  latitude: 42.1906
+  longitude: -114.2861
+  elevationFeet: 6500
+  region: Albion Mountains and South Hills
+  state: Idaho
+  country: US
+
+- id: mount-harrison-id
+  name: Mount Harrison
+  alsoCalled: []
+  kind: peak
+  latitude: 42.3103
+  longitude: -113.6569
+  elevationFeet: 9265
+  region: Albion Mountains and South Hills
+  state: Idaho
+  country: US
+
+# Montana
+
+- id: whitefish-mountain-mt
+  name: Whitefish Mountain
+  alsoCalled: [Whitefish Mountain Resort, Big Mountain]
+  kind: ski area
+  latitude: 48.4803
+  longitude: -114.3531
+  elevationFeet: 4600
+  region: Whitefish Range and Glacier
+  state: Montana
+  country: US
+
+- id: blacktail-mountain-mt
+  name: Blacktail Mountain
+  alsoCalled: [Blacktail Mountain Ski Area]
+  kind: ski area
+  latitude: 48.0131
+  longitude: -114.367
+  elevationFeet: 6780
+  region: Whitefish Range and Glacier
+  state: Montana
+  country: US
+
+- id: turner-mountain-mt
+  name: Turner Mountain
+  alsoCalled: [Turner Mountain Ski Area]
+  kind: ski area
+  latitude: 48.6053
+  longitude: -115.6417
+  elevationFeet: 4929
+  region: Whitefish Range and Glacier
+  state: Montana
+  country: US
+
+- id: marias-pass-mt
+  name: Marias Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 48.3181
+  longitude: -113.3542
+  elevationFeet: 5213
+  region: Whitefish Range and Glacier
+  state: Montana
+  country: US
+
+- id: logan-pass-mt
+  name: Logan Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 48.6967
+  longitude: -113.7181
+  elevationFeet: 6646
+  region: Whitefish Range and Glacier
+  state: Montana
+  country: US
+
+- id: jewel-basin-mt
+  name: Jewel Basin
+  alsoCalled: []
+  kind: other
+  latitude: 48.163
+  longitude: -113.947
+  elevationFeet: 5700
+  region: Whitefish Range and Glacier
+  state: Montana
+  country: US
+
+- id: great-divide-mt
+  name: Great Divide
+  alsoCalled: [Great Divide Ski Area]
+  kind: ski area
+  latitude: 46.7528
+  longitude: -112.3136
+  elevationFeet: 5750
+  region: Rocky Mountain Front
+  state: Montana
+  country: US
+
+- id: teton-pass-ski-resort-mt
+  name: Teton Pass Ski Resort
+  alsoCalled: [Teton Pass]
+  kind: ski area
+  latitude: 47.9275
+  longitude: -112.805
+  elevationFeet: 6200
+  region: Rocky Mountain Front
+  state: Montana
+  country: US
+
+- id: rogers-pass-mt
+  name: Rogers Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 47.0744
+  longitude: -112.3694
+  elevationFeet: 5610
+  region: Rocky Mountain Front
+  state: Montana
+  country: US
+
+- id: macdonald-pass-mt
+  name: MacDonald Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 46.5617
+  longitude: -112.3089
+  elevationFeet: 6312
+  region: Rocky Mountain Front
+  state: Montana
+  country: US
+
+- id: montana-snowbowl-mt
+  name: Montana Snowbowl
+  alsoCalled: [Snowbowl]
+  kind: ski area
+  latitude: 47.0139
+  longitude: -113.9997
+  elevationFeet: 5000
+  region: Bitterroots
+  state: Montana
+  country: US
+
+- id: lost-trail-powder-mountain-mt
+  name: Lost Trail Powder Mountain
+  alsoCalled: [Lost Trail]
+  kind: ski area
+  latitude: 45.6933
+  longitude: -113.9508
+  elevationFeet: 7000
+  region: Bitterroots
+  state: Montana
+  country: US
+
+- id: lost-trail-pass-mt
+  name: Lost Trail Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 45.6931
+  longitude: -113.945
+  elevationFeet: 7014
+  region: Bitterroots
+  state: Montana
+  country: US
+
+- id: trapper-peak-mt
+  name: Trapper Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 45.8897
+  longitude: -114.2976
+  elevationFeet: 10157
+  region: Bitterroots
+  state: Montana
+  country: US
+
+- id: discovery-mt
+  name: Discovery
+  alsoCalled: [Discovery Ski Area, Discovery Basin]
+  kind: ski area
+  latitude: 46.2497
+  longitude: -113.2381
+  elevationFeet: 6850
+  region: Pintler and Pioneer Mountains
+  state: Montana
+  country: US
+
+- id: maverick-mountain-mt
+  name: Maverick Mountain
+  alsoCalled: [Maverick Mountain Ski Area]
+  kind: ski area
+  latitude: 45.435
+  longitude: -113.1292
+  elevationFeet: 7066
+  region: Pintler and Pioneer Mountains
+  state: Montana
+  country: US
+
+- id: homestake-pass-mt
+  name: Homestake Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 45.923
+  longitude: -112.4117
+  elevationFeet: 6329
+  region: Pintler and Pioneer Mountains
+  state: Montana
+  country: US
+
+- id: chief-joseph-pass-mt
+  name: Chief Joseph Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 45.6847
+  longitude: -113.9322
+  elevationFeet: 7241
+  region: Pintler and Pioneer Mountains
+  state: Montana
+  country: US
+
+- id: georgetown-lake-mt
+  name: Georgetown Lake
+  alsoCalled: []
+  kind: lake
+  latitude: 46.18
+  longitude: -113.29
+  elevationFeet: 6425
+  region: Pintler and Pioneer Mountains
+  state: Montana
+  country: US
+
+- id: bridger-bowl-mt
+  name: Bridger Bowl
+  alsoCalled: [Bridger Bowl Ski Area]
+  kind: ski area
+  latitude: 45.8173
+  longitude: -110.8966
+  elevationFeet: 6100
+  region: "Bridger, Gallatin and Madison Ranges"
+  state: Montana
+  country: US
+
+- id: big-sky-mt
+  name: Big Sky
+  alsoCalled: [Big Sky Resort]
+  kind: ski area
+  latitude: 45.2858
+  longitude: -111.4017
+  elevationFeet: 7500
+  region: "Bridger, Gallatin and Madison Ranges"
+  state: Montana
+  country: US
+
+- id: bozeman-pass-mt
+  name: Bozeman Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 45.6633
+  longitude: -110.8036
+  elevationFeet: 5702
+  region: "Bridger, Gallatin and Madison Ranges"
+  state: Montana
+  country: US
+
+- id: battle-ridge-pass-mt
+  name: Battle Ridge Pass
+  alsoCalled: [Battle Ridge]
+  kind: pass
+  latitude: 45.8822
+  longitude: -110.8778
+  elevationFeet: 6372
+  region: "Bridger, Gallatin and Madison Ranges"
+  state: Montana
+  country: US
+
+- id: hyalite-canyon-mt
+  name: Hyalite Canyon
+  alsoCalled: [Hyalite, Hyalite Reservoir]
+  kind: other
+  latitude: 45.487
+  longitude: -110.965
+  elevationFeet: 7038
+  region: "Bridger, Gallatin and Madison Ranges"
+  state: Montana
+  country: US
+
+- id: hebgen-lake-mt
+  name: Hebgen Lake
+  alsoCalled: []
+  kind: lake
+  latitude: 44.8
+  longitude: -111.23
+  elevationFeet: 6535
+  region: "Bridger, Gallatin and Madison Ranges"
+  state: Montana
+  country: US
+
+- id: lone-mountain-mt
+  name: Lone Mountain
+  alsoCalled: [Lone Peak]
+  kind: peak
+  latitude: 45.2783
+  longitude: -111.4503
+  elevationFeet: 11166
+  region: "Bridger, Gallatin and Madison Ranges"
+  state: Montana
+  country: US
+
+- id: red-lodge-mountain-mt
+  name: Red Lodge Mountain
+  alsoCalled: [Red Lodge Mountain Resort]
+  kind: ski area
+  latitude: 45.1911
+  longitude: -109.335
+  elevationFeet: 7400
+  region: Absaroka and Beartooth Mountains
+  state: Montana
+  country: US
+
+- id: colter-pass-mt
+  name: Colter Pass
+  alsoCalled: [Cooke Pass]
+  kind: pass
+  latitude: 45.0228
+  longitude: -109.89
+  elevationFeet: 8048
+  region: Absaroka and Beartooth Mountains
+  state: Montana
+  country: US
+
+- id: daisy-pass-mt
+  name: Daisy Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 45.0472
+  longitude: -109.9444
+  elevationFeet: 9712
+  region: Absaroka and Beartooth Mountains
+  state: Montana
+  country: US
+
+- id: granite-peak-mt
+  name: Granite Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 45.1634
+  longitude: -109.8075
+  elevationFeet: 12799
+  region: Absaroka and Beartooth Mountains
+  state: Montana
+  country: US
+
+- id: showdown-mt
+  name: Showdown
+  alsoCalled: [Showdown Montana]
+  kind: ski area
+  latitude: 46.8386
+  longitude: -110.7
+  elevationFeet: 7000
+  region: Little Belt Mountains
+  state: Montana
+  country: US
+
+- id: kings-hill-pass-mt
+  name: Kings Hill Pass
+  alsoCalled: [Kings Hill]
+  kind: pass
+  latitude: 46.8411
+  longitude: -110.6981
+  elevationFeet: 7393
+  region: Little Belt Mountains
+  state: Montana
+  country: US
+
+# New Mexico
+
+- id: taos-ski-valley-nm
+  name: Taos Ski Valley
+  alsoCalled: [Taos]
+  kind: ski area
+  latitude: 36.5961
+  longitude: -105.4545
+  elevationFeet: 9200
+  region: Sangre de Cristo
+  state: New Mexico
+  country: US
+
+- id: red-river-ski-area-nm
+  name: Red River Ski Area
+  alsoCalled: [Red River]
+  kind: ski area
+  latitude: 36.7061
+  longitude: -105.4094
+  elevationFeet: 8750
+  region: Sangre de Cristo
+  state: New Mexico
+  country: US
+
+- id: angel-fire-nm
+  name: Angel Fire
+  alsoCalled: [Angel Fire Resort]
+  kind: ski area
+  latitude: 36.39
+  longitude: -105.285
+  elevationFeet: 8600
+  region: Sangre de Cristo
+  state: New Mexico
+  country: US
+
+- id: sipapu-nm
+  name: Sipapu
+  alsoCalled: [Sipapu Ski and Summer Resort]
+  kind: ski area
+  latitude: 36.1533
+  longitude: -105.5481
+  elevationFeet: 8200
+  region: Sangre de Cristo
+  state: New Mexico
+  country: US
+
+- id: ski-santa-fe-nm
+  name: Ski Santa Fe
+  alsoCalled: [Santa Fe Ski Basin]
+  kind: ski area
+  latitude: 35.7958
+  longitude: -105.8025
+  elevationFeet: 10350
+  region: Sangre de Cristo
+  state: New Mexico
+  country: US
+
+- id: enchanted-forest-nm
+  name: Enchanted Forest
+  alsoCalled: [Enchanted Forest Cross Country Ski Area]
+  kind: ski area
+  latitude: 36.7001
+  longitude: -105.3479
+  elevationFeet: 9800
+  region: Sangre de Cristo
+  state: New Mexico
+  country: US
+
+- id: bobcat-pass-nm
+  name: Bobcat Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 36.7
+  longitude: -105.34
+  elevationFeet: 9820
+  region: Sangre de Cristo
+  state: New Mexico
+  country: US
+
+- id: wheeler-peak-nm
+  name: Wheeler Peak
+  alsoCalled: []
+  kind: peak
+  latitude: 36.5569
+  longitude: -105.4169
+  elevationFeet: 13167
+  region: Sangre de Cristo
+  state: New Mexico
+  country: US
+
+- id: santa-fe-baldy-nm
+  name: Santa Fe Baldy
+  alsoCalled: []
+  kind: peak
+  latitude: 35.8322
+  longitude: -105.7581
+  elevationFeet: 12622
+  region: Sangre de Cristo
+  state: New Mexico
+  country: US
+
+- id: pajarito-mountain-nm
+  name: Pajarito Mountain
+  alsoCalled: [Pajarito, Pajarito Mountain Ski Area]
+  kind: ski area
+  latitude: 35.895
+  longitude: -106.3917
+  elevationFeet: 9200
+  region: Jemez and Tusas Mountains
+  state: New Mexico
+  country: US
+
+- id: valles-caldera-nm
+  name: Valles Caldera
+  alsoCalled: [Valle Grande]
+  kind: other
+  latitude: 35.8567
+  longitude: -106.4911
+  elevationFeet: 8600
+  region: Jemez and Tusas Mountains
+  state: New Mexico
+  country: US
+
+- id: sandia-peak-ski-area-nm
+  name: Sandia Peak Ski Area
+  alsoCalled: [Sandia Peak]
+  kind: ski area
+  latitude: 35.2078
+  longitude: -106.4139
+  elevationFeet: 8678
+  region: Sandia and Manzano Mountains
+  state: New Mexico
+  country: US
+
+- id: sandia-crest-nm
+  name: Sandia Crest
+  alsoCalled: []
+  kind: peak
+  latitude: 35.2106
+  longitude: -106.4497
+  elevationFeet: 10678
+  region: Sandia and Manzano Mountains
+  state: New Mexico
+  country: US
+
+- id: ski-apache-nm
+  name: Ski Apache
+  alsoCalled: []
+  kind: ski area
+  latitude: 33.3975
+  longitude: -105.7886
+  elevationFeet: 9600
+  region: Sacramento Mountains
+  state: New Mexico
+  country: US
+
+- id: ski-cloudcroft-nm
+  name: Ski Cloudcroft
+  alsoCalled: [Cloudcroft]
+  kind: ski area
+  latitude: 32.9614
+  longitude: -105.729
+  elevationFeet: 8500
+  region: Sacramento Mountains
+  state: New Mexico
+  country: US
+
+- id: sierra-blanca-peak-nm
+  name: Sierra Blanca Peak
+  alsoCalled: [Sierra Blanca]
+  kind: peak
+  latitude: 33.3742
+  longitude: -105.8086
+  elevationFeet: 11981
+  region: Sacramento Mountains
+  state: New Mexico
+  country: US
+
+- id: emory-pass-nm
+  name: Emory Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 32.91
+  longitude: -107.7642
+  elevationFeet: 8228
+  region: Gila and Mogollon Mountains
+  state: New Mexico
+  country: US
+
+- id: whitewater-baldy-nm
+  name: Whitewater Baldy
+  alsoCalled: []
+  kind: peak
+  latitude: 33.3236
+  longitude: -108.6411
+  elevationFeet: 10895
+  region: Gila and Mogollon Mountains
+  state: New Mexico
+  country: US
+
+- id: mount-taylor-nm
+  name: Mount Taylor
+  alsoCalled: []
+  kind: peak
+  latitude: 35.2387
+  longitude: -107.6086
+  elevationFeet: 11301
+  region: Mount Taylor and Zuni Mountains
+  state: New Mexico
+  country: US
+
+# Washington
+
+- id: mount-baker-ski-area-wa
+  name: Mount Baker Ski Area
+  alsoCalled: [Mt. Baker, Baker]
+  kind: ski area
+  latitude: 48.857
+  longitude: -121.665
+  elevationFeet: 4300
+  region: North Cascades
+  state: Washington
+  country: US
+
+- id: artist-point-wa
+  name: Artist Point
+  alsoCalled: [Heather Meadows]
+  kind: other
+  latitude: 48.8461
+  longitude: -121.6922
+  elevationFeet: 5100
+  region: North Cascades
+  state: Washington
+  country: US
+
+- id: rainy-pass-wa
+  name: Rainy Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 48.5183
+  longitude: -120.7339
+  elevationFeet: 4875
+  region: North Cascades
+  state: Washington
+  country: US
+
+- id: mount-baker-wa
+  name: Mount Baker
+  alsoCalled: []
+  kind: peak
+  latitude: 48.7767
+  longitude: -121.8144
+  elevationFeet: 10781
+  region: North Cascades
+  state: Washington
+  country: US
+
+- id: mount-shuksan-wa
+  name: Mount Shuksan
+  alsoCalled: []
+  kind: peak
+  latitude: 48.8309
+  longitude: -121.603
+  elevationFeet: 9131
+  region: North Cascades
+  state: Washington
+  country: US
+
+- id: stevens-pass-wa
+  name: Stevens Pass
+  alsoCalled: [Stevens Pass Ski Area]
+  kind: pass
+  latitude: 47.7462
+  longitude: -121.0859
+  elevationFeet: 4061
+  region: central Cascades
+  state: Washington
+  country: US
+
+- id: snoqualmie-pass-wa
+  name: Snoqualmie Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 47.424
+  longitude: -121.413
+  elevationFeet: 3022
+  region: central Cascades
+  state: Washington
+  country: US
+
+- id: blewett-pass-wa
+  name: Blewett Pass
+  alsoCalled: [Swauk Pass]
+  kind: pass
+  latitude: 47.3344
+  longitude: -120.5786
+  elevationFeet: 4102
+  region: central Cascades
+  state: Washington
+  country: US
+
+- id: summit-at-snoqualmie-wa
+  name: Summit at Snoqualmie
+  alsoCalled: [The Summit at Snoqualmie, Summit West]
+  kind: ski area
+  latitude: 47.4207
+  longitude: -121.416
+  elevationFeet: 3000
+  region: central Cascades
+  state: Washington
+  country: US
+
+- id: alpental-wa
+  name: Alpental
+  alsoCalled: []
+  kind: ski area
+  latitude: 47.4442
+  longitude: -121.4265
+  elevationFeet: 3140
+  region: central Cascades
+  state: Washington
+  country: US
+
+- id: mission-ridge-wa
+  name: Mission Ridge
+  alsoCalled: [Mission Ridge Ski Area]
+  kind: ski area
+  latitude: 47.2926
+  longitude: -120.3993
+  elevationFeet: 4570
+  region: central Cascades
+  state: Washington
+  country: US
+
+- id: mount-stuart-wa
+  name: Mount Stuart
+  alsoCalled: []
+  kind: peak
+  latitude: 47.4751
+  longitude: -120.9024
+  elevationFeet: 9415
+  region: central Cascades
+  state: Washington
+  country: US
+
+- id: crystal-mountain-wa
+  name: Crystal Mountain
+  alsoCalled: [Crystal Mountain Resort]
+  kind: ski area
+  latitude: 46.9354
+  longitude: -121.4747
+  elevationFeet: 4400
+  region: south Cascades
+  state: Washington
+  country: US
+
+- id: white-pass-wa
+  name: White Pass
+  alsoCalled: [White Pass Ski Area]
+  kind: pass
+  latitude: 46.6381
+  longitude: -121.3903
+  elevationFeet: 4500
+  region: south Cascades
+  state: Washington
+  country: US
+
+- id: chinook-pass-wa
+  name: Chinook Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 46.8733
+  longitude: -121.5167
+  elevationFeet: 5430
+  region: south Cascades
+  state: Washington
+  country: US
+
+- id: paradise-wa
+  name: Paradise
+  alsoCalled: [Paradise Valley]
+  kind: other
+  latitude: 46.7858
+  longitude: -121.7367
+  elevationFeet: 5400
+  region: south Cascades
+  state: Washington
+  country: US
+
+- id: camp-muir-wa
+  name: Camp Muir
+  alsoCalled: [Muir Snowfield]
+  kind: other
+  latitude: 46.8358
+  longitude: -121.732
+  elevationFeet: 10188
+  region: south Cascades
+  state: Washington
+  country: US
+
+- id: mount-rainier-wa
+  name: Mount Rainier
+  alsoCalled: [Tahoma]
+  kind: peak
+  latitude: 46.8523
+  longitude: -121.7603
+  elevationFeet: 14411
+  region: south Cascades
+  state: Washington
+  country: US
+
+- id: mount-adams-wa
+  name: Mount Adams
+  alsoCalled: []
+  kind: peak
+  latitude: 46.2024
+  longitude: -121.4909
+  elevationFeet: 12281
+  region: south Cascades
+  state: Washington
+  country: US
+
+- id: mount-st-helens-wa
+  name: Mount St. Helens
+  alsoCalled: [Mount Saint Helens]
+  kind: peak
+  latitude: 46.1914
+  longitude: -122.1956
+  elevationFeet: 8363
+  region: south Cascades
+  state: Washington
+  country: US
+
+- id: washington-pass-wa
+  name: Washington Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 48.5258
+  longitude: -120.6475
+  elevationFeet: 5477
+  region: Methow and Okanogan
+  state: Washington
+  country: US
+
+- id: harts-pass-wa
+  name: Harts Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 48.7203
+  longitude: -120.6697
+  elevationFeet: 6198
+  region: Methow and Okanogan
+  state: Washington
+  country: US
+
+- id: loup-loup-wa
+  name: Loup Loup
+  alsoCalled: [Loup Loup Ski Bowl]
+  kind: ski area
+  latitude: 48.3944
+  longitude: -119.91
+  elevationFeet: 4100
+  region: Methow and Okanogan
+  state: Washington
+  country: US
+
+- id: hurricane-ridge-wa
+  name: Hurricane Ridge
+  alsoCalled: [Hurricane Ridge Ski Area]
+  kind: ski area
+  latitude: 47.9694
+  longitude: -123.4981
+  elevationFeet: 5242
+  region: Olympics
+  state: Washington
+  country: US
+
+- id: mount-olympus-wa
+  name: Mount Olympus
+  alsoCalled: []
+  kind: peak
+  latitude: 47.8013
+  longitude: -123.7108
+  elevationFeet: 7980
+  region: Olympics
+  state: Washington
+  country: US
+
+- id: 49-degrees-north-wa
+  name: "49 Degrees North"
+  alsoCalled: ["49° North", "49° North Mountain Resort"]
+  kind: ski area
+  latitude: 48.3023
+  longitude: -117.564
+  elevationFeet: 3900
+  region: Selkirks and Kettle River Range
+  state: Washington
+  country: US
+
+- id: sherman-pass-wa
+  name: Sherman Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 48.605
+  longitude: -118.477
+  elevationFeet: 5575
+  region: Selkirks and Kettle River Range
+  state: Washington
+  country: US
+
+- id: mount-spokane-wa
+  name: Mount Spokane
+  alsoCalled: [Mt. Spokane Ski and Snowboard Park]
+  kind: peak
+  latitude: 47.9236
+  longitude: -117.1126
+  elevationFeet: 5883
+  region: Selkirks and Kettle River Range
+  state: Washington
+  country: US
+
+- id: bluewood-wa
+  name: Bluewood
+  alsoCalled: [Ski Bluewood]
+  kind: ski area
+  latitude: 46.0825
+  longitude: -117.8508
+  elevationFeet: 4545
+  region: Blue Mountains
+  state: Washington
+  country: US
+
+# British Columbia
+
+- id: whistler-blackcomb-bc
+  name: Whistler Blackcomb
+  alsoCalled: [Whistler, Blackcomb]
+  kind: ski area
+  latitude: 50.087
+  longitude: -122.899
+  elevationFeet: 5900
+  region: Sea to Sky and North Shore Mountains
+  state: British Columbia
+  country: CA
+
+- id: cypress-mountain-bc
+  name: Cypress Mountain
+  alsoCalled: [Cypress]
+  kind: ski area
+  latitude: 49.3961
+  longitude: -123.2046
+  elevationFeet: 3000
+  region: Sea to Sky and North Shore Mountains
+  state: British Columbia
+  country: CA
+
+- id: grouse-mountain-bc
+  name: Grouse Mountain
+  alsoCalled: []
+  kind: ski area
+  latitude: 49.38
+  longitude: -123.0815
+  elevationFeet: 3609
+  region: Sea to Sky and North Shore Mountains
+  state: British Columbia
+  country: CA
+
+- id: mount-seymour-bc
+  name: Mount Seymour
+  alsoCalled: [Mt Seymour]
+  kind: ski area
+  latitude: 49.3672
+  longitude: -122.9486
+  elevationFeet: 3350
+  region: Sea to Sky and North Shore Mountains
+  state: British Columbia
+  country: CA
+
+- id: cayoosh-pass-bc
+  name: Cayoosh Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 50.3779
+  longitude: -122.4844
+  elevationFeet: 4183
+  region: Sea to Sky and North Shore Mountains
+  state: British Columbia
+  country: CA
+
+- id: duffey-lake-bc
+  name: Duffey Lake
+  alsoCalled: [Duffey Lake Road]
+  kind: lake
+  latitude: 50.4052
+  longitude: -122.3122
+  elevationFeet: 3725
+  region: Sea to Sky and North Shore Mountains
+  state: British Columbia
+  country: CA
+
+- id: joffre-lakes-bc
+  name: Joffre Lakes
+  alsoCalled: [Joffre Lakes Provincial Park]
+  kind: trailhead
+  latitude: 50.3697
+  longitude: -122.4983
+  elevationFeet: 4000
+  region: Sea to Sky and North Shore Mountains
+  state: British Columbia
+  country: CA
+
+- id: callaghan-valley-bc
+  name: Callaghan Valley
+  alsoCalled: [Whistler Olympic Park]
+  kind: other
+  latitude: 50.1386
+  longitude: -123.1106
+  elevationFeet: 2900
+  region: Sea to Sky and North Shore Mountains
+  state: British Columbia
+  country: CA
+
+- id: coquihalla-summit-bc
+  name: Coquihalla Summit
+  alsoCalled: [Coquihalla, Coquihalla Pass]
+  kind: pass
+  latitude: 49.5974
+  longitude: -121.0782
+  elevationFeet: 4081
+  region: Coquihalla and Cascade Mountains
+  state: British Columbia
+  country: CA
+
+- id: allison-pass-bc
+  name: Allison Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 49.11
+  longitude: -120.869
+  elevationFeet: 4403
+  region: Coquihalla and Cascade Mountains
+  state: British Columbia
+  country: CA
+
+- id: sasquatch-mountain-bc
+  name: Sasquatch Mountain
+  alsoCalled: [Sasquatch Mountain Resort, Hemlock Valley]
+  kind: ski area
+  latitude: 49.3801
+  longitude: -121.9356
+  elevationFeet: 3300
+  region: Coquihalla and Cascade Mountains
+  state: British Columbia
+  country: CA
+
+- id: mount-washington-bc
+  name: Mount Washington
+  alsoCalled: [Mount Washington Alpine Resort]
+  kind: ski area
+  latitude: 49.741
+  longitude: -125.299
+  elevationFeet: 3640
+  region: Vancouver Island Ranges
+  state: British Columbia
+  country: CA
+
+- id: mount-cain-bc
+  name: Mount Cain
+  alsoCalled: [Mount Cain Alpine Park]
+  kind: ski area
+  latitude: 50.228
+  longitude: -126.35
+  elevationFeet: 4265
+  region: Vancouver Island Ranges
+  state: British Columbia
+  country: CA
+
+- id: silverstar-bc
+  name: SilverStar
+  alsoCalled: [Silver Star Mountain Resort, Silver Star]
+  kind: ski area
+  latitude: 50.3592
+  longitude: -119.0606
+  elevationFeet: 5280
+  region: Okanagan Highland
+  state: British Columbia
+  country: CA
+
+- id: apex-mountain-bc
+  name: Apex Mountain
+  alsoCalled: [Apex, Apex Mountain Resort]
+  kind: ski area
+  latitude: 49.3903
+  longitude: -119.9039
+  elevationFeet: 5530
+  region: Okanagan Highland
+  state: British Columbia
+  country: CA
+
+- id: sun-peaks-bc
+  name: Sun Peaks
+  alsoCalled: [Sun Peaks Resort, Tod Mountain]
+  kind: ski area
+  latitude: 50.8837
+  longitude: -119.89
+  elevationFeet: 4117
+  region: Thompson and Shuswap Highlands
+  state: British Columbia
+  country: CA
+
+- id: rogers-pass-bc
+  name: Rogers Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 51.3009
+  longitude: -117.5195
+  elevationFeet: 4364
+  region: northern Selkirks and Monashees
+  state: British Columbia
+  country: CA
+
+- id: kicking-horse-pass-bc
+  name: Kicking Horse Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 51.4536
+  longitude: -116.2844
+  elevationFeet: 5338
+  region: northern Selkirks and Monashees
+  state: British Columbia
+  country: CA
+
+- id: revelstoke-mountain-resort-bc
+  name: Revelstoke Mountain Resort
+  alsoCalled: [Revelstoke]
+  kind: ski area
+  latitude: 50.9583
+  longitude: -118.1639
+  elevationFeet: 1680
+  region: northern Selkirks and Monashees
+  state: British Columbia
+  country: CA
+
+- id: kicking-horse-bc
+  name: Kicking Horse
+  alsoCalled: [Kicking Horse Mountain Resort]
+  kind: ski area
+  latitude: 51.2976
+  longitude: -117.048
+  elevationFeet: 3904
+  region: northern Selkirks and Monashees
+  state: British Columbia
+  country: CA
+
+- id: boulder-mountain-bc
+  name: Boulder Mountain
+  alsoCalled: [Boulder Mountain Snowmobile Trails]
+  kind: other
+  latitude: 51.0042
+  longitude: -118.3056
+  elevationFeet: 5564
+  region: northern Selkirks and Monashees
+  state: British Columbia
+  country: CA
+
+- id: kootenay-pass-bc
+  name: Kootenay Pass
+  alsoCalled: [Salmo-Creston Summit, Stagleap]
+  kind: pass
+  latitude: 49.058
+  longitude: -117.041
+  elevationFeet: 5823
+  region: West Kootenay
+  state: British Columbia
+  country: CA
+
+- id: red-mountain-resort-bc
+  name: Red Mountain Resort
+  alsoCalled: [RED Mountain, Red Mountain Ski Area]
+  kind: ski area
+  latitude: 49.1033
+  longitude: -117.8197
+  elevationFeet: 3888
+  region: West Kootenay
+  state: British Columbia
+  country: CA
+
+- id: whitewater-bc
+  name: Whitewater
+  alsoCalled: [Whitewater Ski Resort]
+  kind: ski area
+  latitude: 49.4431
+  longitude: -117.1442
+  elevationFeet: 5380
+  region: West Kootenay
+  state: British Columbia
+  country: CA
+
+- id: big-white-bc
+  name: Big White
+  alsoCalled: [Big White Ski Resort]
+  kind: ski area
+  latitude: 49.7217
+  longitude: -118.9297
+  elevationFeet: 5750
+  region: West Kootenay
+  state: British Columbia
+  country: CA
+
+- id: fernie-bc
+  name: Fernie
+  alsoCalled: [Fernie Alpine Resort]
+  kind: ski area
+  latitude: 49.4628
+  longitude: -115.0872
+  elevationFeet: 3504
+  region: East Kootenay
+  state: British Columbia
+  country: CA
+
+- id: kimberley-bc
+  name: Kimberley
+  alsoCalled: [Kimberley Alpine Resort]
+  kind: ski area
+  latitude: 49.6878
+  longitude: -116.005
+  elevationFeet: 4035
+  region: East Kootenay
+  state: British Columbia
+  country: CA
+
+- id: panorama-bc
+  name: Panorama
+  alsoCalled: [Panorama Mountain Resort]
+  kind: ski area
+  latitude: 50.4603
+  longitude: -116.2383
+  elevationFeet: 3773
+  region: East Kootenay
+  state: British Columbia
+  country: CA
+
+- id: yellowhead-pass-bc
+  name: Yellowhead Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 52.8917
+  longitude: -118.4633
+  elevationFeet: 3711
+  region: Cariboo Mountains and Robson Valley
+  state: British Columbia
+  country: CA
+
+- id: clemina-creek-bc
+  name: Clemina Creek
+  alsoCalled: [Clemina Snowmobile Area]
+  kind: other
+  latitude: 52.5667
+  longitude: -119.08
+  elevationFeet: 3332
+  region: Cariboo Mountains and Robson Valley
+  state: British Columbia
+  country: CA
+
+- id: mount-robson-bc
+  name: Mount Robson
+  alsoCalled: []
+  kind: peak
+  latitude: 53.1106
+  longitude: -119.1564
+  elevationFeet: 12972
+  region: Cariboo Mountains and Robson Valley
+  state: British Columbia
+  country: CA
+
+- id: shames-mountain-bc
+  name: Shames Mountain
+  alsoCalled: [My Mountain Co-op, Shames]
+  kind: ski area
+  latitude: 54.49
+  longitude: -128.958
+  elevationFeet: 2667
+  region: Skeena and northern Coast Mountains
+  state: British Columbia
+  country: CA
+
+- id: hudson-bay-mountain-bc
+  name: Hudson Bay Mountain
+  alsoCalled: [Hudson Bay Mountain Resort, Ski Smithers]
+  kind: ski area
+  latitude: 54.765
+  longitude: -127.25
+  elevationFeet: 4400
+  region: Skeena and northern Coast Mountains
+  state: British Columbia
+  country: CA
+
+- id: powder-king-bc
+  name: Powder King
+  alsoCalled: [Powder King Mountain Resort]
+  kind: ski area
+  latitude: 55.3594
+  longitude: -122.6089
+  elevationFeet: 2950
+  region: Northern Rockies and Peace
+  state: British Columbia
+  country: CA
+
+- id: pine-pass-bc
+  name: Pine Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 55.3495
+  longitude: -122.6146
+  elevationFeet: 3061
+  region: Northern Rockies and Peace
+  state: British Columbia
+  country: CA
+
+# Alberta
+
+- id: sunshine-village-ab
+  name: Sunshine Village
+  alsoCalled: [Banff Sunshine, Banff Sunshine Village]
+  kind: ski area
+  latitude: 51.0775
+  longitude: -115.7816
+  elevationFeet: 7082
+  region: Banff and Lake Louise
+  state: Alberta
+  country: CA
+
+- id: lake-louise-ski-resort-ab
+  name: Lake Louise Ski Resort
+  alsoCalled: [Lake Louise, Lake Louise Ski Area]
+  kind: ski area
+  latitude: 51.4419
+  longitude: -116.1622
+  elevationFeet: 5400
+  region: Banff and Lake Louise
+  state: Alberta
+  country: CA
+
+- id: mount-norquay-ab
+  name: Mount Norquay
+  alsoCalled: [Banff Norquay, Norquay]
+  kind: ski area
+  latitude: 51.2036
+  longitude: -115.5986
+  elevationFeet: 5348
+  region: Banff and Lake Louise
+  state: Alberta
+  country: CA
+
+- id: bow-summit-ab
+  name: Bow Summit
+  alsoCalled: [Bow Pass]
+  kind: pass
+  latitude: 51.716
+  longitude: -116.498
+  elevationFeet: 6787
+  region: Banff and Lake Louise
+  state: Alberta
+  country: CA
+
+- id: sunwapta-pass-ab
+  name: Sunwapta Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 52.2181
+  longitude: -117.17
+  elevationFeet: 6677
+  region: Banff and Lake Louise
+  state: Alberta
+  country: CA
+
+- id: mount-temple-ab
+  name: Mount Temple
+  alsoCalled: []
+  kind: peak
+  latitude: 51.3508
+  longitude: -116.2064
+  elevationFeet: 11627
+  region: Banff and Lake Louise
+  state: Alberta
+  country: CA
+
+- id: nakiska-ab
+  name: Nakiska
+  alsoCalled: [Nakiska Ski Area]
+  kind: ski area
+  latitude: 50.9425
+  longitude: -115.1514
+  elevationFeet: 5003
+  region: Kananaskis and Bow Valley
+  state: Alberta
+  country: CA
+
+- id: fortress-mountain-ab
+  name: Fortress Mountain
+  alsoCalled: [Fortress]
+  kind: ski area
+  latitude: 50.8242
+  longitude: -115.1994
+  elevationFeet: 6700
+  region: Kananaskis and Bow Valley
+  state: Alberta
+  country: CA
+
+- id: canmore-nordic-centre-ab
+  name: Canmore Nordic Centre
+  alsoCalled: []
+  kind: other
+  latitude: 51.0889
+  longitude: -115.385
+  elevationFeet: 4600
+  region: Kananaskis and Bow Valley
+  state: Alberta
+  country: CA
+
+- id: highwood-pass-ab
+  name: Highwood Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 50.5961
+  longitude: -114.9856
+  elevationFeet: 7238
+  region: Kananaskis and Bow Valley
+  state: Alberta
+  country: CA
+
+- id: marmot-basin-ab
+  name: Marmot Basin
+  alsoCalled: [Ski Marmot Basin]
+  kind: ski area
+  latitude: 52.8017
+  longitude: -118.0831
+  elevationFeet: 5570
+  region: Jasper
+  state: Alberta
+  country: CA
+
+- id: maligne-lake-ab
+  name: Maligne Lake
+  alsoCalled: []
+  kind: lake
+  latitude: 52.73
+  longitude: -117.64
+  elevationFeet: 5479
+  region: Jasper
+  state: Alberta
+  country: CA
+
+- id: columbia-icefield-ab
+  name: Columbia Icefield
+  alsoCalled: [Athabasca Glacier]
+  kind: other
+  latitude: 52.2203
+  longitude: -117.2244
+  elevationFeet: 6500
+  region: Jasper
+  state: Alberta
+  country: CA
+
+- id: mount-edith-cavell-ab
+  name: Mount Edith Cavell
+  alsoCalled: []
+  kind: peak
+  latitude: 52.6673
+  longitude: -118.0572
+  elevationFeet: 11033
+  region: Jasper
+  state: Alberta
+  country: CA
+
+- id: abraham-lake-ab
+  name: Abraham Lake
+  alsoCalled: []
+  kind: lake
+  latitude: 52.2064
+  longitude: -116.4526
+  elevationFeet: 4330
+  region: David Thompson Country
+  state: Alberta
+  country: CA
+
+- id: castle-mountain-ab
+  name: Castle Mountain
+  alsoCalled: [Castle Mountain Resort, Westcastle]
+  kind: ski area
+  latitude: 49.3186
+  longitude: -114.4147
+  elevationFeet: 4630
+  region: "Castle, Crowsnest and Waterton"
+  state: Alberta
+  country: CA
+
+- id: crowsnest-pass-ab
+  name: Crowsnest Pass
+  alsoCalled: []
+  kind: pass
+  latitude: 49.63
+  longitude: -114.693
+  elevationFeet: 4455
+  region: "Castle, Crowsnest and Waterton"
+  state: Alberta
+  country: CA
+
+- id: cameron-lake-ab
+  name: Cameron Lake
+  alsoCalled: []
+  kind: lake
+  latitude: 49.0189
+  longitude: -114.048
+  elevationFeet: 5446
+  region: "Castle, Crowsnest and Waterton"
+  state: Alberta
+  country: CA

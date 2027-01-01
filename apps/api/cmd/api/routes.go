@@ -55,6 +55,8 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/places/around", app.handleGetPlacesAround)
 	// The shared places within a mile of a point, to offer before saving a new one (MEDI-347, ADR-0135)
 	signedIn.GET("/places/nearby", app.handleGetNearbyPlaces)
+	// The checked list of well-known places, built into the binary (MEDI-840, ADR-0336)
+	signedIn.GET("/places/official", app.handleGetOfficialPlaces)
 
 	// Weather endpoints
 	signedIn.GET("/weather/forecast", app.handleGetWeatherForecast)
@@ -80,6 +82,8 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/avalanche/reports", app.handleGetAvalancheReports)
 	// Avalanches and field reports near a point, from every stored source (MEDI-690, ADR-0287)
 	signedIn.GET("/avalanche/activity", app.handleGetAvalancheActivity)
+	// Avalanches in a map box for a range of days, one by one or grouped (MEDI-692, ADR-0338)
+	signedIn.GET("/avalanche/map", app.handleGetAvalancheMap)
 	// Every US zone's outline with today's danger, for the Areas map: one shared copy (MEDI-284)
 	signedIn.GET("/avalanche/zones", app.handleGetAvalancheZones)
 	// CAIC's Regional Discussion: the full text for at most 3 accounts (MEDI-84, ADR-0144, ADR-0239)

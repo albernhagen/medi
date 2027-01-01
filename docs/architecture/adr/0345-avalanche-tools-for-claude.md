@@ -10,13 +10,13 @@ Adds to [ADR-0327](0327-caic-avalanches-stored-for-its-readers.md) (avalanches r
 
 ## Context
 
-Claude can call Medi's tools for a signed-in person ([ADR-0333](0333-mcp-sign-in-for-claude.md)). MEDI-834 adds avalanche tools. Two kinds of data are limited to CAIC's readers: the Regional Discussion and the avalanches reported to CAIC. ADR-0327 says only `GET /avalanche/activity` may read the second kind, and that another account can't tell that Medi has any. The ticket asks the tool to say that some records are limited.
+Claude can call Medi's tools for a signed-in person ([ADR-0333](0333-mcp-sign-in-for-claude.md)). MEDI-834 adds avalanche tools. Two kinds of data are limited to CAIC's readers: the Regional Discussion and the avalanches reported to CAIC. ADR-0327 and [ADR-0338](0338-avalanche-map-from-season-lists.md) say only `GET /avalanche/activity` and `GET /avalanche/map` may read the second kind, and that another account can't tell that Medi has any. The ticket asks the tool to say that some records are limited.
 
 ## Decision
 
 - **One check.** `isCAICReader` decides for the signed-in account of a tool call, as for a route. It takes the request's context, so routes and tools call the same function. There is no list for Claude.
-- **Two places may read CAIC's avalanches:** `GET /avalanche/activity` and the tool `list_nearby_avalanches`.
-- **The tool says that records are limited, and never whether there are any.** The sentence depends on the place (in or near Colorado) and the account, not on what is stored. The route still says nothing.
+- **Three places may read CAIC's avalanches:** `GET /avalanche/activity`, `GET /avalanche/map` and the tool `list_nearby_avalanches`.
+- **The tool says that records are limited, and never whether there are any.** The sentence depends on the place (in or near Colorado) and the account, not on what is stored. The routes still say nothing.
 - **The Regional Discussion has one path.** The route and the tool call the same function, which checks the account before it asks CAIC anything.
 - **The tools keep nothing.** They add no cache. CAIC's text stays in the service's own cache, which is only read after the account check.
 - **Collecting doesn't change.** A tool call for a place near Colorado can start a collection of CAIC's avalanches, whoever asks, as a page's request does. ADR-0327 settled that collecting doesn't depend on who asks.

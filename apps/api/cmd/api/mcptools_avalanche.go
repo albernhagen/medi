@@ -510,7 +510,8 @@ func (app *App) mcpListNearbyAvalanches(ctx context.Context, _ *mcp.CallToolRequ
 	// The one check for CAIC's reports, as in GET /avalanche/activity (ADR-0327, ADR-0345). The words below
 	// depend on the place and the account only, never on what is stored.
 	access := avalanchelog.Access{CAIC: app.isCAICReader(ctx)}
-	if !access.CAIC && caiclog.Covers(in.Latitude, in.Longitude) {
+	point := avalanchelog.Box{MinLatitude: in.Latitude, MaxLatitude: in.Latitude, MinLongitude: in.Longitude, MaxLongitude: in.Longitude}
+	if !access.CAIC && caiclog.Covers(point) {
 		out.Limited = "Some records are limited: Medi shows the avalanches reported to the Colorado Avalanche Information Center (CAIC) only to some accounts, and not to this one. None are in this answer. See " + caicURL
 	}
 	found, err := app.avalancheLog.Near(ctx, in.Latitude, in.Longitude, days, access)

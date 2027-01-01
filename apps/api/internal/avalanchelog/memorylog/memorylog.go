@@ -88,6 +88,35 @@ func (s *Store) MarksOf(_ context.Context, source string, sourceIDs []string) (m
 	return out, nil
 }
 
+// Season makes the list from the reports, so it is always whole.
+func (s *Store) Season(_ context.Context, source string, season int, access avalanchelog.Access) ([]avalanchelog.SeasonEntry, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []avalanchelog.SeasonEntry
+	for k, r := range s.reports {
+		if entry, ok := r.Entry(); ok && k.source == source && access.Allows(source) && avalanchelog.SeasonOf(r.ObservedOn) == season {
+			out = append(out, entry)
+		}
+	}
+	return out, true, nil
+}
+
+// IndexSeason has nothing to do here.
+func (s *Store) IndexSeason(context.Context, string, int) (int, error) { return 0, nil }
+
+// Details returns the links and texts of the source's shown reports with these IDs.
+func (s *Store) Details(_ context.Context, source string, sourceIDs []string, access avalanchelog.Access) (map[string]avalanchelog.Detail, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]avalanchelog.Detail{}
+	for _, id := range sourceIDs {
+		if r, ok := s.reports[key{source, id}]; ok && r.RemovedAt.IsZero() && access.Allows(source) {
+			out[id] = avalanchelog.Detail{URL: r.URL, Text: r.Text}
+		}
+	}
+	return out, nil
+}
+
 // Save writes the reports.
 func (s *Store) Save(_ context.Context, reports []avalanchelog.Report) error {
 	s.mu.Lock()

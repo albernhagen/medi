@@ -50,6 +50,24 @@ func TestOf_RedMountainPassIsInTheSanJuansWithTheOtherRegionsApart(t *testing.T)
 	}
 }
 
+func TestHas(t *testing.T) {
+	for _, tc := range []struct {
+		name, state, country string
+		want                 bool
+	}{
+		{"San Juans", "Colorado", "US", true},
+		{"Sangre de Cristo", "New Mexico", "US", true},
+		{"San Juans", "Utah", "US", false},
+		{"San Juans", "Colorado", "CA", false},
+		{"san juans", "Colorado", "US", false},
+		{"", "Colorado", "US", false},
+	} {
+		if got := Has(tc.name, tc.state, tc.country); got != tc.want {
+			t.Errorf("Has(%q, %q, %q) = %v", tc.name, tc.state, tc.country, got)
+		}
+	}
+}
+
 // Every county is in one region, or two areas of a county could get different answers.
 func TestTable_EachCountyIsInOneRegion(t *testing.T) {
 	counts := map[string]int{}

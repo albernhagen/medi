@@ -73,12 +73,12 @@ func (s *Source) Info() avalanchelog.Info {
 	return avalanchelog.Info{ID: avalanchelog.CAIC, Name: "Colorado Avalanche Information Center", URL: PageURL}
 }
 
-// Covers reports whether a point is in or near Colorado.
-func (s *Source) Covers(latitude, longitude float64) bool { return Covers(latitude, longitude) }
+// Covers reports whether some of a box is in or near Colorado.
+func (s *Source) Covers(box avalanchelog.Box) bool { return Covers(box) }
 
-// Covers reports whether a point is in or near Colorado, where an answer may leave out CAIC's reports.
-func Covers(latitude, longitude float64) bool {
-	return latitude >= south && latitude <= north && longitude >= west && longitude <= east
+// Covers reports whether some of a box is in or near Colorado, where an answer may leave out CAIC's reports.
+func Covers(box avalanchelog.Box) bool {
+	return box.MaxLatitude >= south && box.MinLatitude <= north && box.MaxLongitude >= west && box.MinLongitude <= east
 }
 
 // Allowed reads robots.txt. A 401, 403 or 429 is a refusal. Any other 4xx means there are no rules, and a
