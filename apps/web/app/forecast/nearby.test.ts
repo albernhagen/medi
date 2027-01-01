@@ -28,14 +28,26 @@ const area = (id: string, name: string, at: { latitude: number; longitude: numbe
 });
 
 describe("stationRows", () => {
-  it("GivenAReadingTime_ThenItIsInTheAreasZoneAndOldAfterSixHours", () => {
+  it("GivenAReadingTime_ThenItIsInTheAreasZone", () => {
     const stations = answer.stations.map((s) => ({ ...s, readingAt: "2026-12-30T08:00:00Z" }));
     expect(stationRows(stations, "America/Denver")[0]!.readAt).toEqual({
       iso: "2026-12-30T08:00:00Z",
       text: "Wed, Dec 30, 1:00 AM MST",
-      oldAt: Date.parse("2026-12-30T14:00:00Z"),
+      oldAt: Date.parse("2026-12-31T14:00:00Z"),
       expires: null,
     });
+  });
+
+  it("GivenBothNetworks_ThenEachRowTakesItsOwnLimit", () => {
+    const readingAt = "2026-12-30T08:00:00Z";
+    const station = { ...answer.stations[0]!, readingAt };
+    const rows = stationRows(
+      [station, { ...station, id: "bc", network: "BC snow station" }],
+      "America/Denver",
+    );
+    expect(rows.map((row) => (row.readAt!.oldAt! - Date.parse(readingAt)) / 3_600_000)).toEqual([
+      30, 6,
+    ]);
   });
 
   it("GivenAnApiThatSendsNoTime_ThenTheRowKeepsTheDay", () => {

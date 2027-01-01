@@ -16,7 +16,8 @@ One in, one out: the header's line replaces both of those times. No setting, sto
 | Weather forecast, ensemble chances           | 6 hours                                                                         |
 | Avalanche forecast, CAIC Regional Discussion | Its own expiry time; once reloaded, "No new avalanche forecast since …" instead |
 | Weather office's text, town forecast         | 24 hours                                                                        |
-| Snow station's reading                       | 6 hours                                                                         |
+| SNOTEL station's reading                     | 30 hours                                                                        |
+| British Columbia snow station's reading      | 6 hours                                                                         |
 | AI summary                                   | 24 hours                                                                        |
 | Chris Tomer's video                          | 36 hours                                                                        |
 
@@ -28,7 +29,7 @@ One in, one out: the header's line replaces both of those times. No setting, sto
   - Avalanche: the danger, the center's text and CAIC's Regional Discussion.
   - Snowpack: each station's latest reading, and the date of the newest value on the season chart. That value comes with a day and no time, so it has no age.
 - **"Weather forecast from"** is when Medi got the data from Open-Meteo. Open-Meteo doesn't say when each model ran.
-- **SNOTEL stations** (the USDA's automatic snow stations) give one reading a day, at midnight in their own time zone, about 1 AM in Colorado. With the 6-hour limit their lines say "Old:" from about 7 AM until the next reading.
+- **SNOTEL stations** (the USDA's automatic snow stations) give one reading a day, at midnight in their own time zone, about 1 AM in Colorado. Their limit is 30 hours, so a line says "Old:" only when the next day's reading is about 6 hours late (MEDI-804). British Columbia's stations keep 6 hours.
 - **Without JavaScript** each line has its date and time and no age.
 
 To check it: open an area, set the computer's clock 7 hours ahead, and switch to another tab and back. Without a connection the header's line turns to ink and starts with "Old:"; with one, the page also loads new data.

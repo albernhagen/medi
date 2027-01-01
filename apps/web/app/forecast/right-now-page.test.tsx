@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
+import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { mountOnFakeDom } from "../areas/fake-dom";
 import { ForecastScreen } from "./forecast-screen";
 import { toApiSnowSeason } from "../../lib/medi-api-client";
-import { RightNow, SnowReading } from "./right-now-view";
+import { LiveReadingsTime, RightNow, SnowReading } from "./right-now-view";
 import { sampleForecast } from "./sample";
 import { sampleSeasonBody } from "./season-sample";
 
@@ -97,6 +99,35 @@ describe("SnowReading", () => {
     ["no call", null],
   ] as const)("Given%s_ThenNothing", async (_name, result) => {
     expect(await reading(Promise.resolve(result))).toBe("");
+  });
+});
+
+describe("the snow reading's time", () => {
+  it("GivenASnotelReading_WhenItPasses30HoursOnAnOpenPage_ThenItsLineIsOld", async () => {
+    const readingAt = "2026-12-28T08:00:00Z";
+    const limit = Date.parse(readingAt) + 30 * 60 * 60 * 1000;
+    vi.useFakeTimers({ now: limit, toFake: ["Date", "setInterval", "clearInterval"] });
+    const page = await mountOnFakeDom();
+    try {
+      const line = await LiveReadingsTime({
+        station: Promise.resolve({
+          ok: true,
+          station: { date: "2026-12-28", readingAt, depthInches: 43, newSnow24hInches: 1 },
+        }),
+        forecastAt: null,
+        now: new Date("2026-12-28T19:00:00Z"),
+        zone: "America/Denver",
+      });
+      await act(async () => page.root.render(line));
+      const text = () => page.container.textContent;
+      expect(text()).toMatch(/^Snow on the ground from .* \(30 hours ago\)$/);
+      await act(async () => vi.advanceTimersByTime(60_000));
+      expect(text()).toMatch(/^Old: Snow on the ground from /);
+    } finally {
+      await act(async () => page.root.unmount());
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });
 
