@@ -24,9 +24,16 @@ One failed run that a later run made up for needs nothing. To send what is missi
 
 ## Avalanche alerts
 
-The email means that the check for avalanche alerts failed 3 times in a row, so for about an hour some people may not have heard of a warning or high danger. The daily email still carries every area's danger.
+The email means one of two things, and names which:
 
-[Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-alerts`: open a failed run's logs. The lines with "alerts:" say what failed.
+- **"3 runs in a row failed":** the check for avalanche alerts failed for about an hour.
+- **"No run has succeeded for 2 hours":** the check failed, or never started.
+
+Either way some people may not have heard of a warning or high danger. The daily email still carries every area's danger.
+
+**The spending stop also causes the second email,** because it pauses `medi-alerts`. If the site is offline for that reason, go to [The spending stop](#the-spending-stop). Otherwise, if no run started, open [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler): **Resume** `medi-alerts` if it is paused, and check its last run status if it isn't.
+
+For failed runs, [Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-alerts`: open a failed run's logs. The lines with "alerts:" say what failed.
 
 - **"could not read an avalanche forecast":** avalanche.org or Avalanche Canada doesn't answer. It ends on its own.
 - **"could not read the weather warnings":** the National Weather Service or Environment Canada doesn't answer. It ends on its own.
@@ -38,7 +45,7 @@ The email means that the check for avalanche alerts failed 3 times in a row, so 
 
 Nothing needs to be sent again: the next run, at 10 or 40 past the hour, tells what still holds. **Execute** runs it now, and nobody hears of the same thing twice.
 
-To stop all alerts, pause `medi-alerts` in [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler). No email says that it is paused.
+To stop all alerts, pause `medi-alerts` in [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler). The "No run has succeeded" email follows about 2 hours later.
 
 ## Chris Tomer's video
 
@@ -57,7 +64,7 @@ The rest of Medi works without it.
 
 ## The spending stop
 
-At $20 in a month, `medi-web` goes offline and the job schedules pause. Find what cost the money first: [Billing](https://console.cloud.google.com/billing), **Reports**, grouped by service.
+At $20 in a month, `medi-web` goes offline and the job schedules pause. About 2 hours later the [avalanche alerts](#avalanche-alerts) email also comes, which is expected. Find what cost the money first: [Billing](https://console.cloud.google.com/billing), **Reports**, grouped by service.
 
 If the month is still above the limit, raise the default of `spending_stop_usd` in `infra/prod/variables.tf` in a PR, merge it and approve the apply. Otherwise the next budget message stops the site again. Then turn it back on:
 
