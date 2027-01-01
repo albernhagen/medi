@@ -7,10 +7,13 @@
 // each avalanche zone by today's danger, labels each area's pin with its snow range (MEDI-322) and
 // saves a clicked place (MEDI-323). With no areas, the official places to pick from take the place of
 // both (MEDI-845); `?place=custom`, or a list that can't be read, shows a place search above the map
-// instead (MEDI-666). Without JavaScript, loading.tsx sends the browser on to /areas-table.
+// instead (MEDI-666). Everything on it is in the account's units (MEDI-899). Without JavaScript,
+// loading.tsx sends the browser on to /areas-table.
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { AccountUnits } from "../../components/account-units";
 import { parseCoordinates } from "../../lib/coordinates";
+import { accountUnits } from "../admin/load";
 import { pointInput, type SearchParams } from "../forecast/load";
 import { KeptPage } from "../shell/kept-page";
 import { DASHBOARD_PATH } from "../sign-in/session";
@@ -32,6 +35,8 @@ export default async function AreasPage({
   const point = parseCoordinates(pointInput(params));
   // One zones request per page load, asked for alongside the list; it never rejects.
   const zones = avalancheZones();
+  // The units come with who is signed in, which the navigation asks too: one request for both.
+  const units = accountUnits();
   const result = await withAreas((api) => api.listAreas());
   // Only a user with no areas is asked where they ride, so only then is the official list read. An
   // address with a point opens the map on it, as it does with areas.
@@ -45,7 +50,7 @@ export default async function AreasPage({
   const byArea = Object.fromEntries(glances);
   const parts = [...glances.values()];
   return (
-    <>
+    <AccountUnits units={await units}>
       <AreasView
         result={result}
         glances={byArea}
@@ -82,6 +87,6 @@ export default async function AreasPage({
           areas={result.areas.map(({ id }) => id)}
         />
       ) : null}
-    </>
+    </AccountUnits>
   );
 }

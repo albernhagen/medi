@@ -3,6 +3,7 @@ import type { Coordinates } from "../../lib/coordinates";
 import {
   addNearby,
   addPlace,
+  customNameNote,
   firstElevations,
   forecastForChoices,
   nearbyOfficial,
@@ -135,6 +136,28 @@ describe("placeAbout", () => {
     ["other", 0.05, "Riding area, 11,018 ft, less than 0.1 mi away"],
   ] as const)("GivenA %s_ThenKindElevationAndDistance", (kind, distanceMiles, words) => {
     expect(placeAbout({ ...pass, kind, distanceMiles })).toBe(words);
+  });
+});
+
+describe("the sheet's words in metric (MEDI-899)", () => {
+  it("GivenPlacesNearThePin_ThenMetresAndKilometres", () => {
+    const near = { ...pass, distanceMiles: 0.02 };
+    const words = forecastForChoices([near, { ...pass, distanceMiles: 0.31 }], 10_500, "metric");
+    expect(words.map(({ title, note }) => `${title}. ${note}`)).toEqual([
+      "Red Mountain Pass, 3,358 m. Official Medi place, less than 0.1 km from your pin.",
+      "Red Mountain Pass, 3,358 m. Official Medi place, 0.5 km from your pin.",
+      "Your pin, 3,200 m. Custom place.",
+    ]);
+    expect(placeAbout({ ...pass, distanceMiles: 7.9 }, "metric")).toBe("Pass, 3,358 m, 13 km away");
+    expect(customNameNote("metric")).toContain("within 1.6 km of yours");
+    expect(customNameNote("imperial")).toContain("within a mile of yours");
+  });
+
+  it("GivenTheSuggestedElevations_ThenTheSameFeetWithTheNewNameInMetres", () => {
+    expect(firstElevations(11_018, "pass", "metric")).toEqual([
+      { label: "Pass", feet: "11018" },
+      { label: "457 m above", feet: "12518" },
+    ]);
   });
 });
 

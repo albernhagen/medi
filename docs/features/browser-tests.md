@@ -18,7 +18,7 @@ One in, one out: adds no screen, setting, store or endpoint. It replaces opening
 
 Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`), and its screenshot is named `<screen>-<size>.png`.
 
-The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light and dark at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`. A run saves 52 in all.
+The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light, dark and metric (MEDI-899) at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`. A run saves 62 in all.
 
 On the phone, Areas shows its list or its map ([List and Map switch](areas-dashboard.md)). The test presses Map, checks that the map loads, then goes back to List for the screenshot.
 

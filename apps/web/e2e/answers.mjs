@@ -201,13 +201,16 @@ function searchAnswer(query, token) {
   return { places: [...found, ...onMap], mapUnavailable: false };
 }
 
+/** An account whose token starts with this reads Medi in metric. */
+const METRIC = "metric";
+
 /** The routes that answer the same for every place, by path. */
 const COMMON = {
-  "/me": () => ({
+  "/me": (token) => ({
     uid: "browser-test",
     email: "friend@example.com",
     owner: false,
-    units: "imperial",
+    units: token.startsWith(METRIC) ? "metric" : "imperial",
   }),
   "/areas": () => ({ areas: PLACES.map((place) => place.area) }),
   "/areas/alert-choices": () => alertChoicesAnswer(),
@@ -343,7 +346,7 @@ export function answerFor({ path, query, token }, now = new Date()) {
     return { status: 503, body: { error: "try again", code: "unavailable" } };
   }
   if (path === "/places/search") return { status: 200, body: searchAnswer(query, token) };
-  if (Object.hasOwn(COMMON, path)) return { status: 200, body: COMMON[path]() };
+  if (Object.hasOwn(COMMON, path)) return { status: 200, body: COMMON[path](token) };
   const { place, route } = placeAndRoute(path, query);
   const body =
     place &&

@@ -15,8 +15,8 @@
 export type UnitSystem = "imperial" | "metric";
 
 /**
- * The system every page uses today, and what a call gets when it passes none. It never changes while
- * the server runs: a page that follows an account's choice passes that in.
+ * What a call gets when it passes none, and a page whose account's units can't be read. It never
+ * changes while the server runs: a page that follows an account's choice passes that in.
  */
 export const UNIT_SYSTEM: UnitSystem = "imperial";
 
@@ -125,6 +125,9 @@ function wholeRange(low: number, high: number): string {
 const KM_PER_MILE = 1.609344;
 const METRES_PER_FOOT = 0.3048;
 
+export const feetToMetres = (feet: number): number => feet * METRES_PER_FOOT;
+export const metresToFeet = (metres: number): number => metres / METRES_PER_FOOT;
+
 function degreesIn(system: UnitSystem, fahrenheit: number): number {
   return system === "imperial" ? fahrenheit : ((fahrenheit - 32) * 5) / 9;
 }
@@ -147,9 +150,14 @@ export function temperatureRange(
   return `${wholeRange(degreesIn(system, low), degreesIn(system, high))}°`;
 }
 
+/** The unit after a wind speed. */
+export function speedUnit(system: UnitSystem = UNIT_SYSTEM): string {
+  return system === "imperial" ? "mph" : "km/h";
+}
+
 /** A wind speed in whole mph, or km/h in metric: "32 mph", "51 km/h". */
 export function speed(mph: number, system: UnitSystem = UNIT_SYSTEM): string {
-  return `${Math.round(speedIn(system, mph))} ${system === "imperial" ? "mph" : "km/h"}`;
+  return `${Math.round(speedIn(system, mph))} ${speedUnit(system)}`;
 }
 
 /** The numbers of a wind range, for under a speed that has the unit: "26–38". */
@@ -157,11 +165,16 @@ export function speedRange(low: number, high: number, system: UnitSystem = UNIT_
   return wholeRange(speedIn(system, low), speedIn(system, high));
 }
 
+/** The unit after an elevation. */
+export function elevationUnit(system: UnitSystem = UNIT_SYSTEM): string {
+  return system === "imperial" ? "ft" : "m";
+}
+
 /** An elevation in whole feet, or metres in metric: "11,018 ft", "3,358 m". */
 export function elevation(feet: number, system: UnitSystem = UNIT_SYSTEM): string {
   // "+ 0" drops the minus of a height that rounds to -0.
-  const value = Math.round(system === "imperial" ? feet : feet * METRES_PER_FOOT) + 0;
-  return `${value.toLocaleString("en-US")} ${system === "imperial" ? "ft" : "m"}`;
+  const value = Math.round(system === "imperial" ? feet : feetToMetres(feet)) + 0;
+  return `${value.toLocaleString("en-US")} ${elevationUnit(system)}`;
 }
 
 /**
@@ -180,23 +193,46 @@ const SPOKEN_UNITS: [RegExp, string, string][] = [
   [/″/g, " inch", " inches"],
   [/ cm\b/g, " centimetre", " centimetres"],
   [/ mm\b/g, " millimetre", " millimetres"],
+  // Before " km", which it starts with.
+  [/ km\/h/g, " kilometre an hour", " kilometres an hour"],
+  [/ km\b/g, " kilometre", " kilometres"],
+  [/ m\b/g, " metre", " metres"],
 ];
+
+/** A number as Medi writes it: "0.5", "35", "3,358". */
+const NUMBER = "\\d[\\d,]*(?:\\.\\d+)?";
+/** Any written unit a screen reader would misread. */
+const UNIT = "(?:″| (?:cm|mm|km/h|km|m)\\b)";
+const RANGE = new RegExp(`(${NUMBER})–(?=${NUMBER}${UNIT})`, "g");
+const LENGTH = new RegExp(`\\d${UNIT}`);
 
 /**
  * The words a screen reader should say for text holding lengths: "9–15″ from Saturday" becomes
- * "9 to 15 inches from Saturday", "1″" becomes "1 inch". Text with no length comes back unchanged.
+ * "9 to 15 inches from Saturday", "1″" becomes "1 inch". Metric elevations, distances and winds get
+ * their words too: "3,358 m" becomes "3,358 metres". Feet, miles and mph stay as written, and text with
+ * no length comes back unchanged.
  */
 export function spokenLengths(text: string): string {
-  let out = text.replace(/(\d+(?:\.\d+)?)–(?=\d+(?:\.\d+)?(?:″| cm\b| mm\b))/g, "$1 to ");
+  let out = text.replace(RANGE, "$1 to ");
   for (const [mark, one, many] of SPOKEN_UNITS) {
-    out = out.replace(new RegExp(`(\\d+(?:\\.\\d+)?)${mark.source}`, "g"), (_, n: string) =>
+    out = out.replace(new RegExp(`(${NUMBER})${mark.source}`, "g"), (_, n: string) =>
       Number(n) === 1 ? `${n}${one}` : `${n}${many}`,
     );
   }
   return out;
 }
 
-/** True when the text holds a length that a screen reader would misread, such as "35″". */
+/** True when the text holds a length that a screen reader would misread, such as "35″" or "3,358 m". */
 export function hasLength(text: string): boolean {
-  return /\d(?:″| cm\b| mm\b)/.test(text);
+  return LENGTH.test(text);
+}
+
+/**
+ * A written temperature, "21°" or "-7 to -5°", as a screen reader should hear it: "21°F", or in metric
+ * "-7 to -5 degrees Celsius".
+ */
+export function spokenTemperature(text: string, system: UnitSystem = UNIT_SYSTEM): string {
+  const range = text.replace("–", " to ");
+  if (system === "imperial") return `${range}F`;
+  return `${range.replace("°", "")} ${/^-?1°$/.test(text) ? "degree" : "degrees"} Celsius`;
 }

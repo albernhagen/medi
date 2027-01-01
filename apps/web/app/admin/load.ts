@@ -1,14 +1,16 @@
 // Entry point helpers for the owner's pages (MEDI-606): ask the API's GET /me who the session is
 // for. This decides only what the web server renders; the API checks the owner on every owner call.
+// The same answer says which units the account reads Medi in (MEDI-899).
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { getMe } from "../../lib/auth-client";
 import { createMediApiClient, SignedOutError, type MediApiClient } from "../../lib/medi-api-client";
+import { UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import { sessionToken, toSignIn } from "../areas/load";
 import type { MeAnswer } from "../sign-in/session";
 
-/** One GET /me per page request: the navigation's Admin item and the page share the answer. */
+/** One GET /me per page request: the navigation's Admin item, the page and its units share the answer. */
 export const whoIs = cache((token: string): Promise<MeAnswer> =>
   getMe(token, {
     baseUrl: process.env.MEDI_API_URL,
@@ -55,6 +57,14 @@ export async function ownerAnswer(): Promise<boolean | null> {
   if (!token) return null;
   const me = await whoIs(token);
   return me.kind === "signed-in" ? me.owner === true : null;
+}
+
+/** The units the session's account reads Medi in; inches when they can't be read. It never rejects. */
+export async function accountUnits(): Promise<UnitSystem> {
+  const token = await sessionToken();
+  if (!token) return UNIT_SYSTEM;
+  const me = await whoIs(token);
+  return (me.kind === "signed-in" && me.units) || UNIT_SYSTEM;
 }
 
 /** An owner page's title, for the owner only: anyone else's 404 doesn't name the page (MEDI-639). */
