@@ -341,7 +341,8 @@ export function AreaNav({
 
 /**
  * Loading: the name the link gave, and every view a point usually has, with the asked one marked. The
- * danger's place is held, so the names stay put when the page comes. Tomer is for a saved area only.
+ * danger's place is held, so the names stay put when the page comes. Tomer is for a saved area only, and
+ * History always shows for one.
  */
 export function AreaLoadingHead() {
   const params = useSearchParams();
@@ -349,7 +350,7 @@ export function AreaLoadingHead() {
   if (!params?.get("latitude") || !params.get("longitude")) return null;
   const current = viewNamed(params.get("view")) ?? "overview";
   const tabs = AREA_VIEWS.flatMap((view): AreaTab[] => {
-    const usual = view === "tomer" ? params.has("area") : view !== "history";
+    const usual = view === "tomer" || view === "history" ? params.has("area") : true;
     return view === current || usual ? [{ view, has: true }] : [];
   });
   return (

@@ -81,7 +81,7 @@ func (f *fakeFirestore) runQuery(w http.ResponseWriter, r *http.Request, userDoc
 	prefix := userDoc + "/" + body.StructuredQuery.From[0].CollectionID + "/"
 	entries := []map[string]any{}
 	for name, fields := range f.docs {
-		if strings.HasPrefix(name, prefix) && len(entries) < body.StructuredQuery.Limit {
+		if id, ok := strings.CutPrefix(name, prefix); ok && !strings.Contains(id, "/") && len(entries) < body.StructuredQuery.Limit {
 			entries = append(entries, map[string]any{"document": map[string]any{"name": name, "fields": fields}})
 			reads[name] = f.versions[name]
 		}
@@ -152,14 +152,6 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.docs[root+name] = raw
 		f.versions[root+name]++
 		_ = json.NewEncoder(w).Encode(map[string]any{"name": root + name, "fields": json.RawMessage(raw)})
-	case r.Method == http.MethodDelete:
-		if _, ok := f.docs[root+name]; !ok || r.URL.Query().Get("currentDocument.exists") != "true" {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		delete(f.docs, root+name)
-		f.versions[root+name]++
-		_, _ = w.Write([]byte(`{}`))
 	default:
 		w.WriteHeader(http.StatusBadRequest)
 	}
@@ -170,6 +162,7 @@ func (f *fakeFirestore) action(w http.ResponseWriter, r *http.Request, action st
 		Transaction string   `json:"transaction"`
 		Documents   []string `json:"documents"`
 		Writes      []struct {
+			Delete string `json:"delete"`
 			Update struct {
 				Name   string          `json:"name"`
 				Fields json.RawMessage `json:"fields"`
@@ -241,6 +234,11 @@ func (f *fakeFirestore) action(w http.ResponseWriter, r *http.Request, action st
 			}
 		}
 		for _, wr := range body.Writes {
+			if wr.Delete != "" {
+				delete(f.docs, wr.Delete)
+				f.versions[wr.Delete]++
+				continue
+			}
 			fields := wr.Update.Fields
 			if wr.UpdateMask != nil {
 				fields = mergeFields(f.docs[wr.Update.Name], fields, wr.UpdateMask.FieldPaths)
@@ -579,6 +577,43 @@ func TestRenameAndDelete_GivenAnotherUsersOrAMissingArea_ThenErrNotFound(t *test
 	}
 	if err := store.Delete(ctx, "uid-2", theirs.ID); err != nil {
 		t.Errorf("owner's delete: %v", err)
+	}
+}
+
+func TestDelete_GivenAnAreaWithModelNotes_ThenTheyGoInTheSameCommit(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	gone, _ := store.Create(ctx, "uid-1", newArea("Gone", 0), areas.MaxAreas, false)
+	kept, _ := store.Create(ctx, "uid-1", newArea("Kept", 0), areas.MaxAreas, false)
+	note := func(area, id string) string { return root + "users/uid-1/areas/" + area + "/modelNotes/" + id }
+	for _, name := range []string{note(gone.ID, "n1"), note(gone.ID, "n2"), note(kept.ID, "n3")} {
+		f.docs[name] = json.RawMessage(`{}`)
+	}
+	// Every commit refused: neither the area nor a note may go.
+	f.abort = firestorerest.TransactionAttempts
+	if err := store.Delete(ctx, "uid-1", gone.ID); !errors.Is(err, firestorerest.ErrAborted) {
+		t.Errorf("err = %v, want ErrAborted", err)
+	}
+	if _, err := store.Get(ctx, "uid-1", gone.ID); err != nil || f.docs[note(gone.ID, "n1")] == nil {
+		t.Errorf("after a refused delete: %v, %v", err, f.docs)
+	}
+	f.requests = nil
+	if err := store.Delete(ctx, "uid-1", gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	commits := 0
+	for _, r := range f.requests {
+		if strings.HasSuffix(r, ":commit") {
+			commits++
+		}
+	}
+	for name := range f.docs {
+		if strings.Contains(name, gone.ID) {
+			t.Errorf("%s is left", name)
+		}
+	}
+	if commits != 1 || f.docs[note(kept.ID, "n3")] == nil {
+		t.Errorf("%d commits; docs = %v", commits, f.docs)
 	}
 }
 

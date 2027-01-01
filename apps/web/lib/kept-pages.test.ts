@@ -165,6 +165,13 @@ describe("copyPage", () => {
       el("button", { "data-shows-group": "snow" }, "Snow"),
       el("button", {}, "Rename"),
       el("p", {}, "Mesa Lakes"),
+      el(
+        "section",
+        { class: "model-notes" },
+        el("form", {}, "Add a note"),
+        el("p", {}, "Ran low"),
+        el("button", {}, "Delete"),
+      ),
     );
     const before = page.documentElement.outerHTML;
     const { html, styles, parts } = copyPage(page);
@@ -174,7 +181,7 @@ describe("copyPage", () => {
     expect(bodyOf(html)).toBe(
       "<!--medi-kept-banner-->" +
         '<button data-shows-group="snow">Snow</button><button disabled="">Rename</button>' +
-        "<p>Mesa Lakes</p>",
+        '<p>Mesa Lakes</p><section class="model-notes"><p>Ran low</p></section>',
     );
     expect(page.documentElement.outerHTML).toBe(before);
   });

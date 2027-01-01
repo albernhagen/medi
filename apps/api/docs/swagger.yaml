@@ -221,6 +221,19 @@ definitions:
         example: iPhone
         type: string
     type: object
+  main.AddModelNoteRequest:
+    properties:
+      date:
+        example: "2026-12-29"
+        type: string
+      model:
+        example: EcmwIfs
+        type: string
+      text:
+        description: Text is trimmed, then 1 to 500 characters.
+        example: Ran low here in northwest flow
+        type: string
+    type: object
   main.AdminStatusPageResponse:
     properties:
       candidates:
@@ -1570,6 +1583,7 @@ definitions:
           items:
             items:
               items:
+                format: float64
                 type: number
               type: array
             type: array
@@ -1590,9 +1604,9 @@ definitions:
         type: string
       danger:
         description: 'Danger is the zone''s single rating, 1 (Low) to 5 (Extreme),
-          for today unless ratingDate is there: avalanche.org''s map rating, or the highest of Avalanche Canada''s
-          alpine, treeline and below-treeline ratings. Null when the center is off-season,
-          gave no rating, or the rating has expired.'
+          for today unless ratingDate is there: avalanche.org''s map rating, or the
+          highest of Avalanche Canada''s alpine, treeline and below-treeline ratings.
+          Null when the center is off-season, gave no rating, or the rating has expired.'
         example: 3
         type: integer
       link:
@@ -1602,8 +1616,8 @@ definitions:
         type: string
       ratingDate:
         description: 'RatingDate is set when the rating is for a later day than today
-          in the zone''s time zone, as from a forecast published in the afternoon: YYYY-MM-DD.
-          Name that day beside the rating.'
+          in the zone''s time zone, as from a forecast published in the afternoon:
+          YYYY-MM-DD. Name that day beside the rating.'
         example: "2027-01-01"
         type: string
       source:
@@ -2686,6 +2700,50 @@ definitions:
         example: imperial
         type: string
     type: object
+  main.ModelNoteResponse:
+    properties:
+      createdAt:
+        example: "2026-12-29T18:00:00Z"
+        type: string
+      date:
+        description: Date is the day the note is about, where the area is.
+        example: "2026-12-29"
+        type: string
+      id:
+        example: K7Q2M5XNRB3TYWZC4DHJ6FPLSA
+        type: string
+      model:
+        example: EcmwIfs
+        type: string
+      modelName:
+        description: ModelName is the model's short name, or its ID once the forecast
+          has dropped the model.
+        example: ECMWF
+        type: string
+      text:
+        description: Text is plain text, as the person typed it.
+        example: Ran low here in northwest flow
+        type: string
+    type: object
+  main.ModelNotesResponse:
+    properties:
+      models:
+        description: Models are the ones a new note can be about, in the forecast's
+          order.
+        items:
+          $ref: '#/definitions/main.NoteModel'
+        type: array
+      notes:
+        description: Notes are newest date first, at most 100.
+        items:
+          $ref: '#/definitions/main.ModelNoteResponse'
+        type: array
+      timeZone:
+        description: 'TimeZone is the area''s: a note''s date can''t be after today
+          there.'
+        example: America/Denver
+        type: string
+    type: object
   main.MountainWeatherForecast:
     properties:
       name:
@@ -2729,6 +2787,15 @@ definitions:
         items:
           $ref: '#/definitions/main.NearbyPlace'
         type: array
+    type: object
+  main.NoteModel:
+    properties:
+      id:
+        example: EcmwIfs
+        type: string
+      name:
+        example: ECMWF
+        type: string
     type: object
   main.OAuthApprovalResponse:
     properties:
@@ -5153,6 +5220,138 @@ paths:
         for a saved area
       tags:
       - areas
+  /areas/{id}/model-notes:
+    get:
+      description: Returns the signed-in user's own notes on how each model has done
+        at one of their areas (MEDI-429), newest date first, at most 100, with the
+        models a note can be about and the area's time zone. Another user's area answers
+        404, like a missing one.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.ModelNotesResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the notes can't be read (code notes_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: List the caller's notes on the weather models at a saved area
+      tags:
+      - areas
+    post:
+      consumes:
+      - application/json
+      description: Saves a dated note on one of the forecast's models at one of the
+        signed-in user's areas (MEDI-429). Only that user sees it, and it changes
+        no forecast. The text is trimmed and must be 1 to 500 characters. The date
+        can't be after today where the area is. An area holds at most 100 notes.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The note
+        in: body
+        name: note
+        required: true
+        schema:
+          $ref: '#/definitions/main.AddModelNoteRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/main.ModelNoteResponse'
+        "400":
+          description: bad body (invalid_request), text (invalid_text), model (invalid_model)
+            or date (invalid_date, or future_date for one after today)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "409":
+          description: the area has 100 notes already (code note_limit)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the note can't be saved (code notes_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Add a note on a weather model at a saved area
+      tags:
+      - areas
+  /areas/{id}/model-notes/{noteId}:
+    delete:
+      description: Deletes one of the signed-in user's notes at one of their areas.
+        Another user's area or note answers 404, like a missing one.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Note ID
+        in: path
+        name: noteId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area or note for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the note can't be deleted (code notes_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Delete a note on a weather model
+      tags:
+      - areas
   /areas/{id}/summary:
     get:
       description: 'For one of the signed-in user''s areas: a short summary of the
@@ -5649,16 +5848,16 @@ paths:
       description: 'Returns a GeoJSON FeatureCollection of every US avalanche forecast
         zone on avalanche.org''s map and every Canadian forecast area from Avalanche
         Canada, outlines simplified to within about 200 m, each with its center, zone
-        name, today''s danger (null when there is no current rating; a later day''s, named in ratingDate,
-        once the center has published tomorrow''s forecast) and the center''s
-        forecast page. A Canadian zone''s danger is the highest of its three elevation
-        bands. Each source has one shared copy, refreshed at most every 30 minutes;
-        while it is fresh the source is not asked again. When a source fails, its
-        copy under 24 hours old is returned with stale true and its status stale.
-        With no such copy the other source''s zones still come back and the failed
-        one has status failed in sources. Only when neither source has zones is the
-        answer 503 with code source_unavailable. Each source''s name and link are
-        in sources: show them with its zones.'
+        name, today''s danger (null when there is no current rating; a later day''s,
+        named in ratingDate, once the center has published tomorrow''s forecast) and
+        the center''s forecast page. A Canadian zone''s danger is the highest of its
+        three elevation bands. Each source has one shared copy, refreshed at most
+        every 30 minutes; while it is fresh the source is not asked again. When a
+        source fails, its copy under 24 hours old is returned with stale true and
+        its status stale. With no such copy the other source''s zones still come back
+        and the failed one has status failed in sources. Only when neither source
+        has zones is the answer 503 with code source_unavailable. Each source''s name
+        and link are in sources: show them with its zones.'
       produces:
       - application/json
       responses:
@@ -5672,8 +5871,8 @@ paths:
             additionalProperties:
               type: string
             type: object
-      summary: Get every avalanche forecast zone's outline with today's danger,
-        or a later day's
+      summary: Get every avalanche forecast zone's outline with today's danger, or
+        a later day's
       tags:
       - avalanche
   /forecast-scores/benchmark:

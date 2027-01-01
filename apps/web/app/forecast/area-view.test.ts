@@ -74,7 +74,7 @@ describe("which view an address opens (MEDI-706)", () => {
 describe("the views a point has", () => {
   const yes = () => Promise.resolve(true);
 
-  it("GivenAForecast_ThenHistoryShowsOnlyWithItsSection_AndTomerOnlyForASavedArea", () => {
+  it("GivenAForecast_ThenHistoryShowsOnlyWithASection_AndTomerOnlyForASavedArea", () => {
     const saved = { discussion: null, savedArea: true };
     expect(named(areaTabs(at("US"), true, saved))).toEqual([...AREA_VIEWS]);
     expect(named(areaTabs(at("US"), false, NONE))).toEqual([
@@ -84,6 +84,18 @@ describe("the views a point has", () => {
       "discussion",
       "snowpack",
     ]);
+  });
+
+  it("GivenASavedArea_ThenItsHistoryTabShowsWhateverTheAccuracyHas (MEDI-429)", () => {
+    // The accuracy is switched off, or Medi has no stations to score against, as in Quebec.
+    for (const [state, on] of [
+      [at("US"), false],
+      [at("CA"), true],
+    ] as const) {
+      const tab = { view: "history", has: true };
+      expect(areaTabs(state, on, { discussion: null, savedArea: true })).toContainEqual(tab);
+      expect(areaTabs(state, on, NONE)).not.toContainEqual(tab);
+    }
   });
 
   it("GivenAUsPoint_ThenItsDiscussionTabWaitsForNothing_AndACanadianOnesForTheAnswer", async () => {
@@ -117,6 +129,7 @@ describe("the views a point has", () => {
       "avalanche",
       "discussion",
       "tomer",
+      "history",
     ]);
     expect(failing("not_covered", { discussion: null, savedArea: true })).toEqual(["overview"]);
     expect(areaTabs({ status: "form", input, errors: {} }, true, NONE)).toEqual([]);
@@ -184,6 +197,7 @@ describe("old links to a section", () => {
     ["#nearby-map", "snowpack"],
     ["#season-snowpack", "snowpack"],
     ["#forecast-accuracy", "history"],
+    ["#model-notes", "history"],
   ])("GivenAnAddressEndingIn%s_WhenItNamesNoView_ThenItOpens_%s", (hash, view) => {
     expect(viewForSection(hash, null, "overview", AREA_VIEWS)).toBe(view);
     // Once there, the page stays.

@@ -1,0 +1,116 @@
+/* A saved area's notes on the models (MEDI-429): flat rows with a 1 px rule between them, at reading
+   width, and the form with the shared field look. */
+.model-notes {
+  min-width: 0;
+}
+
+.model-notes > p,
+.model-note-form,
+.model-note-list {
+  max-width: 70ch;
+}
+
+.model-notes p {
+  margin: 0;
+}
+
+.model-notes > * + * {
+  margin-top: var(--space-3);
+}
+
+/* The heading takes the focus after a delete, by script only. */
+.model-notes > h2:focus {
+  outline: none;
+}
+
+.model-notes > .area-notice {
+  margin-top: var(--space-3);
+}
+
+.model-notes > .area-notice:empty {
+  min-height: 0;
+  margin-top: 0;
+}
+
+.model-notes .area-actions {
+  padding-bottom: 0;
+}
+
+.model-note-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.model-note-form label {
+  display: block;
+  margin-bottom: var(--space-1);
+}
+
+.model-note-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.model-note-fields > div {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.model-note-form input,
+.model-note-form select,
+.model-note-form textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+}
+
+.model-note-form textarea {
+  resize: vertical;
+}
+
+/* Clear of the field's focus ring. */
+.model-note-form textarea + p {
+  margin-top: var(--space-2);
+}
+
+.model-note-form [aria-invalid="true"] {
+  border-color: var(--color-error);
+  border-width: 2px;
+}
+
+.model-note-list {
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.model-note-list li {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding-block: var(--space-4);
+  border-top: 1px solid var(--rule);
+}
+
+.model-note-head time {
+  margin-right: var(--space-2);
+  color: var(--quiet);
+  font-size: var(--text-sm);
+}
+
+/* The person's own line breaks, and a long word never widens the page. */
+.model-note-text {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}

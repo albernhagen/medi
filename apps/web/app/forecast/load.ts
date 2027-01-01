@@ -34,6 +34,7 @@ import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
 import { lookUpActivity, type ActivityResult } from "./recent-avalanches";
 import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
 import { accuracyEnabled, lookUpAccuracy, type AccuracyResult } from "./forecast-accuracy";
+import type { ModelNotesResult, ModelNotesSource } from "./model-notes";
 import { lookUpSnowSeason, type SnowSeasonResult } from "./season-snowpack";
 import {
   lookUpNearbyPlaces,
@@ -150,6 +151,17 @@ export async function requireSession(point: LookupInput): Promise<string> {
   return (await sessionToken()) ?? toSignIn(point);
 }
 
+/** The API client for the session's user. */
+function apiFor(token: string): ReturnType<typeof createMediApiClient> {
+  return createMediApiClient({
+    baseUrl: process.env.MEDI_API_URL,
+    audience: process.env.MEDI_API_AUDIENCE,
+    fetch: (url, init) => fetch(url, init),
+    token,
+    log: (message) => console.error(`[forecast] ${message}`),
+  });
+}
+
 /** Runs one lookup with the session's token; a refused session becomes a redirect to sign-in. */
 async function signedIn<T>(
   point: LookupInput,
@@ -157,15 +169,7 @@ async function signedIn<T>(
 ): Promise<T> {
   const token = await requireSession(point);
   try {
-    return await lookUp(
-      createMediApiClient({
-        baseUrl: process.env.MEDI_API_URL,
-        audience: process.env.MEDI_API_AUDIENCE,
-        fetch: (url, init) => fetch(url, init),
-        token,
-        log: (message) => console.error(`[forecast] ${message}`),
-      }),
-    );
+    return await lookUp(apiFor(token));
   } catch (error) {
     if (error instanceof SignedOutError) {
       toSignIn(point, error.reason === "not-invited" ? "not-invited" : null);
@@ -410,6 +414,37 @@ export function loadAccuracy(
       return { ok: false, failure: "unavailable" };
     },
   );
+}
+
+/**
+ * The user's notes on the models at one saved area (MEDI-429). It rejects only with the redirect to
+ * sign-in: any other failure is notes that didn't load.
+ */
+export function loadModelNotes(point: LookupInput, areaId: string): Promise<ModelNotesResult> {
+  return signedIn(point, (api) => api.getModelNotes(areaId)).catch(
+    (error: unknown): ModelNotesResult => {
+      unstable_rethrow(error);
+      return { ok: false };
+    },
+  );
+}
+
+/**
+ * Runs a save or a delete of a note. With no session, or one the API refuses, it gives `signedOut` back
+ * instead of leaving for sign-in, so what the person typed stays on the page.
+ */
+export async function onNotes<T>(
+  call: (api: ModelNotesSource) => Promise<T>,
+  signedOut: T,
+): Promise<T> {
+  const token = await sessionToken();
+  if (token === null) return signedOut;
+  try {
+    return await call(apiFor(token));
+  } catch (error) {
+    if (error instanceof SignedOutError) return signedOut;
+    throw error;
+  }
 }
 
 /**

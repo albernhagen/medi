@@ -55,6 +55,8 @@ The check fails when a screen:
 
 `notifications.spec.ts` turns on notifications, hands the real service worker a push, checks that the browser's caches stay empty, and signs out. The sign-up with a push server, the permission and the drawing of the notification are stand-ins.
 
+`model-notes.spec.ts` opens History for a saved area (MEDI-429), in light and dark at both sizes. It adds and deletes a [note on a model](model-notes.md), presses Back, and makes a save fail. It saves `model-notes`, `model-notes-form` and `model-notes-none` screenshots.
+
 `offline-pages.spec.ts` opens Areas and a forecast's views as the installed app, switches the network off and opens the [kept copies](offline-pages.md): the banner, the danger, no danger once the avalanche forecast's time has passed, Medi's page for an address with no copy, and nothing left after sign-out, a session that ended or another account.
 
 `install-note.spec.ts` opens Areas at 360 by 640 on a touch screen, in light and dark (MEDI-752): the [install note](install-as-app.md) is below the table and nothing scrolls sideways; Dismiss removes it, focuses the heading without going back to the top, and it stays away after a reload. It saves `install-note` screenshots.

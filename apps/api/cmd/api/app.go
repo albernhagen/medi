@@ -30,6 +30,8 @@ import (
 	"medi/internal/history"
 	"medi/internal/invites"
 	"medi/internal/location"
+	"medi/internal/modelnotes"
+	"medi/internal/modelnotes/firestoremodelnotes"
 	"medi/internal/officialplaces"
 	"medi/internal/places"
 	"medi/internal/providers/absnow"
@@ -148,6 +150,8 @@ type App struct {
 	unitsService UnitsService
 	// areasService serves the saved areas routes over Firestore (MEDI-96, ADR-0067).
 	areasService AreasService
+	// modelNotesService serves the notes a user keeps on the weather models at their own areas (MEDI-429, ADR-0960).
+	modelNotesService ModelNotesService
 	// officialPlaces serves GET /places/official and /places/nearby from the list built into the binary
 	// (MEDI-840, ADR-0336, ADR-0355).
 	officialPlaces *officialplaces.List
@@ -449,9 +453,11 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	snowSeasonSvc := snowpack.NewSeasonService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent)
 
 	app := &App{
-		meService:             meSvc,
-		unitsService:          units.NewService(firestoreunits.New(fsClient), areaZones{store: firestoreareas.New(fsClient), timezones: tzSvc}),
-		areasService:          areasSvc,
+		meService:    meSvc,
+		unitsService: units.NewService(firestoreunits.New(fsClient), areaZones{store: firestoreareas.New(fsClient), timezones: tzSvc}),
+		areasService: areasSvc,
+		modelNotesService: modelnotes.NewService(firestoremodelnotes.New(fsClient),
+			noteAreas{store: firestoreareas.New(fsClient), timezones: tzSvc}, forecastModelIDs(), time.Now),
 		officialPlaces:        officialPlaces,
 		router:                router,
 		logger:                logger,

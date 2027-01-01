@@ -221,7 +221,7 @@ export function AreaControls({ area, actions }: { area: ApiArea; actions: AreaAc
           onKeyDown={onEscape}
           aria-busy={busy || undefined}
         >
-          <p>Delete {name}? This can&apos;t be undone.</p>
+          <p>Delete {name}? Your notes on the models there go too. This can&apos;t be undone.</p>
           <div className="area-actions">
             <button type="button" disabled={busy} onClick={remove}>
               {busy ? "Deleting…" : "Delete"}

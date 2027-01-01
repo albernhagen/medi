@@ -58,6 +58,8 @@ export const PAGE_SECTIONS = [
   { id: "nearby", view: "snowpack" },
   { id: "nearby-map", view: "snowpack" },
   { id: "forecast-accuracy", view: "history" },
+  // Only for a saved area (MEDI-429).
+  { id: "model-notes", view: "history" },
 ] as const satisfies readonly PageSection[];
 
 export type SectionId = (typeof PAGE_SECTIONS)[number]["id"];

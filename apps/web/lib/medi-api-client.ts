@@ -133,6 +133,18 @@ import type {
   OfficialPlacesSource,
 } from "../app/areas/official-places";
 import { MAX_STATION_MILES } from "../app/forecast/measured-depth";
+import {
+  NOTE_MAX,
+  NOTE_REFUSALS,
+  NOTES_MAX,
+  type AddNoteResult,
+  type DeleteNoteResult,
+  type ModelNote,
+  type ModelNotes,
+  type ModelNotesResult,
+  type ModelNotesSource,
+  type NoteDraft,
+} from "../app/forecast/model-notes";
 import type {
   AvalancheZonesSource,
   DangerLevel,
@@ -458,6 +470,7 @@ export type MediApiClient = WeatherForecastSource &
   GlanceSource &
   SummarySource &
   VideoSummarySource &
+  ModelNotesSource &
   PlaceSearchSource &
   InvitesSource &
   AdminStatusSource &
@@ -1511,7 +1524,95 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       }
       return summary;
     },
+
+    async getModelNotes(areaId: string): Promise<ModelNotesResult> {
+      const name = "model notes";
+      if (!AREA_ID.test(areaId)) return { ok: false };
+      const answer = await send(apiUrl(`/areas/${areaId}/model-notes`), name, areasTimeoutMs);
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const notes = toModelNotes(answer.body);
+      if (!notes) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, notes };
+    },
+
+    async addModelNote(areaId: string, draft: NoteDraft): Promise<AddNoteResult> {
+      const name = "model note save";
+      if (!AREA_ID.test(areaId)) return { ok: false, failure: "not_found" };
+      const { model, date, text } = draft;
+      const answer = await send(apiUrl(`/areas/${areaId}/model-notes`), name, areasTimeoutMs, {
+        method: "POST",
+        body: JSON.stringify({ model, date, text }),
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unavailable" };
+      if (answer.kind === "error") {
+        const refusal = NOTE_REFUSALS.find((code) => code === answer.code);
+        if (refusal) return { ok: false, failure: refusal };
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false, failure: "unavailable" };
+      }
+      const note = modelNoteOf(answer.body);
+      if (!note) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false, failure: "unavailable" };
+      }
+      return { ok: true, note };
+    },
+
+    async deleteModelNote(areaId: string, noteId: string): Promise<DeleteNoteResult> {
+      const name = "model note delete";
+      // The API's note ids have the same plain shape as its area ids.
+      if (!AREA_ID.test(areaId) || !AREA_ID.test(noteId)) {
+        return { ok: false, failure: "not_found" };
+      }
+      const url = apiUrl(`/areas/${areaId}/model-notes/${noteId}`);
+      const answer = await send(url, name, areasTimeoutMs, { method: "DELETE" });
+      if (answer.kind === "none") return { ok: false, failure: "unavailable" };
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_found") {
+          return { ok: false, failure: "not_found" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false, failure: "unavailable" };
+      }
+      return { ok: true };
+    },
   };
+}
+
+/** The most models a note can be about. The forecast has eight. */
+const NOTE_MODELS_MAX = 50;
+
+function modelNoteOf(value: unknown): ModelNote | undefined {
+  if (!isRecord(value)) return undefined;
+  const { id, date, text: words } = value;
+  const model = shortText(value.model);
+  const modelName = shortText(value.modelName);
+  if (typeof id !== "string" || !AREA_ID.test(id) || !model || !modelName) return undefined;
+  if (typeof date !== "string" || !isDay(date)) return undefined;
+  // The API counts characters; an emoji is two of a string's units.
+  if (typeof words !== "string" || words.length > 2 * NOTE_MAX) return undefined;
+  return { id, model, modelName, date, text: words };
+}
+
+/** The API's notes on the models at one area, or undefined when any of it is odd (MEDI-429). */
+export function toModelNotes(body: unknown): ModelNotes | undefined {
+  if (!isRecord(body)) return undefined;
+  const timeZone = shortText(body.timeZone);
+  const notes = everyOf(body.notes, NOTES_MAX, modelNoteOf);
+  const models = everyOf(body.models, NOTE_MODELS_MAX, (value) => {
+    if (!isRecord(value)) return undefined;
+    const id = shortText(value.id);
+    const name = shortText(value.name);
+    return id && name ? { id, name } : undefined;
+  });
+  return notes && models && timeZone ? { notes, models, timeZone } : undefined;
 }
 
 const WEATHER_STATUSES = new Set(["ok", "daily_limit", "not_covered", "failed"]);

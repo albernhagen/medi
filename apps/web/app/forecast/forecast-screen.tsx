@@ -378,6 +378,7 @@ interface Parts {
   nearby?: ReactNode;
   seasonSnowpack?: ReactNode;
   accuracy?: ReactNode;
+  modelNotes?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
@@ -410,6 +411,7 @@ export function LiveForecast({
   nearby,
   seasonSnowpack,
   accuracy,
+  modelNotes,
   alerts,
   avalanche,
   avalancheText,
@@ -629,12 +631,13 @@ export function LiveForecast({
           </StakeLinkProvider>
         ) : null}
 
-        {modelTable || seasonSnowpack || nearby || accuracy ? (
+        {modelTable || seasonSnowpack || nearby || accuracy || modelNotes ? (
           <div className="forecast-wrap forecast-lower">
             {modelTable}
             {seasonSnowpack}
             {nearby}
             {accuracy}
+            {modelNotes}
           </div>
         ) : null}
 
@@ -728,7 +731,8 @@ export function LiveForecast({
  * - `probabilities` (Charts): the ensemble answer the snow field waits for on its own, and
  *   `retryProbabilities`, which asks for it again.
  * - `nearby` and `seasonSnowpack` (Snowpack): the stations and places (MEDI-306), and the season.
- * - `accuracy` (History): the forecast accuracy table (MEDI-346).
+ * - `accuracy` (History): the forecast accuracy table (MEDI-346), and `modelNotes` under it, a saved
+ *   area's notes on the models (MEDI-429), which also show when the forecast didn't load.
  * Every view has `sources`, the streamed lines in Sources for what it asked for (MEDI-425), and the
  * header: `givenName` is the saved area's name or the link's (see headingName), `manage` a saved
  * area's controls, `saveArea` the button for a place that isn't saved, `elevationSwitch` a saved
@@ -774,7 +778,7 @@ export function ForecastScreen({
       );
     case "failed":
       return (
-        <Ask {...streamed}>
+        <Ask {...streamed} lower={parts.modelNotes}>
           {state.failure === "rate_limited" ? (
             <FailureMessage failure="rate_limited" retryAfterSeconds={state.retryAfterSeconds} />
           ) : (
@@ -785,13 +789,14 @@ export function ForecastScreen({
     case "ready": {
       const view = buildForecastView(state.forecast, now, givenName);
       if (!view.hasData) {
-        const { nearby, seasonSnowpack, accuracy } = parts;
+        const { nearby, seasonSnowpack, accuracy, modelNotes } = parts;
         const lower =
-          nearby || seasonSnowpack || accuracy ? (
+          nearby || seasonSnowpack || accuracy || modelNotes ? (
             <>
               {seasonSnowpack}
               {nearby}
               {accuracy}
+              {modelNotes}
             </>
           ) : null;
         return (

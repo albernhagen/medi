@@ -139,7 +139,7 @@ describe("the area page's views", () => {
     expect(html).not.toContain("view=weather");
   });
 
-  it("GivenTheAccuracyIsSwitchedOff_ThenThereIsNoHistoryTabOrView", async () => {
+  it("GivenAPlaceThatIsntSavedAndTheAccuracySwitchedOff_ThenThereIsNoHistoryTabOrView", async () => {
     vi.stubEnv("MEDI_ACCURACY_ENABLED", "");
     const html = await open({ view: "history" });
     expect(plain(nav(html))).not.toContain("History");
