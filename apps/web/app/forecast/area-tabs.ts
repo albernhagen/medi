@@ -30,7 +30,7 @@ const late = (has: Promise<boolean>) => has.catch(() => false);
 
 /**
  * The point's views, in the sub nav's order; none when the address has no point. While the weather
- * forecast is failing, the avalanche forecast and the forecasters' words still have theirs (MEDI-757).
+ * forecast is failing, the avalanche forecast, the forecasters' words and the map still have theirs (MEDI-757).
  */
 export function areaTabs(
   state: ForecastState,
@@ -48,6 +48,8 @@ export function areaTabs(
   const savedHere = savedArea && showsAvalanche(state);
   if (savedHere) tabs.push({ view: "tomer", has: true });
   if (ready) tabs.push({ view: "snowpack", has: true });
+  // It needs only the point, so it shows while the weather forecast is failing too (MEDI-811).
+  if (showsAvalanche(state)) tabs.push({ view: "maps", has: true });
   if (savedHere || (accuracyOn && asksAccuracy(state))) tabs.push({ view: "history", has: true });
   return tabs;
 }

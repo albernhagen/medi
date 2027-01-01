@@ -18,6 +18,8 @@ export const OLD_AFTER_HOURS = {
   snotelStation: 30,
   /** British Columbia's snow stations. */
   bcStation: 6,
+  /** NOAA's snow analysis is for 12:00 UTC and comes out some hours later, so the next is out by then. */
+  snowAnalysis: 36,
   aiSummary: 24,
   video: 36,
 } as const;

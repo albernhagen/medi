@@ -8,7 +8,7 @@ import { AREA_VIEWS, PAGE_SECTIONS, type AreaView } from "./page-sections";
 import { sampleAvalancheBody, sampleForecast } from "./sample";
 import { sampleSeasonBody } from "./season-sample";
 
-// The area page's seven views (MEDI-706, MEDI-757), rendered as the server does, over a stand-in for the API.
+// The area page's eight views (MEDI-706, MEDI-757, MEDI-811), rendered as the server does, over a stand-in for the API.
 
 const address = vi.hoisted(() => ({ query: null as URLSearchParams | null }));
 vi.mock("next/headers", () => ({
@@ -293,7 +293,7 @@ describe("Sources and the loading state", () => {
     address.query = new URLSearchParams({ ...point, name: "Wolf Creek Pass", view: "avalanche" });
     const html = renderToStaticMarkup(<Loading />);
     expect(html).toContain("<h1>Wolf Creek Pass</h1>");
-    expect(plain(nav(html))).toBe("OverviewChartsAvalancheDiscussionSnowpack");
+    expect(plain(nav(html))).toBe("OverviewChartsAvalancheDiscussionSnowpackMaps");
     // The danger's place is held, so the names after it don't move when the page comes (MEDI-757).
     expect(nav(html)).toContain('<span class="area-nav-danger"></span>');
     expect(nav(html)).not.toContain("area-nav-held");

@@ -35,6 +35,7 @@ vi.mock("./base-map", () => ({
         base.onPick = on.onPick;
       },
       setAreas: () => {},
+      setSnow: () => {},
       setPicked: () => {},
       setAvalanches: () => {},
       centre: (point: unknown) => base.centred.push(point),

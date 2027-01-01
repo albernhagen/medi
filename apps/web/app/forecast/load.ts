@@ -355,7 +355,7 @@ export function loadSnowSeason(
 
 /**
  * The snow stations near the point with their readings (MEDI-306): one answer for the station
- * table, the map's squares, the "Right now" line and Sources. The page streams each of them in. It
+ * table, the "Right now" line and Sources. The page streams each of them in. It
  * rejects only with the redirect to sign-in: any other failure is stations that didn't load.
  */
 export function loadNearbyStations(
@@ -383,7 +383,7 @@ export function loadNearbyPlaces(
   );
 }
 
-/** The avalanche zones for the small map (MEDI-306): a failure is a map without shading. */
+/** The avalanche zones for the Maps view's map (MEDI-811): a failure is a map without shading. */
 export function loadZones(point: LookupInput): Promise<ZonesResult> {
   return signedIn(point, (api) => api.getAvalancheZones()).catch((error: unknown): ZonesResult => {
     unstable_rethrow(error);

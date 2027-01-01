@@ -2,8 +2,10 @@
 // answers.test.mjs can put every answer through the web app's own API client. It knows two places:
 // Red Mountain Pass in Colorado and Rogers Pass in British Columbia, one file each in fixtures/.
 // Their dates move to today when served. The bigger answers come from the Go API's test data.
+import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 import { BC_PARTS, sampleSeasonBody, sampleSeasonDays } from "../app/forecast/season-sample.ts";
 import { addDays, forecastAnswer, probabilitiesAnswer, todayIn } from "./recorded-weather.mjs";
 
@@ -311,6 +313,77 @@ function avalancheMapAnswer(now, query) {
   };
 }
 
+/** For this token NOAA has no data anywhere, as north of about 54 degrees. */
+const NO_SNOW_DATA = "no-snow-data";
+
+/** GET /snow/map/point, at any place: NOAA's analysis for 12:00 UTC of the last day it can be out for. */
+function snowPointAnswer(now, token) {
+  const at = new Date(now.getTime() - 18 * 60 * 60 * 1000);
+  const validAt = `${at.toISOString().slice(0, 10)}T12:00:00Z`;
+  const none = token === NO_SNOW_DATA;
+  return {
+    depthInches: none ? null : 34.25,
+    waterInches: none ? null : 11.73,
+    depthValidAt: validAt,
+    waterValidAt: validAt,
+    units: { snow: "in" },
+    source: {
+      name: "NOAA National Weather Service, National Operational Hydrologic Remote Sensing Center",
+      url: "https://www.nohrsc.noaa.gov/nsa/",
+    },
+  };
+}
+
+/** GET /snow/stations/map: the same stations as the table's. */
+function mapStationsAnswer(place, now) {
+  return movedToNow(place.answers["/snow/stations"], place, now);
+}
+
+/** Some of NOAA's own colours, and none. */
+const SNOW_COLOURS = {
+  depth: [null, [102, 193, 196], [99, 169, 203], [80, 121, 200], [60, 63, 194], [87, 32, 195]],
+  water: [null, [95, 126, 181], [68, 72, 171], [70, 44, 167], [80, 20, 144], [135, 34, 164]],
+};
+
+function pngPart(name, data) {
+  const body = Buffer.concat([Buffer.from(name), data]);
+  const [length, check] = [Buffer.alloc(4), Buffer.alloc(4)];
+  length.writeUInt32BE(data.length);
+  check.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, check]);
+}
+
+/** One picture by layer: made-up snow in squares of 4 pixels, about 1 km at zoom 7. */
+const pictures = new Map();
+
+/** GET /snow/map/{layer}/{z}/{x}/{y}: a real PNG of the API's size. */
+function snowPicture(layer) {
+  const made = pictures.get(layer);
+  if (made) return made;
+  const side = 1024;
+  const rows = Buffer.alloc(side * (side * 4 + 1));
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const [across, down] = [x >> 2, y >> 2];
+      const height = Math.sin(across / 5) + Math.cos(down / 4) + Math.sin((across + down) / 9);
+      const colour = SNOW_COLOURS[layer][Math.min(5, Math.max(0, Math.round(height + 2.5)))];
+      if (colour) rows.set([...colour, 255], y * (side * 4 + 1) + 1 + x * 4);
+    }
+  }
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(side, 0);
+  head.writeUInt32BE(side, 4);
+  head.set([8, 6], 8);
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngPart("IHDR", head),
+    pngPart("IDAT", deflateSync(rows)),
+    pngPart("IEND", Buffer.alloc(0)),
+  ]);
+  pictures.set(layer, png);
+  return png;
+}
+
 /** The routes worked out for one place; its fixture file holds the others. */
 const FOR_PLACE = {
   "/weather/forecast": forecastFor,
@@ -318,6 +391,7 @@ const FOR_PLACE = {
   "/weather/discussion": (place, now) =>
     place.point.countryCode === "us" ? discussionAnswer(now) : undefined,
   "/snow/season": (place, now) => seasonAnswer(place, now),
+  "/snow/stations/map": (place, now) => mapStationsAnswer(place, now),
 };
 
 /** The place a request is about, by its area id or its point, and the route it asks for. */
@@ -344,6 +418,15 @@ export function answerFor({ path, query, token }, now = new Date()) {
   if (path === "/areas" && token.startsWith(NO_AREAS)) return { status: 200, body: { areas: [] } };
   if (path === "/places/official" && token.startsWith(NO_LIST)) {
     return { status: 503, body: { error: "try again", code: "unavailable" } };
+  }
+  if (path === "/snow/map/point") return { status: 200, body: snowPointAnswer(now, token) };
+  const [, snowLayer] = /^\/snow\/map\/(depth|water)\/[4-7]\/\d+\/\d+$/.exec(path) ?? [];
+  if (snowLayer) {
+    return {
+      status: 200,
+      body: snowPicture(snowLayer),
+      headers: { "content-type": "image/png" },
+    };
   }
   if (path === "/places/search") return { status: 200, body: searchAnswer(query, token) };
   if (Object.hasOwn(COMMON, path)) return { status: 200, body: COMMON[path](token) };

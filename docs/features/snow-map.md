@@ -1,6 +1,6 @@
 # Snow map: depth and water over an area
 
-The API serves pictures of snow depth and snow water over an area, and both numbers at a point, from NOAA's daily snow analysis (MEDI-809). The Maps tab will draw them on Medi's map. No page uses them yet.
+The API serves pictures of snow depth and snow water over an area, and both numbers at a point, from NOAA's daily snow analysis (MEDI-809). The area page's [Maps view](area-maps.md) draws them on Medi's map.
 
 One in, one out: this adds two API endpoints and replaces nothing. The other snow routes answer for stations only.
 
@@ -43,22 +43,39 @@ When NOAA fails twice in a row, both routes answer 502 with the code `source_fai
 
 **Colours.** The pictures have NOAA's own. Its depth steps, in inches:
 
-| Depth      | Colour                 |
-| ---------- | ---------------------- |
-| 0 to 0.39  | black in NOAA's legend |
-| 0.39 to 2  | `#abc1bf`              |
-| 2 to 3.9   | `#66c1c4`              |
-| 3.9 to 9.8 | `#63a9cb`              |
-| 9.8 to 20  | `#5079c8`              |
-| 20 to 39   | `#3c3fc2`              |
-| 39 to 59   | `#5720c3`              |
-| 59 to 98   | `#7d01bb`              |
-| 98 to 197  | `#b404b1`              |
-| 197 to 295 | `#a91377`              |
-| 295 to 394 | `#992b50`              |
-| 394 to 787 | `#8b4545`              |
+| Depth      | Colour      |
+| ---------- | ----------- |
+| 0 to 0.39  | transparent |
+| 0.39 to 2  | `#abc1bf`   |
+| 2 to 3.9   | `#66c1c4`   |
+| 3.9 to 9.8 | `#63a9cb`   |
+| 9.8 to 20  | `#5079c8`   |
+| 20 to 39   | `#3c3fc2`   |
+| 39 to 59   | `#5720c3`   |
+| 59 to 98   | `#7d01bb`   |
+| 98 to 197  | `#b404b1`   |
+| 197 to 295 | `#a91377`   |
+| 295 to 394 | `#992b50`   |
+| 394 to 787 | `#8b4545`   |
 
-Water has other steps, which are not written down yet. They are in the service's `/legend?f=json`.
+Water has its own steps and colours, in inches, with NOAA's millimetres:
+
+| Water        | Millimetres  | Colour      |
+| ------------ | ------------ | ----------- |
+| 0 to 0.04    | 0 to 1       | transparent |
+| 0.04 to 0.20 | 1 to 5       | `#80a5c0`   |
+| 0.20 to 0.39 | 5 to 10      | `#5f7eb5`   |
+| 0.39 to 0.98 | 10 to 25     | `#4448ab`   |
+| 0.98 to 2    | 25 to 50     | `#462ca7`   |
+| 2 to 3.9     | 50 to 100    | `#501490`   |
+| 3.9 to 5.9   | 100 to 150   | `#8722a4`   |
+| 5.9 to 9.8   | 150 to 250   | `#9b3394`   |
+| 9.8 to 20    | 250 to 500   | `#bd589a`   |
+| 20 to 30     | 500 to 750   | `#bd7290`   |
+| 30 to 39     | 750 to 1000  | `#c38e96`   |
+| 39 to 79     | 1000 to 2000 | `#b39e99`   |
+
+Both tables are from the service's `/legend?f=json`, read on 2027-01-01 (layer 3 for depth, layer 7 for water).
 
 ## Architecture
 
