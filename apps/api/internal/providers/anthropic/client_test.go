@@ -454,3 +454,47 @@ func TestSummarizeLogsWhyClaudeRefusedInFixedWords(t *testing.T) {
 		})
 	}
 }
+
+func TestSummarizeSendsTheRequestsSchemaAndOutputLimit(t *testing.T) {
+	var got messagesRequest
+	c, _ := newTestClient(t, Options{APIKey: "k", MaxTokens: 300}, func(w http.ResponseWriter, r *http.Request) {
+		got = messagesRequest{}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = io.WriteString(w, okAnswer)
+	})
+	const schema = `{"type":"object"}`
+	if _, err := c.Summarize(context.Background(), summary.Request{Prompt: "p", Schema: json.RawMessage(schema), MaxTokens: 5000}); err != nil {
+		t.Fatal(err)
+	}
+	format := got.OutputConfig.Format
+	if got.MaxTokens != 5000 || got.OutputConfig.Effort != "low" || format == nil || format.Type != "json_schema" || string(format.Schema) != schema {
+		t.Errorf("request = %+v, format = %+v", got, format)
+	}
+	// A request without them is as it was.
+	if _, err := c.Summarize(context.Background(), summary.Request{Prompt: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxTokens != 300 || got.OutputConfig.Format != nil {
+		t.Errorf("a plain request = %+v", got)
+	}
+}
+
+func TestSummarizeReturnsACutOffAnswerOnlyAsPartial(t *testing.T) {
+	for stop, want := range map[string]string{"max_tokens": "Fresh snow above 3,000 m.", "refusal": "", "end_turn": ""} {
+		c, _ := newTestClient(t, Options{APIKey: "k"}, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, strings.Replace(okAnswer, `"end_turn"`, `"`+stop+`"`, 1))
+		})
+		got, err := c.Summarize(context.Background(), summary.Request{Prompt: "p"})
+		if got.Partial != want || (got.Text != "") != (stop == "end_turn") || errors.Is(err, summary.ErrNoSummary) != (stop != "end_turn") {
+			t.Errorf("%s: %+v, %v", stop, got, err)
+		}
+	}
+}
+
+func TestTimeoutForGrowsWithTheOutputLimit(t *testing.T) {
+	for limit, want := range map[int]time.Duration{100: requestTimeout, DefaultMaxTokens: requestTimeout, 2 * DefaultMaxTokens: 2 * requestTimeout} {
+		if got := timeoutFor(limit); got != want {
+			t.Errorf("timeoutFor(%d) = %v, want %v", limit, got, want)
+		}
+	}
+}

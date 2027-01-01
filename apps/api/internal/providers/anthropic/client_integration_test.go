@@ -4,6 +4,7 @@ package anthropic
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"testing"
 
@@ -36,4 +37,30 @@ func TestSummarize_Integration(t *testing.T) {
 		t.Errorf("Result = %+v", got)
 	}
 	t.Logf("model %s: %q (%d in, %d out)", c.Model(), got.Text, got.InputTokens, got.OutputTokens)
+}
+
+// TestSummarizeWithASchema_Integration makes one real Claude request, to see that the model takes a JSON schema.
+func TestSummarizeWithASchema_Integration(t *testing.T) {
+	key := os.Getenv("MEDI_ANTHROPIC_APIKEY")
+	if key == "" {
+		t.Skip("MEDI_ANTHROPIC_APIKEY is not set")
+	}
+	c := NewClient(testLogger(), Options{
+		APIKey:    key,
+		Model:     os.Getenv("MEDI_ANTHROPIC_MODEL"),
+		Counter:   &summarytest.Counter{},
+		UserAgent: "medi-integration-test (https://example.org/contact)",
+	})
+	got, err := c.Summarize(context.Background(), summary.Request{
+		System: "Repeat what the speaker says, in double quotation marks.",
+		Prompt: "Speaker: don't bank on it, folks.",
+		Schema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["line"],"properties":{"line":{"type":"string"}}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer struct{ Line string }
+	if err := json.Unmarshal([]byte(got.Text), &answer); err != nil || answer.Line == "" {
+		t.Errorf("answer = %q, %v", got.Text, err)
+	}
 }
