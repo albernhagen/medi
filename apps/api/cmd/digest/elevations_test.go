@@ -115,6 +115,9 @@ func TestForecastsForGivenTwoDefaultsAtOnePointThenEachAreasWeatherIsAtItsOwn(t 
 		if *fc.Weather[0].SnowHighIn == 0 || fc.Weather[0].SnowType == "" || fc.Outlook.ThawNote != "" {
 			t.Errorf("%s: outlook %+v, day %+v; want snow and no thaw", name, fc.Outlook, fc.Weather[0])
 		}
+		if fc.Outlook.Wind.GustMph == nil || !reflect.DeepEqual(fc.Outlook.Wind, own.Outlook.Wind) {
+			t.Errorf("%s: wind %+v, want the point's own %+v", name, fc.Outlook.Wind, own.Outlook.Wind)
+		}
 		if fc.DangerToday != own.DangerToday || !reflect.DeepEqual(fc.Avalanche, own.Avalanche) || *fc.Weather[0].GustHighMph != *own.Weather[0].GustHighMph {
 			t.Errorf("%s: danger, avalanche or gusts differ from the point's own", name)
 		}
