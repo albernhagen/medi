@@ -1,6 +1,6 @@
 # Snow stations for the Maps tab
 
-`GET /snow/stations/map?latitude=&longitude=` answers every snow station around a point, for a map (MEDI-810). The [station table's route](snow-stations.md), `GET /snow/stations`, stops at 3 stations within 15 miles, which leaves a map nearly empty. The web app doesn't call the new route yet.
+`GET /snow/stations/map?latitude=&longitude=` answers every snow station around a point, for a map (MEDI-810). The [station table's route](snow-stations.md), `GET /snow/stations`, stops at 3 stations within 15 miles, which leaves a map nearly empty. The area page's [Maps view](area-maps.md) shows them.
 
 One in, one out: this adds an API endpoint and replaces nothing. The table's route answers a different question and keeps its 3.
 

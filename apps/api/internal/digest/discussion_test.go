@@ -60,7 +60,7 @@ func TestComposeGivenAQuietAreaThenItHasARowAndANameInTheQuietLineButNoBlock(t *
 	msg := compose(t, AreaForecast{redMountain, red}, AreaForecast{Area{Name: "Alta"}, quietForecast()},
 		AreaForecast{Area{Name: "Brighton"}, quietForecast()})
 	rows := tableRows(t, msg.HTML)
-	if len(rows) != 4 || !strings.HasPrefix(rows[2][0], "Alta Today 2 Moderate") || rows[2][2] != "0.4″ 0.2–0.6″" {
+	if len(rows) != 4 || !strings.HasPrefix(rows[1][0], "Alta Today 2 Moderate") || rows[1][2] != "0.4″ 0.2–0.6″" {
 		t.Fatalf("rows %q, want a row for each quiet area", rows)
 	}
 	html, _ := visibleText(t, msg.HTML)

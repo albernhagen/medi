@@ -40,24 +40,27 @@ var inInches = regexp.MustCompile(`″|(?i)\binch|\bmph\b|\d"`)
 func TestComposeGivenMetricThenBothPartsWriteCentimetresAndKilometresAnHour(t *testing.T) {
 	msg := composeMetric(t, metricAreas()...)
 	want := [][]string{
-		{"Wolf Creek Pass Today 4 High Tomorrow – Warning Rain possible Thu afternoon", "0.9 cm 0–2 cm", "14 cm 10–21 cm", "51 cm 25–76 cm"},
-		{"Red Mountain Pass Today 2 Moderate Tomorrow 3 Considerable Good snow: 16 cm of dry snow by Friday, light wind", "0.9 cm 0–2 cm", "14 cm 10–21 cm", "30 cm 15–46 cm"},
+		{"Red Mountain Pass Today 2 Moderate Tomorrow 3 Considerable", "0.9 cm 0–2 cm", "14 cm 10–21 cm", "30 cm 15–46 cm", "46 cm",
+			"23 km/h, gusts 51 W at 2 PM Good snow: 16 cm of dry snow by Friday, light wind"},
+		{"Vail Pass Today – Tomorrow –", "–", "–", "–", "–", "–"},
+		{"Wolf Creek Pass Today 4 High Tomorrow – Warning", "0.9 cm 0–2 cm", "14 cm 10–21 cm", "51 cm 25–76 cm", "76 cm",
+			"23 km/h, gusts 51 W at 2 PM Rain possible Thu afternoon"},
 	}
-	for i, row := range tableRows(t, msg.HTML)[1:3] {
+	for i, row := range tableRows(t, msg.HTML)[2:] {
 		if !slices.Equal(row, want[i]) {
 			t.Errorf("row %d: %q, want %q", i, row, want[i])
 		}
 	}
-	inOrder(t, "text", msg.Body, "Snow 24 h 0.9 cm (likely 0–2 cm), 3 days 14 cm (likely 10–21 cm), 7 days 51 cm (likely 25–76 cm). Warning.",
-		"7 days 30 cm (likely 15–46 cm). Good snow: 16 cm of dry snow by Friday, light wind.\n")
+	inOrder(t, "text", msg.Body, "7 days 30 cm (likely 15–46 cm), 14 days 46 cm. Wind 23 km/h, gusts 51 W at 2 PM. Good snow: 16 cm of dry snow by Friday, light wind.\n",
+		"Snow 24 h 0.9 cm (likely 0–2 cm), 3 days 14 cm (likely 10–21 cm), 7 days 51 cm (likely 25–76 cm), 14 days 76 cm. Wind 23 km/h, gusts 51 W at 2 PM. Warning.")
 	html, _ := visibleText(t, msg.HTML)
 	for name, part := range map[string]string{"text": msg.Body, "html": html} {
-		inOrder(t, name, part, overviewTitle, "Snow in centimetres for the next 24 hours, 3 days and 7 days",
+		inOrder(t, name, part, overviewTitle, "Snow in centimetres for the next 24 hours, 3 days, 7 days and 14 days",
 			"Today: no snow, gusts 29 to 50 km/h from SW", "Mon Dec 28: 5–23 cm of snow (Light), gusts 57 to 84 km/h from W", "Tue Dec 29: 1–3 cm of snow",
 			"Quiet today: Alta.", "under 2.5 cm of snow in the next 3 days.")
 	}
 	// Screen readers hear the unit in words.
-	for _, want := range []string{`aria-label="14 centimetres" style="font-size:16px">14 cm</strong>`, `aria-label="likely 10 to 21 centimetres" style="color:#55575C">10–21 cm</span>`} {
+	for _, want := range []string{`aria-label="14 centimetres">14 cm</b>`, `aria-label="likely 10 to 21 centimetres" style="display:none">10–21 cm</span>`} {
 		if !strings.Contains(msg.HTML, want) {
 			t.Errorf("the overview table has no %q", want)
 		}

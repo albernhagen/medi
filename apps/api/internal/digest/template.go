@@ -9,13 +9,15 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	texttemplate "text/template"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 )
 
 // MaxKeyMessageRunes caps one area's bottom line (MEDI-472). The email is a short daily read: it
@@ -37,9 +39,9 @@ const (
 // MaxWeatherDays caps the weather lines per area.
 const MaxWeatherDays = 3
 
-// MaxEmailDays is the furthest day the email ever shows, counting today as day 1 (MEDI-342).
-// The web page shows the models' snow to day 14 (MEDI-619); the email stops at day 7. The overview's
-// widest column is 7 days, and emailDays holds every per-day list to it.
+// MaxEmailDays is the furthest day the email ever gives a line of its own, counting today as day 1
+// (MEDI-342). The web page shows the models' snow to day 14 (MEDI-619); emailDays holds every per-day list
+// in the email to day 7. Only the overview's 14-day snow total goes further (MEDI-767).
 const MaxEmailDays = 7
 
 // emailDays is how many days a per-day list in the email shows when it wants `want`: never more
@@ -91,7 +93,7 @@ type Forecast struct {
 	// does not have them.
 	Alerts     []Alert
 	AlertsNote string
-	// Outlook is the area's snow and its notes for the overview table (MEDI-305); nil shows dashes.
+	// Outlook is the area's snow, wind and notes for the overview table (MEDI-305); nil shows dashes.
 	Outlook *Outlook
 	// DangerToday and DangerTomorrow are each day's highest danger for the overview table, 1 to 5; 0
 	// when the day has no current rating (MEDI-638).
@@ -128,9 +130,13 @@ type Video struct {
 type VideoStorm struct{ When, What string }
 
 // Outlook is the area glance's snow over the next 24 hours, 3 days and 7 days, from the current hour,
-// with its notes (MEDI-293, MEDI-638). A nil span is missing and shows a dash.
+// with its wind and notes (MEDI-293, MEDI-638). A nil span is missing and shows a dash.
 type Outlook struct {
 	Snow24h, Snow3d, Snow7d *SnowSpan
+	// Snow14dIn is the models' average snow to the end of the forecast's 14th day, in inches; nil when it is
+	// missing. It has no likely range: few models reach that far (MEDI-767).
+	Snow14dIn *float64
+	Wind      Wind
 	// ThawNote is when rain or a thaw may come in the next 3 days, such as "Rain possible Thu afternoon";
 	// empty for none.
 	ThawNote string
@@ -141,6 +147,16 @@ type Outlook struct {
 	// "Friday"; zero and empty without one. A metric email writes its own sentence from them.
 	GoodSnowIn  float64
 	GoodSnowDay string
+}
+
+// Wind is today's wind at the area. Each part can be missing on its own; the zero Wind shows a dash.
+type Wind struct {
+	// AverageMph is the daytime average, and GustMph the day's strongest gust; nil when missing.
+	AverageMph, GustMph *float64
+	// GustFrom is where that gust comes from, such as "W"; empty when unknown.
+	GustFrom string
+	// GustAt is the hour it comes, in the area's time zone.
+	GustAt time.Time
 }
 
 // SnowSpan is the models' snow over a window, in inches.
@@ -356,8 +372,10 @@ type rowView struct {
 	Today, Tomorrow string
 	// Edge is the colour of the row's left border: the danger colour of the higher of the two days, or
 	// the email's white ground when neither is rated.
-	Edge                    string
-	Snow24h, Snow3d, Snow7d snowView
+	Edge                             string
+	Snow24h, Snow3d, Snow7d, Snow14d snowView
+	// Wind is today's wind in one line, such as "14 mph, gusts 32 W at 2 PM", or "–".
+	Wind string
 	// Warning is "Warning" when one is in effect, else the name of a watch or special bulletin, else empty.
 	Warning string
 	// Thaw is the rain or thaw note and GoodSnow the good-snow label's reason; empty for none.
@@ -365,7 +383,7 @@ type rowView struct {
 }
 
 // snowView is one snow cell: the average, such as "6″", over the likely range, such as "5–8″". A missing
-// period is "–" with no range.
+// period is "–" with no range, and the 14-day one never has a range.
 type snowView struct{ Average, Likely string }
 
 // videoView is the video section, every string final.
@@ -497,7 +515,7 @@ type bandView struct {
 }
 
 // Compose writes the digest for one person (MEDI-305, MEDI-472): an overview table with a row per
-// area, most 7-day snow first; then a short block per area in the same order, with its danger, the
+// area, by name from A to Z; then a short block per area in the same order, with its danger, the
 // start of its bottom line, problems, summary, weather, alert titles and links into Medi for the full
 // text; then one line naming the quiet areas, which get no block; then a link to the Areas page. The
 // email carries no full forecast text: each block links to it in Medi. Text from the store and the
@@ -517,7 +535,7 @@ func Compose(to string, list []AreaForecast, now time.Time) (Message, error) {
 // off (MEDI-586), in that person's units and with their time zone as home. With someLeftOut the opening line counts only the areas in the email.
 func writeEmail(to string, list []AreaForecast, now time.Time, home *time.Location, someLeftOut bool, u units) (Message, error) {
 	sorted := append([]AreaForecast(nil), list...)
-	sortByWeekSnow(sorted)
+	sortByName(sorted)
 	var msg Message
 	for blocks := len(sorted); blocks >= 0; blocks-- {
 		var err error
@@ -717,38 +735,26 @@ func canadian(r Forecast) bool {
 	return r.Town != nil || clean(r.TownNote) != ""
 }
 
-// sortByWeekSnow orders the areas by the most 7-day snow first: the average the table shows, then the
-// highest model's total, then the name. Areas with no 7-day snow come last, by name.
-func sortByWeekSnow(list []AreaForecast) {
-	week := func(ar AreaForecast) *SnowSpan {
-		if ar.Forecast.Failed || ar.Forecast.Outlook == nil {
-			return nil
-		}
-		return ar.Forecast.Outlook.Snow7d
-	}
-	sort.SliceStable(list, func(i, j int) bool {
-		a, b := week(list[i]), week(list[j])
-		switch {
-		case a != nil && b == nil:
-			return true
-		case a == nil && b != nil:
-			return false
-		case a != nil && a.AverageIn != b.AverageIn:
-			return a.AverageIn > b.AverageIn
-		case a != nil && a.HighIn != b.HighIn:
-			return a.HighIn > b.HighIn
-		}
-		return strings.ToLower(list[i].Area.Name) < strings.ToLower(list[j].Area.Name)
+// sortByName orders the areas from A to Z as the Areas page does by default (apps/web/app/areas/compare.ts):
+// lower case, then English order, where an accent counts only between names that are otherwise the same. Equal
+// names keep their order.
+func sortByName(list []AreaForecast) {
+	english := collate.New(language.AmericanEnglish)
+	slices.SortStableFunc(list, func(a, b AreaForecast) int {
+		return english.CompareString(strings.ToLower(a.Area.Name), strings.ToLower(b.Area.Name))
 	})
 }
 
 // dash stands for a missing value in the overview table.
 const dash = "–"
 
+// nbsp keeps a period and its snow together where a stacked row wraps: "24 h 6″".
+const nbsp = "\u00a0"
+
 // ground is the email's background, for a row with no danger colour.
 const ground = "#FFFFFF"
 
-// rowOf is the area's row in the overview table, with its snow in u.
+// rowOf is the area's row in the overview table, with its snow and wind in u.
 func rowOf(ar AreaForecast, area areaView, u units) rowView {
 	link := area.PortalURL
 	if link == "" {
@@ -758,7 +764,7 @@ func rowOf(ar AreaForecast, area areaView, u units) rowView {
 		}
 	}
 	none := snowView{Average: dash}
-	r := rowView{Link: link, Name: area.Name, Today: dash, Tomorrow: dash, Edge: ground, Snow24h: none, Snow3d: none, Snow7d: none}
+	r := rowView{Link: link, Name: area.Name, Today: dash, Tomorrow: dash, Edge: ground, Snow24h: none, Snow3d: none, Snow7d: none, Snow14d: none, Wind: dash}
 	fc := ar.Forecast
 	if fc.Failed {
 		return r
@@ -769,6 +775,10 @@ func rowOf(ar AreaForecast, area areaView, u units) rowView {
 	}
 	if o := fc.Outlook; o != nil {
 		r.Snow24h, r.Snow3d, r.Snow7d = snowCell(o.Snow24h, u), snowCell(o.Snow3d, u), snowCell(o.Snow7d, u)
+		if o.Snow14dIn != nil {
+			r.Snow14d.Average = u.snow(*o.Snow14dIn)
+		}
+		r.Wind = u.wind(o.Wind)
 		r.Thaw, r.GoodSnow = clean(o.ThawNote), u.goodSnow(*o)
 	}
 	warning := fc.Warning
@@ -849,11 +859,46 @@ func (u units) daySnow(low, high float64) string {
 
 // gusts is a range of gusts, given in mph: "20 to 35 mph" or "32 to 56 km/h".
 func (u units) gusts(low, high float64) string {
-	unit := " mph"
+	return span(u.speed(low), u.speed(high), "%.0f") + u.speedMark()
+}
+
+// speed is a wind speed, given in mph, as a whole number in the reader's unit.
+func (u units) speed(mph float64) float64 {
 	if u.metric {
-		low, high, unit = low*kmPerMile, high*kmPerMile, " km/h"
+		mph *= kmPerMile
 	}
-	return span(math.Round(low), math.Round(high), "%.0f") + unit
+	return math.Round(mph)
+}
+
+// speedMark is what follows a wind speed.
+func (u units) speedMark() string {
+	if u.metric {
+		return " km/h"
+	}
+	return " mph"
+}
+
+// wind is today's wind in one line: "14 mph, gusts 32 W at 2 PM". A missing part is left out, and the unit
+// then stands by the gust: "gusts 32 mph W at 2 PM". With neither speed it is a dash, never 0.
+func (u units) wind(w Wind) string {
+	average, mark := "", u.speedMark()
+	if w.AverageMph != nil {
+		average, mark = fmt.Sprintf("%.0f%s", u.speed(*w.AverageMph), mark), ""
+	}
+	if w.GustMph == nil {
+		return cmp.Or(average, dash)
+	}
+	gust := fmt.Sprintf("gusts %.0f%s", u.speed(*w.GustMph), mark)
+	if from := clean(w.GustFrom); from != "" {
+		gust += " " + from
+	}
+	if !w.GustAt.IsZero() {
+		gust += " at " + w.GustAt.Format("3 PM")
+	}
+	if average == "" {
+		return gust
+	}
+	return average + ", " + gust
 }
 
 // goodSnow is why the area has good snow, or "". weather.GoodSnowReason writes the sentence in inches; the
@@ -1150,7 +1195,7 @@ var textTemplate = texttemplate.Must(texttemplate.New("text").Funcs(texttemplate
 {{range $i, $r := .Rows}}{{if $i}}
 {{end}}{{with $r}}
 {{.Name}}
-Danger today {{.Today}}, tomorrow {{.Tomorrow}}. Snow 24 h {{template "snow" .Snow24h}}, 3 days {{template "snow" .Snow3d}}, 7 days {{template "snow" .Snow7d}}.{{if .Warning}} {{.Warning}}.{{end}}{{if .Thaw}} {{.Thaw}}.{{end}}{{if .GoodSnow}} Good snow: {{straight .GoodSnow}}.{{end}}
+Danger today {{.Today}}, tomorrow {{.Tomorrow}}. Snow 24 h {{template "snow" .Snow24h}}, 3 days {{template "snow" .Snow3d}}, 7 days {{template "snow" .Snow7d}}, 14 days {{template "snow" .Snow14d}}. Wind {{.Wind}}.{{if .Warning}} {{.Warning}}.{{end}}{{if .Thaw}} {{.Thaw}}.{{end}}{{if .GoodSnow}} Good snow: {{straight .GoodSnow}}.{{end}}
 {{- end}}{{end}}
 {{- if .NotOut}}
 
@@ -1300,10 +1345,10 @@ Weather data by Open-Meteo.com, CC BY 4.0
 
 // The overview table's title and key, the same in both parts.
 const (
-	overviewTitle     = "Overview, most snow in 7 days first"
+	overviewTitle     = "Overview, A to Z"
 	overviewKey       = "Snow in inches" + overviewKeyEnd
 	overviewKeyMetric = "Snow in centimetres" + overviewKeyEnd
-	overviewKeyEnd    = " for the next 24 hours, 3 days and 7 days: the models' average, then the likely range (the middle half of the models). Danger is the day's highest at any elevation."
+	overviewKeyEnd    = " for the next 24 hours, 3 days, 7 days and 14 days: the models' average, then, where it shows, the likely range (the middle half of the models). Wind is today's daytime average, then the day's strongest gust. Danger is the day's highest at any elevation."
 )
 
 // Each sentence in the reader's units, as template text.
@@ -1314,40 +1359,65 @@ const (
 
 // Colours and sizes follow design.md: ink on a white ground, quiet text, 1 px rules, the danger
 // scale colours only next to a rating's number and word, nothing smaller than 14 px. Styles are
-// inline because many email clients drop a style sheet. Nothing has a fixed width over 375 px, so
-// the email fits a phone; max-width only keeps lines short on a wide screen. The overview is a real
-// table with inline styles, which Gmail, Apple Mail and Outlook all keep, narrow enough for 320 px:
-// the numbers are short and every cell can wrap. The average is 16 px over a likely range at 14 px, and
-// the row's danger colour is its first cell's left border, as wide in every row so the names line up.
+// inline because many email clients drop a style sheet: they alone must give a complete email, and a
+// style sheet may only add to it, here the overview's columns (ADR-0767). Nothing has a fixed width over
+// 375 px, so the email fits a phone; max-width only keeps lines short on a wide screen.
+//
+// The overview is a real table whose inline styles stack each row as a block: name and danger, then the
+// snow averages with their periods, then the wind and notes (MEDI-767). So it still fits a phone where the
+// mail app drops the style sheet, as Gmail does for some accounts. From 480 px the style sheet turns the
+// rows (r) back into columns, shows the headings and the likely ranges (q), and hides the plain spans, which
+// are the stacked form's labels and dots. There, t is a cell of text and b a line of its own. The row's
+// danger colour is its left border, as wide in every row so the names line up. 25 rows have to leave room
+// for the blocks under MaxHTMLBytes, so what a row can do without sits in the style sheet.
 var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate.FuncMap{
 	"spoken": spokenSnow,
-}).Parse(`{{define "snow"}}<td align="right" style="padding:8px 4px">{{if .Likely}}<strong role="img" aria-label="{{spoken .Average}}" style="font-size:16px">{{.Average}}</strong><br><span role="img" aria-label="likely {{spoken .Likely}}" style="color:#55575C">{{.Likely}}</span>{{else}}{{.Average}}{{end}}</td>{{end}}{{define "danger"}}{{if eq . "` + dash + `"}}{{.}}{{else}}<strong style="font-weight:800">{{.}}</strong>{{end}}{{end}}<!DOCTYPE html>
+}).Parse(`{{define "snow"}}{{if eq .Average "` + dash + `"}}{{.Average}}{{else}}<b role="img" aria-label="{{spoken .Average}}">{{.Average}}</b>{{if .Likely}}<span class="q" role="img" aria-label="likely {{spoken .Likely}}" style="display:none">{{.Likely}}</span>{{end}}{{end}}{{end}}{{define "danger"}}{{if eq . "` + dash + `"}}{{.}}{{else}}<b>{{.}}</b>{{end}}{{end}}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>Your Medi areas</title>
+<style>
+.r b{font-size:16px;white-space:nowrap}
+.r .t b{font-size:14px;font-weight:800}
+@media only screen and (min-width:480px){
+.r{display:table-row!important}
+.r td,.r th{display:table-cell!important;padding:8px 4px;text-align:right;vertical-align:top;overflow-wrap:normal}
+.r .t{width:24%;padding-left:8px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.r b{font-size:14px}
+.r .t b{white-space:normal}
+.r th{white-space:nowrap}
+.r th,.r .q{color:#55575C}
+.r span{display:none!important}
+.r .b,.r .q{display:block!important}
+}
+</style>
 </head>
 <body style="margin:0;padding:0;background:#FFFFFF;color:#0A0A0A;font-family:'Sofia Sans',system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums">
-<div style="max-width:600px;margin:0 auto;padding:16px">
+<div style="max-width:600px;margin:0 auto;padding:16px;overflow-wrap:anywhere">
 <h1 style="margin:0;font-size:24px;font-weight:750;line-height:1.25">Your Medi areas</h1>
 <p style="margin:4px 0 0;font-size:14px;color:#55575C">{{.Count}}</p>
 <h2 style="margin:24px 0 4px;font-size:20px;font-weight:750;line-height:1.25">` + overviewTitle + `</h2>
 <p style="margin:0 0 8px;font-size:14px;color:#55575C">` + overviewKeyEither + `</p>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;font-size:14px;line-height:1.35">
-<tr>
-<th scope="col" style="padding:6px 4px 6px 8px;border-left:6px solid ` + ground + `;text-align:left;color:#55575C">Area and danger</th>
-<th scope="col" style="padding:6px 4px;text-align:right;color:#55575C">24 h</th>
-<th scope="col" style="padding:6px 4px;text-align:right;color:#55575C">3 days</th>
-<th scope="col" style="padding:6px 4px;text-align:right;color:#55575C">7 days</th>
+<tr class="r" style="display:none;border-left:6px solid ` + ground + `">
+<th scope="col" class="t">Area and danger</th>
+<th scope="col">24 h</th>
+<th scope="col">3 days</th>
+<th scope="col">7 days</th>
+<th scope="col">14 days</th>
+<th scope="col" class="t">Wind today, notes</th>
 </tr>
 {{- range .Rows}}
-<tr valign="top" style="border-top:1px solid #D5D6DA">
-<td style="padding:8px 4px 8px 8px;border-left:6px solid {{.Edge}};overflow-wrap:anywhere"><a href="{{.Link}}" style="color:#1747B5;font-weight:700">{{.Name}}</a><br>Today {{template "danger" .Today}}<br>Tomorrow {{template "danger" .Tomorrow}}{{if .Warning}}<br><strong style="font-weight:800">{{.Warning}}</strong>{{end}}{{if .Thaw}}<br>{{.Thaw}}{{end}}{{if .GoodSnow}}<br><strong style="font-weight:800">Good snow:</strong> {{.GoodSnow}}{{end}}</td>
-{{template "snow" .Snow24h}}
-{{template "snow" .Snow3d}}
-{{template "snow" .Snow7d}}
+<tr class="r" style="display:block;padding:8px;border-top:1px solid #D5D6DA;border-left:6px solid {{.Edge}}">
+<td class="t" style="display:block"><a href="{{.Link}}" style="color:#1747B5;font-weight:700">{{.Name}}</a><span> · </span><span class="b">Today {{template "danger" .Today}}</span><span> · </span><span class="b">Tomorrow {{template "danger" .Tomorrow}}</span>{{if .Warning}}<span> · </span><b class="b">{{.Warning}}</b>{{end}}</td>
+<td style="display:inline"><span>24` + nbsp + `h` + nbsp + `</span>{{template "snow" .Snow24h}}</td>
+<td style="display:inline"><span>· 3` + nbsp + `d` + nbsp + `</span>{{template "snow" .Snow3d}}</td>
+<td style="display:inline"><span>· 7` + nbsp + `d` + nbsp + `</span>{{template "snow" .Snow7d}}</td>
+<td style="display:inline"><span>· 14` + nbsp + `d` + nbsp + `</span>{{template "snow" .Snow14d}}</td>
+<td class="t" style="display:block"><span>Wind </span>{{.Wind}}{{if .Thaw}}<br>{{.Thaw}}{{end}}{{if .GoodSnow}}<br><b>Good snow:</b> {{.GoodSnow}}{{end}}</td>
 </tr>
 {{- end}}
 </table>

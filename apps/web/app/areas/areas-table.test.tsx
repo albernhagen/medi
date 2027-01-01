@@ -251,7 +251,7 @@ describe("AreasTable", () => {
     const calm = {
       ...glance,
       avalanche: { ...glance.avalanche, warning: false },
-      goodSnow: { reason: "9″ of dry snow by Friday, light wind" },
+      goodSnow: { averageInches: 9.2, lastDay: "Friday" as const },
       thawNote: { text: "Rain possible Thu afternoon" },
     };
     const render = async (g: ApiGlance) =>

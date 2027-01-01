@@ -6,6 +6,7 @@ One in, one out: it replaces the phone's own error screen for Areas and saved ar
 
 ## Product
 
+- An area's [Maps view](area-maps.md) isn't kept, because a map's pictures aren't (MEDI-811).
 - **What is kept:** the last Areas page, and for each saved area the last copy of each view you opened (Overview, Charts, Avalanche and so on). There is nothing to turn on. A place that isn't saved, Alerts and every other page are not kept, and neither are map tiles.
 - **When a copy shows:** only when Medi can't be reached, or hasn't started to answer within 5 seconds.
 - **The line at the top** says "No connection. Showing the forecast loaded Tue 6:55 PM.", in the phone's time zone. When the connection is slow and not gone it says "Slow connection." A copy 6 days old or more has the date too. On a later day the line says which day "Today" is on the page.

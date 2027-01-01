@@ -18,7 +18,7 @@ import {
   touchedPin,
   unitsPerPixel,
   unproject,
-  viewAround,
+  viewAcross,
   viewBounds,
   viewBox,
   zoneAt,
@@ -318,20 +318,18 @@ describe("card text", () => {
   });
 });
 
-describe("viewAround and viewBounds (MEDI-306)", () => {
+describe("viewAcross and viewBounds (MEDI-811)", () => {
   const point = { latitude: 37.8986, longitude: -107.7123 };
 
-  it("GivenOthers_ThenThePointIsInTheMiddleAndEveryOneIsInTheBox", () => {
-    const far = { latitude: 38.05, longitude: -107.9 };
-    const [[west, south], [east, north]] = viewBounds(viewAround(point, [point, far]));
-    expect((west + east) / 2).toBeCloseTo(point.longitude, 4);
-    expect((south + north) / 2).toBeCloseTo(point.latitude, 2);
-    expect(west).toBeLessThan(far.longitude);
-    expect(north).toBeGreaterThan(far.latitude);
-  });
-
-  it("GivenNoOthers_ThenAboutSixteenMilesAcross", () => {
-    const [[west], [east]] = viewBounds(viewAround(point, []));
-    expect(east - west).toBeCloseTo(0.3, 4);
+  it.each([
+    ["Colorado", point],
+    ["far north", { latitude: 61.2, longitude: -149.9 }],
+  ])("GivenAPointIn %s_ThenItIsInTheMiddleOf25MilesOfGround", (_name, at) => {
+    const [[west, south], [east, north]] = viewBounds(viewAcross(at, 25));
+    expect((west + east) / 2).toBeCloseTo(at.longitude, 4);
+    expect((south + north) / 2).toBeCloseTo(at.latitude, 2);
+    const miles = 69.17 * Math.cos((at.latitude * Math.PI) / 180);
+    expect((east - west) * miles).toBeCloseTo(25, 0);
+    expect((north - south) * 69.05).toBeCloseTo(25, 0);
   });
 });

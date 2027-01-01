@@ -17,6 +17,8 @@ From top to bottom:
 2. **Forecast for**, only when an official place is near but not at the point (next section).
 3. **Elevations to forecast:** the place's own as a fixed line, then a ticked checkbox, "Also 12,807 ft, 1,500 ft higher", when that is at most 20,500 ft. Unticked, the area follows only the place's own. Labels, other heights and a third elevation are in [Edit elevations](forecast-elevations.md) on the area's page.
 
+For an account that reads Medi in [metric](unit-choice.md), the sheet has metres and kilometres wherever it opens (MEDI-899): "Also 3,904 m, 457 m higher", "0.5 km from your pin", "within 1.6 km of yours". It still sends feet, and the second elevation is saved under the name "457 m above" instead of "1,500 ft above".
+
 **Which place is saved.** Medi has a checked list of [official places](official-places.md), such as Wolf Creek Pass. Using one gives the area that place's point and elevation. Any other point is a custom place, which [no other user sees](place-registry.md), except that the owner sees a coarse [candidate row](admin-status.md) for a spot two or more users saved.
 
 | The sheet opens for…                                                             | It shows                                               |

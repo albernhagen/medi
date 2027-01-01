@@ -1,6 +1,6 @@
 ---
 title: The weather office and Chris Tomer have their own tabs on the area page, and the rate limit is 140
-status: proposed; when the Tomer tab shows, and every view asking for the video summary, superseded by ADR-0952 (a saved area always has the tab, and only its view asks)
+status: proposed; when the Tomer tab shows, and every view asking for the video summary, superseded by ADR-0952 (a saved area always has the tab, and only its view asks); its list of views superseded by ADR-0959
 date: 2026-12-31
 ---
 

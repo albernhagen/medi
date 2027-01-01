@@ -45,6 +45,11 @@ One in, one out: "By elevation" and its switch (MEDI-653) replace the header's s
 
 - "Edit elevations" is inside the header's Manage (MEDI-706), and shows for an area with one elevation too, so more can be added. It opens in place: up to three rows of a label and feet. The first row is the place's own: its label can change, its feet can't. "Add an elevation" suggests 1,500 ft above the place. Remove takes a row out. Escape or Cancel closes it without saving.
 - Medi checks the rows as the API would (at most 3; labels up to 60 characters; feet 0 to 20,500 and within 6,000 ft of the place's own) and says what to fix. The API checks again. On save the page comes back with the new switch, and the Areas page is read again.
+- For an account that reads Medi in [metric](unit-choice.md), the editor takes metres (MEDI-899). Medi still stores feet.
+  - A height nobody changed goes back as the feet it was, so rounding never moves a stored elevation. A changed one is saved as the nearest foot.
+  - The range is the same. The limits it names are rounded down, 0 to 6,248 m and within 1,828 m of the place's own, so every height it allows in words is allowed.
+  - The API's automatic label in feet, "12,518 ft", shows as an empty label.
+  - The rest of the forecast page is still in feet, except the place card on the map of nearby places, which opens the add-place sheet.
 - The [add-place sheet](add-a-place.md) offers only the place's own elevation and 1,500 ft above it. Labels, other heights and a third elevation are set here.
 
 ### Areas table
@@ -72,4 +77,4 @@ One in, one out: "By elevation" and its switch (MEDI-653) replace the header's s
 - **Web, editor**: `app/areas/elevations-editor.tsx`, and `app/areas/actions.ts` (`setElevationsAction`, `setDefaultElevationAction`).
 - **Web, Areas table**: `app/areas/compare.ts` (`areaFacts`, `subRows`, `weekScale`, the open areas), `app/areas/areas-table.tsx` (`ElevationRow`).
 - **Adapter**: `lib/medi-api-client.ts` sends `elevationFeet`, reads `derived`, `derivedFromElevation` and `notes` on the forecast, `elevations` on areas and the glance, and calls `PUT /areas/{id}/elevations` and `PATCH /areas/{id}`.
-- **Tests**: `internal/weather/today_test.go`, `cmd/api/areaglance_test.go`, `app/areas/elevations.test.ts`, `app/areas/compare.test.ts`, `app/areas/areas-table.test.tsx`, `app/areas-table/page.test.tsx`, `app/forecast/by-elevation.test.ts`, `app/forecast/elevation-lines.test.tsx`, `app/forecast/elevation-switch.test.tsx`, `app/forecast/page.test.tsx`, `lib/areas-client.test.ts`, `lib/glance-client.test.ts`, `lib/weather-forecast-client.test.ts`, and `e2e/by-elevation.spec.ts` in a real browser.
+- **Tests**: `internal/weather/today_test.go`, `cmd/api/areaglance_test.go`, `app/areas/elevations.test.ts`, `app/areas/elevations-editor.test.tsx`, `app/areas/compare.test.ts`, `app/areas/areas-table.test.tsx`, `app/areas-table/page.test.tsx`, `app/forecast/by-elevation.test.ts`, `app/forecast/elevation-lines.test.tsx`, `app/forecast/elevation-switch.test.tsx`, `app/forecast/page.test.tsx`, `lib/areas-client.test.ts`, `lib/glance-client.test.ts`, `lib/weather-forecast-client.test.ts`, and `e2e/by-elevation.spec.ts` in a real browser.

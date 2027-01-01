@@ -44,7 +44,7 @@ type read struct {
 type forecasts struct {
 	locate func(lat, lon float64) (*types.ForecastPoint, error)
 	build  func(types.ForecastPoint) (*summary.Bundle, error)
-	// glance is the area glance's snow and notes for the overview table (MEDI-305). It reads the
+	// glance is the area glance's snow, wind and notes for the overview table (MEDI-305). It reads the
 	// forecast build just fetched, from the same cache, so it costs no call; nil leaves the table's
 	// snow as dashes.
 	glance func(types.ForecastPoint) (*weather.Today, error)
@@ -378,7 +378,7 @@ func noticesInEffect(av summary.AvalancheSection) []string {
 	return names
 }
 
-// outlookFrom is the glance's snow, rain or thaw note and good-snow reason for the overview table, from
+// outlookFrom is the glance's snow, wind, rain or thaw note and good-snow reason for the overview table, from
 // the code GET /areas/{id}/glance uses; nil for no glance. Good snow also needs the danger of both days.
 func outlookFrom(t *weather.Today, g avalanche.DangerGlance) *digest.Outlook {
 	if t == nil {
@@ -393,6 +393,13 @@ func outlookFrom(t *weather.Today, g avalanche.DangerGlance) *digest.Outlook {
 	today, tomorrow := g.KnownDanger(t.Date, t.TimeZone)
 	o := &digest.Outlook{Snow24h: span(t.Next24h), Snow3d: span(t.Next3d), Snow7d: span(t.Next7d),
 		GoodSnow: t.GoodSnowReason(weather.AvalancheDanger{Today: int(today), Tomorrow: int(tomorrow), Warning: g.Warning})}
+	if t.Next14d != nil {
+		o.Snow14dIn = &t.Next14d.Average
+	}
+	// The first of the glance's days is today.
+	if len(t.Days) > 0 {
+		o.Wind = windOf(t.Days[0])
+	}
 	if o.GoodSnow != "" {
 		o.GoodSnowIn, o.GoodSnowDay = t.GoodSnow.AverageInches, t.GoodSnow.LastDay.String()
 	}
@@ -400,6 +407,21 @@ func outlookFrom(t *weather.Today, g avalanche.DangerGlance) *digest.Outlook {
 		o.ThawNote = t.Thaw.Text()
 	}
 	return o
+}
+
+// windOf is the day's wind for the overview table: the models' averages, as the Areas page's Wind columns show.
+func windOf(d weather.GlanceDay) digest.Wind {
+	var w digest.Wind
+	if d.WindMph != nil {
+		w.AverageMph = &d.WindMph.Average
+	}
+	if d.Gust != nil {
+		w.GustMph, w.GustAt = &d.Gust.Average, d.Gust.PeaksAt
+		if d.Gust.WindFromDeg != nil {
+			w.GustFrom = types.NewWindDirection(*d.Gust.WindFromDeg).Cardinal
+		}
+	}
+	return w
 }
 
 // localDate is the calendar date at the area, as YYYY-MM-DD.

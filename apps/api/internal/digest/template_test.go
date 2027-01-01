@@ -1,6 +1,7 @@
 package digest
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -481,9 +482,9 @@ func longForecast() Forecast {
 }
 
 // limitName is area i's name at its longest, 60 characters (areas.MaxNameRunes), a third of them ones the
-// HTML part escapes.
+// HTML part escapes. The names sort by i.
 func limitName(i int) string {
-	name := "Area " + strconv.Itoa(i) + " "
+	name := fmt.Sprintf("Area %02d ", i)
 	return name + strings.Repeat("Wa&", 20)[:60-len(name)]
 }
 
@@ -542,8 +543,8 @@ func keepsUnder100KB(t *testing.T, compose func(*testing.T, ...AreaForecast) Mes
 			t.Fatalf("canada %v: %d table rows, want a header and 25", canada, len(rows))
 		}
 		for i, row := range rows[1:] {
-			if !strings.HasPrefix(row[0], limitName(24-i)) || !strings.Contains(row[0], "Good snow: ") {
-				t.Errorf("canada %v: row %d is %q, want %s with its notes", canada, i, row[0], limitName(24-i))
+			if !strings.HasPrefix(row[0], limitName(i)) || !strings.Contains(row[5], "Rain possible") || !strings.Contains(row[5], "Good snow: ") {
+				t.Errorf("canada %v: row %d is %q, want %s with its notes", canada, i, row[0], limitName(i))
 			}
 		}
 		if blocks < 7 || strings.Count(msg.Body, cutLine) != blocks {
@@ -552,7 +553,7 @@ func keepsUnder100KB(t *testing.T, compose func(*testing.T, ...AreaForecast) Mes
 		// The areas with no block are named, in the table's order, in both parts.
 		var rest []string
 		for i := blocks; i < 25; i++ {
-			rest = append(rest, limitName(24-i))
+			rest = append(rest, limitName(i))
 		}
 		line := "No room in this email for " + strings.Join(rest, ", ") + ". "
 		html, _ := visibleText(t, msg.HTML)
@@ -669,7 +670,8 @@ func TestComposeShowsOpenMeteoCreditOnlyWithItsData(t *testing.T) {
 }
 
 // The email never shows a day past day 7 (MEDI-342): the web page shows days 8 to 14 too
-// (MEDI-619), but the email must stop at a week however many days come.
+// (MEDI-619), but the email must stop at a week however many days come. Only the overview's 14-day snow
+// total goes further (MEDI-767).
 func TestComposeNeverShowsADayPastDaySeven(t *testing.T) {
 	// The weather lines go through emailDays, so a list's own cap raised past a week still stops
 	// at day 7.
@@ -679,7 +681,7 @@ func TestComposeNeverShowsADayPastDaySeven(t *testing.T) {
 		}
 	}
 	fc := redMountainForecast()
-	fc.Weather = nil
+	fc.Weather, fc.Outlook = nil, outlook(12)
 	start := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
 	for d := range 14 {
 		date := start.AddDate(0, 0, d)
@@ -693,9 +695,12 @@ func TestComposeNeverShowsADayPastDaySeven(t *testing.T) {
 			t.Errorf("the email shows day %d (%s), past day %d", d+1, label, MaxEmailDays)
 		}
 	}
-	for _, words := range []string{"14 days", "10 days", "8 days"} {
+	for _, words := range []string{"10 days", "8 days"} {
 		if strings.Contains(text, words) || strings.Contains(msg.Body, words) {
 			t.Errorf("the email names a total past a week: %q", words)
 		}
+	}
+	if !strings.Contains(msg.Body, `14 days 18".`) || tableRows(t, msg.HTML)[1][4] != "18″" {
+		t.Errorf("the 14-day snow total is missing:\n%s", msg.Body)
 	}
 }

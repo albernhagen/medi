@@ -307,12 +307,16 @@ describe("the fields the table can do without (MEDI-637)", () => {
   it("GivenTheRowsNewFields_WhenRead_ThenEach", () => {
     const glance = toApiGlance({
       ...answer,
-      goodSnow: { reason: "9″ of dry snow by Friday, light wind" },
+      goodSnow: {
+        reason: "9″ of dry snow by Friday, light wind",
+        averageInches: 9.2,
+        lastDay: "Friday",
+      },
       thawNote: { date: "2026-12-31", precipitation: true, text: "Rain possible Thu afternoon" },
       rowDanger: 3,
     });
     expect(glance).toMatchObject({
-      goodSnow: { reason: "9″ of dry snow by Friday, light wind" },
+      goodSnow: { averageInches: 9.2, lastDay: "Friday" },
       thawNote: { text: "Rain possible Thu afternoon" },
       rowDanger: 3,
     });
@@ -321,9 +325,17 @@ describe("the fields the table can do without (MEDI-637)", () => {
   it("GivenAMalformedNewField_WhenRead_ThenOnlyThatPartGoes", () => {
     for (const odd of [
       { goodSnow: true, thawNote: "rain", rowDanger: "3" },
-      { goodSnow: { reason: 9 }, thawNote: { text: null }, rowDanger: 6 },
-      { goodSnow: { reason: " " }, thawNote: { text: "" }, rowDanger: 2.5 },
-      { goodSnow: { reason: "x".repeat(300) }, thawNote: { text: "x".repeat(300) }, rowDanger: 0 },
+      {
+        goodSnow: { averageInches: "9", lastDay: "Friday" },
+        thawNote: { text: null },
+        rowDanger: 6,
+      },
+      { goodSnow: { averageInches: 9, lastDay: "friday" }, thawNote: { text: "" }, rowDanger: 2.5 },
+      {
+        goodSnow: { averageInches: -1, lastDay: "Friday" },
+        thawNote: { text: "x".repeat(300) },
+        rowDanger: 0,
+      },
     ]) {
       const glance = toApiGlance({ ...answer, ...odd });
       expect(glance).toMatchObject({ goodSnow: null, thawNote: null, rowDanger: null });

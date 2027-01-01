@@ -11,7 +11,7 @@ One in, one out: this adds no screen, setting, store or endpoint. The models' sn
 - **Snowfall per 6 hours:** a bar for every block at least one model in consensus reaches.
 - **Chances:** the likely range and the "Chance of snow by day" rows cover all 14 days, as before ([probability view](probability-view.md)).
 - **Storm headline:** a storm, smaller snowfall or next storm with any hour past day 7 is written low to high, never "about 5″". Day 1 is today's local date at the point; day 7 ends at local midnight after the 7th date.
-- **Daily email:** it never shows a day or total past day 7 (3 days of weather lines and a 7-day column) and makes no ensemble calls. `MaxEmailDays` in `apps/api/internal/digest/template.go` names the limit, and the weather lines go through `emailDays`, which holds any per-day list to it; a test feeds 14 days and checks none past day 7 shows.
+- **Daily email:** it shows 3 days of weather lines, never a day past day 7, and makes no ensemble calls. Its overview table has the models' average 14-day snow (MEDI-767), the only number that goes past day 7. `MaxEmailDays` in `apps/api/internal/digest/template.go` names the limit for days, and the weather lines go through `emailDays`, which holds any per-day list to it; a test feeds 14 days and checks that none past day 7 shows and the 14-day total does.
 
 ## Architecture
 
