@@ -38,10 +38,13 @@ jobs:
 
   # MEDI-892: the Firestore adapters' tests, against the emulator from compose.yaml. apps/api/Makefile
   # picks the tests, keeps them off outside services and sets FIRESTORE_EMULATOR_HOST for them only:
-  # other tests fail on purpose when it is set.
+  # other tests fail on purpose when it is set. compose.mock.yaml turns off the emulator UI, which a new
+  # container would download.
   firestore-emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      COMPOSE_FILE: compose.yaml:compose.mock.yaml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
