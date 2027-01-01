@@ -1,6 +1,6 @@
 ---
 title: A Claude summary may use 3,072 output tokens, and a refusal is logged with its reason
-status: proposed
+status: proposed; the output limit amended by ADR-0971 for the video summaries (5,120 tokens)
 date: 2026-12-29
 ---
 

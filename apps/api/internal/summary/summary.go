@@ -8,6 +8,7 @@ package summary
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 )
 
@@ -15,8 +16,8 @@ import (
 var ErrNotConfigured = errors.New("summarizer not configured")
 
 // ErrNoSummary means the model answered but its answer must not be shown: it refused, or it hit
-// the max_tokens cap and the text is cut off. The Result still carries the token counts, because
-// they were spent.
+// the output limit and the text is cut off. The Result still carries the token counts, because
+// they were spent, and for a cut-off answer what there is of it in Partial.
 var ErrNoSummary = errors.New("no summary")
 
 // ErrUnavailable means the model could not be reached, or answered with an error, after the
@@ -40,11 +41,21 @@ const MaxPromptBytes = 64 << 10
 type Request struct {
 	System string
 	Prompt string
+	// Schema is the JSON schema the answer must follow, so it is always valid JSON; empty asks for plain text. It
+	// fixes the answer's shape, not its truth. It is Medi's own, never untrusted text.
+	Schema json.RawMessage
+	// MaxTokens is the most output tokens the answer may use, thinking included; 0 means the adapter's own limit.
+	// It sets what the request can cost, so a higher one needs the sum for the month done again.
+	MaxTokens int
 }
 
 // Result is a summary and what it cost.
 type Result struct {
-	Text         string
+	// Text is a finished answer.
+	Text string
+	// Partial is what was written before the output limit cut the answer off. It comes only with ErrNoSummary, and
+	// Text is empty then. Its end is missing, so never show it as it is.
+	Partial      string
 	InputTokens  int
 	OutputTokens int
 }

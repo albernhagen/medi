@@ -38,6 +38,15 @@ const (
 // Claude keeps failing on can't use up the conditions summaries' requests.
 const MaxDailyCalls = 15
 
+// MaxLateRetryCalls is the part of MaxDailyCalls that is open to counties refused before, on a UTC day after the
+// one the video came out on. His next video is due then, and the rest is for it: a run's MaxPerRun.
+const MaxLateRetryCalls = MaxDailyCalls - MaxPerRun
+
+// MaxOutputTokens is the most output tokens one answer may use, thinking included. With every field at its limit
+// an answer is about 1,000 tokens; the rest is for low-effort thinking. At MaxDailyCalls it keeps Medi's Claude
+// requests under about $4.70 a month in all (ADR-0971), so do that sum again before raising it.
+const MaxOutputTokens = 5120
+
 // MaxTranscriptBytes is the longest transcript sent. A 27-minute video is about 26 KB. A longer one than
 // this is not summarized: cutting it could drop what it says about the area.
 const MaxTranscriptBytes = 48 << 10
@@ -125,6 +134,20 @@ Answer: ` + quietAnswer + `
 
 Answer with one JSON object with those eight fields, and nothing else.`
 
+// answerSchema is the shape of an answer, for the API's structured outputs, so a quotation in a field can't make
+// the JSON unreadable. Every field is required, which also keeps them in this order: a cut-off answer then loses
+// the last ones. Structured outputs take no word or storm limits; parse checks those.
+const answerSchema = `{"type":"object","additionalProperties":false,
+"required":["covered","takeaway","storms","amounts","dependsOn","changed","windAndTemperature","restOfState"],
+"properties":{"covered":{"type":"boolean"},"takeaway":{"type":"string"},
+"storms":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["when","what"],
+"properties":{"when":{"type":"string"},"what":{"type":"string"}}}},
+"amounts":{"type":"string"},"dependsOn":{"type":"string"},"changed":{"type":"string"},
+"windAndTemperature":{"type":"string"},"restOfState":{"type":"string"}}}`
+
+// textFields are the answer's fields but covered, in the schema's order.
+var textFields = []string{"takeaway", "storms", "amounts", "dependsOn", "changed", "windAndTemperature", "restOfState"}
+
 const (
 	fenceOpen  = "<source_data>"
 	fenceClose = "</source_data>"
@@ -189,14 +212,29 @@ func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place)
 	return Content{}, failed, err
 }
 
-// ask makes one request and checks its answer. After a refusedError the Content holds the lines that passed.
+// errCutOff is a field missing from an answer that reached MaxOutputTokens.
+var errCutOff = errors.New("the answer was cut off before its end")
+
+// ask makes one request and checks its answer. After a refusedError the Content holds the lines that passed. Of a
+// cut-off answer it checks the complete fields, and the others count as dropped.
 func (w *Writer) ask(ctx context.Context, req summary.Request, transcript string, hasRegion bool) (out Content, failed []string, err error) {
 	res, err := w.claude.Summarize(ctx, req)
-	if err != nil {
+	answer, lost := res.Text, []string(nil)
+	if errors.Is(err, summary.ErrNoSummary) {
+		answer, lost = completeFields(res.Partial)
+	}
+	if err != nil && answer == "" {
 		return Content{}, []string{err.Error()}, err
 	}
-	out, dropped, err := parse(res.Text, transcript, hasRegion)
+	out, dropped, err := parse(answer, transcript, hasRegion)
 	var refused *refusedError
+	for _, field := range lost {
+		if field != "takeaway" {
+			dropped = append(dropped, drop{field, errCutOff})
+		} else if errors.As(err, &refused) {
+			err = &refusedError{field, errCutOff}
+		}
+	}
 	switch {
 	case errors.As(err, &refused):
 		failed = append(failed, refused.field+": "+refused.rule.Error())
@@ -207,6 +245,38 @@ func (w *Writer) ask(ctx context.Context, req summary.Request, transcript string
 		failed = append(failed, d.field+": "+d.reason.Error())
 	}
 	return out, failed, err
+}
+
+// completeFields returns the fields that were written to their end in a cut-off answer, as a JSON object, and the
+// names of the missing ones. The object is "" when covered is not among them: nothing can be read from it then.
+func completeFields(cut string) (answer string, lost []string) {
+	dec := json.NewDecoder(strings.NewReader(cut))
+	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
+		return "", nil
+	}
+	whole := map[string]json.RawMessage{}
+	for dec.More() {
+		name, err := dec.Token()
+		field, ok := name.(string)
+		var value json.RawMessage
+		if err != nil || !ok || dec.Decode(&value) != nil {
+			break
+		}
+		whole[field] = value
+	}
+	if whole["covered"] == nil {
+		return "", nil
+	}
+	for _, field := range textFields {
+		if whole[field] == nil {
+			lost = append(lost, field)
+		}
+	}
+	out, err := json.Marshal(whole)
+	if err != nil {
+		return "", nil
+	}
+	return string(out), lost
 }
 
 // NewRequest builds the request, with the place's mountain region and the state's other regions when Medi knows
@@ -245,6 +315,8 @@ func NewRequest(t videoforecast.Transcript, p Place) (summary.Request, error) {
 		System: SystemPrompt,
 		Prompt: fmt.Sprintf("Area: %s\n%sThe video came out on %s.\n\n%s\n%s\n%s", place, where,
 			t.Video.PublishedAt.In(loc).Format("Monday, January 2, 2006"), fenceOpen, data, fenceClose),
+		Schema:    json.RawMessage(answerSchema),
+		MaxTokens: MaxOutputTokens,
 	}
 	if size := len(req.System) + len(req.Prompt) + askAgainRoom; size > summary.MaxPromptBytes {
 		return summary.Request{}, fmt.Errorf("%w: a request of %d bytes", ErrTooLong, size)
