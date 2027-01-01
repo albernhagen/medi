@@ -1,8 +1,12 @@
 // The /search results page's markup (MEDI-310), apart from cookies and the API so it renders in
 // unit tests. The same places the header box lists, each a link to its forecast.
+import { Fragment } from "react";
 import { EmptyState, MessageState } from "../../components/states";
 import {
+  MAP_HEADING,
+  MAP_UNAVAILABLE_MESSAGE,
   placeDetail,
+  placeGroups,
   placeHref,
   searchable,
   searchMessage,
@@ -25,16 +29,27 @@ export function SearchResultsView({ query, result }: { query: string; result: Pl
             {result.places.length} {result.places.length === 1 ? "place matches" : "places match"}{" "}
             &ldquo;{query}&rdquo;.
           </p>
-          <ul className="search-list">
-            {result.places.map((place, i) => (
-              <li key={`${place.latitude},${place.longitude},${i}`}>
-                <a href={placeHref(place)}>
-                  <span className="place-search-name">{place.name}</span>
-                  <span className="place-search-detail">{placeDetail(place)}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
+          {placeGroups(result.places).map(({ heading, places }) => (
+            <Fragment key={heading}>
+              {heading ? <h2>{heading}</h2> : null}
+              <ul className="search-list">
+                {places.map((place, i) => (
+                  <li key={`${place.latitude},${place.longitude},${i}`}>
+                    <a href={placeHref(place)}>
+                      <span className="place-search-name">{place.name}</span>
+                      <span className="place-search-detail">{placeDetail(place)}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Fragment>
+          ))}
+          {result.mapUnavailable ? (
+            <>
+              <h2>{MAP_HEADING}</h2>
+              <MessageState>{MAP_UNAVAILABLE_MESSAGE}</MessageState>
+            </>
+          ) : null}
         </>
       ) : null}
     </main>

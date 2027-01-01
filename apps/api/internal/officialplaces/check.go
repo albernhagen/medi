@@ -93,8 +93,14 @@ func sameName(want, feature string) bool {
 	return want != "" && strings.Contains(" "+feature+" ", " "+want+" ")
 }
 
+// plainWords are a name's words in small letters, without punctuation.
+func plainWords(name string) []string {
+	return strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+}
+
+// words is a name as names are compared: its plain words, with "Mt." as "mount" and "St." as "saint".
 func words(name string) string {
-	fields := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	fields := plainWords(name)
 	for i, w := range fields {
 		switch w {
 		case "mt":

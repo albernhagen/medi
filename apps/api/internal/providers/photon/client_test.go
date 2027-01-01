@@ -66,7 +66,7 @@ func TestSearch_GivenTheSample_ThenSendsTheQueryAndUserAgentAndMapsLongitudeFirs
 
 func TestSearch_GivenTheSampleThroughTheDomain_ThenAtMost8CoveredPlacesWithKindAndRegion(t *testing.T) {
 	srv, _ := sampleServer(t)
-	svc := places.NewService(testClient(srv.URL), nil, func() time.Time { return time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC) })
+	svc := places.NewService(testClient(srv.URL), nil, nil, func() time.Time { return time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC) })
 
 	got, err := svc.Search("Red Mountain Pass", 0)
 	if err != nil {

@@ -60,14 +60,14 @@ const docTemplate = `{
         },
         "/admin/status": {
             "get": {
-                "description": "When the morning email, the forecast check and the Chris Tomer video job last finished and whether they worked, and today's use of each daily cap. Reads only what Medi's own Firestore holds: it calls no data source and spends nothing from a cap. A line that can't be read is unknown and the rest stand. Only for the owner.",
+                "description": "When the morning email, the forecast check and the Chris Tomer video job last finished and whether they worked, and today's use of each daily cap. Also lists the spots two or more users saved as custom places within 1 mile of each other, with no user and no saved point. Reads only what Medi's own Firestore holds: it calls no data source and spends nothing from a cap. A line that can't be read is unknown and the rest stand. Only for the owner.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "admin"
                 ],
-                "summary": "Get the state of the daily jobs and caps",
+                "summary": "Get the state of the daily jobs and caps, and the candidate official places",
                 "parameters": [
                     {
                         "type": "string",
@@ -81,7 +81,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/main.AdminStatusResponse"
+                            "$ref": "#/definitions/main.AdminStatusPageResponse"
                         }
                     },
                     "401": {
@@ -2338,7 +2338,7 @@ const docTemplate = `{
         },
         "/places/search": {
             "get": {
-                "description": "Places in the US and Canada whose name matches q, from Photon (OpenStreetMap data). Peaks, passes, ski areas, towns, trailheads and lakes come before streets and shops. A q that reads as \"latitude, longitude\" answers that one point without a search. Each normalised query is cached for 24 hours.",
+                "description": "Places in the US and Canada whose name matches q. Official places whose name or other names match come first, at most 5, then the map's, from Photon (OpenStreetMap data), without those that are one of the listed official places. On the map, peaks, passes, ski areas, towns, trailheads and lakes come before streets and shops. A q that reads as \"latitude, longitude\" answers that one point without a search. Each normalised query is cached for 24 hours. When Photon fails, the official places still come back with mapUnavailable true; with none of those it is 503.",
                 "produces": [
                     "application/json"
                 ],
@@ -3704,9 +3704,16 @@ const docTemplate = `{
                 }
             }
         },
-        "main.AdminStatusResponse": {
+        "main.AdminStatusPageResponse": {
             "type": "object",
             "properties": {
+                "candidates": {
+                    "description": "Candidates are at most 50, most users first, and absent when the saved areas can't be read.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.PlaceCandidate"
+                    }
+                },
                 "caps": {
                     "type": "array",
                     "items": {
@@ -6984,6 +6991,34 @@ const docTemplate = `{
                 }
             }
         },
+        "main.PlaceCandidate": {
+            "type": "object",
+            "properties": {
+                "elevationFeet": {
+                    "description": "ElevationFeet is to the nearest 100 ft, absent when none of the areas has a stored elevation.",
+                    "type": "number",
+                    "example": 11200
+                },
+                "latitude": {
+                    "description": "Latitude and Longitude are the middle of their areas, to 2 decimals.",
+                    "type": "number",
+                    "example": 37.91
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.71
+                },
+                "name": {
+                    "description": "Name is the name most of those users gave it, or Unnamed spot.",
+                    "type": "string",
+                    "example": "Secret Bowl"
+                },
+                "users": {
+                    "type": "integer",
+                    "example": 3
+                }
+            }
+        },
         "main.PlaceResult": {
             "type": "object",
             "properties": {
@@ -7004,8 +7039,18 @@ const docTemplate = `{
                     "type": "string",
                     "example": "Red Mountain Pass"
                 },
+                "official": {
+                    "description": "Official is true for a place on Medi's checked list of well-known places (GET /places/official).",
+                    "type": "boolean",
+                    "example": false
+                },
+                "placeId": {
+                    "description": "PlaceID is the official place's ID, such as red-mountain-pass-co. Left out when official is false.",
+                    "type": "string",
+                    "example": "red-mountain-pass-co"
+                },
                 "region": {
-                    "description": "Region is the county or district, state or province, and country; empty for typed coordinates.",
+                    "description": "Region is the county or district, state or province, and country; empty for typed coordinates. An official\nplace has its mountain region in place of the county.",
                     "type": "string",
                     "example": "San Juan County, Colorado, United States"
                 }
@@ -7014,8 +7059,13 @@ const docTemplate = `{
         "main.PlaceSearchResponse": {
             "type": "object",
             "properties": {
+                "mapUnavailable": {
+                    "description": "MapUnavailable is true when the map couldn't be searched, so the places are the official ones only.",
+                    "type": "boolean",
+                    "example": false
+                },
                 "places": {
-                    "description": "Places are at most 8, best first. Empty when nothing in the US or Canada matches.",
+                    "description": "Places are at most 8: the official ones, at most 5, then the map's, each best first. Empty when nothing in\nthe US or Canada matches.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.PlaceResult"

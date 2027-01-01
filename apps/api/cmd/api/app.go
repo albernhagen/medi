@@ -72,7 +72,7 @@ type App struct {
 	logger          *slog.Logger
 	locationService location.Service
 	// placesService serves GET /places/search and GET /places/around from Photon, cached per query and per
-	// point (MEDI-283, ADR-0114; MEDI-306, ADR-0206).
+	// point (MEDI-283, ADR-0114; MEDI-306, ADR-0206). A search answers officialPlaces first (ADR-0940).
 	placesService  PlacesService
 	weatherService weather.Service
 	// stationFits holds each point's stored station fit, read by GET /weather/forecast for the adjusted
@@ -162,7 +162,8 @@ type App struct {
 	// invitesService lists and changes the invite list, sends the welcome email (MEDI-362) and says who
 	// reads CAIC's full Regional Discussion (ADR-0239).
 	invitesService InvitesService
-	// adminStatus serves GET /admin/status: the daily jobs' last runs and today's use of each cap (MEDI-609).
+	// adminStatus serves GET /admin/status: the daily jobs' last runs and today's use of each cap (MEDI-609), and
+	// the candidate official places (MEDI-848).
 	adminStatus AdminStatusService
 	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
 	limiter *ratelimit.Limiter
@@ -442,7 +443,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		router:                router,
 		logger:                logger,
 		locationService:       locationSvc,
-		placesService:         places.NewService(photon.NewClient(logger, cfg.App.UserAgent), usgsElevations{usgs.NewClient(logger, cfg.App.UserAgent)}, time.Now),
+		placesService:         places.NewService(photon.NewClient(logger, cfg.App.UserAgent), usgsElevations{usgs.NewClient(logger, cfg.App.UserAgent)}, officialPlaces, time.Now),
 		cfg:                   cfg,
 		weatherService:        weatherSvc,
 		stationFits:           stationFits,
@@ -474,7 +475,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		snowSeasonService:         snowSeasonSvc,
 		snowMap:                   snowmap.NewService(nohrsc.NewClient(logger, cfg.App.UserAgent), logger, time.Now),
 		snowpackSummaries:         snowpack.NewSummaryKeeper(snowSeasonSvc, firestoresummary.New(fsClient), logger, time.Now),
-		adminStatus:               newAdminStatus(cfg, fsClient, logger),
+		adminStatus:               newAdminStatus(cfg, fsClient, officialPlaces, logger),
 		historyService: history.NewService(firestorehistory.New(fsClient, time.Now), firestorerecords.New(fsClient, time.Now),
 			storedSummaries, snowpack.NewHistoryService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent),
 			tzSvc, logger, time.Now),
