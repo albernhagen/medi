@@ -24,7 +24,7 @@ On the phone, Areas shows its list or its map ([List and Map switch](areas-dashb
 
 The two forecast screens open the area page's first view, Overview, which has no map. `area-nav.spec.ts` opens the [other views](area-views.md) at 360 and 390 px wide, to check the sub nav above them (MEDI-757): one row that scrolls, the current tab in view, names on one line, targets of 48 px, no name moving when the danger rating comes late, and the current tab's bar at 200% text size. The stand-in API holds the avalanche forecast back 2.5 seconds for the made-up session `slow-danger`.
 
-It also presses the tabs at 390 px on a touch screen while the API is slow (MEDI-922): the tab is marked and the old view gone within 200 ms, one late answer doesn't hold back the others, and the last of two quick presses wins. Back, Forward, the pinned bar, a failed load and no connection are covered too. A test makes its own session's answers late, all or some, with `PUT /test/delays` on the stand-in API. It saves `area-nav-loading` screenshots in `test-results/`.
+It also presses the tabs at 390 px on a touch screen while the API is slow (MEDI-922): the tab is marked and the old view gone within 200 ms, one late answer doesn't hold back the others, and the last of two quick presses wins. With the weather and the avalanche forecast each 3 seconds late, Overview and Avalanche must show the danger within 4.5 seconds of the press (MEDI-945). Back, Forward, the pinned bar, a failed load and no connection are covered too. A test makes its own session's answers late, all or some, with `PUT /test/delays` on the stand-in API. It saves `area-nav-loading` and `area-nav-together` screenshots in `test-results/`.
 
 The check fails when a screen:
 
@@ -58,6 +58,8 @@ The check fails when a screen:
 `install-note.spec.ts` opens Areas at 360 by 640 on a touch screen, in light and dark (MEDI-752): the [install note](install-as-app.md) is below the table and nothing scrolls sideways; Dismiss removes it, focuses the heading without going back to the top, and it stays away after a reload. It saves `install-note` screenshots.
 
 `official-places.spec.ts` opens Areas as a user with no areas (MEDI-845), in light and dark at both sizes: the [official places](official-places-picker.md) from the API's own file, the filter, which must send no request, and the Save sheet from a row and from a pin. The sheet must say "Official Medi place" there, and "Custom place" for a spot pressed on the map. Nothing may scroll sideways and every control must be 44 px tall. It also follows "Somewhere else?" and back, opens the page when the list doesn't load, and uses the list with no WebGL. The made-up sessions `no-areas` and `no-areas-no-list` have no areas. It saves `first-area` screenshots.
+
+`place-search.spec.ts` types in the header's [search box](place-search.md) and opens `/search` (MEDI-844), in light and dark at both sizes: "Medi places" and "Other map results" each label their own places, the arrow keys cross from one to the other with the highlighted place in sight, and Enter opens the official place's own point. For the made-up session `no-map-search` the map can't be searched, and the page must say so. It saves `place-search` screenshots.
 
 How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.
 

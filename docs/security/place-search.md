@@ -24,8 +24,8 @@ In detail:
 - The query is checked before any outbound call: valid UTF-8, 2 to 80 characters after spaces are collapsed. It goes to Photon only as a `url.Values` parameter, so it can't add parameters or change the host. `limit` sent to Photon is fixed at 20.
 - A typed latitude and longitude pair never leaves the API.
 - The cache bounds outbound calls: each normalised query once a day per instance, at most 1,000 entries, failures kept 30 seconds, and requests that arrive together share one call.
-- Photon's answer is untrusted: the body is capped and must decode as JSON, features without a point are skipped, coordinates must be in range, places outside the US and Canada are dropped, and only five fields reach the client. Names and regions are plain text that a client must show as text, never as HTML.
-- The 503 body is a fixed message. The provider error goes only to the server log, without the request URL, so what a user typed is not logged. An error body from Photon is logged to at most 512 bytes.
+- Photon's answer is untrusted: the body is capped and must decode as JSON, features without a point are skipped, coordinates must be in range, places outside the US and Canada are dropped, and only five of its fields reach the client. It can't mark a place as official: `official` and `placeId` come only from the list built into the API (MEDI-844). Names and regions are plain text that a client must show as text, never as HTML.
+- The 503 body is a fixed message, and an answer without the map's results says only `mapUnavailable`. The provider error goes only to the server log, without the request URL, so what a user typed is not logged. An error body from Photon is logged to at most 512 bytes.
 
 ## Deploy
 

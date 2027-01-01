@@ -22,6 +22,20 @@ export type CapStatus = {
   use: { used: number; limit: number; reached: boolean } | null;
 };
 
+/**
+ * A spot two or more users saved as a custom place (MEDI-848), which the owner may add to the official
+ * list. It names no user and no saved point.
+ */
+export type PlaceCandidate = {
+  name: string;
+  /** The middle of their areas, to 2 decimals. */
+  latitude: number;
+  longitude: number;
+  /** To the nearest 100 ft; null when no area has a stored elevation. */
+  elevationFeet: number | null;
+  users: number;
+};
+
 export type AdminStatusResult =
   | {
       ok: true;
@@ -29,6 +43,8 @@ export type AdminStatusResult =
       caps: CapStatus[];
       /** The next midnight UTC, when each count starts again. */
       dayEndsAt: string | null;
+      /** At most 50, most users first; null when the list didn't load. */
+      candidates: PlaceCandidate[] | null;
     }
   | { ok: false };
 
@@ -103,6 +119,12 @@ export function capText({ name, use }: CapStatus): StatusText {
   return use.reached
     ? { before, word: "Cap reached.", after: `${stops} until midnight UTC.` }
     : { before };
+}
+
+/** "3 users. At 37.91, -107.71, about 11,200 ft." */
+export function candidateText({ users, latitude, longitude, elevationFeet }: PlaceCandidate) {
+  const height = elevationFeet === null ? "" : `, about ${count.format(elevationFeet)} ft`;
+  return `${count.format(users)} users. At ${latitude.toFixed(2)}, ${longitude.toFixed(2)}${height}.`;
 }
 
 /** "The day ends at midnight UTC (Thu, Dec 31, 5:00 PM MST). Then each count starts again at 0." */

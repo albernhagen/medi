@@ -8,7 +8,6 @@ import {
   sourceBody,
 } from "./activity-sample";
 import type { ApiAvalancheForecast } from "./avalanche-forecast";
-import type { ForecastState } from "./forecast";
 import {
   AVALANCHES_LISTED_MAX,
   forecastProblems,
@@ -264,26 +263,20 @@ describe("the forecast's problems", () => {
 });
 
 describe("lookUpActivity", () => {
-  const input = { latitude: "39.1", longitude: "-107.6" };
-  const ask = async (state: object) => {
+  const ask = async (latitude: string, longitude: string) => {
     const getAvalancheActivity = vi.fn(async (): Promise<ActivityResult> => ({ ok: false }));
-    const result = await lookUpActivity({ input, ...state } as ForecastState, {
-      getAvalancheActivity,
-    });
+    const result = await lookUpActivity({ latitude, longitude }, { getAvalancheActivity });
     return { result, calls: getAvalancheActivity.mock.calls };
   };
 
-  it("GivenAPointWithOrWithoutItsWeather_ThenAsksForSevenDays", async () => {
-    for (const state of [{ status: "ready" }, { status: "failed", failure: "unavailable" }]) {
-      const { calls } = await ask(state);
-      expect(calls).toEqual([[{ latitude: 39.1, longitude: -107.6 }, 7]]);
-    }
+  it("GivenAPoint_ThenAsksForSevenDays", async () => {
+    const { calls } = await ask("39.1", "-107.6");
+    expect(calls).toEqual([[{ latitude: 39.1, longitude: -107.6 }, 7]]);
   });
 
-  it("GivenNoPointOrOneOutsideTheUsAndCanada_ThenDoesntAsk", async () => {
-    for (const state of [{ status: "form" }, { status: "failed", failure: "not_covered" }]) {
-      expect(await ask(state)).toEqual({ result: null, calls: [] });
-    }
+  it("GivenNoPointOrABadOne_ThenDoesntAsk", async () => {
+    expect(await ask("", "")).toEqual({ result: null, calls: [] });
+    expect(await ask("91", "-107.6")).toEqual({ result: null, calls: [] });
   });
 });
 

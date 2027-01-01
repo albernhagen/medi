@@ -1,6 +1,6 @@
 // Domain: the keyboard rules of the header search box, a combobox with a list of places (the WAI-ARIA
 // combobox pattern). Pure functions, so the rules are unit tested without a browser.
-import type { Place, PlaceSearchResult } from "./places";
+import { MAP_UNAVAILABLE_MESSAGE, type Place, type PlaceSearchResult } from "./places";
 
 /** The highlighted option after an arrow key, wrapping at either end; -1 means none. */
 export function moveActive(active: number, count: number, key: string): number {
@@ -25,5 +25,6 @@ export function announcement(result: PlaceSearchResult | null, message: string |
   if (message) return message;
   if (!result?.ok || result.places.length === 0) return "";
   const n = result.places.length;
-  return `${n} ${n === 1 ? "place" : "places"} found. Use the up and down arrows to choose one, then Enter to open it.`;
+  const found = `${n} ${n === 1 ? "place" : "places"} found. Use the up and down arrows to choose one, then Enter to open it.`;
+  return result.mapUnavailable ? `${found} ${MAP_UNAVAILABLE_MESSAGE}` : found;
 }

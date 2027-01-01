@@ -1,8 +1,8 @@
 // Domain for the avalanche part of the forecast page (MEDI-102): the API's GET /avalanche/forecast
-// answer (docs/features/avalanche-forecast.md), when to ask for it and what the page shows from it.
+// answer (docs/features/avalanche-forecast.md), when to show it and what the page shows from it.
 // Pure functions only: no React, no fetch, no clock. The API decides expiry against its own clock.
 
-import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
+import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
 import type { ForecastState } from "./forecast";
 
@@ -129,25 +129,24 @@ export interface AvalancheForecastSource {
 }
 
 /**
- * Whether the page asks for the avalanche forecast: for a US or Canadian point (the API picks
- * avalanche.org or Avalanche Canada), never for one outside them. A failed weather forecast doesn't
- * stop it, so the avalanche forecast still shows when the weather is at its daily limit.
+ * Whether the page has the avalanche part: for a US or Canadian point (the API picks avalanche.org
+ * or Avalanche Canada), never for one outside them. A failed weather forecast doesn't hide it, so the
+ * avalanche forecast still shows when the weather is at its daily limit. The page asks before it
+ * knows this, so the answer for a point outside them is dropped (MEDI-945).
  */
-export function asksAvalanche(state: ForecastState): boolean {
+export function showsAvalanche(state: ForecastState): boolean {
   if (state.status === "form") return false;
   if (state.status === "failed") return state.failure !== "not_covered";
   return true;
 }
 
-/** The avalanche forecast for the typed point, or null when the page doesn't ask. */
+/** The avalanche forecast for the typed point, or null when it doesn't parse (no call then). */
 export async function lookUpAvalanche(
-  state: ForecastState,
+  input: LookupInput,
   source: AvalancheForecastSource,
 ): Promise<AvalancheResult | null> {
-  if (!asksAvalanche(state)) return null;
-  const parsed = parseCoordinates(state.input);
-  if (!parsed.ok) return null;
-  return source.getAvalancheForecast(parsed.coordinates);
+  const parsed = parseCoordinates(input);
+  return parsed.ok ? source.getAvalancheForecast(parsed.coordinates) : null;
 }
 
 const DANGER_WORDS = ["Low", "Moderate", "Considerable", "High", "Extreme"];

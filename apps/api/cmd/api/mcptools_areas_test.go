@@ -85,7 +85,7 @@ func newAreaTools(t *testing.T) *areaTools {
 		siteSummaries: &stubSummaryService{}, siteVideos: &stubVideoSummaries{}}
 	app := f.app
 	app.officialPlaces = official
-	app.placesService = places.NewService(at.places, at.places, f.clock)
+	app.placesService = places.NewService(at.places, at.places, official, f.clock)
 	app.areasService = areas.NewService(at.store, officialAreaPlaces{list: official}, areaLocator{locations: areasLocator{}}, f.clock)
 	point := &stubLocationService{fp: testPoint()}
 	app.locationService, app.claude.locations = point, point
@@ -192,6 +192,18 @@ func TestSaveArea_GivenAName_ThenTheOnePlaceOfThatNameOrAQuestion(t *testing.T) 
 				t.Errorf("saved %+v, want nothing", saved)
 			}
 		})
+	}
+}
+
+func TestSaveArea_GivenANameAndNoMapSearch_ThenNothingIsSavedEvenWithAnOfficialPlaceOfThatName(t *testing.T) {
+	at := newAreaTools(t)
+	at.places.err = errors.New("photon is down")
+	_, failure := at.friend.call(t, "save_area", `{"name":"Wolf Creek Pass"}`)
+	if !strings.Contains(failure, searchUnavailableMessage) {
+		t.Errorf("failure = %q, want %q: the map may have another of the name", failure, searchUnavailableMessage)
+	}
+	if saved := at.siteAreas(t, "friend@example.com"); len(saved) != 0 {
+		t.Errorf("saved %+v, want nothing", saved)
 	}
 }
 
@@ -657,7 +669,12 @@ func TestGetForecastScores_GivenAnAreaOrNone_ThenItsScoresOrTheBenchmarkSites(t 
 	}
 }
 
-type stubAdminStatus struct{ calls int }
+type stubAdminStatus struct{ calls, candidateReads int }
+
+func (s *stubAdminStatus) ReadWithCandidates(ctx context.Context) adminstatus.Status {
+	s.candidateReads++
+	return s.Read(ctx)
+}
 
 func (s *stubAdminStatus) Read(context.Context) adminstatus.Status {
 	s.calls++
@@ -686,6 +703,10 @@ func TestGetAdminStatus_GivenTheOwnerOrAnyoneElse_ThenListedAndAnsweredForTheOwn
 	got, failure := at.owner.call(t, "get_admin_status", `{}`)
 	if failure != "" {
 		t.Fatal(failure)
+	}
+	// Claude gets nothing from another user's areas (MEDI-848).
+	if _, ok := got["candidates"]; ok || status.candidateReads != 0 {
+		t.Errorf("the tool read the candidate places: %v", got)
 	}
 	wantFields(t, got["jobs"].([]any)[0].(map[string]any), map[string]any{"job": "morning_email", "state": "worked"})
 	wantFields(t, got["caps"].([]any)[0].(map[string]any), map[string]any{"name": "claude", "limit": 40.0, "used": 7.0})

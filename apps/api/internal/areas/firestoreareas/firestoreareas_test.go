@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"medi/internal/areas"
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/firestorerest"
+	"medi/internal/placecandidates"
 )
 
 const root = "projects/demo-medi/databases/(default)/documents/"
@@ -979,6 +981,53 @@ func TestListPoints_GivenABadAreaTooManyOrAnError(t *testing.T) {
 	}
 	store, _ = pointsServer(t)
 	if _, _, err := store.ListPoints(context.Background(), 10); err == nil {
+		t.Error("want an error when Firestore refuses")
+	}
+}
+
+func TestCustomAreas_GivenEveryKindOfArea_ThenAllButTheOfficialOnesWithTheirUsers(t *testing.T) {
+	doc := func(name, extra string) string {
+		return `{"document":{"name":"` + name + `","fields":{"name":{"stringValue":"Bowl"},"latitude":{"doubleValue":37.9},` +
+			`"longitude":{"doubleValue":-107.7},"createdAt":{"timestampValue":"2026-12-01T00:00:00Z"}` + extra + `}}}`
+	}
+	store, asked := pointsServer(t, "["+strings.Join([]string{
+		doc(root+"users/u1/areas/a", `,"official":{"booleanValue":false},"elevationFeet":{"doubleValue":11200}`),
+		doc(root+"users/u2/areas/b", ""),
+		doc(root+"users/u3/areas/c", `,"official":{"booleanValue":true},"placeId":{"stringValue":"alta-ut"}`),
+		doc("not/an/area", ""),
+		`{"document":{"name":"` + root + `users/u4/areas/d","fields":{}}}`,
+	}, ",")+"]")
+	got, err := store.CustomAreas(context.Background(), 10)
+	want := []placecandidates.Area{
+		{UserID: "u1", Name: "Bowl", Latitude: 37.9, Longitude: -107.7, ElevationFeet: 11200, ElevationKnown: true},
+		{UserID: "u2", Name: "Bowl", Latitude: 37.9, Longitude: -107.7, Undecided: true},
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("areas = %+v, %v; want %+v", got, err, want)
+	}
+	if !strings.Contains((*asked)[0], `"allDescendants":true`) || strings.Contains((*asked)[0], "alertChoices") {
+		t.Errorf("query = %s", (*asked)[0])
+	}
+}
+
+func TestCustomAreas_GivenMoreThanAPageTooManyOrAnError(t *testing.T) {
+	page := func(first, n int) string {
+		entries := make([]string, 0, n)
+		for i := range n {
+			entries = append(entries, fmt.Sprintf(`{"document":{"name":"%susers/u/areas/%04d","fields":{"name":{"stringValue":"A"},"latitude":{"doubleValue":1},"longitude":{"doubleValue":2},"createdAt":{"timestampValue":"2026-12-01T00:00:00Z"}}}}`, root, first+i))
+		}
+		return "[" + strings.Join(entries, ",") + "]"
+	}
+	store, asked := pointsServer(t, page(0, 500), page(500, 3))
+	if got, err := store.CustomAreas(context.Background(), 1000); err != nil || len(got) != 503 || !strings.Contains((*asked)[1], root+"users/u/areas/0499") {
+		t.Errorf("%d areas, err %v", len(got), err)
+	}
+	store, _ = pointsServer(t, page(0, 11))
+	if _, err := store.CustomAreas(context.Background(), 10); err == nil {
+		t.Error("want an error past the most areas")
+	}
+	store, _ = pointsServer(t)
+	if _, err := store.CustomAreas(context.Background(), 10); err == nil {
 		t.Error("want an error when Firestore refuses")
 	}
 }
