@@ -186,6 +186,8 @@ describe("buildMapStyle", () => {
     expect(image.width / pixelRatio).toBe(14);
     expect(image.data).toHaveLength(image.width * image.height * 4);
     expect([...image.data.slice(0, 4)]).toEqual([255, 255, 255, 255]);
+    // The built styles shorten the token.
+    expect(stationSquare({ pin: "#0a0b0c", halo: "#fff" }).image.data).toEqual(image.data);
     const middle = (image.width * (image.height / 2) + image.width / 2) * 4;
     expect([...image.data.slice(middle, middle + 4)]).toEqual([10, 11, 12, 255]);
   });

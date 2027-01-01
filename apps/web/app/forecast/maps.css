@@ -1,0 +1,299 @@
+/* The area page's Maps view (MEDI-811, design.md: Maps). The map, its cards and its zones' key are the Areas
+   map's, in globals.css. Desktop first; phones are 700 px and narrower. */
+
+.maps {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.maps .areas-map {
+  margin-block: 0;
+}
+
+.maps .map-frame,
+.maps .map-frame-loading {
+  height: 560px;
+}
+
+/* One finger scrolls the page past the plain map too. The base map's own styles do the same there. */
+.map-frame.map-frame-scrolls svg {
+  touch-action: pan-x pan-y;
+}
+
+/* The map library's credits button, 24 px as it comes, at Medi's 44 px. */
+.maps .maplibregl-ctrl-attrib.maplibregl-compact {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-block: 0;
+  padding-right: 44px;
+  border-radius: 22px;
+}
+
+.maps .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* --- Over the map: one background, and what shows on it --- */
+
+.maps-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-8);
+  min-width: 0;
+}
+
+.maps-controls fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.maps-controls legend {
+  padding: 0 0 var(--space-1);
+  color: var(--quiet);
+  font-size: var(--text-sm);
+}
+
+.maps-backgrounds {
+  display: flex;
+}
+
+/* The radio covers its name, so a press anywhere on it counts and the focus ring is the name's own. */
+.maps-backgrounds label {
+  position: relative;
+  flex: 1 1 auto;
+}
+
+.maps-backgrounds input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.maps-backgrounds span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--rule);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.maps-backgrounds label + label span {
+  border-left: 0;
+}
+
+.maps-backgrounds label:first-child span {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.maps-backgrounds label:last-child span {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.maps-backgrounds input:checked + span {
+  border-color: var(--link);
+  background: var(--link);
+  color: var(--ground);
+}
+
+.maps-backgrounds input:focus-visible + span {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.maps-backgrounds input:disabled {
+  cursor: default;
+}
+
+.maps-backgrounds input:disabled + span {
+  color: var(--quiet);
+  font-weight: 400;
+  text-decoration: line-through;
+}
+
+.maps-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+.maps-switches label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.maps-switches input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  margin: 0;
+  accent-color: var(--link);
+}
+
+.maps-off {
+  flex: 1 1 100%;
+}
+
+.maps-off:empty {
+  display: none;
+}
+
+/* --- The snow's key: eleven colours in one row, at every width --- */
+
+.snow-key {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 720px;
+}
+
+.snow-key ul {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(max-content, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The numbers never touch, also on the narrowest phone. */
+.snow-key li > span:nth-child(2) {
+  padding-right: var(--space-1);
+}
+
+/* As on the map: 72% of the colour over the base map's light ground, in both themes. */
+.snow-key-colour {
+  display: block;
+  height: 16px;
+  background: var(--map-ground);
+}
+
+.snow-key-colour > span {
+  display: block;
+  height: 100%;
+  opacity: 0.72;
+}
+
+/* --- Under the map --- */
+
+.maps-under {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  min-width: 0;
+}
+
+.maps-stations {
+  justify-self: stretch;
+  max-width: 720px;
+}
+
+.maps-stations summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.maps-stations ul {
+  max-height: 320px;
+  margin: var(--space-2) 0 0;
+  padding: 2px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.maps-stations button {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2);
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  color: var(--link);
+  text-align: left;
+}
+
+.maps-stations button .quiet {
+  font-weight: 400;
+}
+
+.station-card dl {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.station-card dl > div {
+  display: grid;
+  grid-template-columns: 9.5em minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.station-card dt {
+  color: var(--quiet);
+}
+
+.station-card dd {
+  margin: 0;
+}
+
+.maps-others h3 {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+.maps-others ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 700px) {
+  .maps .map-frame,
+  .maps .map-frame-loading {
+    height: 440px;
+  }
+
+  /* Edge to edge: the page's side padding, taken back. */
+  .maps .map-frame {
+    margin-inline: calc(-1 * var(--space-4));
+  }
+
+  .maps .base-map,
+  .maps .map-frame svg {
+    border-inline: 0;
+    border-radius: 0;
+  }
+
+  .maps-controls fieldset:first-child {
+    flex: 1 1 100%;
+  }
+}

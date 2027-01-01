@@ -16,7 +16,7 @@ The plan every redesign ticket builds from. Andy reviewed the mock and said to b
 
 ## Views of the area page (2026-12-30, 2026-12-31)
 
-Andy asked for a sub nav and a less overwhelming area page. The next day Andy asked for the weather office's discussion and Chris Tomer on their own tabs, and a new name for Weather. It is now seven views: Overview, Charts, Avalanche, Discussion, Tomer, Snowpack and History (MEDI-706, MEDI-707, MEDI-757). This replaces the "Forecast page order" row above and the order under [Forecast page](#forecast-page). The header, the sub nav and each view's order are in the Layout section of [design.md](../../design.md#layout).
+Andy asked for a sub nav and a less overwhelming area page. The next day Andy asked for the weather office's discussion and Chris Tomer on their own tabs, and a new name for Weather. It is now eight views: Overview, Charts, Avalanche, Discussion, Tomer, Snowpack, Maps and History (MEDI-706, MEDI-707, MEDI-757, MEDI-811). This replaces the "Forecast page order" row above and the order under [Forecast page](#forecast-page). The header, the sub nav and each view's order are in the Layout section of [design.md](../../design.md#layout).
 
 ## Rules for every screen
 

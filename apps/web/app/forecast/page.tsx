@@ -4,7 +4,7 @@ import { parseCoordinates } from "../../lib/coordinates";
 import { UNIT_SYSTEM } from "../../lib/units";
 import { accountUnits } from "../admin/load";
 import { setDefaultElevationAction } from "../areas/actions";
-import { savedAt, shownArea } from "../areas/areas";
+import { areaCoordinates, savedAt, shownArea } from "../areas/areas";
 import {
   chosenElevation,
   elevationNote,
@@ -58,6 +58,7 @@ import {
   requireSession,
   type SearchParams,
 } from "./load";
+import { MapsSection } from "./maps-section";
 import { asksSnowDepth } from "./measured-depth";
 import { NearbySection } from "./nearby-section";
 import { RecentAvalanchesSlot } from "./recent-avalanches-slot";
@@ -112,7 +113,7 @@ export async function generateMetadata({
 // with it, as they need nothing but the point (MEDI-945). Each call but the forecast streams into its
 // own part of the page, so a slow or failed one never holds up or hides the forecast. Only an address
 // that names Discussion waits, when just the answer can say if the point has that view. The
-// page shows one of seven views (MEDI-706, ADR-0262) and makes only the calls that view and the sub nav
+// page shows one of eight views (MEDI-706, ADR-0262, ADR-0959) and makes only the calls that view and the sub nav
 // need (ADR-0315):
 // - The NWS discussion, for every point but a Canadian one, which NWS doesn't cover. Only the
 //   Discussion view asks for a US point.
@@ -139,9 +140,10 @@ export async function generateMetadata({
 //   point that isn't saved (MEDI-97). It opens the add-place sheet with the name the heading
 //   shows (MEDI-349). A saved area gets Manage there instead, with Edit elevations, Rename and
 //   Delete (MEDI-317, MEDI-706). When the areas can't be read, the page offers neither.
-// - "Nearby stations and places" (MEDI-306): the snow stations, the
-//   named places, the avalanche zones and the saved areas, each streamed into its own part. A
-//   station's 30-day depth is asked for only when its row is pressed.
+// - "Nearby stations and places" (MEDI-306): the snow stations, the named places and the saved areas, each
+//   streamed into its own part. A station's 30-day depth is asked for only when its row is pressed.
+// - In Maps (MEDI-811), the avalanche zones and the account's units. The browser then asks Medi's own routes
+//   for NOAA's snow and the stations, and the named places only when Places is switched on.
 // - This season's snow water against normal at the nearest station with a normal, for a US or a
 //   Canadian point (MEDI-476). One answer gives Overview's percent of normal, the "Snowpack this
 //   season" section and its line in Sources.
@@ -179,8 +181,9 @@ export default async function ForecastPage({
   // Signed out: go to sign-in, and back to this point after (ADR-0062).
   await requireSession(input);
   const parsed = parseCoordinates(input);
-  // Only for saving and editing an area: the rest of the page is in inches and feet (MEDI-899). The
-  // navigation asks the same, so a page loaded in full makes one request for both.
+  // Only for the Maps view (MEDI-811) and for saving and editing an area: the rest of the page is in
+  // inches and feet (MEDI-899). The navigation asks the same, so a page loaded in full makes one request
+  // for both.
   const accountReads = parsed.ok ? accountUnits() : UNIT_SYSTEM;
   const saved = parsed.ok ? loadSavedAreas() : null;
   // First: only they say which elevation is the area's default. When they can't be read, the page
@@ -238,7 +241,7 @@ export default async function ForecastPage({
   const stations = ready && (shows("nearby") || rightNow) ? loadNearbyStations(input, state) : null;
   const nearby =
     saved && stations && shows("nearby")
-      ? { stations, places: loadNearbyPlaces(input, state), zones: loadZones(input), areas: saved }
+      ? { stations, places: loadNearbyPlaces(input, state), areas: saved }
       : null;
   const station = rightNow && stations ? stations.then(nearestReading) : null;
   const season =
@@ -296,8 +299,9 @@ export default async function ForecastPage({
     caic ? <CaicDiscussionSlot result={caic} zone={zone} top={top} /> : null;
   // The installed app keeps a saved area's forecast for when there is no connection (MEDI-651).
   const summarised = ready && (shows("snow") || centerText) ? savedHere : undefined;
+  // Maps is all map, and a map's pictures aren't kept.
   const kept =
-    area && ready ? (
+    area && ready && shown !== "maps" ? (
       <KeptPage
         parts={[
           ...[
@@ -312,7 +316,7 @@ export default async function ForecastPage({
             season,
             accuracy,
           ],
-          ...[probabilities, elevations, nearby?.places, nearby?.zones],
+          ...[probabilities, elevations, nearby?.places],
           summarised && loadSummary(summarised.id),
         ]}
         facts={{
@@ -397,17 +401,37 @@ export default async function ForecastPage({
       }
       nearby={
         nearby && parsed.ok && ready ? (
-          // For its map's card and the add-place sheet it opens.
+          // For the add-place sheet it opens.
           <AccountUnits units={units}>
             <NearbySection
               answers={nearby}
+              point={{ input, elevationFeet: ownElevation, zone }}
+              query={query}
+            />
+          </AccountUnits>
+        ) : null
+      }
+      maps={
+        saved && parsed.ok && shows("maps") ? (
+          <AccountUnits units={units}>
+            <MapsSection
+              answers={{
+                zones: loadZones(input),
+                areas: saved,
+                avalanche: avalanche ?? Promise.resolve(null),
+              }}
               point={{
                 input,
                 coordinates: parsed.coordinates,
-                name: headingName(state.forecast.point, givenName),
-                elevationFeet: ownElevation,
+                name: ready
+                  ? headingName(state.forecast.point, givenName)
+                  : (givenName ?? areaCoordinates(parsed.coordinates)),
+                elevationFeet: ready ? ownElevation : null,
                 zone,
               }}
+              state={state}
+              query={query}
+              loadedAt={now.toISOString()}
             />
           </AccountUnits>
         ) : null

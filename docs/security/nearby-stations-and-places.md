@@ -25,7 +25,7 @@ In detail:
 - Photon's answer is untrusted: 1 MB cap, coordinates in range, US and Canada only, three kinds only. The web checks every field again: links must be `https` on the station network's own site, and one odd item makes the whole answer unreadable. Names show as text.
 - The server actions check that the point is two finite numbers in range before calling the API. The page to return to after sign-in is rebuilt as a `/forecast` address from the bound point, so a changed value can't send a visitor to another site.
 - Errors and logs from Photon never hold the point: the 503 is a fixed message.
-- The browser still never calls the API (ADR-0032), and the tile hosts get no names or coordinates, as on the [Areas map](areas-map.md).
+- The browser still never calls the API (ADR-0032), and the section has no map: that is the [Maps view](area-maps.md)'s (MEDI-811), which uses `lookUpNearbyAction`.
 
 ## Open risks
 
