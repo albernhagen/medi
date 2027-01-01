@@ -56,7 +56,7 @@ const field = (props: { hidden?: string[]; hour?: number; phone?: boolean } = {}
       start={props.hour ?? 47}
       startAsPhone={props.phone ?? true}
       startDays={7}
-      startHidden={props.hidden ?? []}
+      savedModels={{ hidden: props.hidden ?? [] }}
     />,
   );
 /** The key's markup: it sits in the sticky block, under the stake row and before the first chart. */

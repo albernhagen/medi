@@ -11,6 +11,8 @@ import { SnowField } from "./charts";
 import { FreshnessLine } from "./freshness-line";
 import "./freshness.css";
 import type { ElevationLine } from "./elevation-lines";
+import type { SavedModels } from "./model-lines";
+import type { SaveModels } from "./model-lines-session";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
 import type { StationReadingResult } from "./right-now";
@@ -328,7 +330,12 @@ function FieldSlot({
   retryProbabilities,
   elevationSwitch,
   otherElevations,
-}: Pick<Parts, "retryProbabilities" | "elevationSwitch" | "otherElevations"> & {
+  savedModels,
+  saveModels,
+}: Pick<
+  Parts,
+  "retryProbabilities" | "elevationSwitch" | "otherElevations" | "savedModels" | "saveModels"
+> & {
   view: ForecastView;
   /** The day chosen in another view, or null. */
   day: string | null;
@@ -344,6 +351,8 @@ function FieldSlot({
     elevation: view.elevation,
     forecastAt: view.forecastAt,
     elevationSwitch,
+    savedModels,
+    saveModels,
   };
   if (!panel) return <SnowField {...field} />;
   // The key starts a new field for a new point, so it never shows the last point's bands.
@@ -387,6 +396,9 @@ interface Parts {
   probabilities?: Promise<ProbabilityResult | null> | undefined;
   /** Asks for the probabilities once more, for "Try again" in Charts (MEDI-654). */
   retryProbabilities?: (() => Promise<ProbabilityResult | null>) | undefined;
+  /** The account's choice of models for the charts (MEDI-428), and what saves a new one. */
+  savedModels?: SavedModels | null | undefined;
+  saveModels?: SaveModels | undefined;
   rightNowSnow?: ReactNode;
   /** The nearest station's reading, for the time under the readings; null when it isn't asked for. */
   rightNowStation?: Promise<StationReadingResult | null> | null;
@@ -418,6 +430,8 @@ export function LiveForecast({
   sources,
   probabilities,
   retryProbabilities,
+  savedModels,
+  saveModels,
   rightNowSnow,
   rightNowStation = null,
 }: Parts & {
@@ -623,6 +637,8 @@ export function LiveForecast({
                   retryProbabilities={retryProbabilities}
                   elevationSwitch={elevationSwitch}
                   otherElevations={otherElevations}
+                  savedModels={savedModels}
+                  saveModels={saveModels}
                 />
               </div>
             </section>

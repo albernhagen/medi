@@ -5,6 +5,7 @@ import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AreasTablePage from "../areas-table/page";
 import { retryProbabilitiesAction } from "../forecast/actions";
+import { saveChartModelsAction } from "../forecast/chart-models-action";
 import ForecastPage from "../forecast/page";
 import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
 import RootLayout from "../layout";
@@ -179,7 +180,7 @@ describe("API requests per page and action (MEDI-487)", () => {
   ];
   it.each([
     ["overview", ["GET /areas/a1/summary", "GET /snow/season", "GET /snow/stations"]],
-    ["charts", ["GET /weather/probabilities"]],
+    ["charts", ["GET /chart-models", "GET /weather/probabilities"]],
     ["discussion", ["GET /weather/discussion"]],
     [
       "avalanche",
@@ -200,15 +201,18 @@ describe("API requests per page and action (MEDI-487)", () => {
     },
   );
 
-  it("GivenAnAreaWithThreeElevations_WhenChartsOpens_ThenEachForecastIsAskedForOnce_NoMoreThanOverview (MEDI-653)", async () => {
+  it("GivenAnAreaWithThreeElevations_WhenChartsOpens_ThenEachForecastIsAskedForOnce (MEDI-653)", async () => {
     const elevations = [10536, 11500, 12000].map((feet) => ({ label: "", feet }));
     api.save("Mesa Lakes", { elevations, defaultElevationFeet: 11500 });
     const calls = await forecastLoad({ ...point, area: "a1", view: "charts" });
     expect(calls.filter((c) => c === "GET /weather/forecast")).toHaveLength(3);
-    expect(calls).toHaveLength(8);
-    api.calls.length = 0;
-    const overview = await forecastLoad({ ...point, area: "a1" });
-    expect(overview).toHaveLength(FORECAST_PAGE_REQUESTS);
+    expect(calls).toHaveLength(9);
+  });
+
+  it("GivenAChangeToTheChartsModels_WhenItIsSaved_ThenOneRequestAndThePageIsNotLoadedAgain (MEDI-428)", async () => {
+    await saveChartModelsAction(["EcmwIfs"]);
+    expect(api.calls).toEqual(["PUT /chart-models"]);
+    expect(revalidated).toEqual([]);
   });
 
   it("GivenTryAgainForTheLikelyRange_WhenPressed_ThenOneRequestAndThePageIsNotLoadedAgain (MEDI-654)", async () => {

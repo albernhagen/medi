@@ -249,7 +249,8 @@ The same in both themes, on the field.
 - **Show all:** a 44 px button with a 1 px outline in field quiet text; quiet and disabled while every model is on.
 - **About card:** opens over the charts under the row: the name, then kind, grid and range ("Blend, 2.5 km grid, 11 days."), then one or two sentences on what the model is. One card at a time; Escape or Close shuts it. Black `#0A0A0A` with a 1 px outline in field quiet text and white text, like the stake card.
 - **One choice for every chart.** There is no choice per chart. The shading, the middle line and the "every model has this" fill follow the models that are on, from models in consensus only; the shading note sits above the hourly charts until the likely range is drawn, whose key takes its place (MEDI-654). The readings beside each chart list only the models that are on. The 14-day strip, the headline and the snow by model table always use every model: turning a model off changes what the charts draw, not the forecast.
-- Which models are off is kept on the device (localStorage), and every model is on when it can't be read.
+- **Which models are off is kept with the account** (MEDI-428), and the charts open with it. While the account has no choice or it can't be read, the device's copy (localStorage) is used, else every model is on.
+- **A save that fails:** one line of small white text under the row, in the sticky block: "Not saved to your account. This page keeps your choice. Change a model to try again." It goes when a save works. Nothing is said while saving or once saved.
 
 ### Line names
 

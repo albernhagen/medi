@@ -41,6 +41,7 @@ import {
   type NearbyPlacesResult,
   type NearbyStationsResult,
 } from "./nearby";
+import type { SavedModels, SaveModelsOutcome } from "./model-lines";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import type { VideoSummaryResult } from "./video-summary";
 import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
@@ -150,6 +151,17 @@ export async function requireSession(point: LookupInput): Promise<string> {
   return (await sessionToken()) ?? toSignIn(point);
 }
 
+/** The API client for the session's user. */
+function medi(token: string) {
+  return createMediApiClient({
+    baseUrl: process.env.MEDI_API_URL,
+    audience: process.env.MEDI_API_AUDIENCE,
+    fetch: (url, init) => fetch(url, init),
+    token,
+    log: (message) => console.error(`[forecast] ${message}`),
+  });
+}
+
 /** Runs one lookup with the session's token; a refused session becomes a redirect to sign-in. */
 async function signedIn<T>(
   point: LookupInput,
@@ -157,15 +169,7 @@ async function signedIn<T>(
 ): Promise<T> {
   const token = await requireSession(point);
   try {
-    return await lookUp(
-      createMediApiClient({
-        baseUrl: process.env.MEDI_API_URL,
-        audience: process.env.MEDI_API_AUDIENCE,
-        fetch: (url, init) => fetch(url, init),
-        token,
-        log: (message) => console.error(`[forecast] ${message}`),
-      }),
-    );
+    return await lookUp(medi(token));
   } catch (error) {
     if (error instanceof SignedOutError) {
       toSignIn(point, error.reason === "not-invited" ? "not-invited" : null);
@@ -215,6 +219,35 @@ export function loadElevationForecasts(
       return { option, forecast: null };
     }),
   );
+}
+
+/**
+ * The account's saved choice of models for the charts (MEDI-428), or null when it has none or it can't be
+ * read: the charts then use the one kept in the browser. It rejects only with the redirect to sign-in.
+ */
+export function loadSavedModels(point: LookupInput): Promise<SavedModels | null> {
+  return signedIn(point, (api) => api.getChartModels()).then(
+    (result) => (result.ok && result.hidden ? { hidden: result.hidden } : null),
+    (error: unknown) => {
+      unstable_rethrow(error);
+      return null;
+    },
+  );
+}
+
+/**
+ * Saves the choice. With no session, or a refused one, it says so instead of leaving for sign-in, so the
+ * reader's charts stay.
+ */
+export async function saveModels(hidden: string[]): Promise<SaveModelsOutcome> {
+  const token = await sessionToken();
+  if (!token) return "signed_out";
+  try {
+    return (await medi(token).setChartModels(hidden)).ok ? "saved" : "failed";
+  } catch (error) {
+    if (error instanceof SignedOutError) return "signed_out";
+    throw error;
+  }
 }
 
 /** The NWS discussion. The page streams it in, so it never holds up the forecast. */

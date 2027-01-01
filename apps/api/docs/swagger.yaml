@@ -1699,6 +1699,19 @@ definitions:
         example: 7
         type: integer
     type: object
+  main.ChartModelsBody:
+    properties:
+      hidden:
+        description: |-
+          Hidden holds the ids of the models that are off, as GET /weather/forecast names them, at most 20. Empty
+          shows every model. Null in an answer means the caller never saved a choice; a save needs a list.
+        example:
+        - GfsSeamless
+        - IconSeamless
+        items:
+          type: string
+        type: array
+    type: object
   main.CreateAreaRequest:
     properties:
       elevations:
@@ -5535,6 +5548,76 @@ paths:
       summary: Get every avalanche forecast zone's outline with today's danger
       tags:
       - avalanche
+  /chart-models:
+    get:
+      description: Returns the ids of the weather models the signed-in user has switched
+        off on the forecast charts. hidden is null when they never saved a choice,
+        and empty when they chose every model. The user comes only from the token.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.ChartModelsBody'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the choice can't be read (code chart_models_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get the caller's choice of models for the forecast charts
+      tags:
+      - chart-models
+    put:
+      consumes:
+      - application/json
+      description: Replaces the list of weather models the signed-in user has switched
+        off. At most 20 ids, each 1 to 64 letters and digits. An id Medi doesn't know
+        is kept. Of two saves, the later one stays.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: The models that are off
+        in: body
+        name: models
+        required: true
+        schema:
+          $ref: '#/definitions/main.ChartModelsBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.ChartModelsBody'
+        "400":
+          description: a body with no list of ids (invalid_request), or too many or
+            a bad id (invalid_models); nothing saved
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the choice can't be saved (code chart_models_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Save the caller's choice of models for the forecast charts
+      tags:
+      - chart-models
   /forecast-scores/benchmark:
     get:
       description: 'For each fixed benchmark site (now Rogers Pass), in order: each

@@ -43,6 +43,7 @@ describe("the stand-in API's answers", () => {
     expect([...(await client.getAlertChoices()).choices.keys()]).toEqual(areas.map((a) => a.id));
     expect((await client.getAvalancheZones()).ok).toBe(true);
     expect((await client.getPushKey()).ok).toBe(true);
+    expect(await client.getChartModels()).toEqual({ ok: true, hidden: null });
     expect(await client.listDevices()).toEqual({ ok: true, devices: [] });
     for (const area of areas) {
       const results = await Promise.all([
