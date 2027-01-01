@@ -1,0 +1,428 @@
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountUnits } from "../../components/account-units";
+import { toMapStations, toMapZones, toNearbyPlaces, toSnowPoint } from "../../lib/medi-api-client";
+import type { PlaceLookupResult } from "../areas/areas-map";
+import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
+import type { SnowPictures, StylePin } from "../areas/map-style";
+import { choicesFrom } from "./maps";
+import { mapStationsBody, snowPointBody } from "./maps-sample";
+import { MapsView } from "./maps-view";
+import type { NearbyPlacesResult } from "./nearby";
+import { placesBody, zonesBody } from "./nearby-sample";
+
+// The Maps view's choices, presses and states (MEDI-811), on the stand-in for the DOM. The base map is a
+// recorder here; its own test is base-map-drawing.test.ts, and the browser tests draw the real one.
+
+const base = vi.hoisted(() => ({
+  on: {} as Record<string, (...given: never[]) => void>,
+  options: {} as Record<string, unknown>,
+  state: (() => {}) as (state: "ready" | "failed") => void,
+  snow: null as { tiles: string } | null,
+  zones: 0,
+  pins: [] as { id: string; snow?: string }[],
+}));
+vi.mock("../areas/base-map", () => ({
+  keepBaseMap: ({ onState }: { onState: typeof base.state }) => ({
+    attach: (_container: unknown, options: typeof base.on) => {
+      base.on = options;
+      base.options = options;
+      base.state = onState;
+    },
+    setAreas: (zones: unknown[], pins: StylePin[]) => {
+      base.zones = zones.length;
+      base.pins = pins;
+    },
+    setSnow: (snow: SnowPictures | null) => (base.snow = snow),
+    setPicked: () => {},
+    setAvalanches: () => {},
+    centre: () => {},
+    zoom: () => false,
+    detach: () => {},
+  }),
+}));
+vi.mock("../areas/actions", () => ({
+  sharedPlacesAction: vi.fn(),
+  lookupPlaceAction: vi.fn(),
+  addPlaceAction: vi.fn(),
+  officialNearAction: vi.fn(),
+  addNearbyAction: vi.fn(),
+}));
+
+const HERE = { latitude: 39.11539, longitude: -107.6584 };
+const ok = (body: object) => ({ ok: true, ...body });
+const point = (change: object = {}) => ok({ point: toSnowPoint(snowPointBody(change)) });
+const stations = () => ok(toMapStations(mapStationsBody())!);
+const LIMITED = { ok: false, failure: "rate_limited", retryAfterSeconds: 40 };
+const NO_DATA = { depthInches: null, waterInches: null };
+
+let page: FakePage;
+let asked: string[] = [];
+let answers: { point: (url: URL) => object; stations: () => object };
+const replaced = vi.fn<(state: unknown, title: string, address: string) => void>();
+const lookup = vi.fn<() => Promise<PlaceLookupResult>>();
+const loadPlaces = vi.fn<() => Promise<NearbyPlacesResult>>();
+
+beforeEach(async () => {
+  page = await mountOnFakeDom();
+  asked = [];
+  answers = { point: () => point(), stations };
+  replaced.mockReset();
+  lookup.mockReset();
+  lookup.mockResolvedValue({ ok: true, place: { name: "Mesa Lakes", elevationFeet: 10_318 } });
+  loadPlaces.mockReset();
+  loadPlaces.mockResolvedValue({ ok: true, places: toNearbyPlaces(placesBody())! });
+  Object.assign(base, { snow: null, zones: 0, pins: [] });
+  const address = { pathname: "/forecast", search: "?latitude=1&view=maps", hash: "" };
+  vi.stubGlobal("location", { ...address, origin: "http://medi", assign: vi.fn() });
+  vi.stubGlobal("history", { replaceState: replaced });
+  vi.stubGlobal("fetch", async (url: string) => {
+    asked.push(url);
+    const at = new URL(url, "http://medi");
+    const body = at.pathname.endsWith("/stations") ? answers.stations() : answers.point(at);
+    return new Response(JSON.stringify(body));
+  });
+});
+afterEach(async () => {
+  await act(async () => page.root.unmount());
+  vi.unstubAllGlobals();
+});
+
+const view = (query = "", change: Partial<Parameters<typeof MapsView>[0]> = {}) => (
+  <MapsView
+    point={HERE}
+    name="Grand Mesa"
+    elevationFeet={10_536}
+    zone="America/Denver"
+    zones={{ ok: true, ...toMapZones(zonesBody())! }}
+    areas={[]}
+    otherMaps={[{ text: "NOAA's snow map, nohrsc.noaa.gov", url: "https://www.nohrsc.noaa.gov/" }]}
+    first={choicesFrom(query)}
+    loadedAt="1"
+    lookup={lookup}
+    loadPlaces={loadPlaces}
+    save={async (state) => state}
+    {...change}
+  />
+);
+const inMetric = (...of: Parameters<typeof view>) => (
+  <AccountUnits units="metric">{view(...of)}</AccountUnits>
+);
+const show = async (...of: Parameters<typeof view>) => {
+  await act(async () => page.root.render(view(...of)));
+  await act(async () => base.state("ready"));
+};
+const all = (test: (node: FakeNode) => boolean) => page.container.all(test);
+const text = () => page.container.textContent;
+const hasClass = (name: string) => (n: FakeNode) =>
+  (n.attributes.get("class") ?? "").split(" ").includes(name);
+const card = () => {
+  const cards = all(hasClass("map-card"));
+  expect(cards).toHaveLength(1);
+  return cards[0]!;
+};
+const button = (label: string, within: FakeNode = page.container) =>
+  within.all((n) => n.nodeName === "button" && n.textContent.startsWith(label))[0]!;
+/** A radio button or a checkbox by its words; its state is a property, as in a browser. */
+const input = (label: string) =>
+  all((n) => n.nodeName === "label" && n.textContent === label)[0]!.all(
+    (n) => n.nodeName === "input",
+  )[0] as FakeNode & { checked: boolean };
+const isOff = (label: string) => input(label).attributes.has("disabled");
+const turn = (label: string, checked = true) =>
+  page.send("click", Object.assign(input(label), { checked }));
+const lastAddress = () => new URL(replaced.mock.calls.at(-1)![2], "http://medi").searchParams;
+const pressBase = (name: "onPin" | "onPick", given: unknown) =>
+  act(async () => base.on[name]!(given as never));
+
+describe("the Maps view as it opens", () => {
+  it("GivenNoaaHasData_ThenSnowDepthTheStationsTheKeyAndTheAnalysissDate", async () => {
+    await show();
+    expect(text()).toContain("On a phone, use two fingers to move the map.");
+    expect(base.snow!.tiles).toContain(
+      "http://medi/forecast/maps/snow/depth/{z}/{x}/{y}?at=2026-12-31",
+    );
+    expect(base.zones).toBe(0);
+    expect(base.pins.map(({ id, snow }) => [id, snow])).toEqual([
+      ["point", undefined],
+      ["station:1234", "44″"],
+      ["station:5678", "30″"],
+      ["station:9012", ""],
+    ]);
+    expect(text()).toContain("Snow depth, inches.");
+    expect(all(hasClass("snow-key"))[0]!.textContent).toContain("0.390.39 to 222 to 3.9");
+    expect(text()).toContain(
+      "Estimated by NOAA's daily snow analysis on a 1 km grid, for Thu, Dec 31, 5:00 AM MST",
+    );
+    expect(text()).toContain("Often lower than nearby stations.");
+    expect(text()).toContain("Other mapsNOAA's snow map, nohrsc.noaa.gov");
+    expect(replaced).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheFirstCard_ThenTheAreasOwnSnowTheStationBesideItTheZoneAndTheDanger", async () => {
+    await show();
+    const words = card().textContent;
+    for (const part of [
+      "Grand Mesa",
+      "10,536 ft",
+      "34″ of snow, holding 11.7″ of water",
+      "Measured at Invented Mesa SNOTEL, 1.4 miles away: 44″ on Wed, Dec 30.",
+      "Zone: Grand Mesa, Colorado Avalanche Information Center",
+      "Danger today: 3 Considerable",
+      "Open forecast",
+      "Save",
+    ]) {
+      expect(words).toContain(part);
+    }
+  });
+
+  it("GivenItOpens_ThenOneRequestForThePointAndOneForTheStations_AndNoneForPlaces", async () => {
+    await show();
+    expect(asked.map((url) => url.split("?")[0]).sort()).toEqual([
+      "/forecast/maps/point",
+      "/forecast/maps/stations",
+    ]);
+    expect(loadPlaces).not.toHaveBeenCalled();
+    // The page's data is loaded again: so is this.
+    await act(async () => page.root.render(view("", { loadedAt: "2" })));
+    expect(asked).toHaveLength(4);
+  });
+
+  it("GivenAPhone_ThenOneFingerScrollsThePagePastTheMap_AndItStopsWhereTheSnowDoes", async () => {
+    await show();
+    expect(base.options).toMatchObject({ pageScrolls: true, minZoom: 5 });
+    const frame = all(hasClass("map-frame"))[0]!;
+    expect(hasClass("map-frame-scrolls")(frame)).toBe(true);
+  });
+
+  it("GivenMetric_ThenTheKeyTheCardAndTheSquaresAreInCentimetres", async () => {
+    await act(async () => page.root.render(inMetric()));
+    await act(async () => base.state("ready"));
+    expect(text()).toContain("Snow depth, centimetres.");
+    expect(card().textContent).toContain("87 cm of snow, holding 298 mm of water");
+    expect(base.pins[1]!.snow).toBe("112 cm");
+    expect(card().textContent).toContain("3,211 m");
+    expect(card().textContent).not.toContain(" ft");
+    // A pressed place, then a saved area's pin.
+    await pressBase("onPick", { latitude: 39.2, longitude: -107.5 });
+    expect(card().textContent).toContain("3,145 m");
+    const lakes = {
+      id: "a1",
+      name: "Lakes",
+      placeName: "Mesa Lakes",
+      createdAt: "2026-12-01T00:00:00Z",
+    };
+    const away = { latitude: 39.05, longitude: -108.05 };
+    await act(async () =>
+      page.root.render(
+        inMetric("", {
+          areas: [{ ...lakes, ...away, elevations: [{ label: "Top", feet: 10_000 }] }],
+        }),
+      ),
+    );
+    await pressBase("onPin", "area:a1");
+    expect(card().textContent).toContain("3,048 m");
+  });
+});
+
+describe("the choices", () => {
+  it("GivenSnowWaterThenDanger_ThenTheBackgroundTheKeyAndTheAddressChangeTogether", async () => {
+    await show();
+    await turn("Snow water");
+    // Each map has its own time.
+    expect(base.snow!.tiles).toContain("/water/{z}/{x}/{y}?at=2026-12-30");
+    expect(text()).toContain("Snow water, inches.");
+    expect(text()).toContain("for Wed, Dec 30, 5:00 AM MST");
+    expect(lastAddress().get("map")).toBe("water");
+    expect(lastAddress().get("view")).toBe("maps");
+
+    await turn("Danger");
+    expect(base.snow).toBeNull();
+    expect(base.zones).toBe(2);
+    expect(all(hasClass("snow-key"))).toEqual([]);
+    expect(text()).toContain("3 Considerable");
+    expect(text()).not.toContain("Estimated by NOAA");
+    expect(lastAddress().get("map")).toBe("danger");
+  });
+
+  it("GivenALinkWithChoices_ThenTheSameMapOpens", async () => {
+    await show("map=water&stations=off&places=on");
+    expect(base.snow!.tiles).toContain("/water/");
+    expect(base.pins.map(({ id }) => id)).toEqual(["point", "place:0", "place:1"]);
+    expect(loadPlaces).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenTheSwitches_ThenTheSquaresGoAndThePlacesCome_WithOneRequestTheFirstTime", async () => {
+    await show();
+    await turn("Stations", false);
+    expect(base.pins.map(({ id }) => id)).toEqual(["point"]);
+    expect(lastAddress().get("stations")).toBe("off");
+    await turn("Places");
+    expect(base.pins.map(({ id }) => id)).toEqual(["point", "place:0", "place:1"]);
+    expect(text()).toContain("OpenStreetMap");
+    await turn("Places", false);
+    await turn("Places");
+    expect(loadPlaces).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a press on the map", () => {
+  it("GivenAStation_ThenItsMeasurementsDateAndLink_AndEscapeGoesBackToTheArea", async () => {
+    await show();
+    await pressBase("onPin", "station:5678");
+    const words = card().textContent;
+    for (const part of ["Made Up Creek SNOTEL", "30″", "12.4″", "10,000 ft", "Wed, Dec 30"]) {
+      expect(words).toContain(part);
+    }
+    expect(words).toContain("New, 24 hours—no data");
+    const link = card().all((n) => n.nodeName === "a")[0]!;
+    expect(link.attributes.get("href")).toContain("sitenum=5678");
+    await page.send("keydown", card(), { key: "Escape" });
+    expect(card().textContent).toContain("Grand Mesa");
+  });
+
+  it("GivenAnyOtherPlace_ThenNoaasSnowThereWithTheZoneDangerOpenForecastAndSave", async () => {
+    await show();
+    answers.point = (url) =>
+      point(url.searchParams.get("latitude") === "39.2" ? { depthInches: 50 } : {});
+    await pressBase("onPick", { latitude: 39.2, longitude: -107.5 });
+    const words = card().textContent;
+    for (const part of [
+      "Mesa Lakes",
+      "50″ of snow, holding 11.7″ of water",
+      "Zone: Grand Mesa",
+      "Danger today: 3 Considerable",
+      "Open forecast",
+      "Save",
+    ]) {
+      expect(words).toContain(part);
+    }
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(asked.filter((url) => url.startsWith("/forecast/maps/point"))).toHaveLength(2);
+  });
+
+  it("GivenAPlacesCard_WhenAStationThenTheAreaIsPressed_ThenOneCardShowsEachTime", async () => {
+    await show();
+    await pressBase("onPick", { latitude: 39.2, longitude: -107.5 });
+    await pressBase("onPin", "station:1234");
+    expect(card().textContent).toContain("Invented Mesa SNOTEL");
+    await pressBase("onPin", "point");
+    expect(card().textContent).toContain("Measured at Invented Mesa SNOTEL");
+  });
+
+  it("GivenNoaaHasNothingThereOrFails_ThenTheCardSaysWhich_NeverNoSnow", async () => {
+    await show();
+    answers.point = () => point(NO_DATA);
+    await pressBase("onPick", { latitude: 39.2, longitude: -107.5 });
+    expect(card().textContent).toContain("NOAA has no snow data at this place.");
+    answers.point = () => ({ ok: false });
+    await pressBase("onPick", { latitude: 39.3, longitude: -107.5 });
+    expect(card().textContent).toContain("NOAA's snow here didn't load.");
+    answers.point = () => LIMITED;
+    await pressBase("onPick", { latitude: 39.4, longitude: -107.5 });
+    expect(card().textContent).toContain("Try again in 40 seconds");
+  });
+
+  it("GivenTheListOfStations_ThenAKeyboardOpensTheSameCard", async () => {
+    await show();
+    const list = all(hasClass("maps-stations"))[0]!;
+    expect(list.textContent).toContain("List of these stations (3)");
+    await page.press(button("Quiet Park", list));
+    expect(card().textContent).toContain("Quiet Park SNOTEL");
+    expect(card().textContent).toContain("Depth—no data");
+  });
+});
+
+describe("when the snow can't show", () => {
+  it("GivenNoDataForTheArea_ThenItSaysSo_DangerShows_TheSnowIsOff_AndStationsStay", async () => {
+    answers.point = () => point(NO_DATA);
+    await show("map=water", { point: { latitude: 61.2, longitude: -149.9 } });
+    expect(text()).toContain("NOAA's snow map doesn't reach this far north.");
+    expect(base.snow).toBeNull();
+    expect(base.zones).toBe(2);
+    expect(input("Danger").checked).toBe(true);
+    expect(["Snow depth", "Snow water", "Danger"].map(isOff)).toEqual([true, true, false]);
+    expect(base.pins.filter(({ id }) => id.startsWith("station:"))).toHaveLength(3);
+    expect(all(hasClass("snow-key"))).toEqual([]);
+    expect(card().textContent).toContain("NOAA has no snow data at this place.");
+  });
+
+  it("GivenTheBaseMapCantLoad_ThenThePlainMapWithTheZones_AndWhyTheSnowIsOff", async () => {
+    await act(async () => page.root.render(view()));
+    await act(async () => {
+      base.state("failed");
+    });
+    expect(text()).toContain("The background map couldn't load, so the plain map is shown.");
+    expect(text()).toContain(
+      "Snow depth and Snow water are off, because they need the background map.",
+    );
+    expect(isOff("Snow depth")).toBe(true);
+    expect(all(hasClass("danger-3"))).toHaveLength(1);
+    expect(all((n) => n.nodeName === "rect")).toHaveLength(3);
+    // The plain map can't be moved with two fingers, so a phone is sent to the buttons.
+    expect(text()).toContain("On a phone, use the + and − buttons to zoom the map.");
+    expect(text()).not.toContain("two fingers");
+  });
+
+  it("GivenNoaaIsLoading_ThenNoPicturesYet_SoBareGroundIsNotSaid", async () => {
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    await show();
+    expect(base.snow).toBeNull();
+    expect(text()).toContain("Loading NOAA's snow map.");
+    expect(text()).toContain("Loading the snow stations.");
+  });
+
+  it("GivenNoaaOrTheStationsFail_ThenEachSaysSo_AndTryAgainAsksAgain", async () => {
+    answers = { point: () => ({ ok: false }), stations: () => LIMITED };
+    await show();
+    expect(text()).toContain("NOAA's snow map didn't load.");
+    expect(text()).toContain("Try again in 40 seconds");
+    expect(base.snow).toBeNull();
+    answers = { point: () => point(), stations };
+    await page.press(button("Try again"));
+    expect(text()).not.toContain("didn't load");
+    expect(base.snow).not.toBeNull();
+  });
+
+  it("GivenOnePictureFails_ThenItSaysAPlaceWithNoColourMayHaveSnow_AndTryAgainDrawsThemAgain", async () => {
+    await show();
+    const first = base.snow;
+    await act(async () => base.on.onSnowFailed!());
+    expect(text()).toContain("Part of NOAA's snow map didn't load");
+    await page.press(button("Try again"));
+    expect(text()).not.toContain("Part of NOAA's snow map");
+    expect(base.snow).not.toBe(first);
+  });
+
+  it("GivenTheSessionEnded_ThenItGoesToSignIn", async () => {
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 401 }));
+    await show();
+    expect(window.location.assign).toHaveBeenCalledWith(expect.stringContaining("/sign-in"));
+  });
+});
+
+describe("a finger on the plain map", () => {
+  const FRAME = { left: 0, top: 0, width: 420, height: 420 };
+  async function press(pointerType: string, slide: number) {
+    const svg = Object.assign(
+      all((n) => n.nodeName === "svg" && n.attributes.get("role") === "application")[0]!,
+      { getBoundingClientRect: () => FRAME },
+    );
+    const before = svg.attributes.get("viewBox");
+    const fields = { pointerType, pointerId: 1, button: 0, clientX: 40, clientY: 40 };
+    await page.send("pointerdown", svg, fields);
+    if (slide) await page.send("pointermove", svg, { ...fields, clientY: 40 + slide });
+    if (slide) await page.send("pointermove", svg, { ...fields, clientY: 40 + slide * 2 });
+    await page.send("pointerup", svg, { ...fields, clientY: 40 + slide * 2 });
+    return svg.attributes.get("viewBox") !== before;
+  }
+
+  it("GivenOneFingerMoves_ThenTheMapStays_AMousePans_AndATapStillPicksThePlace", async () => {
+    await act(async () => page.root.render(view()));
+    expect(await press("touch", 30)).toBe(false);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(await press("mouse", 30)).toBe(true);
+    await press("touch", 0);
+    expect(lookup).toHaveBeenCalledTimes(1);
+  });
+});

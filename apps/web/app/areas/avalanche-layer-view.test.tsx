@@ -34,6 +34,7 @@ vi.mock("./base-map", () => ({
     return {
       attach: (_container: unknown, on: typeof base.on) => (base.on = on),
       setAreas: () => {},
+      setSnow: () => {},
       setPicked: () => {},
       setAvalanches: (marks: unknown) => base.drawn.push(marks),
       centre: () => {},

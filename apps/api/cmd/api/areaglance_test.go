@@ -44,6 +44,7 @@ func sampleToday() *weather.Today {
 		Next24h:       &weather.SnowRange{Low: 1, High: 3, Models: 7},
 		Next3d:        &weather.SnowRange{Low: 4, High: 9, Average: 6.5, LikelyLow: 5, LikelyHigh: 7.5, Split: true, Models: 7},
 		Next7d:        &weather.SnowRange{Low: 6, High: 14, Models: 5},
+		Next14d:       &weather.SnowRange{Low: 9, High: 21, Average: 14.5, LikelyLow: 9, LikelyHigh: 21, Models: 3},
 		FreezingToday: &weather.FreezingRange{LowFt: 8200, HighFt: 10400, Models: 6},
 	}
 }
@@ -254,6 +255,7 @@ func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t 
 		`"next24h":{"low":1,"high":3,"models":7,`,
 		`"next3d":{"low":4,"high":9,"models":7,"average":6.5,"likelyLow":5,"likelyHigh":7.5,"modelsSplit":true}`,
 		`"next7d":{"low":6,"high":14,"models":5,`,
+		`"next14d":{"low":9,"high":21,"models":3,"average":14.5,"likelyLow":9,"likelyHigh":21,"modelsSplit":false}`,
 		`"freezingToday":{"lowFt":8200,"highFt":10400,"models":6}`, `"freezingTomorrow":null`,
 		`"centerShortName":"avalanche-canada"`,
 		`"today":{"above":3,"near":2,"below":null}`,
@@ -278,7 +280,7 @@ func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t 
 
 func TestGetAreaGlance_GivenValuesThatCantBeWorkedOut_ThenNullNeverZero(t *testing.T) {
 	today := sampleToday()
-	today.Next24h, today.Next3d, today.Next7d = nil, nil, nil
+	today.Next24h, today.Next3d, today.Next7d, today.Next14d = nil, nil, nil, nil
 	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: today},
 		&stubAvalancheService{err: avalanche.ErrNoZone})
 	app.snowDepthService = &stubSnowDepthService{err: errors.New("snotel down")}
@@ -291,6 +293,9 @@ func TestGetAreaGlance_GivenValuesThatCantBeWorkedOut_ThenNullNeverZero(t *testi
 		if !strings.Contains(raw, want) {
 			t.Errorf("body lacks %s:\n%s", want, raw)
 		}
+	}
+	if strings.Contains(raw, "next14d") {
+		t.Errorf("body has a 14-day period with too few models:\n%s", raw)
 	}
 
 	// A point that can't be looked up has no elevation either.
@@ -348,7 +353,8 @@ func TestGetAreaGlance_GivenAnAreaWithTwoElevations_ThenEachElevationsSnowFromOn
 	today := sampleToday()
 	today.AtElevations = []weather.ElevationToday{{Feet: 11800, Today: weather.Today{
 		Next24h: &weather.SnowRange{Low: 2, High: 4, Models: 7}, Next3d: &weather.SnowRange{Low: 5, High: 11, Models: 7},
-		Next7d: &weather.SnowRange{Low: 8, High: 17, Average: 12.4, LikelyLow: 10, LikelyHigh: 14.5, Split: true, Models: 5},
+		Next7d:  &weather.SnowRange{Low: 8, High: 17, Average: 12.4, LikelyLow: 10, LikelyHigh: 14.5, Split: true, Models: 5},
+		Next14d: &weather.SnowRange{Low: 12, High: 26, Average: 18.5, LikelyLow: 12, LikelyHigh: 26, Models: 3},
 	}}}
 	stub := &stubTodayService{today: today}
 	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, stub, &stubAvalancheService{forecast: sampleAvalanche()})
@@ -379,6 +385,9 @@ func TestGetAreaGlance_GivenAnAreaWithTwoElevations_ThenEachElevationsSnowFromOn
 	// The Areas table's sub-rows show these (MEDI-637).
 	if want := (AreaGlanceLikelySnow{Average: 12.4, LikelyLow: 10, LikelyHigh: 14.5, ModelsSplit: true}); ridge.Next7d.AreaGlanceLikelySnow != want {
 		t.Errorf("ridge 7 days = %+v, want %+v", ridge.Next7d.AreaGlanceLikelySnow, want)
+	}
+	if own.Next14d == nil || own.Next14d.Average != 14.5 || ridge.Next14d == nil || ridge.Next14d.Average != 18.5 || ridge.Next14d.Models != 3 {
+		t.Errorf("14 days = %+v and %+v at the ridge, want each elevation's own", own.Next14d, ridge.Next14d)
 	}
 }
 
@@ -783,7 +792,7 @@ func TestGetAreaGlance_GivenADefaultElevation_ThenItsValuesAreTheMainOnesAndOnly
 		for _, e := range body.Elevations {
 			if e.Default {
 				marked = append(marked, e.Label)
-				if !reflect.DeepEqual(e.Next7d, body.Weather.Next7d) || !reflect.DeepEqual(e.Next24h, body.Weather.Next24h) || !reflect.DeepEqual(e.Next3d, body.Weather.Next3d) {
+				if !reflect.DeepEqual(e.Next7d, body.Weather.Next7d) || !reflect.DeepEqual(e.Next24h, body.Weather.Next24h) || !reflect.DeepEqual(e.Next3d, body.Weather.Next3d) || !reflect.DeepEqual(e.Next14d, body.Weather.Next14d) {
 					t.Errorf("%s: %+v isn't the main weather %+v", c.name, e, body.Weather)
 				}
 			}

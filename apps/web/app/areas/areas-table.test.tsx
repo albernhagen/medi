@@ -67,6 +67,7 @@ const glance: ApiGlance = {
     next24h: snow(0.44, 0.2, 0.7),
     next3d: snow(4, 2, 6),
     next7d: snow(9.8, 6.4, 14, true),
+    next14d: { ...snow(16.2, 11, 23.4), models: 3 },
     days,
   },
   avalanche: {
@@ -107,6 +108,7 @@ const three: ApiGlance = {
       next24h: snow(3, 2, 4),
       next3d: null,
       next7d: snow(20, 14, 28),
+      next14d: { ...snow(31, 22, 41), models: 2 },
     },
     { label: "9,500 ft", feet: 9500, next24h: snow(1, 1, 1), next3d: null, next7d: null },
   ],
@@ -139,6 +141,7 @@ describe("AreasTable", () => {
       "Next 24 h",
       "3 days",
       "7 days",
+      "14 days",
       "Weather Today",
       "Weather Tomorrow",
       "Weather In 2 days",
@@ -153,7 +156,7 @@ describe("AreasTable", () => {
     const html = await streamed(
       <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} />,
     );
-    expect(html.split('<button type="button" class="sort-button">').length - 1).toBe(14);
+    expect(html.split('<button type="button" class="sort-button">').length - 1).toBe(15);
     expect(html.match(/aria-sort="[^"]*"/g)).toEqual(['aria-sort="ascending"']);
     expect(html).toMatch(
       /<th scope="col" role="columnheader" class="col-area" aria-sort="ascending"><button[^>]*>Area/,
@@ -248,7 +251,7 @@ describe("AreasTable", () => {
     const calm = {
       ...glance,
       avalanche: { ...glance.avalanche, warning: false },
-      goodSnow: { reason: "9″ of dry snow by Friday, light wind" },
+      goodSnow: { averageInches: 9.2, lastDay: "Friday" as const },
       thawNote: { text: "Rain possible Thu afternoon" },
     };
     const render = async (g: ApiGlance) =>
@@ -358,8 +361,8 @@ describe("AreasTable", () => {
       />,
     );
     expect(html.split('<tr role="row" class="area-loading">').length - 1).toBe(2);
-    // Thirteen placeholder cells a row, each with the cell's three-line box.
-    expect(html.split('class="cell-lines skeletons"').length - 1).toBe(26);
+    // Fourteen placeholder cells a row, each with the cell's three-line box.
+    expect(html.split('class="cell-lines skeletons"').length - 1).toBe(28);
     // The names show while the numbers load, and the lead sentence keeps its space.
     expect(plain(html)).toContain("Mesa Lakes");
     expect(html).toContain("areas-sentence skeletons");
@@ -382,7 +385,7 @@ describe("AreasTable", () => {
     );
     const failed = /<tr role="row" class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
     expect(plain(failed)).toContain("Mesa Lakes");
-    expect(failed.split("Didn&#x27;t load").length - 1).toBe(13);
+    expect(failed.split("Didn&#x27;t load").length - 1).toBe(14);
     expect(plain(html)).toContain("likely 6–14″");
   });
 
@@ -712,6 +715,10 @@ describe("an area's other elevations as rows (MEDI-637)", () => {
     expect(cells[3]).toContain("3″");
     expect(cells[4]).toBe("–");
     expect(cells[5]).toContain("20″");
+    expect(cells[6]).toBe("31″31 incheslikely 22–41″22 to 41 inches2 models");
+    // The other elevation has no 14-day period.
+    const lower = [...rows[2]!.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => plain(m[1]!));
+    expect(lower[6]).toBe("–");
     expect(rows[1]).not.toMatch(/danger-|good-snow|<button/);
     // The page for browsers without JavaScript opens every row, so there is nothing to press.
     expect(html).not.toContain("aria-expanded");
@@ -790,7 +797,7 @@ describe("the column groups by the table's width", () => {
   it("GivenAPhone_WhenStyled_ThenTheAreaSpansTheRowOverColumnsThatShareTheWidth", () => {
     const phone = container("max-width: 728px");
     expect(phone).toMatch(
-      /\.areas-table tr \{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/,
+      /\.areas-table tr \{[^}]*grid-template-columns: repeat\(5, minmax\(0, 1fr\)\);/,
     );
     expect(phone).toMatch(/:is\(\.col-area, td\[colspan\]\) \{\s*grid-column: 1 \/ -1;/);
   });
@@ -806,6 +813,10 @@ describe("the column groups by the table's width", () => {
   });
 
   // MEDI-614: with the wider danger column, every column fits only with tighter cells.
+  it("GivenTheSnowColumns_WhenStyled_ThenTheirSidesAreTighterAtEveryWidth", () => {
+    expect(css).toMatch(/\n\.areas-table \.col-snow \{\s*padding-inline: var\(--space-1\);/);
+  });
+
   it("GivenAWideTable_WhenStyled_ThenTheCellsSidesAreTighter", () => {
     expect(container("min-width: 1041px")).toMatch(
       /\.areas-table th,\s*\.areas-table td \{\s*padding-inline: var\(--space-1\);/,

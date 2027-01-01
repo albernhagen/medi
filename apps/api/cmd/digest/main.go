@@ -22,7 +22,8 @@
 //
 // Before each send it claims a sent record in Firestore for the person and today's date in
 // America/Denver, and skips anyone already claimed, so overlapping runs never email anyone twice
-// (MEDI-172, ADR-0090). It sends at most -send-cap emails a run.
+// (MEDI-172, ADR-0090). It sends at most -send-cap emails a run. Each person's email is in the units of their
+// account, inches or metric (MEDI-900).
 //
 // It waits for each area's avalanche forecast for the day (MEDI-173): a person whose forecast is not
 // out gets nothing until the cutoff, MEDI_DIGEST_SCHEDULE_END (default 07:30, America/Denver, the
@@ -108,6 +109,7 @@ import (
 	"medi/internal/summary/firestoresummaries"
 	"medi/internal/timezone"
 	"medi/internal/types"
+	"medi/internal/units/firestoreunits"
 	"medi/internal/videoforecast/firestorevideos"
 	"medi/internal/videosummary"
 	"medi/internal/videosummary/firestorevideosummaries"
@@ -432,7 +434,11 @@ func newService(s settings) (runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	return nightly{digest: wire(s, a, cond, av), alerts: openAlerts(s, a, cond.avalanche, ""), water: openWater(s, a, bc, cond.locate).run,
+	zones, err := timezone.NewService() // one for the process: openForecasts already loaded it
+	if err != nil {
+		return nil, err
+	}
+	return nightly{digest: wire(s, a, cond, av, zones), alerts: openAlerts(s, a, cond.avalanche, ""), water: openWater(s, a, bc, cond.locate).run,
 		snowWater: openSnowWater(s, a, ab).run,
 		backfill:  openBackfill(s, a, cond.budget, cond.locate).run,
 		avalanche: openAvalancheHistory(s, a).run,
@@ -539,11 +545,11 @@ func openForecasts(s settings, client *firestorerest.Client, bc *bcsnow.Client, 
 	}, avalancheLookup{avalancheSvc}, nil
 }
 
-// wire builds the digest service over the adapters and the forecast sources.
-func wire(s settings, a adapters, cond digest.Conditions, av digest.AvalancheSource) runner {
+// wire builds the digest service over the adapters, the forecast sources and the time zone lookup.
+func wire(s settings, a adapters, cond digest.Conditions, av digest.AvalancheSource, zones zoneFinder) runner {
 	return digest.NewService(a.invites, a.accounts, savedAreas{store: firestoreareas.New(a.client), portal: s.portal}, cond,
 		firestoresent.New(a.client, time.Now), a.mailer, s.logger,
-		digest.Options{SendCap: s.sendCap, Avalanche: av, Cutoff: s.cutoff, MaxFailedSends: a.maxFailedSends})
+		digest.Options{SendCap: s.sendCap, Avalanche: av, Units: recipientUnits{store: firestoreunits.New(a.client), zones: zones}, Cutoff: s.cutoff, MaxFailedSends: a.maxFailedSends})
 }
 
 // portalOrigin reads MEDI_PUBLIC_URL, the site's address the email links to: an origin, with no path,

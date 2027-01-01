@@ -1,4 +1,4 @@
-// The area page's sub nav on a phone, with all seven tabs (MEDI-757): what only a real browser's layout
+// The area page's sub nav on a phone, with all eight tabs (MEDI-757, MEDI-811): what only a real browser's layout
 // shows. It sets its own widths, so it runs in the phone project only.
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { AREA_VIEWS, VIEW_LABELS, type AreaView } from "../app/forecast/page-sections";
@@ -78,7 +78,7 @@ async function expectRowHolds(page: Page, view: AreaView) {
     expect([found.cut.start, found.cut.end]).toEqual([found.cut.startsBefore, found.cut.endsAfter]);
   }).toPass({ timeout: 5_000 });
   const found = await measure(page);
-  expect(found.row.scrolls, "seven tabs are wider than a phone").toBe(true);
+  expect(found.row.scrolls, "eight tabs are wider than a phone").toBe(true);
   expect(found.tall, "the row's height").toBe(48);
   expect(found.cut.fades).toBe(true);
   expect(found.page.content, "the page scrolls sideways").toBeLessThanOrEqual(found.page.window);
@@ -92,7 +92,7 @@ async function expectRowHolds(page: Page, view: AreaView) {
 }
 
 for (const width of WIDTHS) {
-  test(`GivenSevenTabsAt${width}px_WhenEachViewOpensOrIsPressed_ThenOneScrollingRowShowsItsTab`, async ({
+  test(`GivenEightTabsAt${width}px_WhenEachViewOpensOrIsPressed_ThenOneScrollingRowShowsItsTab`, async ({
     page,
     context,
     baseURL,

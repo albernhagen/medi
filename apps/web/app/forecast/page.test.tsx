@@ -1017,7 +1017,7 @@ describe("snow field", () => {
     expect(snow).toContain("Every model has this");
   });
 
-  it("GivenTheStakeCard_WhenDrawn_ThenNamesEachModelHighestFirstAndSkipsScreenReaders", () => {
+  it("GivenTheStakeCard_WhenDrawn_ThenNamesEachModelAlphabeticallyAndSkipsScreenReaders", () => {
     const models = readingsAt(view.hourly, 47).temperature.models;
     const draw = (hour: number) =>
       renderToStaticMarkup(
@@ -1031,11 +1031,28 @@ describe("snow field", () => {
       );
     const out = draw(47);
     expect(out.split(/<[^>]*>/).join("")).toBe(
-      "Friday 11 PMECMWF35°FGEM33°FNBM32°FAIFS30°FGFS29°F",
+      "Friday 11 PMAIFS30°FECMWF35°FGEM33°FGFS29°FNBM32°F",
     );
     expect(out).toMatch(/^<div class="stake-card" aria-hidden="true"/);
     expect(out).toContain("left:484px");
     expect(draw(95)).toContain("right:64px");
+  });
+
+  it("GivenAModelWithNoValue_WhenTheCardIsDrawn_ThenItKeepsItsRowWithADashAndNoData", () => {
+    const models = readingsAt(view.hourly, 47).temperature.models.map((m) =>
+      m.name === "ECMWF" ? { ...m, value: null, text: null } : m,
+    );
+    const rows = renderToStaticMarkup(<ModelCard models={models} unit="°F" />).split("<li>");
+    expect(rows.slice(1).map((r) => /class="model-name">([^<]+)</.exec(r)![1])).toEqual([
+      "AIFS",
+      "ECMWF",
+      "GEM",
+      "GFS",
+      "NBM",
+    ]);
+    expect(rows[2]).toContain(
+      '<strong><span aria-hidden="true">—</span><span class="visually-hidden">no data</span></strong>',
+    );
   });
 
   it("GivenEachWidth_WhenDrawn_ThenEveryChartHasOneCardAndPhonesHaveNone", () => {
@@ -1071,19 +1088,19 @@ describe("snow field", () => {
       "Mostly cloudy",
       "Chance of precipitation 80%, humidity 95%, visibility 0.4 mi",
     ]);
-    expect(depth).toEqual(["Fri Feb 20, 11 AM", "ECMWF", "25″", "GFS", "21″", "GEM", "9″"]);
+    expect(depth).toEqual(["Fri Feb 20, 11 AM", "ECMWF", "25″", "GEM", "9″", "GFS", "21″"]);
     expect(snow).toEqual([
       "Fri Feb 20, 11 AM",
-      "NBM",
-      "5.8″",
-      "ECMWF",
-      "3.2″",
-      "GFS",
-      "2.2″",
       "AIFS",
       "2.2″",
+      "ECMWF",
+      "3.2″",
       "GEM",
       "1.7″",
+      "GFS",
+      "2.2″",
+      "NBM",
+      "5.8″",
     ]);
     // Each model's temperature, then feels-like (MEDI-303).
     expect(temperature).toHaveLength(12);

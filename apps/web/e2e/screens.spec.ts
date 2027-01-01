@@ -200,17 +200,22 @@ const COLUMN_BUTTONS = [
   ["Weather", ["Weather Today", "Weather Tomorrow", /^Weather \w{3}$/, "Freezing level"]],
   ["Wind", ["Wind Today", "Wind Tomorrow", /^Wind \w{3}$/]],
   ["Snowpack", ["Snowpack"]],
-  ["Snow", ["Last 24 h", "Next 24 h", "3 days", "7 days"]],
+  ["Snow", ["Last 24 h", "Next 24 h", "3 days", "7 days", "14 days"]],
 ] as const;
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`GivenTheAreasPageIn_${colorScheme}_WhenEachColumnButtonIsPressed_ThenItsColumnsFit`, async ({
+// Metric's words are longer than inches' (MEDI-899): "gusts 51 km/h", "10–20 cm".
+for (const [look, colorScheme, token] of [
+  ["light", "light", "browser-test"],
+  ["dark", "dark", "browser-test"],
+  ["metric", "light", "metric-columns"],
+] as const) {
+  test(`GivenTheAreasPageIn_${look}_WhenEachColumnButtonIsPressed_ThenItsColumnsFit`, async ({
     page,
     context,
     baseURL,
   }, testInfo) => {
     await keepInside(context, baseURL!);
-    await context.addCookies([{ name: SESSION_COOKIE, value: "browser-test", url: baseURL! }]);
+    await context.addCookies([{ name: SESSION_COOKIE, value: token, url: baseURL! }]);
     await page.emulateMedia({ colorScheme });
     await page.goto(AREAS.path);
     await settle(page, AREAS.maps);
@@ -228,9 +233,12 @@ for (const colorScheme of ["light", "dark"] as const) {
       expect
         .soft(table.content, `${name}'s table scrolls in its box`)
         .toBeLessThanOrEqual(table.box);
-      const theme = colorScheme === "dark" ? "-dark" : "";
-      await saveScreenshot(page, `areas-${name.toLowerCase()}${theme}`, testInfo);
+      const suffix = look === "light" ? "" : `-${look}`;
+      await saveScreenshot(page, `areas-${name.toLowerCase()}${suffix}`, testInfo);
     }
+    const shown = await page.locator("main").innerText();
+    if (look === "metric") expect.soft(shown).not.toMatch(/\d(″| ft\b| mph\b| mi\b)/);
+    else expect.soft(shown).toMatch(/\d″/);
   });
 }
 

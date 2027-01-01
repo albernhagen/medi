@@ -1,5 +1,6 @@
 // The browser tests' stand-in for the Go API: `node e2e/stand-in-api.mjs <port>`, started by
 // playwright.config.ts. It listens on this machine only, reads files in this repo and calls nothing.
+import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import process from "node:process";
@@ -167,7 +168,7 @@ const server = createServer(async (request, response) => {
     "cache-control": "no-store",
     ...headers,
   });
-  response.end(body && JSON.stringify(body));
+  response.end(Buffer.isBuffer(body) ? body : body && JSON.stringify(body));
 });
 
 server.listen(port, HOST);

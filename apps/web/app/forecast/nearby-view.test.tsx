@@ -1,40 +1,14 @@
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  toApiSnowDepth,
-  toMapZones,
-  toNearbyPlaces,
-  toNearbyStations,
-} from "../../lib/medi-api-client";
+import { toApiSnowDepth, toNearbyPlaces, toNearbyStations } from "../../lib/medi-api-client";
 import type { SaveAreaState } from "../areas/areas";
-import { project, unitsPerPixel, type PlaceLookupResult } from "../areas/areas-map";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import type { SnowDepthResult } from "./measured-depth";
-import { nearbyMap, placeRows, stationRows } from "./nearby";
-import { depthBody, placesBody, stationsBody, zonesBody } from "./nearby-sample";
-import { NearbyMap, PlaceList, StationTable } from "./nearby-view";
+import { placeRows, stationRows } from "./nearby";
+import { depthBody, placesBody, stationsBody } from "./nearby-sample";
+import { PlaceList, StationTable } from "./nearby-view";
 
-// Presses in "Nearby stations and places" (MEDI-306), on the stand-in for the DOM. The base map is
-// replaced by a recorder; its own test is base-map-drawing.test.ts.
-
-const base = vi.hoisted(() => ({
-  attached: 0,
-  onPin: (() => {}) as (id: string) => void,
-}));
-vi.mock("../areas/base-map", () => ({
-  keepBaseMap: () => ({
-    attach: (_container: unknown, on: { onPin: (id: string) => void }) => {
-      base.attached++;
-      base.onPin = on.onPin;
-    },
-    setAreas: () => {},
-    setPicked: () => {},
-    setAvalanches: () => {},
-    centre: () => {},
-    zoom: () => false,
-    detach: () => {},
-  }),
-}));
+// Presses in "Nearby stations and places" (MEDI-306), on the stand-in for the DOM.
 
 // The add-place sheet's look-ups; add-place-sheet.test.tsx covers the sheet itself.
 const shared = vi.hoisted(() => vi.fn(async () => ({ ok: true, places: [] })));
@@ -56,7 +30,6 @@ const depth = (id?: string, name?: string): SnowDepthResult => ({
 
 let page: FakePage;
 beforeEach(async () => {
-  base.attached = 0;
   page = await mountOnFakeDom();
 });
 afterEach(async () => {
@@ -197,152 +170,5 @@ describe("the place list's Save", () => {
     const [sheet] = all((n) => n.nodeName === "dialog");
     expect(sheet!.open).toBe(true);
     expect(sheet!.textContent).toContain("Save this area");
-  });
-});
-
-describe("the small map's pins", () => {
-  const lookup = vi.fn<() => Promise<PlaceLookupResult>>();
-  const HERE = { latitude: 39.11539, longitude: -107.6584 };
-  const map = (
-    <>
-      <NearbyMap
-        point={HERE}
-        name="Grand Mesa"
-        stations={stations}
-        places={places}
-        areas={[]}
-        zones={{ ok: true, ...toMapZones(zonesBody())! }}
-        lookup={lookup}
-        save={async (state) => state}
-      />
-      <StationTable rows={rows} pointElevationFeet={10_500} loadDepth={async () => depth()} />
-    </>
-  );
-  const pin = (label: string) =>
-    all((n) => (n.attributes.get("aria-label") ?? "").startsWith(label) && n.nodeName === "g")[0]!;
-  const card = () => all((n) => n.attributes.get("class") === "map-card")[0];
-
-  it.each([
-    ["the plain map", () => page.press(pin("Made Up Creek"))],
-    ["the base map", () => act(async () => base.onPin("station:5678"))],
-  ])("GivenAStationIsPressedOn %s_ThenThePageScrollsToItsRow", async (_name, go) => {
-    await show(map);
-    await go();
-    expect(page.scrolls).toEqual([
-      { on: "station-5678", options: { block: "center", behavior: "smooth" } },
-    ]);
-    expect(card()).toBeUndefined();
-  });
-
-  it("GivenAPlaceIsPressed_ThenItsCardShowsZoneDangerOpenAndSaveWithNoRequest", async () => {
-    await show(map);
-    await page.press(pin("Invented Peak"));
-    const text = card()!.textContent;
-    expect(text).toContain("Invented Peak");
-    expect(text).toContain("11,234 ft");
-    expect(text).toContain("Zone: Grand Mesa, Colorado Avalanche Information Center");
-    expect(text).toContain("Danger today: 3 Considerable");
-    expect(text).toContain("Open forecast");
-    expect(text).toContain("Save");
-    expect(lookup).not.toHaveBeenCalled();
-    expect(page.scrolls).toEqual([]);
-  });
-
-  it("GivenThePointItselfIsPressedOnTheBaseMap_ThenNothingHappens", async () => {
-    await show(map);
-    await act(async () => base.onPin("point"));
-    expect(card()).toBeUndefined();
-    expect(page.scrolls).toEqual([]);
-  });
-
-  describe("a finger or a mouse near a pin on the plain map (MEDI-650)", () => {
-    const FRAME = { left: 0, top: 0, width: 420, height: 420 };
-    const { pins, first } = nearbyMap(HERE, "Grand Mesa", stations, places, []);
-    /** Where the pin with this name is drawn, in the browser's window. */
-    const middle = (name: string) => {
-      const at = project(pins.find((p) => p.about.startsWith(name))!);
-      const units = unitsPerPixel(first, FRAME);
-      return { x: (at.x - first.x) / units + 210, y: (at.y - first.y) / units + 210 };
-    };
-    const svg = () =>
-      Object.assign(
-        all((n) => n.nodeName === "svg" && n.attributes.get("role") === "application")[0]!,
-        { getBoundingClientRect: () => FRAME },
-      );
-    /** A press that starts `away` px left of a pin's middle and ends `slide` px lower. */
-    async function press(pointerType: string, name: string, away: number, slide = 0) {
-      const { x, y } = middle(name);
-      const fields = { pointerType, pointerId: 1, button: 0, clientX: x - away };
-      const target = svg();
-      await page.send("pointerdown", target, { ...fields, clientY: y });
-      if (slide) await page.send("pointermove", target, { ...fields, clientY: y + slide });
-      await page.send("pointerup", target, { ...fields, clientY: y + slide });
-      await page.send("click", target, { ...fields, clientY: y + slide });
-    }
-    beforeEach(async () => {
-      lookup.mockReset();
-      lookup.mockResolvedValue({ ok: false, failure: "unavailable" });
-      await show(map);
-    });
-
-    it("GivenATouch21PxFromAStation_ThenThePageScrollsToItsRowOnce", async () => {
-      await press("touch", "Made Up Creek", 21);
-      expect(page.scrolls.map((s) => s.on)).toEqual(["station-5678"]);
-      expect(card()).toBeUndefined();
-    });
-
-    it("GivenATouch21PxFromAPlace_ThenItsCardOpensWithNoRequest", async () => {
-      await press("touch", "Invented Peak", 21);
-      expect(card()!.textContent).toContain("Invented Peak");
-      expect(lookup).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ["a mouse as near", "mouse", 21],
-      ["a finger farther away", "touch", 23],
-    ])("Given %s_ThenThePointItselfIsLookedUp", async (_name, pointerType, away) => {
-      await press(pointerType, "Made Up Creek", away);
-      expect(lookup).toHaveBeenCalledTimes(1);
-      expect(page.scrolls).toEqual([]);
-    });
-
-    it("GivenAFingerPansTheMapFromBesideAPin_ThenThatPinIsNotPressed", async () => {
-      await press("touch", "Made Up Creek", 15, 10);
-      expect(page.scrolls).toEqual([]);
-      expect(lookup).not.toHaveBeenCalled();
-    });
-
-    it("GivenATouchOnOnePinsLabelButNearerAnotherPin_ThenTheNearerPinIsPressed", async () => {
-      const { x, y } = middle("Made Up Creek");
-      const at = { pointerType: "touch", pointerId: 1, button: 0, clientX: x, clientY: y };
-      const target = pin("Invented Peak");
-      svg();
-      await page.send("pointerdown", target, at);
-      await page.send("pointerup", target, at);
-      await page.send("click", target, at);
-      expect(page.scrolls.map((s) => s.on)).toEqual(["station-5678"]);
-      expect(card()).toBeUndefined();
-    });
-  });
-
-  it("GivenTheMapIsFarFromTheScreen_ThenItsScriptWaitsUntilItIsNear", async () => {
-    let near: (entries: { isIntersecting: boolean }[]) => void = () => {};
-    const disconnect = vi.fn();
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        constructor(on: typeof near) {
-          near = on;
-        }
-        observe() {}
-        disconnect = disconnect;
-      },
-    );
-    await show(map);
-    near([{ isIntersecting: false }]);
-    expect(base.attached).toBe(0);
-    near([{ isIntersecting: true }]);
-    expect(base.attached).toBe(1);
-    expect(disconnect).toHaveBeenCalled();
   });
 });

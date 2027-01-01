@@ -1,0 +1,35 @@
+# Maps view of an area
+
+Each area has a Maps tab: NOAA's snow depth on a map round the area, with the snow stations on top (MEDI-811). Andy asked for it on 2026-12-31, because friends like to look at snow depth maps.
+
+One in, one out: it replaces the small map in the Snowpack view. That map's zones, places, saved areas and place card are here now, and an old `#nearby-map` link opens Maps. Snowpack keeps its station table and places list, with one link to Maps. Three web routes are added for the browser, because it never calls the API.
+
+## Product
+
+- **Where:** `/forecast?…&view=maps`, after Snowpack and before History, for every US and Canadian point, also while the weather forecast is failing.
+- **Background,** one at a time: Snow depth (at first), Snow water (the water in the snow) or Danger (today's avalanche zones, as on the [Areas map](areas-map.md)).
+- **Show:** Stations (on at first) and Places (off at first: peaks, passes and ski areas nearby).
+- **The address** keeps the choices: `map=depth|water|danger`, `stations=off`, `places=on`. A shared link opens the same map, and a change asks the server for nothing.
+- **The map** opens with the area in the middle and 25 miles across its shorter side. It is 440 px tall and edge to edge on a phone, 560 px on a wider screen. One finger scrolls the page past it and two move it; with a mouse, drag moves it and Ctrl with the wheel zooms. The plain map (below) has no two-finger move, so a phone uses its + and − buttons.
+- **It can't zoom out** past the zoom where NOAA's pictures exist, because a map with none would look like bare ground. Zooming in makes the 1 km squares larger and asks for nothing more.
+- **The key** has NOAA's 11 colours with the number each starts at, in inches, or centimetres (millimetres for water) when the account reads in metric. No colour means too little snow for NOAA to draw, or no data; the key says so and a press on the place says which.
+- **Stations:** a square for each within 50 miles, with its name and depth. A name gives way when two collide; a square never does. A press opens its depth, 24-hour new snow, water, elevation, date and its own page. "List of these stations" has a button for each, for a keyboard or a screen reader.
+- **Units:** snow, water, elevations and distances follow the account's units, on every card and in every sentence.
+- **Any other place:** a press shows NOAA's depth and water there, then the name, elevation, zone, danger, Open forecast and Save of the Areas map's card. The first card is the area's own point. With a station within 2 miles it also says that station's measured depth, because the two often differ.
+- **Under the map:** the date and time NOAA's analysis is for, with its age, "Often lower than nearby stations.", the credits, and "Other maps": NOAA's, the avalanche center's, and the USDA's station map or, in British Columbia, the province's. NOAA's own map can't be shown inside Medi, because it refuses (X-Frame-Options).
+- **No NOAA data at the area** (its grid ends at about 54 degrees north and leaves out Alaska): the map opens on Danger, the two snow backgrounds are off, and one line says why. Stations still show. Missing data is never shown as no snow.
+- **The detailed map can't load:** the plain map shows the zones, stations and places, and one line says why the snow backgrounds are off.
+- **Loading and failures:** no snow is drawn before NOAA has answered for the area's point. NOAA, the stations and the places each have their own sentence and share one Try again button. When a single picture fails, a line says that a place with no colour may still have snow.
+- **Offline:** the [installed app](offline-pages.md) keeps no copy of this view.
+
+To check it: `docker compose up --build`, sign in, open Red Mountain Pass and press Maps. Press a square, a place, Snow water and Danger, reload, and scroll past the map with one finger at 390 px.
+
+## Architecture
+
+- `apps/web/app/forecast/maps.ts` (domain): the `SnowMapSource` and `MapStationsSource` ports, the address's choices, the key's steps, the pins and every sentence. `SWITCHES` lists what Show can turn on; a new one adds a line there and its pins or layer in `maps-view.tsx`.
+- `maps-section.tsx` (server) waits for the avalanche zones, the saved areas and the avalanche center. The account's units reach the map through `AccountUnits` ([unit-choice.md](unit-choice.md)). `maps-slot.tsx` loads `maps-view.tsx` with `React.lazy`, so the map's code is in a script no other view loads. `areas/save-button.tsx` is apart from the map for the same reason.
+- **Web routes,** signed in and never cached by a shared cache: `GET /forecast/maps/snow/{layer}/{z}/{x}/{y}` (the picture, kept by the browser for an hour; the address holds the analysis's time, so a new analysis is fetched at once), `GET /forecast/maps/point` and `GET /forecast/maps/stations`. They check their input, then ask the API's [snow map](snow-map.md) and [stations](snow-stations-map.md) routes through `lib/medi-api-client.ts`. `lib/maps-client.ts` is the browser's side.
+- **Shared map:** `areas/zone-map.tsx` draws it, with a `MapLayer` for the controls, the key and the cards. `areas/base-map.ts` adds the snow as a raster layer over the shaded terrain and under the zones and place names, at 72% with nearest resampling (`snowSource` and `snowLayer` in `map-style.ts`). Its 1024 px pictures of zoom 4 to 7 are drawn from map zoom 5.
+- **Requests:** opening the view makes up to 11 to the API, 12 in Canada: 4 that every view makes, the zones, NOAA's point, the stations and at most 4 pictures. Places adds 1 the first time, another background at most 4, a press on a place 2, and a press on a station none. See [rate limit](rate-limit.md).
+- Tests: `maps.test.ts`, `maps-view.test.tsx`, `lib/maps-client.test.ts` (the API's answers, the routes, the browser's calls), `areas/base-map-drawing.test.ts`, `areas/request-count.test.tsx`, and `e2e/maps.spec.ts` in a real browser with made-up pictures. NOAA's real pictures haven't been seen on this map, because the build can't reach them.
+- Decision: [ADR-0959](../architecture/adr/0959-maps-view-and-web-routes-for-the-snow.md). Security: [Maps view](../security/area-maps.md).

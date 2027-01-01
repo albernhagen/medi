@@ -63,27 +63,49 @@ describe("/areas-table, the Areas page without JavaScript (MEDI-322)", () => {
 
   it("GivenAnAreaWithOtherElevations_WhenOpened_ThenEverySubRowIsOpenWithNoButton", async () => {
     const week = { average: 6, likelyLow: 4, likelyHigh: 8, modelsSplit: false };
-    const elevation = (label: string, feet: number) => ({ label, feet, next7d: week });
+    const elevation = (label: string, feet: number, average: number) => ({
+      label,
+      feet,
+      next7d: week,
+      next14d: { average, likelyLow: 9, likelyHigh: 20, models: 3, modelsSplit: false },
+    });
     const glance = {
       elevationFeet: 11018,
       weather: { status: "ok", next7d: week },
       avalanche: { status: "no_zone" },
-      elevations: [elevation("Pass", 11018), elevation("Ski line", 12500), elevation("Hut", 9500)],
+      elevations: [
+        elevation("Pass", 11018, 12),
+        elevation("Ski line", 12500, 17),
+        elevation("Hut", 9500, 11),
+      ],
     };
-    vi.stubGlobal("fetch", (url: string) =>
-      new URL(url).pathname === "/areas" ? reply({ areas: [area(1)] }) : reply(glance),
-    );
+    const answering = (units: string) =>
+      vi.stubGlobal("fetch", (url: string) => {
+        const { pathname } = new URL(url);
+        if (pathname === "/me") return reply({ email: "friend@example.com", units });
+        return pathname === "/areas" ? reply({ areas: [area(1)] }) : reply(glance);
+      });
+    answering("imperial");
     const page = await html();
     expect(page.split('class="area-elevation"')).toHaveLength(3);
     expect(page).toContain("Ski line, 12,500 ft");
     expect(page).toContain("Hut, 9,500 ft");
+    // Each row has its own 14-day snow; the area's own was left out of the weather, so it is a dash.
+    expect(page.split("3 models")).toHaveLength(3);
+    expect(page).toContain("17″");
+    expect(page).toContain("11″");
     expect(page).not.toContain("aria-expanded");
     expect(page).not.toContain("more elevation");
+    answering("metric");
+    const metric = (await html()).split(/<[^>]*>/).join("");
+    expect(metric).toContain("Ski line, 3,810 m");
+    expect(metric).toContain("43 cm43 centimetres");
+    expect(metric).not.toMatch(/\d(″| ft\b)/);
   });
 
-  it("GivenThePage_WhenOpened_ThenItAsksForTheListAndOneGlanceEachAndNoZones", async () => {
+  it("GivenThePage_WhenOpened_ThenItAsksForTheUnitsTheListAndOneGlanceEachAndNoZones", async () => {
     await html();
-    expect(calls).toEqual(["/areas", ...areas.map((a) => `/areas/${a.id}/glance`)]);
+    expect(calls).toEqual(["/me", "/areas", ...areas.map((a) => `/areas/${a.id}/glance`)]);
   });
 
   it("GivenASignedOutVisitor_WhenOpened_ThenGoesToSignInAndCallsNoApi", async () => {

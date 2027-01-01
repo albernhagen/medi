@@ -118,7 +118,7 @@ function touches(page: Page) {
     const markers = [...frame.querySelectorAll('.map-area[role="button"]')].map((marker) => {
       const box = marker.querySelector(".map-pin")!.getBoundingClientRect();
       return {
-        name: marker.getAttribute("aria-label")!.split(",")[0]!,
+        name: marker.getAttribute("aria-label")!.split(/[,:]/)[0]!,
         station: marker.querySelector("rect") !== null,
         x: box.left + box.width / 2,
         y: box.top + box.height / 2,
@@ -134,25 +134,26 @@ function touches(page: Page) {
         x: marker.x + 20 * Math.cos((i * Math.PI) / 8),
         y: marker.y + 20 * Math.sin((i * Math.PI) / 8),
       }));
-      const nearest = (spot: { x: number; y: number }) =>
-        markers.toSorted(
-          (a, b) => Math.hypot(a.x - spot.x, a.y - spot.y) - Math.hypot(b.x - spot.x, b.y - spot.y),
-        )[0];
-      return { ...marker, spot: spots.find((spot) => nearest(spot) === marker)! };
+      // The side where the next marker is the farthest behind, so a fraction of a pixel decides nothing.
+      const room = (spot: { x: number; y: number }) =>
+        Math.min(
+          ...markers
+            .filter((other) => other !== marker)
+            .map((other) => Math.hypot(other.x - spot.x, other.y - spot.y)),
+        );
+      return { ...marker, spot: spots.toSorted((a, b) => room(b) - room(a))[0]! };
     });
   });
 }
 
 for (const map of ["ready", "failed"] as const) {
-  test(`GivenTheNearbyMapIs_${map}_WhenAMarkerIsTouched20PxAway_ThenItIsSelected`, async ({
+  test(`GivenTheMapsViewsMapIs_${map}_WhenAMarkerIsTouched20PxAway_ThenItIsSelected`, async ({
     page,
     context,
   }) => {
-    // A press on a station scrolls to its row at once.
-    await page.emulateMedia({ reducedMotion: "reduce" });
     // Without its style the base map gives up and the plain map stays.
     if (map === "failed") await context.route(BASE_STYLE_URL, (route) => route.abort());
-    await page.goto(`${US}&view=snowpack`);
+    await page.goto(`${US}&view=maps&places=on`);
     await settled(page);
     const frame = page.locator("#nearby-map .map-frame:visible");
     const show = () => frame.evaluate((box) => box.scrollIntoView({ block: "center" }));
@@ -161,19 +162,17 @@ for (const map of ["ready", "failed"] as const) {
     const markers = await touches(page);
     expect(markers.filter((m) => m.station)).toHaveLength(3);
     expect(markers.filter((m) => !m.station).length).toBeGreaterThan(0);
-    for (const [i, { name, station }] of markers.entries()) {
+    for (const [i, { name }] of markers.entries()) {
       await show();
       const { spot } = (await touches(page))[i]!;
       await page.touchscreen.tap(spot.x, spot.y);
-      if (station) {
-        await expect.soft(page.locator(".station-row:focus"), name).toContainText(name);
-      } else {
-        await expect.soft(page.locator(".map-card-name"), name).toHaveText(name);
-      }
-      await expect.soft(page.locator(".map-card")).toHaveCount(station ? 0 : 1);
-      if (!station) await page.getByRole("button", { name: "Close" }).tap();
+      await expect.soft(page.locator(".map-card-name"), name).toHaveText(name);
+      // One card at a time: the area's own comes back when this one is closed.
+      await expect.soft(page.locator(".map-card")).toHaveCount(1);
+      const close = page.locator(".map-card").getByRole("button", { name: "Close" });
+      if (await close.isVisible()) await close.tap();
+      // Two taps close together and soon after each other zoom the map.
+      await page.waitForTimeout(600);
     }
-    // The page scrolled to the row under the finger, which must not press it too.
-    await expect.soft(page.locator('.station-name[aria-expanded="true"]')).toHaveCount(0);
   });
 }

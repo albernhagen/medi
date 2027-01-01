@@ -69,13 +69,18 @@ async function spot(page: Page, across: number, chart = 2) {
   return { x: box.x + box.width * across, y: box.y + box.height / 2, box };
 }
 
-/** A finger that lands, moves in steps and lifts. `during` runs before it lifts. */
+/**
+ * A finger that lands, moves in steps and lifts. `during` runs before it lifts. One that `rests`
+ * stands still before it lifts, so the browser starts no fling of its own. On a busy machine such a
+ * fling can still be running at the next tap, which then only stops it and presses nothing.
+ */
 async function swipe(
   page: Page,
   from: { x: number; y: number },
   dx: number,
   dy: number,
   during?: () => Promise<void>,
+  rests = false,
 ) {
   const browser: CDPSession = await page.context().newCDPSession(page);
   const send = (type: "touchStart" | "touchMove" | "touchEnd", step?: number) =>
@@ -87,6 +92,11 @@ async function swipe(
   await send("touchStart", 0);
   for (let step = 1; step <= 8; step += 1) await send("touchMove", step);
   await during?.();
+  if (rests) {
+    // Longer than the time a swipe's speed is counted over (SPEED_MS in chart-scroll.ts).
+    await page.waitForTimeout(150);
+    await send("touchMove", 8);
+  }
   await send("touchEnd");
   await browser.detach();
 }
@@ -302,7 +312,8 @@ test("GivenSevenOrFourteenDays_WhenSwiped_ThenSevenScrollAndFourteenMoveTheStake
   await expect.poll(share).toBeCloseTo(2, 1);
   let first = 0;
   for (let i = 0; i < 10 && first < ALL / 2; i += 1) {
-    await swipe(page, at, -250, 0);
+    // Resting, as "14 days" is tapped next.
+    await swipe(page, at, -250, 0, undefined, true);
     first = await settled(page);
   }
   expect(first).toBe(ALL / 2);

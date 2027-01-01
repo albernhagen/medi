@@ -604,7 +604,7 @@ describe("the comparison table (MEDI-318)", () => {
     const html = await streamed();
     const failed = /<tr role="row" class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
     expect(plain(failed)).toContain("Area 1");
-    expect(failed.split("Didn&#x27;t load").length - 1).toBe(13);
+    expect(failed.split("Didn&#x27;t load").length - 1).toBe(14);
     expect(plain(html)).toContain("No new avalanche forecast yet.");
     expect(html).not.toContain("danger-swatch-");
   });
@@ -848,20 +848,146 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
   });
 });
 
+describe("the account's units (MEDI-899)", () => {
+  const point = { latitude: "39.2", longitude: "-107.6" };
+  const likely = (average: number) => ({
+    average,
+    likelyLow: average - 3,
+    likelyHigh: average + 3,
+  });
+  const snow = { ...likely(9.2), modelsSplit: false };
+  const day = {
+    date: "2026-12-30",
+    high: likely(21),
+    low: likely(9),
+    sky: { word: "Cloudy", agree: 3, models: 4 },
+    gust: { ...likely(32), peaksAt: "2026-12-30T14:00:00-07:00", windFromDeg: 270 },
+    wind: likely(12),
+    freezing: likely(9420),
+  };
+  /** A glance with a value in every column, an elevation besides the default, and good snow. */
+  const fullGlance = {
+    elevationFeet: 10318,
+    weather: {
+      status: "ok",
+      ...{ next24h: snow, next3d: snow, next7d: snow, next14d: { ...snow, models: 3 } },
+      days: [day, day, day],
+    },
+    avalanche: {
+      status: "rated",
+      level: 2,
+      centerShortName: "CAIC",
+      today: { above: 2, near: 2, below: 1 },
+      tomorrow: { above: 2, near: 2, below: 1 },
+    },
+    station: {
+      ...{ name: "Mesa Lakes", distanceMiles: 2, date: "2026-12-30" },
+      ...{ newSnow24hInches: 4, depthInches: 30 },
+    },
+    snowpack: {
+      ...{ percentOfNormal: 124, waterInches: 11.8, normalInches: 9.5, percentOfPeak: 47 },
+      ...{ date: "2026-12-29", stationName: "Park Reservoir", distanceMiles: 4.2, source: {} },
+    },
+    elevations: [
+      { label: "Place", feet: 10318, default: true, next7d: snow },
+      { label: "Ski line", feet: 12500, next7d: snow },
+    ],
+    goodSnow: {
+      reason: "the API's own sentence, which Medi doesn't show",
+      ...{ averageInches: 9.2, lastDay: "Friday" },
+    },
+  };
+  /** The API's answers with GET /me saying `units`, or `me` in its place. */
+  const answering = (units: unknown, me = () => reply({ email: "friend@example.com", units })) => {
+    const list = () => {
+      const elevations = [10318, 12500].map((feet) => ({ label: "", feet }));
+      const at = { latitude: 39.2, longitude: -107.6, placeName: "" };
+      const area = { id: "a1", name: "Mesa", ...at, createdAt: "2026-12-26T09:00:00Z", elevations };
+      return reply({ areas: [area] });
+    };
+    const api = fakeApi({ list, glance: () => reply(fullGlance) });
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      new URL(url).pathname === "/me" ? me() : api(url, init),
+    );
+  };
+  const areasText = async () => {
+    const { prelude } = await prerender(await AreasPage(), { progressiveChunkSize: Infinity });
+    return plain(await new Response(prelude).text());
+  };
+
+  it("GivenMetric_WhenAreasOpens_ThenNothingOnThePageIsInInchesFeetMilesOrMph", async () => {
+    answering("metric");
+    const text = await areasText();
+    for (const words of [
+      "23 cm23 centimetres",
+      "high -6 degrees Celsius, low -13 degrees Celsius",
+      "gusts 51 km/h W, 2 PMgusts 51 kilometres an hour from the west, 2 PM",
+      "2,850 m2,850 metres",
+      "3,145 m, CAIC3,145 metres, CAIC",
+      "Park Reservoir, 6.8 kmPark Reservoir, 6.8 kilometres",
+      "300 mm water",
+      "Good snow 23 cm of dry snow by Friday, light wind",
+    ]) {
+      expect(text).toContain(words);
+    }
+    expect(text).not.toMatch(/″|\d ?(ft|mph|mi|miles?|inch(es)?|°F|feet)\b|°F|the API's own/);
+  });
+
+  it("GivenInches_WhenAreasOpens_ThenTheWordsItHadBefore", async () => {
+    answering("imperial");
+    const text = await areasText();
+    for (const words of [
+      "9″9 inches",
+      "high 21°F, low 9°F",
+      "gusts 32 mph W, 2 PM",
+      "9,400 ft",
+      "10,318 ft, CAIC",
+      "Park Reservoir, 4.2 mi",
+      "11.8″ water",
+      "Good snow 9″ of dry snow by Friday, light wind",
+    ]) {
+      expect(text).toContain(words);
+    }
+    expect(text).not.toMatch(/\d (cm|mm|m|km|km\/h)\b|metres|Celsius/);
+  });
+
+  it.each([
+    ["the API can't say who it is", () => reply({ code: "keys_unavailable" }, 503)],
+    ["the call fails", () => Promise.reject(new Error("down"))],
+    [
+      "the units are ones Medi doesn't know",
+      () => reply({ email: "a@example.com", units: "furlongs" }),
+    ],
+  ])("GivenTheUnitsCantBeRead: %s_WhenAreasOpens_ThenInches", async (_why, me) => {
+    answering("metric", me);
+    const text = await areasText();
+    expect(text).toContain("9″9 inches");
+    expect(text).not.toContain("23 cm");
+  });
+
+  it("GivenMetric_WhenAForecastOpens_ThenSavingAndEditingAnAreaFollowItToo", async () => {
+    const parts = async (searchParams: Record<string, string>) =>
+      (await ForecastPage({ searchParams: Promise.resolve(searchParams) })).props.children.props;
+    answering("metric");
+    expect((await parts(point)).manage.props.units).toBe("metric");
+    expect((await parts({ ...point, latitude: "40" })).saveArea.props.units).toBe("metric");
+    expect((await parts({ ...point, view: "snowpack" })).nearby.props.units).toBe("metric");
+    answering("imperial");
+    expect((await parts(point)).manage.props.units).toBe("imperial");
+  });
+});
+
 describe("the Areas page and the owner (MEDI-639)", () => {
-  it("GivenTheOwner_WhenAreasOpens_ThenThePageHasNoAdminLinkAndAsksNothingAboutThem", async () => {
+  it("GivenTheOwner_WhenAreasOpens_ThenThePageHasNoAdminLink", async () => {
     const api = fakeApi({});
-    const asked: string[] = [];
-    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-      asked.push(new URL(url).pathname);
-      return new URL(url).pathname === "/me"
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      new URL(url).pathname === "/me"
         ? reply({ uid: "u", email: "owner@example.com", owner: true })
-        : api(url, init);
-    });
+        : api(url, init),
+    );
     const { prelude } = await prerender(await AreasPage());
     const html = await new Response(prelude).text();
+    // The link is in the navigation, in the root layout.
     expect(html).not.toContain('href="/admin"');
-    // The navigation asks who the owner is, from the root layout.
-    expect(asked).not.toContain("/me");
   });
 });
