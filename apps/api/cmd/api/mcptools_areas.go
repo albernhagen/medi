@@ -84,7 +84,7 @@ type compareAreasInput struct {
 }
 
 type compareAreasResult struct {
-	LeftOut string `json:"leftOut,omitempty" jsonschema:"areas left out to keep the answer short; ask for them in a second call"`
+	LeftOut string `json:"leftOut,omitempty" jsonschema:"what was left out to keep the answer short, and how to get it"`
 	Note    string `json:"note,omitempty"`
 	// Areas have the Areas table's own numbers, rounded as the table rounds them.
 	Areas           []compareToolArea  `json:"areas" jsonschema:"in the order of the Areas page before it is sorted, oldest first"`
@@ -105,6 +105,7 @@ type compareToolArea struct {
 	Next24h       *compareToolSnow    `json:"snowNext24h" jsonschema:"new snow forecast from now; null when no model covers it"`
 	Next3d        *compareToolSnow    `json:"snowNext3Days"`
 	Next7d        *compareToolSnow    `json:"snowNext7Days"`
+	Next14d       *compareToolSnow    `json:"snowNext14Days,omitempty" jsonschema:"new snow from now to the end of the forecast's 14th day, from fewer models than the shorter periods, so it can be below snowNext7Days; left out with fewer than 2 models"`
 	Days          []compareToolDay    `json:"days" jsonschema:"today, tomorrow and the day after"`
 	Avalanche     *compareToolDanger  `json:"avalanche"`
 	Measured      *compareToolStation `json:"measuredSnow" jsonschema:"new snow measured at the nearest SNOTEL station within 15 miles; null when there is none or it failed"`
@@ -120,6 +121,7 @@ type compareToolSnow struct {
 	LikelyLow   float64 `json:"likelyLowInches"`
 	LikelyHigh  float64 `json:"likelyHighInches"`
 	ModelsSplit bool    `json:"modelsSplit,omitempty" jsonschema:"true when the models are far apart; say so"`
+	Models      int     `json:"models,omitempty" jsonschema:"given for 14 days only: how many models the figure rests on; say it"`
 }
 
 type compareToolRange struct {
@@ -181,6 +183,7 @@ type compareToolOther struct {
 	Next24h *compareToolSnow `json:"snowNext24h"`
 	Next3d  *compareToolSnow `json:"snowNext3Days"`
 	Next7d  *compareToolSnow `json:"snowNext7Days"`
+	Next14d *compareToolSnow `json:"snowNext14Days,omitempty"`
 }
 
 type saveAreaInput struct {
@@ -214,7 +217,7 @@ func init() {
 		mcp.AddTool(server, &mcp.Tool{
 			Name:  "compare_areas",
 			Title: "Compare my areas",
-			Description: "Returns the numbers of Medi's Areas table for all or some of the person's saved areas: snow forecast for 24 hours, 3 days and 7 days, and for three days the temperature, sky, wind and freezing level, " +
+			Description: "Returns the numbers of Medi's Areas table for all or some of the person's saved areas: snow forecast for 24 hours, 3 days, 7 days and 14 days, and for three days the temperature, sky, wind and freezing level, " +
 				"with avalanche danger, measured new snow and snowpack. Use it to rank or sum up their own areas in one call; for other places ask get_forecast. A missing value is null or left out, never 0. " +
 				"get_forecast has more days too, and get_avalanche_forecast the danger by elevation." + avalancheToolRules,
 			Annotations: readOnly,
@@ -318,11 +321,23 @@ func (app *App) mcpCompareAreas(ctx context.Context, _ *mcp.CallToolRequest, in 
 			out.SnowpackSources = append(out.SnowpackSources, pack.Source)
 		}
 	}
+	// The other elevations' 14 days go before any area does.
+	var cut string
+	if tooLongForClaude(out) {
+		for _, a := range out.Areas {
+			for i := range a.Others {
+				if a.Others[i].Next14d != nil {
+					a.Others[i].Next14d, cut = nil, "snowNext14Days at otherElevations was left out to keep the answer short; compare fewer areas to get it."
+				}
+			}
+		}
+		out.LeftOut = cut
+	}
 	var dropped []string
 	for len(out.Areas) > 1 && tooLongForClaude(out) {
 		last := out.Areas[len(out.Areas)-1]
 		out.Areas, dropped = out.Areas[:len(out.Areas)-1], append(dropped, fmt.Sprintf("%s (%s)", last.Name, last.ID))
-		out.LeftOut = fmt.Sprintf("Left out to keep the answer under %d characters: %s. Ask for these ids in a second call.", snowToolMaxChars, strings.Join(dropped, ", "))
+		out.LeftOut = strings.TrimSpace(fmt.Sprintf("%s Left out to keep the answer under %d characters: %s. Ask for these ids in a second call.", cut, snowToolMaxChars, strings.Join(dropped, ", ")))
 	}
 	return nil, out, nil
 }
@@ -333,7 +348,8 @@ func newCompareToolArea(a areas.Area, g AreaGlanceResponse) compareToolArea {
 	out := compareToolArea{
 		ID: a.ID, Name: a.Name, WeatherStatus: w.Status, FetchedAt: w.FetchedAt, TimeZone: w.TimeZone,
 		Next24h: newCompareToolSnow(w.Next24h), Next3d: newCompareToolSnow(w.Next3d), Next7d: newCompareToolSnow(w.Next7d),
-		Days: make([]compareToolDay, len(w.Days)), Avalanche: newCompareToolDanger(g.Avalanche), PackStatus: g.SnowpackStatus,
+		Next14d: newCompareToolLongSnow(w.Next14d),
+		Days:    make([]compareToolDay, len(w.Days)), Avalanche: newCompareToolDanger(g.Avalanche), PackStatus: g.SnowpackStatus,
 	}
 	switch w.Status {
 	case glanceWeatherDailyLimit:
@@ -355,7 +371,8 @@ func newCompareToolArea(a areas.Area, g AreaGlanceResponse) compareToolArea {
 		elevation := areaToolElevation{Label: e.Label, Feet: tableWhole(e.Feet)}
 		if !e.Default {
 			out.Others = append(out.Others, compareToolOther{areaToolElevation: elevation,
-				Next24h: newCompareToolSnow(e.Next24h), Next3d: newCompareToolSnow(e.Next3d), Next7d: newCompareToolSnow(e.Next7d)})
+				Next24h: newCompareToolSnow(e.Next24h), Next3d: newCompareToolSnow(e.Next3d), Next7d: newCompareToolSnow(e.Next7d),
+				Next14d: newCompareToolLongSnow(e.Next14d)})
 			continue
 		}
 		if i == 0 && g.ElevationFeet != nil {
@@ -393,6 +410,15 @@ func newCompareToolSnow(r *AreaGlanceSnowRange) *compareToolSnow {
 		return nil
 	}
 	return &compareToolSnow{Average: tableInches(r.Average), LikelyLow: tableInches(r.LikelyLow), LikelyHigh: tableInches(r.LikelyHigh), ModelsSplit: r.ModelsSplit}
+}
+
+// newCompareToolLongSnow is the 14-day period, which the table shows with its count of models.
+func newCompareToolLongSnow(r *AreaGlanceSnowRange) *compareToolSnow {
+	out := newCompareToolSnow(r)
+	if out != nil {
+		out.Models = r.Models
+	}
+	return out
 }
 
 func newCompareToolRange(r *AreaGlanceLikely, round func(float64) float64) *compareToolRange {
