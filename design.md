@@ -466,7 +466,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Install note (MEDI-648)**
 
 - For a signed-in person on a phone browser (a touch screen 700 px wide or narrower) who isn't in the installed app. No modal, banner over content or pop-up.
-- On Areas only, below the header: under the page's heading and "Updated" line, in the page flow above a 1 px rule: the heading "Put Medi on your home screen" at row heading size, one quiet line, the steps for the phone, and a quiet Dismiss button at least 44 px tall. Once dismissed it never returns by itself.
+- On Areas only, as the last thing in the page's content, after the saved areas and before the footer, so a phone's first screen has the table (MEDI-752). With Map chosen, no saved areas or a list that didn't load, it is still last. In the page flow under a 1 px rule that separates it from what is above, never fixed, sticky or overlaid: the heading "Put Medi on your home screen" at row heading size, one quiet line, the steps for the phone, and a quiet Dismiss button at least 44 px tall. Once dismissed it never returns by itself, and focus goes to the page's heading without scrolling to it.
 - The steps are one sentence, with the iPhone's Share icon drawn inline after the word "Share". Where Android Chrome offers its own prompt, an "Install Medi" button replaces the sentence.
 - The permanent way back is "Install Medi on this phone" in the footer by the theme switch, on phones only: a native disclosure, at least 44 px tall, that takes a line of its own when open. It moves to the Notifications page when there is one.
 

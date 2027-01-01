@@ -49,6 +49,8 @@ The check fails when a screen:
 
 `offline-pages.spec.ts` opens Areas and a forecast's views as the installed app, switches the network off and opens the [kept copies](offline-pages.md): the banner, the danger, no danger once the avalanche forecast's time has passed, Medi's page for an address with no copy, and nothing left after sign-out, a session that ended or another account.
 
+`install-note.spec.ts` opens Areas at 360 by 640 on a touch screen, in light and dark (MEDI-752): the [install note](install-as-app.md) is below the table and nothing scrolls sideways; Dismiss removes it, focuses the heading without going back to the top, and it stays away after a reload. It saves `install-note` screenshots.
+
 How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.
 
 ## Run it

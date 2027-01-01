@@ -7,7 +7,7 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
 ## Product
 
 - **The map** (MEDI-323, MEDI-322): beside the table above 1000 px, before it from 701 to 1000 px, and behind the Map button on a phone, the avalanche zones shaded by today's danger and each area's pin with its name and 7-day snow. Choosing a pin marks its row and scrolls to it; choosing a row, or its "Show on map" button from the keyboard, marks its pin and centres the map. A click on another place can save it as an area from this page. See [areas map](areas-map.md).
-- **On a phone** (700 px and narrower, MEDI-649): a List and Map switch under the heading and its "Updated" line (and under the install note while that shows). One of the two shows at a time.
+- **On a phone** (700 px and narrower, MEDI-649): a List and Map switch under the heading and its "Updated" line. One of the two shows at a time. The [install note](install-as-app.md), while it shows, is below the saved areas (MEDI-752).
   - **List**, the default: the lead sentence, the column buttons and the table. **Map**: the map, its instructions, credits and key.
   - The choice made with the switch is kept in the browser's localStorage (`medi.areasView`). Blocked storage or any other value there opens List, and the switch still works until the page is closed.
   - A list that didn't load (or was rate limited) and the sentence after a delete show in List even when Map was chosen. The kept choice doesn't change.

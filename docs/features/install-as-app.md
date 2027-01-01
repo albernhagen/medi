@@ -8,7 +8,7 @@ One in, one out: nothing is replaced. The install note and footer entry (MEDI-64
 
 ### The install note
 
-Signed in, on a phone browser, the Areas page shows a short note with the steps for that phone, under the "Areas" heading and its "Updated" line. It shows only on a touch screen 700 px wide or narrower, and never inside the installed app.
+Signed in, on a phone browser, the Areas page shows a short note with the steps for that phone, below your saved areas and above the footer (MEDI-752). With Map chosen, no saved areas or a list that didn't load, it is at the bottom of the page too. It shows only on a touch screen 700 px wide or narrower, and never inside the installed app.
 
 | Phone and browser                         | What the note says                                                        |
 | ----------------------------------------- | ------------------------------------------------------------------------- |
@@ -17,7 +17,7 @@ Signed in, on a phone browser, the Areas page shows a short note with the steps 
 | Android Chrome and others with a prompt   | An **Install Medi** button that opens the browser's own install window    |
 | Any other phone, or no prompt offered yet | "Open your browser's menu, then press Install app or Add to Home screen." |
 
-- **Dismiss** hides the note on that device for good.
+- **Dismiss** hides the note on that device for good. The page doesn't jump to the top; the keyboard's focus goes to the "Areas" heading.
 - **Install Medi on this phone**, in the footer by the Light and Dark switch, opens the same steps at any time, dismissed or not. On an iPhone or iPad the [Alerts page](notifications-page.md) has the steps too, because only the installed app gets [notifications](phone-notifications.md) there.
 - Say no to the browser's install window and the button gives way to the words until the browser offers again.
 - After an install from the browser, the note and the entry go. A later visit in the browser can show the note again, because a browser doesn't say that Medi is already installed; Dismiss ends that. An iPhone never says it installed anything, so in Safari the note stays until dismissed.
@@ -50,9 +50,9 @@ To remove it, delete the icon as for any app.
 1. Install Medi on an iPhone with a notch, from the prod site, and open it from its icon. No browser bars show, and the icon is the white bars and M on black.
 2. Press "Sign in with Google" and finish. You should land on Areas inside the app, with no browser bars.
 3. The clock and notch don't cover Medi's logo, and the home bar doesn't cover the Forecast, Areas and Alerts links. Turn the phone sideways and look again.
-4. In the iPhone's Safari, signed in, open Areas. The note shows the Share steps under the "Updated" line, with no sideways scrolling in light or dark. Inside the installed app, neither the note nor the footer entry shows.
+4. In the iPhone's Safari, signed in, open Areas. Scroll below your saved areas: the note shows the Share steps above the footer, with no sideways scrolling in light or dark, and nothing of it is between the "Updated" line and the List and Map switch. Inside the installed app, neither the note nor the footer entry shows.
 5. On an Android phone, signed in to the site in Chrome with Medi not installed, open Areas. Press **Install Medi**: Chrome's install window opens. Cancel it, and the button gives way to the menu words. Reload, install, and the note goes.
-6. In either browser, press **Dismiss**, reload, and check the note stays away and **Install Medi on this phone** is in the footer.
+6. In either browser, press **Dismiss**: the page doesn't jump to the top. Reload, and check the note stays away and **Install Medi on this phone** is in the footer.
 7. Open a forecast, scroll down and move the snow stake. Go to the home screen for 20 minutes, then open Medi again. The time under the heading changes to now, and the page and the stake stay where they were.
 
 ## Architecture
@@ -75,4 +75,4 @@ All in `apps/web`. No API change and no new package.
 - **What is kept:** a dismissal is `medi-install-dismissed` in localStorage. With storage blocked it lasts until the page is reloaded.
 - **Notch and home bar:** the root layout sets `viewport-fit=cover`, and `globals.css` adds `env(safe-area-inset-*)`. The body's padding clears the top and sides on every page. The phone's bottom navigation and the add-place sheet add the bottom inset. The forecast's pinned date and time row stops below the top inset. On a screen without a notch the insets are 0.
 - **Clock and battery line:** `theme-color` follows the system's light or dark setting, not Medi's own Light and Dark switch, so with the two set differently that line keeps the system's colour. The iPhone style is `default`, because the see-through style always writes in white, which can't be read on a white page.
-- Tests: `app/shell/install.test.ts` (which steps for which phone, and the head script), `app/shell/install-view.test.tsx` (the note and entry, dismissing, the prompt), `app/page.test.tsx` (the layout passes the footer entry only when signed in), `app/manifest.test.ts` (the manifest, its colours against the tokens, each PNG's size), `proxy.test.ts` (what answers without a session), `app/shell/shell.test.tsx` (the insets).
+- Tests: `app/shell/install.test.ts` (which steps for which phone, and the head script), `app/shell/install-view.test.tsx` (the note and entry, dismissing, the prompt, the note's place on Areas), `e2e/install-note.spec.ts` (the same place, Dismiss and the width in a touch browser), `app/page.test.tsx` (the layout passes the footer entry only when signed in), `app/manifest.test.ts` (the manifest, its colours against the tokens, each PNG's size), `proxy.test.ts` (what answers without a session), `app/shell/shell.test.tsx` (the insets).

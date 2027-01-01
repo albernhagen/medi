@@ -40,7 +40,10 @@ export function InstallStepsView({ steps }: { steps: InstallSteps }) {
   );
 }
 
-/** In the page's flow, under the page's heading. `focusId` takes focus when the note goes. */
+/**
+ * In the page's flow, at the end of its content. `focusId` takes focus when the note goes, without
+ * scrolling up to it.
+ */
 export function InstallNote({ focusId }: { focusId: string }) {
   const view = useInstall();
   if (!view?.note) return null;
@@ -54,7 +57,7 @@ export function InstallNote({ focusId }: { focusId: string }) {
         className="button-quiet"
         onClick={() => {
           dismissInstallNote();
-          document.getElementById(focusId)?.focus();
+          document.getElementById(focusId)?.focus({ preventScroll: true });
         }}
       >
         Dismiss
