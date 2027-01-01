@@ -497,4 +497,7 @@ func TestTimeoutForGrowsWithTheOutputLimit(t *testing.T) {
 			t.Errorf("timeoutFor(%d) = %v, want %v", limit, got, want)
 		}
 	}
+	if got, want := LongestRequest(2*DefaultMaxTokens), 4*requestTimeout+retryDelay; got != want {
+		t.Errorf("LongestRequest = %v, want %v for two tries and the wait between", got, want)
+	}
 }

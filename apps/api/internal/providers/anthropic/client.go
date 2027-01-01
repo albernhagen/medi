@@ -206,6 +206,12 @@ func timeoutFor(maxTokens int) time.Duration {
 	return max(requestTimeout, requestTimeout*time.Duration(maxTokens)/DefaultMaxTokens)
 }
 
+// LongestRequest is the longest Summarize waits for Claude over an answer of up to maxTokens: a try, the wait and
+// the one retry. A caller with a deadline allows more than this, or the retry is counted and then cut off.
+func LongestRequest(maxTokens int) time.Duration {
+	return 2*timeoutFor(maxTokens) + retryDelay
+}
+
 // try makes one request, if the daily cap allows it. retry reports whether a second try may help.
 // A finished request logs the model, its tokens and the day's count.
 func (c *Client) try(ctx context.Context, body []byte, timeout time.Duration) (resp *messagesResponse, retry bool, err error) {

@@ -1,7 +1,7 @@
 ---
 id: R-MEDI-980
 severity: low
-status: accepted
+status: open
 owner: Andy
 ---
 
