@@ -159,8 +159,8 @@ type weatherTools struct {
 	*snowTools
 	host  *countingHost
 	store *answerStore
-	// budget is the API's whole budget.
-	budget *openmeteo.DailyBudget
+	// budget is the API's whole budget, and ensembleHalf the ensembles' share of it.
+	budget, ensembleHalf *openmeteo.DailyBudget
 }
 
 func newWeatherTools(t *testing.T, now time.Time, host *countingHost, store *answerStore, fits weather.StationFits) *weatherTools {
@@ -183,7 +183,7 @@ func newWeatherTools(t *testing.T, now time.Time, host *countingHost, store *ans
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &weatherTools{snowTools: &snowTools{mcpFixture: f, token: f.connect(t, "friend@example.com").AccessToken}, host: host, store: store, budget: budget}
+	return &weatherTools{snowTools: &snowTools{mcpFixture: f, token: f.connect(t, "friend@example.com").AccessToken}, host: host, store: store, budget: budget, ensembleHalf: ensembles.Budget()}
 }
 
 func newStore() *answerStore { return &answerStore{answers: map[string]openmeteo.StoredAnswer{}} }
@@ -436,6 +436,29 @@ func TestWeatherTools_GivenClaudesShareIsUsedUp_ThenSavedAnswersNoCallAndThePage
 	}
 }
 
+func TestGetSnowChancesTool_GivenItsEnsembleCalls_ThenTheyStayWithinTheEnsemblesHalfOfTheCap(t *testing.T) {
+	w := newWeatherTools(t, weatherToolNow, &countingHost{}, newStore(), weather.NoStationFits{})
+	var got getSnowChancesResult
+	w.ask(t, "get_snow_chances", onePass(39, ""), &got)
+	cost := openmeteo.EnsembleWithGusts.Cost(openmeteo.EnsembleForecastDays) + openmeteo.EnsembleWithoutGusts.Cost(openmeteo.EnsembleForecastDays)
+	near(t, "the ensembles' half", new(w.ensembleHalf.Used()), cost, 0.001)
+	// Each call is in the whole budget once: all of it is Claude's so far.
+	near(t, "the whole budget", new(w.budget.Used()), w.app.claude.budget.Used(), 0.001)
+
+	// The site has used the rest of the half. Claude's share still has room.
+	if err := w.ensembleHalf.Spend(w.ensembleHalf.Limit() - w.ensembleHalf.Used()); err != nil {
+		t.Fatal(err)
+	}
+	before := w.host.count()
+	w.ask(t, "get_snow_chances", onePass(40, ""), &got)
+	if place := got.Places[0]; place.Status != weatherPlaceFailed || !strings.Contains(place.Reason, "daily limit") {
+		t.Errorf("past the ensembles' half: %s %q", place.Status, place.Reason)
+	}
+	if calls := w.host.count() - before; calls != 0 {
+		t.Errorf("Claude made %d calls past the ensembles' half", calls)
+	}
+}
+
 // refreshed is a token that works at the fixture's time now.
 func (w *weatherTools) refreshed(t *testing.T) string {
 	t.Helper()
@@ -621,5 +644,8 @@ func TestNewApp_WhenStarted_ThenClaudesToolsHaveAQuarterOfTheCapAndTheirOwnServi
 	// The app's own services spend from the whole cap.
 	if c.locations == nil || c.locations == app.locationService || c.forecasts == app.weatherService || c.chances == app.probabilityService {
 		t.Error("a tool for Claude would spend from the site's budget")
+	}
+	if alerts, ok := app.townForecastService.(weather.CanadaAlertService); !ok || app.canadaAlertService != alerts {
+		t.Error("the Canadian alerts don't come from the town forecast service's cache")
 	}
 }

@@ -74,9 +74,12 @@ func newClaudeWeather(cfg *config.Config, logger *slog.Logger, share *openmeteo.
 	if err != nil {
 		return claudeWeather{}, err
 	}
+	// ensembles.Budget() is the ensembles' half of the cap, which holds for the page's and Claude's calls together,
+	// so the forecast keeps the other half (ADR-0048, ADR-0052).
+	claudeEnsembles := ensembles.SpendingFrom(share.AlsoWithin(ensembles.Budget()))
 	return claudeWeather{
 		budget: share, locations: locations, forecasts: svc,
-		chances: weather.NewProbabilityServiceWithProvider(ensembles.SpendingFrom(share), svc, fits, logger),
+		chances: weather.NewProbabilityServiceWithProvider(claudeEnsembles, svc, fits, logger),
 	}, nil
 }
 

@@ -18,7 +18,7 @@ MEDI-832 lets Claude ask Medi for forecasts and snow chances. Open-Meteo's free 
 - **Counted in Firestore.** The share's count is in `mcpOpenMeteoCalls/{YYYY-MM-DD}`, next to the API's whole count. Cloud Run stops the API when nobody uses it, so a count in memory alone would start again at zero many times a day.
 - **The page's own caches.** `CachingClient.SpendingFrom` gives a second client over the same answers in memory and in Firestore, with another budget. What a page fetched costs Claude nothing, and the other way round. There is no second cache in memory, where a decoded ensemble answer takes several MB of the API's 512.
 - **A refusal is Claude's alone.** When a page waits for a call that Claude's share then refuses, the page makes its own. The fallback elevation works the same way: Claude's location service reads the page's answers and never adds a failure to them.
-- **Ensembles count once.** Claude's ensemble calls spend from its share and the API's cap, not also from the ensembles' half.
+- **Ensembles stay within their half.** Claude's ensemble calls spend from its share and also count in the ensembles' half of the cap ([ADR-0052](0052-ensemble-probabilities.md)), so the page's and Claude's together leave the forecast the other half. `DailyBudget.AlsoWithin` does this and charges the API's cap once. A later tool with its own ensemble client must do the same.
 - **The page's rules in Go.** The forecast page adds its day cards up in the browser. `internal/weather/daily_consensus.go` has the same rules for Claude. A test compares them with the sums done from `GET /weather/forecast`, and the web's and the API's sky word tests read one shared file of cases.
 
 ## Alternatives
@@ -31,6 +31,7 @@ MEDI-832 lets Claude ask Medi for forecasts and snow chances. Open-Meteo's free 
 ## Consequences
 
 - Claude gets about 180 new forecasts a day, or chances for about 25 new places. Past that it gets what was saved in the last 12 hours, and a reason for the rest.
+- Claude's chances use part of the ensembles' half, so on a busy day the page's chances run out sooner. Claude gets no new chances once the page has used the half.
 - The shares now add up to more than the cap: ensembles 4,000, the Areas page 2,000, Claude 2,000 and forecast scores 800. On a day all four are used up, the forecast page is refused too. That was already close before (6,800 of 8,000), and has not been seen.
 - Each Open-Meteo call for Claude makes one more Firestore transaction. Four places are looked up at a time, so that these writes don't get in each other's way.
 - The memory cache holds 20 points, so a question about ten places can push out ten a page used. The page then reads them from Firestore, with no Open-Meteo call.

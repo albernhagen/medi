@@ -39,7 +39,7 @@ The description tells Claude that this is costly, and to ask only when the perso
 
 ### `get_weather_warnings` and `get_forecast_discussion`
 
-Both take one place. In the US they give the National Weather Service's warnings and discussion. In Canada they give Environment Canada's alerts and the nearest town's forecast, with its licence. When warnings can't be read the tool answers with an error, never an empty list.
+Both take one place. In the US they give the National Weather Service's warnings and discussion. In Canada the warnings are Environment Canada's alerts, and the discussion tool gives the nearest town's forecast, both with its licence. The warnings tool asks for the alerts alone. When warnings can't be read the tool answers with an error, never an empty list.
 
 ### When a place fails
 
@@ -47,7 +47,7 @@ Each place has a `status`: `ok`, `not_covered` or `failed`, with the `reason` in
 
 ### The daily limit
 
-Every tool that can call Open-Meteo spends from one share, a quarter of the API's daily cap ([call budget](open-meteo-call-budget.md)). Past it, a place with a forecast from the last 12 hours still gets that one. Any other place gets the reason, with the time calls start again. The site's pages are not affected.
+Every tool that can call Open-Meteo spends from one share, a quarter of the API's daily cap ([call budget](open-meteo-call-budget.md)). Past it, a place with a forecast from the last 12 hours still gets that one. Any other place gets the reason, with the time calls start again. Claude's share running out doesn't affect the site's pages. Claude's snow chances also count in the ensembles' half of the cap, which the page's chances share, so they stop when that half is used up.
 
 ### Long answers
 

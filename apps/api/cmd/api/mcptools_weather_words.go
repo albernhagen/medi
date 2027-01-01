@@ -77,15 +77,9 @@ func (app *App) mcpGetWeatherWarnings(_ context.Context, _ *mcp.CallToolRequest,
 	// Each service knows its own country from the time zone, with no call.
 	alerts, err := app.usAlertService.GetAlerts(in.Latitude, in.Longitude)
 	if errors.Is(err, weather.ErrNotCovered) {
-		var report *weather.TownForecastReport
-		if report, err = app.townForecastService.GetTownForecast(in.Latitude, in.Longitude); err == nil {
-			site := newTownForecastResponse(report)
-			out.Source, out.Credit = sourceECCC, &site.Source
-			alerts, err = report.Alerts, report.AlertsErr
-			if err == nil && alerts == nil {
-				err = errors.New("no alerts and no error")
-			}
-		}
+		// The alerts alone: the town forecast costs more calls and would be thrown away.
+		alerts, err = app.canadaAlertService.GetAlerts(in.Latitude, in.Longitude)
+		out.Source, out.Credit = sourceECCC, &EnvironmentCanadaSource{Credit: weather.ECCCCredit, LicenceURL: weather.ECCCLicenceURL}
 	}
 	if err != nil {
 		return nil, weatherWarningsResult{}, app.wordsFailure(in, err, "the weather warnings")

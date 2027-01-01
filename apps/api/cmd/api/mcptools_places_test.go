@@ -110,13 +110,14 @@ func TestGetWeatherWarnings_GivenEitherCountry_ThenThatServicesWarnings(t *testi
 	}
 
 	tools.app.usAlertService = stubUSAlertService{err: weather.ErrNotCovered}
-	canada := &stubTownForecastService{report: &weather.TownForecastReport{TownErr: errors.New("down"), Alerts: []weather.WeatherAlert{}}}
-	tools.app.townForecastService = canada
+	canada := &stubCanadaAlertService{alerts: []weather.WeatherAlert{}}
+	// No town forecast service: asking it would panic, and its calls would be wasted on warnings.
+	tools.app.townForecastService, tools.app.canadaAlertService = nil, canada
 	got, failure = tools.call(t, "get_weather_warnings", `{"latitude":51.3,"longitude":-117.5}`)
 	if failure != "" || got["source"] != sourceECCC || len(got["warnings"].([]any)) != 0 || got["credit"] == nil {
 		t.Errorf("Canada with none: %v %q", got, failure)
 	}
-	canada.report = &weather.TownForecastReport{AlertsErr: errors.New("10.0.0.1 refused")}
+	canada.alerts, canada.err = nil, errors.New("10.0.0.1 refused")
 	if _, failure = tools.call(t, "get_weather_warnings", `{"latitude":51.3,"longitude":-117.5}`); !strings.Contains(failure, "ask again") || strings.Contains(failure, "10.0.0.1") {
 		t.Errorf("a failed lookup: %q, want an error and not an empty list", failure)
 	}

@@ -80,6 +80,7 @@ type DailyBudget struct {
 	now    func() time.Time
 	logger *slog.Logger
 	parent *DailyBudget // set on a share: every call is spent from it too
+	within *DailyBudget // set by AlsoWithin: every call is counted against its limit too
 	shared SharedTotal  // set by WithSharedTotal: every call is spent from it too
 
 	mu      sync.Mutex
@@ -103,6 +104,13 @@ func (b *DailyBudget) Share(limit float64, name string) *DailyBudget {
 	return &DailyBudget{limit: limit, now: b.now, logger: b.logger.With("share", name), parent: b}
 }
 
+// AlsoWithin returns a budget that spends from b and also counts every call against other's limit, so these
+// calls and other's own stay within it together. It is for two shares of one budget: other's parent is not
+// charged, because b already spends from it. other's count is the one it keeps in memory.
+func (b *DailyBudget) AlsoWithin(other *DailyBudget) *DailyBudget {
+	return &DailyBudget{limit: b.limit, now: b.now, logger: b.logger.With("also_within_limit", other.limit), parent: b, within: other}
+}
+
 // WithSharedTotal makes b also spend every call from total, with b's limit, and refuse the call when
 // total is at the limit or can't be read or written (fail closed). Call it before b is used. It
 // returns b.
@@ -117,7 +125,7 @@ func (b *DailyBudget) Limit() float64 { return b.limit }
 // Spend records cost weighted calls before a call is made. It returns a *DailyLimitError, and records
 // nothing, when the call would pass the cap or Open-Meteo has refused today.
 //
-// The cost is reserved first and given back when the shared total or the parent refuses it, so mu is
+// The cost is reserved first and given back when the shared total, the parent or the within budget refuses it, so mu is
 // never held across a network call: a slow shared total delays only the call that waits for it, and calls
 // made together still can't pass the cap.
 func (b *DailyBudget) Spend(cost float64) error {
@@ -129,7 +137,7 @@ func (b *DailyBudget) Spend(cost float64) error {
 		err = b.spendShared(day, cost)
 	}
 	if err == nil && b.parent != nil {
-		err = b.parent.Spend(cost)
+		err = b.spendParent(cost)
 	}
 	if err != nil {
 		b.release(day, cost)
@@ -137,6 +145,23 @@ func (b *DailyBudget) Spend(cost float64) error {
 	}
 	b.logger.Info("open-meteo weighted calls used today",
 		"weighted_calls_today", b.Used(), "cost", cost, "daily_cap", b.limit)
+	return nil
+}
+
+// spendParent spends cost from the parent, and counts it in the within budget when there is one. That count is
+// taken first, because it can be given back and the parent's shared total can't.
+func (b *DailyBudget) spendParent(cost float64) error {
+	if b.within == nil {
+		return b.parent.Spend(cost)
+	}
+	day, err := b.within.reserve(cost)
+	if err != nil {
+		return err
+	}
+	if err := b.parent.Spend(cost); err != nil {
+		b.within.release(day, cost)
+		return err
+	}
 	return nil
 }
 

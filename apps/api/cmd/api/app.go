@@ -98,6 +98,8 @@ type App struct {
 	reportsService avalanche.ReportsService
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
+	// canadaAlertService is townForecastService's alerts alone, from the same cache, for Claude's warnings tool.
+	canadaAlertService weather.CanadaAlertService
 	// usAlertService serves GET /weather/alerts from the National Weather Service.
 	usAlertService weather.USAlertService
 	// snowDepthService serves GET /snow/depth from the nearest SNOTEL station (MEDI-191, ADR-0077) and
@@ -446,6 +448,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheLog:          avalancheLog,
 		reportsService:        reportsSvc,
 		townForecastService:   townSvc,
+		canadaAlertService:    townSvc,
 		usAlertService:        usAlertSvc,
 		limiter:               ratelimit.New(ratelimit.PerInstance(cfg.RateLimit.PerMinute, cfg.RateLimit.MaxInstances), time.Now),
 		pushService:           pushSvc,
