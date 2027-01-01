@@ -1,6 +1,6 @@
 ---
 title: The Save screen says whether a place is official or custom, asks whenever an official one is within a mile, and then offers official places only
-status: proposed
+status: proposed; its line "Custom place. Only you see it." is amended by ADR-0941 (the line is now "Your own custom place.", and the note under the name says the owner may see it)
 date: 2027-01-01
 ---
 

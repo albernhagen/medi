@@ -669,7 +669,12 @@ func TestGetForecastScores_GivenAnAreaOrNone_ThenItsScoresOrTheBenchmarkSites(t 
 	}
 }
 
-type stubAdminStatus struct{ calls int }
+type stubAdminStatus struct{ calls, candidateReads int }
+
+func (s *stubAdminStatus) ReadWithCandidates(ctx context.Context) adminstatus.Status {
+	s.candidateReads++
+	return s.Read(ctx)
+}
 
 func (s *stubAdminStatus) Read(context.Context) adminstatus.Status {
 	s.calls++
@@ -698,6 +703,10 @@ func TestGetAdminStatus_GivenTheOwnerOrAnyoneElse_ThenListedAndAnsweredForTheOwn
 	got, failure := at.owner.call(t, "get_admin_status", `{}`)
 	if failure != "" {
 		t.Fatal(failure)
+	}
+	// Claude gets nothing from another user's areas (MEDI-848).
+	if _, ok := got["candidates"]; ok || status.candidateReads != 0 {
+		t.Errorf("the tool read the candidate places: %v", got)
 	}
 	wantFields(t, got["jobs"].([]any)[0].(map[string]any), map[string]any{"job": "morning_email", "state": "worked"})
 	wantFields(t, got["caps"].([]any)[0].(map[string]any), map[string]any{"name": "claude", "limit": 40.0, "used": 7.0})

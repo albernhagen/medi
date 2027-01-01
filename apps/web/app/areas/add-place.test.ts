@@ -124,7 +124,7 @@ describe("forecastForChoices", () => {
         title: "Trico, 11,018 ft",
         note: "Official Medi place, 0.9 mi from your pin.",
       },
-      { id: null, title: "Your pin", note: "Custom place, only you see it." },
+      { id: null, title: "Your pin", note: "Custom place." },
     ]);
   });
 });
