@@ -4,6 +4,7 @@
 
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
+import { knownZone } from "./time-text";
 import type { ForecastState } from "./forecast";
 
 /** Where to look when Medi couldn't get the avalanche forecast. */
@@ -92,6 +93,12 @@ export interface ApiAvalancheForecast {
   linkOnly: boolean;
   overallDanger: ApiDangerBand | null;
   danger: ApiDangerDay[];
+  /**
+   * Today's danger from the forecast this one replaced, when this one starts tomorrow (MEDI-885): when
+   * that one ended, and the midnight its rating holds until. Null or missing otherwise, also when Medi
+   * saved none.
+   */
+  endedToday?: { danger: ApiDangerDay; endedAt: string; until: string } | null;
   problems: ApiAvalancheProblem[];
   bottomLine: string;
   discussion: string;
@@ -391,6 +398,8 @@ export function zoneName(forecast: ApiAvalancheForecast): string | null {
 export interface DangerDayShown {
   heading: string;
   rows: DangerRow[];
+  /** Set when the rating is from a forecast that has ended: at what time, and until when it holds. */
+  ended?: { at: string; until: string };
 }
 
 /** The clock the day headings are read against: now, and the point's time zone. */
@@ -536,10 +545,13 @@ export type AvalancheShown =
       /** The day it is for; null without a clock or when it can't be told. */
       forDay: ForecastDay | null;
       /**
-       * The first two days, drawn side by side. A forecast issued in the evening starts tomorrow, so
-       * each day is headed with its own date. Empty when it sent no day.
+       * The first two days, drawn side by side, each headed with its own date. A forecast issued in the
+       * evening starts tomorrow: today's danger from the one it replaced then comes first. Empty when it
+       * sent no day.
        */
       days: DangerDayShown[];
+      /** Why there is nothing for today, when the forecast starts later and Medi has none saved; else null. */
+      noToday: string | null;
       /** Any days after those two, one line each. */
       later: DangerDayShown[];
     }
@@ -570,6 +582,25 @@ function dangerDate(day: ApiDangerDay, own: string | null): string | null {
   return day.day === "today" ? own : day.day === "tomorrow" ? addDays(own, 1) : null;
 }
 
+/** Today's danger from the forecast that ended, while it is still today in the point's zone; else null. */
+function endedToday(forecast: ApiAvalancheForecast, clock: DayClock | null) {
+  const ended = forecast.endedToday;
+  if (!ended || !clock || clock.now.getTime() >= Date.parse(ended.until)) return null;
+  return ended.danger.date === dateIn(clock.now, clock.zone) ? ended : null;
+}
+
+/** Until when `todaysDanger` holds: the forecast's own end, or midnight for one that has ended. */
+export const todaysDangerUntil = (forecast: ApiAvalancheForecast): string | null =>
+  forecast.endedToday?.until ?? forecast.expiresAt;
+
+/** "4:30 PM" in a zone. */
+const clockTime = (iso: string, zone: string): string =>
+  new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: knownZone(zone),
+  }).format(new Date(iso));
+
 /**
  * Today's highest danger level, 1 to 5, for the sub nav's Avalanche link (MEDI-706). Null when there
  * is no current rating: an expired or missing forecast, one with no ratings, or one for other days.
@@ -582,10 +613,12 @@ export function todaysDanger(result: AvalancheResult | null, clock: DayClock): n
   const { forecast } = shown;
   const today = dateIn(clock.now, clock.zone);
   const own = forecastDate(forecast, clock.zone);
-  const day = forecast.danger.find((d) => {
-    const date = dangerDate(d, own);
-    return date ? date === today : d.day === "today";
-  });
+  const day =
+    endedToday(forecast, clock)?.danger ??
+    forecast.danger.find((d) => {
+      const date = dangerDate(d, own);
+      return date ? date === today : d.day === "today";
+    });
   const levels = day ? dangerRows(day).flatMap((row) => row.level ?? []) : [];
   return levels.length > 0 ? Math.max(...levels) : null;
 }
@@ -631,22 +664,36 @@ export function avalancheShown(
   const today = clock ? dateIn(clock.now, zone) : null;
   const own = forecastDate(forecast, zone);
   const order = ["today", "tomorrow", "later"];
-  const days = forecast.danger
+  const sent = forecast.danger
     .filter((d) => order.includes(d.day))
-    .sort((a, b) => order.indexOf(a.day) - order.indexOf(b.day))
-    .map((d, i) => {
-      const fallback =
-        d.label?.trim() || (i === 0 ? "First day" : d.day === "later" ? "Later" : "Next day");
-      return {
-        heading: dayHeading(dangerDate(d, own), fallback, today),
-        rows: dangerRows(d, forecast.bandNames),
-      };
+    .sort((a, b) => order.indexOf(a.day) - order.indexOf(b.day));
+  const days = sent.map((d, i): DangerDayShown => {
+    const fallback =
+      d.label?.trim() || (i === 0 ? "First day" : d.day === "later" ? "Later" : "Next day");
+    return {
+      heading: dayHeading(dangerDate(d, own), fallback, today),
+      rows: dangerRows(d, forecast.bandNames),
+    };
+  });
+  const ended = endedToday(forecast, clock);
+  if (ended) {
+    days.unshift({
+      heading: dayHeading(today, "Today", today),
+      rows: dangerRows(ended.danger, forecast.bandNames),
+      ended: { at: clockTime(ended.endedAt, zone), until: ended.until },
     });
+  }
+  const first = sent[0] ? dangerDate(sent[0], own) : null;
+  const noToday =
+    !ended && today && first && first > today
+      ? `Medi has no saved rating for today. This forecast starts ${dateWords(first)}.`
+      : null;
   return {
     kind: "forecast",
     forecast,
     forDay,
     days: days.slice(0, 2),
+    noToday,
     later: days.slice(2),
   };
 }

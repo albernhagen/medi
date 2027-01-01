@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"medi/internal/providers/nws"
 )
@@ -37,6 +39,9 @@ var (
 type ForecastDiscussion struct {
 	// OfficeID is the forecast office, such as "GJT".
 	OfficeID string
+	// OfficeName is the office's place name from the text's own heading, such as "Grand Junction". Empty
+	// when the heading doesn't give one.
+	OfficeName string
 	// ProductName is NWS's name for the product, such as "Area Forecast Discussion".
 	ProductName string
 	// IssuedAt is when the office issued the text.
@@ -54,6 +59,45 @@ var officeIDPattern = regexp.MustCompile(`^[A-Za-z]{3,4}$`)
 func discussionURL(office string) string {
 	q := url.QueryEscape(office)
 	return fmt.Sprintf("https://forecast.weather.gov/product.php?site=%s&issuedby=%s&product=AFD", q, q)
+}
+
+// maxOfficeNameRunes is longer than any office's name. A longer one is not a name.
+const maxOfficeNameRunes = 60
+
+var (
+	// officeNamePattern accepts the names offices use, such as "Denver/Boulder" and "St. Louis".
+	officeNamePattern = regexp.MustCompile(`^\p{Lu}[\p{L} .'/-]*$`)
+	// statePattern is the state or states after a place name: " CO", ", CO" or " IA IL".
+	statePattern = regexp.MustCompile(`(^|[ ,]+)[A-Z]{2}([ ,]+[A-Z]{2})*$`)
+)
+
+// officeName reads the office's place name from the heading above the discussion's first section, such as
+// "National Weather Service Grand Junction CO", and leaves the state out. It is empty when no heading
+// line gives a name.
+func officeName(text string) string {
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, ".") {
+			return "" // The first section: what follows is the forecaster's text.
+		}
+		heading, ok := strings.CutPrefix(line, "National Weather Service ")
+		if !ok {
+			continue
+		}
+		// "Baltimore MD/Washington DC" gives a state for each place, "Quad Cities IA/IL" two for one.
+		var places []string
+		for place := range strings.SplitSeq(heading, "/") {
+			if place = strings.TrimSpace(statePattern.ReplaceAllString(strings.TrimSpace(place), "")); place != "" {
+				places = append(places, place)
+			}
+		}
+		name := strings.Join(places, "/")
+		if utf8.RuneCountInString(name) > maxOfficeNameRunes || !officeNamePattern.MatchString(name) {
+			return ""
+		}
+		return name
+	}
+	return ""
 }
 
 // GetForecastDiscussion returns the forecast discussion for the point's NWS office. It returns
@@ -92,6 +136,7 @@ func (s *weatherService) fetchDiscussion(office string) (*ForecastDiscussion, er
 	}
 	return &ForecastDiscussion{
 		OfficeID:    office,
+		OfficeName:  officeName(afdResp.ProductText),
 		ProductName: afdResp.ProductName,
 		IssuedAt:    afdResp.IssuanceTime,
 		Text:        afdResp.ProductText,

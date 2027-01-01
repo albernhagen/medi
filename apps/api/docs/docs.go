@@ -1273,14 +1273,14 @@ const docTemplate = `{
         },
         "/avalanche/zones": {
             "get": {
-                "description": "Returns a GeoJSON FeatureCollection of every US avalanche forecast zone on avalanche.org's map and every Canadian forecast area from Avalanche Canada, outlines simplified to within about 200 m, each with its center, zone name, today's danger (null when there is no current rating) and the center's forecast page. A Canadian zone's danger is the highest of its three elevation bands. Each source has one shared copy, refreshed at most every 30 minutes; while it is fresh the source is not asked again. When a source fails, its copy under 24 hours old is returned with stale true and its status stale. With no such copy the other source's zones still come back and the failed one has status failed in sources. Only when neither source has zones is the answer 503 with code source_unavailable. Each source's name and link are in sources: show them with its zones.",
+                "description": "Returns a GeoJSON FeatureCollection of every US avalanche forecast zone on avalanche.org's map and every Canadian forecast area from Avalanche Canada, outlines simplified to within about 200 m, each with its center, zone name, today's danger (null when there is no current rating; a later day's, named in ratingDate, once the center has published tomorrow's forecast) and the center's forecast page. A Canadian zone's danger is the highest of its three elevation bands. Each source has one shared copy, refreshed at most every 30 minutes; while it is fresh the source is not asked again. When a source fails, its copy under 24 hours old is returned with stale true and its status stale. With no such copy the other source's zones still come back and the failed one has status failed in sources. Only when neither source has zones is the answer 503 with code source_unavailable. Each source's name and link are in sources: show them with its zones.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "avalanche"
                 ],
-                "summary": "Get every avalanche forecast zone's outline with today's danger",
+                "summary": "Get every avalanche forecast zone's outline with today's danger, or a later day's",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1841,7 +1841,7 @@ const docTemplate = `{
         },
         "/me": {
             "get": {
-                "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list. Every route but /health, /ping, /mcp and the open OAuth ones makes the same check and gives the same 401, 403 and 503 answers.",
+                "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list, and the units the account reads Medi in. Every route but /health, /ping, /mcp and the open OAuth ones makes the same check and gives the same 401, 403 and 503 answers.",
                 "produces": [
                     "application/json"
                 ],
@@ -1879,6 +1879,71 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Google's signing keys or the invite list could not be read",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/me/units": {
+            "put": {
+                "description": "Saves inches (imperial) or metric on the signed-in user's own account. GET /me then returns it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Choose the units to read Medi in",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "The choice",
+                        "name": "units",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.UnitsBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.UnitsBody"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_request or invalid_units; nothing saved",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_invited, or invalid_user",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "units_unavailable: the choice could not be saved",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -3162,7 +3227,7 @@ const docTemplate = `{
         },
         "/weather/discussion": {
             "get": {
-                "description": "Returns the latest National Weather Service Area Forecast Discussion for the office that covers a US point: office id, product name, issue time, the whole text unchanged, and a link to the original. 404 with code not_covered means NWS does not cover the point (Canada, other countries); 502 with code source_failed means NWS failed.",
+                "description": "Returns the latest National Weather Service Area Forecast Discussion for the office that covers a US point: office id and place name, product name, issue time, the whole text unchanged, and a link to the original. 404 with code not_covered means NWS does not cover the point (Canada, other countries); 502 with code source_failed means NWS failed.",
                 "produces": [
                     "application/json"
                 ],
@@ -3597,6 +3662,7 @@ const docTemplate = `{
                     "example": 1
                 },
                 "reports": {
+                    "description": "Reports counts the field reports. A CAIC avalanche listed by itself, without one, is in reports and total\nbut not in this count, also when it has text.",
                     "type": "integer",
                     "example": 12
                 },
@@ -3857,7 +3923,7 @@ const docTemplate = `{
                     "example": "2026-12-26"
                 },
                 "day": {
-                    "description": "Day is today, tomorrow or later for the rated day. Avalanche Canada's evening forecast starts tomorrow.",
+                    "description": "Day is today, tomorrow or later for the rated day. An evening forecast starts tomorrow; today is then the\nrating of the one it replaced, when Medi saved it (endedToday).",
                     "type": "string",
                     "example": "today"
                 },
@@ -3865,6 +3931,14 @@ const docTemplate = `{
                     "description": "DayName is the center's name for the day, such as Saturday, when it gives one.",
                     "type": "string",
                     "example": "Saturday"
+                },
+                "endedToday": {
+                    "description": "EndedToday is there only when today, and the level with it, are from the center's earlier forecast: this\none starts tomorrow. Say beside the rating that its forecast has ended. Without it, a null today beside a\nrated tomorrow means Medi saved no rating for today.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceEndedToday"
+                        }
+                    ]
                 },
                 "expiresAt": {
                     "description": "ExpiresAt is when the center says the forecast stops being valid; left out when unknown.",
@@ -4024,6 +4098,21 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AreaGlanceEndedToday": {
+            "type": "object",
+            "properties": {
+                "endedAt": {
+                    "description": "EndedAt is when the forecast ended: its own end, or when the center published the newer one.",
+                    "type": "string",
+                    "example": "2026-12-31T16:30:00-07:00"
+                },
+                "until": {
+                    "description": "Until is midnight at the end of today, when the rating no longer holds.",
+                    "type": "string",
+                    "example": "2027-01-01T00:00:00-07:00"
+                }
+            }
+        },
         "main.AreaGlanceFreezing": {
             "type": "object",
             "properties": {
@@ -4045,6 +4134,24 @@ const docTemplate = `{
         "main.AreaGlanceGoodSnow": {
             "type": "object",
             "properties": {
+                "averageInches": {
+                    "description": "AverageInches and LastDay are the sentence's snow, before rounding, and its day, so a client can write it\nin its own units (MEDI-897).",
+                    "type": "number",
+                    "example": 9.2
+                },
+                "lastDay": {
+                    "type": "string",
+                    "enum": [
+                        "Sunday",
+                        "Monday",
+                        "Tuesday",
+                        "Wednesday",
+                        "Thursday",
+                        "Friday",
+                        "Saturday"
+                    ],
+                    "example": "Friday"
+                },
                 "reason": {
                     "description": "Reason is one short plain sentence.",
                     "type": "string",
@@ -4856,7 +4963,7 @@ const docTemplate = `{
                     "example": "2026-12-26"
                 },
                 "day": {
-                    "description": "Day is \"today\" or \"tomorrow\" for avalanche.org's days. For a dated day it is \"today\", \"tomorrow\" or \"later\" against the forecast's own time zone.",
+                    "description": "Day is \"today\" or \"tomorrow\" for avalanche.org's days, counted from the day the forecast is for: an evening forecast's \"today\" is the next day. For a dated day it is \"today\", \"tomorrow\" or \"later\" against the forecast's own time zone.",
                     "type": "string",
                     "example": "today"
                 },
@@ -4902,6 +5009,29 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AvalancheEndedTodayResponse": {
+            "type": "object",
+            "properties": {
+                "danger": {
+                    "description": "Danger is the day's rating; its day is \"today\" and its date is always given.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheDangerDayResponse"
+                        }
+                    ]
+                },
+                "endedAt": {
+                    "description": "EndedAt is when that forecast ended: its own end, or when the center published the newer one. Say so beside the rating.",
+                    "type": "string",
+                    "example": "2026-12-31T23:30:00Z"
+                },
+                "until": {
+                    "description": "Until is midnight at the end of that day in the point's time zone.",
+                    "type": "string",
+                    "example": "2027-01-01T07:00:00Z"
+                }
+            }
+        },
         "main.AvalancheForecastResponse": {
             "type": "object",
             "properties": {
@@ -4937,6 +5067,14 @@ const docTemplate = `{
                 "discussion": {
                     "description": "Discussion is the full hazard discussion, as HTML with only basic formatting tags and http(s) links.",
                     "type": "string"
+                },
+                "endedToday": {
+                    "description": "EndedToday is today's danger from the forecast this one replaced, given when this one starts tomorrow and Medi saved the earlier one; null otherwise. It holds until midnight in the point's time zone.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheEndedTodayResponse"
+                        }
+                    ]
                 },
                 "expired": {
                     "description": "Expired is true once ExpiresAt has passed, or when there is no expiry time. An expired forecast has an empty danger list.",
@@ -5328,7 +5466,7 @@ const docTemplate = `{
                     "example": "CAIC"
                 },
                 "danger": {
-                    "description": "Danger is today's single rating for the zone, 1 (Low) to 5 (Extreme): avalanche.org's map rating, or the highest of Avalanche Canada's alpine, treeline and below-treeline ratings. Null when the center is off-season, gave no rating, or the rating has expired.",
+                    "description": "Danger is the zone's single rating, 1 (Low) to 5 (Extreme), for today unless ratingDate is there: avalanche.org's map rating, or the highest of Avalanche Canada's alpine, treeline and below-treeline ratings. Null when the center is off-season, gave no rating, or the rating has expired.",
                     "type": "integer",
                     "example": 3
                 },
@@ -5336,6 +5474,11 @@ const docTemplate = `{
                     "description": "Link is the center's forecast page. Empty when avalanche.org gave none; a Canadian zone always has one.",
                     "type": "string",
                     "example": "https://avalanche.state.co.us/"
+                },
+                "ratingDate": {
+                    "description": "RatingDate is set when the rating is for a later day than today in the zone's time zone, as from a forecast published in the afternoon: YYYY-MM-DD. Name that day beside the rating.",
+                    "type": "string",
+                    "example": "2027-01-01"
                 },
                 "source": {
                     "description": "Source is the id of the source the zone came from; see sources.",
@@ -5675,6 +5818,11 @@ const docTemplate = `{
                     "description": "OfficeID is the NWS forecast office that wrote the discussion.",
                     "type": "string",
                     "example": "GJT"
+                },
+                "officeName": {
+                    "description": "OfficeName is the office's place name. Empty when the text's heading doesn't give one.",
+                    "type": "string",
+                    "example": "Grand Junction"
                 },
                 "productName": {
                     "description": "ProductName is NWS's name for the product.",
@@ -6718,6 +6866,15 @@ const docTemplate = `{
                 "uid": {
                     "type": "string",
                     "example": "Hk3x9"
+                },
+                "units": {
+                    "description": "Units are what this account reads Medi in: its saved choice; else metric when it has saved areas and all\nare in Canada; else imperial, also when Medi could not find out within 2 seconds.",
+                    "type": "string",
+                    "enum": [
+                        "imperial",
+                        "metric"
+                    ],
+                    "example": "imperial"
                 }
             }
         },
@@ -8233,6 +8390,19 @@ const docTemplate = `{
                 "url": {
                     "type": "string",
                     "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538"
+                }
+            }
+        },
+        "main.UnitsBody": {
+            "type": "object",
+            "properties": {
+                "units": {
+                    "type": "string",
+                    "enum": [
+                        "imperial",
+                        "metric"
+                    ],
+                    "example": "metric"
                 }
             }
         },

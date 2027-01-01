@@ -2,8 +2,10 @@
  * Lengths of snow, water and snow depth as Medi writes them (MEDI-424). The API sends inches; this
  * module is the one place that turns them into text, so a later setting can switch the written
  * values to metric by changing the system passed in. docs/features/length-units.md lists what a
- * metric switch still needs beyond this module (round chart scales and thresholds). The Areas
- * table's temperatures and wind are at the end, in °F and mph only (MEDI-641).
+ * metric switch still needs beyond this module (round chart scales and thresholds). Temperatures,
+ * wind and elevations are at the end (MEDI-641, MEDI-897). Each account's own units come from the API's
+ * GET /me; a caller passes them in and never keeps them in a shared variable, where two people's
+ * requests would mix.
  *
  * Imperial: the double prime, no space, once after a range: 35″, 0.5″, 9–15″.
  * Metric: centimetres with a space (89 cm, 23–38 cm); water in millimetres (11 mm).
@@ -13,8 +15,8 @@
 export type UnitSystem = "imperial" | "metric";
 
 /**
- * The system every page uses today. One constant, read in one place per page, so a per-account
- * setting can replace it without touching each call.
+ * The system every page uses today, and what a call gets when it passes none. It never changes while
+ * the server runs: a page that follows an account's choice passes that in.
  */
 export const UNIT_SYSTEM: UnitSystem = "imperial";
 
@@ -120,27 +122,47 @@ function wholeRange(low: number, high: number): string {
   return l === h ? `${h}` : l < 0 ? `${l} to ${h}` : `${l}–${h}`;
 }
 
-/** A temperature in whole °F: "21°". */
-export function temperature(fahrenheit: number): string {
-  return `${Math.round(fahrenheit)}°`;
+const KM_PER_MILE = 1.609344;
+const METRES_PER_FOOT = 0.3048;
+
+function degreesIn(system: UnitSystem, fahrenheit: number): number {
+  return system === "imperial" ? fahrenheit : ((fahrenheit - 32) * 5) / 9;
+}
+
+function speedIn(system: UnitSystem, mph: number): number {
+  return system === "imperial" ? mph : mph * KM_PER_MILE;
+}
+
+/** A temperature in whole degrees, °F or °C: "21°", or "-6°" in metric. */
+export function temperature(fahrenheit: number, system: UnitSystem = UNIT_SYSTEM): string {
+  return `${Math.round(degreesIn(system, fahrenheit))}°`;
 }
 
 /** A temperature range with the mark once: "19–23°", "-5 to 3°". */
-export function temperatureRange(low: number, high: number): string {
-  return `${wholeRange(low, high)}°`;
+export function temperatureRange(
+  low: number,
+  high: number,
+  system: UnitSystem = UNIT_SYSTEM,
+): string {
+  return `${wholeRange(degreesIn(system, low), degreesIn(system, high))}°`;
 }
 
-/** A wind speed in whole mph: "32 mph". */
-export function speed(mph: number): string {
-  return `${Math.round(mph)} mph`;
+/** A wind speed in whole mph, or km/h in metric: "32 mph", "51 km/h". */
+export function speed(mph: number, system: UnitSystem = UNIT_SYSTEM): string {
+  return `${Math.round(speedIn(system, mph))} ${system === "imperial" ? "mph" : "km/h"}`;
 }
 
 /** The numbers of a wind range, for under a speed that has the unit: "26–38". */
-export function speedRange(low: number, high: number): string {
-  return wholeRange(low, high);
+export function speedRange(low: number, high: number, system: UnitSystem = UNIT_SYSTEM): string {
+  return wholeRange(speedIn(system, low), speedIn(system, high));
 }
 
-const KM_PER_MILE = 1.609344;
+/** An elevation in whole feet, or metres in metric: "11,018 ft", "3,358 m". */
+export function elevation(feet: number, system: UnitSystem = UNIT_SYSTEM): string {
+  // "+ 0" drops the minus of a height that rounds to -0.
+  const value = Math.round(system === "imperial" ? feet : feet * METRES_PER_FOOT) + 0;
+  return `${value.toLocaleString("en-US")} ${system === "imperial" ? "ft" : "m"}`;
+}
 
 /**
  * A distance in words: "4.2 miles", "31 miles", or "6.8 km" in metric. One decimal under 10, whole numbers

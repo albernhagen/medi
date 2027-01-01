@@ -40,6 +40,7 @@ const NOW = new Date("2026-02-20T00:30:00Z");
 
 const discussion: ApiDiscussion = {
   officeId: "GJT",
+  officeName: "Grand Junction",
   productName: "Area Forecast Discussion",
   issuedAt: "2026-02-19T20:25:00Z",
   text: ".KEY MESSAGES...\nSnow tonight.",

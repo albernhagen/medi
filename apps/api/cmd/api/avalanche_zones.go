@@ -52,8 +52,10 @@ type AvalancheZonePropertiesResponse struct {
 	Zone string `json:"zone" example:"Aspen"`
 	// Source is the id of the source the zone came from; see sources.
 	Source string `json:"source" example:"avalanche-org" enums:"avalanche-org,avalanche-canada"`
-	// Danger is today's single rating for the zone, 1 (Low) to 5 (Extreme): avalanche.org's map rating, or the highest of Avalanche Canada's alpine, treeline and below-treeline ratings. Null when the center is off-season, gave no rating, or the rating has expired.
+	// Danger is the zone's single rating, 1 (Low) to 5 (Extreme), for today unless ratingDate is there: avalanche.org's map rating, or the highest of Avalanche Canada's alpine, treeline and below-treeline ratings. Null when the center is off-season, gave no rating, or the rating has expired.
 	Danger *int `json:"danger" example:"3"`
+	// RatingDate is set when the rating is for a later day than today in the zone's time zone, as from a forecast published in the afternoon: YYYY-MM-DD. Name that day beside the rating.
+	RatingDate string `json:"ratingDate,omitempty" example:"2027-01-01"`
 	// Link is the center's forecast page. Empty when avalanche.org gave none; a Canadian zone always has one.
 	Link string `json:"link" example:"https://avalanche.state.co.us/"`
 	// ValidUntil is when the rating expires. Null when the source gave no usable time.
@@ -67,8 +69,8 @@ type AvalancheZoneGeometryResponse struct {
 }
 
 // handleGetAvalancheZones godoc
-// @Summary Get every avalanche forecast zone's outline with today's danger
-// @Description Returns a GeoJSON FeatureCollection of every US avalanche forecast zone on avalanche.org's map and every Canadian forecast area from Avalanche Canada, outlines simplified to within about 200 m, each with its center, zone name, today's danger (null when there is no current rating) and the center's forecast page. A Canadian zone's danger is the highest of its three elevation bands. Each source has one shared copy, refreshed at most every 30 minutes; while it is fresh the source is not asked again. When a source fails, its copy under 24 hours old is returned with stale true and its status stale. With no such copy the other source's zones still come back and the failed one has status failed in sources. Only when neither source has zones is the answer 503 with code source_unavailable. Each source's name and link are in sources: show them with its zones.
+// @Summary Get every avalanche forecast zone's outline with today's danger, or a later day's
+// @Description Returns a GeoJSON FeatureCollection of every US avalanche forecast zone on avalanche.org's map and every Canadian forecast area from Avalanche Canada, outlines simplified to within about 200 m, each with its center, zone name, today's danger (null when there is no current rating; a later day's, named in ratingDate, once the center has published tomorrow's forecast) and the center's forecast page. A Canadian zone's danger is the highest of its three elevation bands. Each source has one shared copy, refreshed at most every 30 minutes; while it is fresh the source is not asked again. When a source fails, its copy under 24 hours old is returned with stale true and its status stale. With no such copy the other source's zones still come back and the failed one has status failed in sources. Only when neither source has zones is the answer 503 with code source_unavailable. Each source's name and link are in sources: show them with its zones.
 // @Tags avalanche
 // @Produce json
 // @Success 200 {object} AvalancheZonesResponse
@@ -112,7 +114,7 @@ func toAvalancheZonesResponse(m *avalanche.ZoneMap) AvalancheZonesResponse {
 		props := AvalancheZonePropertiesResponse{Center: z.Center, CenterID: z.CenterID, Zone: z.Zone, Source: z.Source, Link: z.Link}
 		if z.Danger.Rated() {
 			level := int(z.Danger)
-			props.Danger = &level
+			props.Danger, props.RatingDate = &level, z.LaterDate
 		}
 		if !z.ValidUntil.IsZero() {
 			until := z.ValidUntil

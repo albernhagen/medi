@@ -5,6 +5,7 @@
 // readers; each likelihood and size bar is one image with its own
 // text alternative (MEDI-281). Danger colours appear only on a current rating, always with
 // its number and word. Both parts stream in from one API call, apart from the weather.
+import { ENDED_RATING_OVER, endedForecastNote } from "../../lib/ended-forecast";
 import { dayIn, noNewSince } from "../../lib/no-new-forecast";
 import { Fragment, Suspense, type ReactNode } from "react";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
@@ -18,6 +19,7 @@ import {
   noRating,
   observationsLink,
   todaysDanger,
+  todaysDangerUntil,
   toProblems,
   warningsShown,
   zoneName,
@@ -25,6 +27,7 @@ import {
   type AvalancheProblem,
   type AvalancheResult,
   type AvalancheShown,
+  type DangerDayShown,
   type DangerRow,
   type ForecastDay,
   type StepScale,
@@ -293,6 +296,15 @@ function OtherForecast({ forecast }: { forecast: ApiAvalancheForecast }) {
   );
 }
 
+/** What a day's box carries when its rating is from a forecast that ended: a kept page drops it at midnight. */
+export const endedMarks = ({ ended }: DangerDayShown) =>
+  ended ? expiryMarks(ended.until, ENDED_RATING_OVER) : {};
+
+/** Under such a day's heading, where its rating is from. */
+export function EndedNote({ ended }: DangerDayShown) {
+  return ended ? <p className="note quiet">{endedForecastNote(ended.at)}.</p> : null;
+}
+
 /** One day's danger, or "No rating" with no danger colour when no band is rated. */
 function DayDanger({
   rows,
@@ -404,13 +416,15 @@ export function AvalancheTop({
           <WhileValid forecast={forecast} zone={zone}>
             <Times forecast={forecast} forDay={shown.forDay} zone={zone} />
             <Credit forecast={forecast} />
+            {shown.noToday ? <p>{shown.noToday}</p> : null}
             {shown.days.length === 0 ? (
               <DayDanger rows={null} forecast={forecast} />
             ) : (
               <div className={shown.days.length > 1 ? "danger-days" : "danger-days one-day"}>
                 {shown.days.map((day, i) => (
-                  <div key={i} className="danger-day">
+                  <div key={i} className="danger-day" {...endedMarks(day)}>
                     <h3 className="row-heading">{day.heading}</h3>
+                    <EndedNote {...day} />
                     <DayDanger rows={day.rows} forecast={forecast} />
                   </div>
                 ))}
@@ -590,7 +604,7 @@ function dangerChip(
   return (
     <span
       className="area-nav-danger"
-      {...expiryMarks(answer?.ok ? answer.forecast.expiresAt : null)}
+      {...expiryMarks(answer?.ok ? todaysDangerUntil(answer.forecast) : null)}
     >
       <span>
         <span className="visually-hidden">, danger </span>

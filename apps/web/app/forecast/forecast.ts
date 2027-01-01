@@ -288,6 +288,8 @@ export async function lookUpForecast(
 export interface ApiDiscussion {
   /** The NWS office, such as "GJT". */
   officeId: string;
+  /** The office's place name, such as "Grand Junction". Empty when it isn't known. */
+  officeName: string;
   productName: string;
   /** When the office issued it (ISO). */
   issuedAt: string;

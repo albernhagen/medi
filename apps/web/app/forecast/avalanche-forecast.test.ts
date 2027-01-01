@@ -219,6 +219,59 @@ describe("avalancheShown", () => {
     expect(shown.later.map((d) => d.heading)).toEqual(["Mon Dec 28"]);
   });
 
+  it("GivenTodaysDangerFromTheForecastThatEnded_WhenShown_ThenItComesFirstWithItsNoteUntilMidnight", () => {
+    // 6 PM in Denver, which is the next day in UTC. CAIC's sample, for Fri Feb 20, came out at 4:30 PM.
+    const clock = { now: new Date("2026-02-20T01:00:00Z"), zone: "America/Denver" };
+    const evening = ok(
+      forecast({
+        endedToday: {
+          danger: { ...day(2, 2, 1), date: "2026-02-19" },
+          endedAt: "2026-02-19T23:30:00Z",
+          until: "2026-02-20T07:00:00Z",
+        },
+      }),
+    );
+    const shown = avalancheShown(evening, clock);
+    if (shown.kind !== "forecast") throw new Error(shown.kind);
+    expect(shown.days).toMatchObject([
+      { heading: "Today, Thu Feb 19", ended: { at: "4:30 PM", until: "2026-02-20T07:00:00Z" } },
+      { heading: "Tomorrow, Fri Feb 20" },
+    ]);
+    expect(shown.later.map((d) => d.heading)).toEqual(["Sat Feb 21"]);
+    expect(shown.noToday).toBeNull();
+    expect(todaysDanger(evening, clock)).toBe(2);
+    // After midnight the new forecast rates today.
+    const late = { ...clock, now: new Date("2026-02-20T07:00:00Z") };
+    const next = avalancheShown(evening, late);
+    if (next.kind !== "forecast") throw new Error(next.kind);
+    expect(next.days.map((d) => d.heading)).toEqual(["Today, Fri Feb 20", "Tomorrow, Sat Feb 21"]);
+    expect(todaysDanger(evening, late)).toBe(4);
+  });
+
+  it("GivenAnEveningForecastAndNoneSavedForToday_WhenShown_ThenItSaysSo", () => {
+    const clock = { now: new Date("2026-02-20T01:00:00Z"), zone: "America/Denver" };
+    const shown = avalancheShown(ok(), clock);
+    if (shown.kind !== "forecast") throw new Error(shown.kind);
+    expect(shown.noToday).toBe(
+      "Medi has no saved rating for today. This forecast starts Fri Feb 20.",
+    );
+    expect(todaysDanger(ok(), clock)).toBeNull();
+    // On its own day, and for Wyoming's morning forecast in the evening, there is nothing to say.
+    const morning = forecast({
+      issuedAt: "2026-02-19T13:51:00Z",
+      expiresAt: "2026-02-20T07:00:00Z",
+    });
+    for (const [f, now] of [
+      [forecast(), "2026-02-20T19:00:00Z"],
+      [morning, "2026-02-20T01:15:00Z"],
+    ] as const) {
+      const on = avalancheShown(ok(f), { ...clock, now: new Date(now) });
+      if (on.kind !== "forecast") throw new Error(on.kind);
+      expect(on.noToday).toBeNull();
+      expect(on.days[0]!.heading).toMatch(/^Today, /);
+    }
+  });
+
   it("GivenOneDayOnly_WhenShown_ThenThereIsOneDay", () => {
     const shown = avalancheShown(ok(forecast({ danger: [day(2, 2, 1)] })));
     if (shown.kind !== "forecast") throw new Error(shown.kind);

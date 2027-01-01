@@ -50,6 +50,7 @@ function published(i: number, change: Record<string, unknown> = {}) {
 /** What GET /avalanche/activity says of the same report: no activities, and fewer signs. */
 const listed = (i: number, change: object = {}) =>
   reportBody(i, [], {
+    id: `r${i}`,
     source: "avcan",
     url: "https://avalanche.ca/min",
     title: `Report ${i}`,
@@ -87,6 +88,7 @@ beforeEach(() => {
       activityBody(
         [
           reportBody(1, [avalancheBody()], {
+            id: "r1",
             source: "avcan",
             url: "https://avalanche.ca/min",
             instability: [{ sign: "collapsing", strength: "" }],

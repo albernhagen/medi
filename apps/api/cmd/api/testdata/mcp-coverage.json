@@ -1,6 +1,7 @@
 {
   "routes": {
     "GET /me": { "tools": ["whoami"] },
+    "PUT /me/units": { "reason": "changes a setting" },
     "GET /invites": { "reason": "other people's emails, which Claude never gets" },
     "POST /invites": { "reason": "changes the invite list" },
     "POST /invites/welcome": { "reason": "sends an email" },

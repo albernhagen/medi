@@ -14,6 +14,8 @@ One in, one out: replaces the sample avalanche data, which stays only as a test 
 - The center's text keeps its paragraphs, lists, tables and links. A wide table scrolls in its own box; long words and links wrap, so a 360 px screen never scrolls sideways. Problems go to one column on phones.
 - The section (`#avalanche`) shows on two of the page's [views](area-views.md), Overview and Avalanche; "What the avalanche center says" is on Avalanche. The sub nav's Avalanche link carries today's highest danger.
 
+- **Today's danger in the evening** (MEDI-885): when the forecast starts tomorrow, today's danger from the one it replaced comes first until midnight, under its heading "From the forecast that ended at 4:30 PM." Tomorrow is beside it and later days are lines in words. With none saved the page says "Medi has no saved rating for today. This forecast starts Fri Jan 1." Overview's short summary and the sub nav's danger chip follow the same rule.
+
 ### Other answers
 
 None of these shows a danger colour, and none can read as low danger.

@@ -204,7 +204,11 @@ const pastHour = 20
 // the season, gives no records. An answer with a forecast issued later is an error: the date option is
 // undocumented, and if it were dropped every day would answer with today's forecasts.
 func (c Canada) ForecastsOn(ctx context.Context, day time.Time) ([]avalanchehistory.Record, error) {
-	at := time.Date(day.Year(), day.Month(), day.Day(), pastHour, 0, 0, 0, time.UTC)
+	return c.forecastsAt(ctx, time.Date(day.Year(), day.Month(), day.Day(), pastHour, 0, 0, 0, time.UTC))
+}
+
+// forecastsAt returns a record for each forecast that was valid at a past time.
+func (c Canada) forecastsAt(ctx context.Context, at time.Time) ([]avalanchehistory.Record, error) {
 	products, err := c.client.GetForecastProductsAt(ctx, at)
 	if err != nil {
 		return nil, blocked(err)
@@ -227,6 +231,28 @@ func canadaRecords(products []avcan.PointForecastResponse) []avalanchehistory.Re
 		}
 	}
 	return out
+}
+
+// issuedDays is how many days before a day the US list starts. avalanche.org answered a one-day range with
+// nothing on 2026-12-30.
+const issuedDays = 3
+
+// Published answers savedday.Published from the two sources.
+type Published struct {
+	US     US
+	Canada Canada
+}
+
+// Issues returns the forecasts of one center around a day, with one call. For the US it is the center's list
+// to the day after before, so that the last day is whole. For Canada, which publishes only the current forecasts, it is every center's as
+// valid just before before.
+func (p Published) Issues(ctx context.Context, country, centerID string, day, before time.Time) ([]avalanchehistory.Record, error) {
+	if country == "CA" {
+		return p.Canada.forecastsAt(ctx, before.Add(-time.Minute))
+	}
+	// The list names no time zone, and the center's zones are in the area's.
+	center := avalanchehistory.Center{ID: centerID, Zones: []avalanchehistory.Zone{{TimeZone: day.Location().String()}}}
+	return p.US.Forecasts(ctx, center, day.AddDate(0, 0, -issuedDays).Format(time.DateOnly), before.UTC().AddDate(0, 0, 1).Format(time.DateOnly))
 }
 
 // Outlines returns each zone's outline, by the area ID its forecast names.

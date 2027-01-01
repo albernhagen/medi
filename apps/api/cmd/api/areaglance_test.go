@@ -585,7 +585,7 @@ func TestGetAreaGlance_GivenGoodSnow_ThenTheReasonOnlyWhenTheDangerIsKnownAndBel
 	publishedThisEvening.forecast.ExpiresTime = publishedThisEvening.forecast.PublishedTime.Add(24 * time.Hour)
 	partlyRated := forecast(low, low)
 	partlyRated.forecast.DangerRatings = []avalanche.DangerRating{{ValidDay: "current", Lower: low}, {ValidDay: "tomorrow", Lower: low}}
-	const reason = `"goodSnow":{"reason":"9″ of dry snow by Friday, light wind"}`
+	const reason = `"goodSnow":{"reason":"9″ of dry snow by Friday, light wind","averageInches":9.2,"lastDay":"Friday"}`
 	for _, tc := range []struct {
 		name      string
 		today     *stubTodayService
@@ -657,6 +657,65 @@ func TestGetAreaGlance_GivenAnUndatedForecastFromAnotherDay_ThenItsRatingsAreOnT
 			}
 			if !reflect.DeepEqual(a.Problems, []string{"Wind Slab"}) {
 				t.Errorf("problems = %v, want them on every day the forecast covers", a.Problems)
+			}
+		})
+	}
+}
+
+// savedDays is the forecasts Medi saved, with one day's danger or none.
+type savedDays struct{ day *avalanche.SavedDay }
+
+func (s savedDays) DangerOn(string, float64, float64, time.Time, time.Time) (*avalanche.SavedDay, error) {
+	return s.day, nil
+}
+
+// eveningAt1815 is the avalanche service at 18:15 in Denver on 2026-12-31, when it is already January 1 in UTC.
+// CAIC published at 16:30 for January 1, and BTAC that morning for the day itself.
+func eveningAt1815(center string, saved *avalanche.SavedDay) (avalanche.Service, func() time.Time) {
+	now := func() time.Time { return time.Date(2027, 1, 1, 1, 15, 0, 0, time.UTC) }
+	f := &avalanche.AvalancheForecast{Center: avalanche.AvalancheCenter{Id: center, Name: center}, Kind: avalanche.KindForecast,
+		Source:        avalanche.Source{Name: avalanche.AvalancheOrgName},
+		DangerRatings: []avalanche.DangerRating{{ValidDay: "current", Upper: 2, Middle: 2, Lower: 1}, {ValidDay: "tomorrow", Upper: 1, Middle: 1, Lower: 1}}}
+	f.PublishedTime, f.ExpiresTime = time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC), time.Date(2027, 1, 1, 23, 30, 0, 0, time.UTC)
+	if center == "BTAC" {
+		f.PublishedTime, f.ExpiresTime = time.Date(2026, 12, 31, 13, 51, 0, 0, time.UTC), time.Date(2027, 1, 1, 7, 0, 0, 0, time.UTC)
+	}
+	return avalanche.KeepToday(&stubAvalancheService{forecast: f}, savedDays{saved}, denverTimezone{}, slog.New(slog.DiscardHandler), now), now
+}
+
+// savedThisMorning is December 31 in the forecast CAIC replaced at 16:30.
+func savedThisMorning() *avalanche.SavedDay {
+	return &avalanche.SavedDay{Danger: avalanche.DangerRating{Date: "2026-12-31", Upper: 4, Middle: 3, Lower: 2}, ExpiresAt: time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC)}
+}
+
+func TestGetAreaGlance_GivenTheEvening_ThenTodaysDangerStays(t *testing.T) {
+	for _, tc := range []struct {
+		name, center string
+		saved        *avalanche.SavedDay
+		today        string
+		day          string
+		row          int
+		ended        *AreaGlanceEndedToday
+	}{
+		{"Colorado, with this morning's saved", "CAIC", savedThisMorning(), "[4 3 2]", "today", 4, &AreaGlanceEndedToday{EndedAt: "2026-12-31T16:30:00-07:00", Until: "2027-01-01T00:00:00-07:00"}},
+		{"Colorado, with none saved", "CAIC", nil, "none", "tomorrow", 2, nil},
+		{"Wyoming, whose forecast is still today's", "BTAC", savedThisMorning(), "[2 2 1]", "today", 2, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{err: errors.New("open-meteo down")}, nil)
+			app.avalancheService, app.glanceNow = eveningAt1815(tc.center, tc.saved)
+			app.timezones = denverTimezone{}
+			_, body := getGlance(t, app, id, "uid-1")
+			a := body.Avalanche
+			today := "none"
+			if a.Today != nil {
+				today = fmt.Sprint([]int{*a.Today.Above, *a.Today.Near, *a.Today.Below})
+			}
+			if today != tc.today || a.Tomorrow == nil || a.Day != tc.day || body.RowDanger == nil || *body.RowDanger != tc.row {
+				t.Errorf("today %s on %q, tomorrow %+v, row %v; want %s on %q, row %d", today, a.Day, a.Tomorrow, body.RowDanger, tc.today, tc.day, tc.row)
+			}
+			if !reflect.DeepEqual(a.EndedToday, tc.ended) {
+				t.Errorf("endedToday = %+v, want %+v", a.EndedToday, tc.ended)
 			}
 		})
 	}
