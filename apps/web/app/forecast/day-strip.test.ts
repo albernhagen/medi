@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  barNote,
+  barTop,
   clockTime,
   daySky,
   localDate,
@@ -215,10 +217,37 @@ describe("snow range and bar", () => {
     expect(snowRangeText({ low: 0, middle: 0.1, high: 0.3 })).toBe("0–0.3″");
   });
 
-  it("GivenARange_WhenDrawn_ThenItSitsOnAFixed0To10InchScale", () => {
-    expect(snowBar({ low: 2, middle: 3, high: 5 })).toEqual({ from: 20, to: 50 });
-    expect(snowBar({ low: 8, middle: 12, high: 18 })).toEqual({ from: 80, to: 100 });
-    expect(snowBar({ low: 0, middle: 0, high: 0.2 })).toBeNull();
+  it("GivenARange_WhenDrawn_ThenItGrowsFromZeroToTheLowAndHighEndsOfTheScale", () => {
+    expect(snowBar({ low: 2, middle: 3, high: 5 }, 10)).toEqual({ low: 20, high: 50 });
+    expect(snowBar({ low: 16, middle: 30, high: 40 }, 40)).toEqual({ low: 40, high: 100 });
+    expect(snowBar({ low: 0, middle: 1, high: 3 }, 10)).toEqual({ low: 0, high: 30 });
+    expect(snowBar({ low: 0, middle: 0, high: 0.2 }, 10)).toBeNull();
+  });
+
+  it("GivenTheDaysRanges_WhenScaled_ThenTheTopIsTheLargestHighRoundedUpTo5AndAtLeast10", () => {
+    const top = (...highs: number[]) => barTop(highs.map((high) => ({ low: 0, middle: 0, high })));
+    expect(top(0, 0)).toBe(10);
+    expect(top(3, 6)).toBe(10);
+    expect(top(10)).toBe(10);
+    expect(top(10.2, 4)).toBe(15);
+    expect(top(15, 12)).toBe(15);
+    expect(top(5, 40, 7)).toBe(40);
+    expect(top(41)).toBe(45);
+    expect(barNote(15)).toBe(
+      "The bar is that day's snow: solid to the lowest model, lighter to the highest. " +
+        "Every day is on the same scale, 0 to 15″.",
+    );
+  });
+
+  it("GivenDaysPastTenInches_WhenBuilt_ThenEveryBarIsOnOneScaleAndTheBiggestReachesTheEnd", () => {
+    const f = twoModels();
+    f.daily.models[0]!.snowfall = [2, 3, 16];
+    f.daily.models[1]!.snowfall = [6, 7, 40];
+    expect(toDayCards(f).map((c) => c.bar)).toEqual([
+      { low: 5, high: 15 },
+      { low: 7.5, high: 17.5 },
+      { low: 40, high: 100 },
+    ]);
   });
 });
 
