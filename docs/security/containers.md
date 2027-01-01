@@ -14,7 +14,7 @@ Covers `apps/api/Dockerfile`, `apps/web/Dockerfile`, `compose.yaml` and the API'
 
 - Both images run as non-root users (API uid 65532, web uid 1000). The API runtime is distroless: no shell or package manager.
 - Base images are pinned by digest, so a moved tag can't change what gets built.
-- The certificate authorities the API trusts come from the build image (`golang:1.26-alpine`), copied over distroless's older Debian list, which lacked a root that British Columbia's snow readings need (MEDI-917). The image's digest pins the list. The build fails if the list lacks that root (`apps/api/cmd/rootcheck`). Certificate checks stay on, with no exception for any host.
+- The certificate authorities the API trusts come from the build image (`golang:1.26-alpine`), copied over distroless's older Debian list, which lacked a root that British Columbia's snow readings need (MEDI-917). The image's digest pins the list. The build fails if the list lacks that root (`apps/api/cmd/rootcheck`). Certificate checks stay on, with no exception for any host ([ADR-0359](../architecture/adr/0359-api-trusts-the-build-images-certificate-list.md)).
 - Compose drops all Linux capabilities and sets `no-new-privileges` for both services. Both root filesystems are read-only; the web container's only writable path is a 64 MB tmpfs for Next.js's cache.
 - The web runtime files are owned by root, so the app user can't rewrite them.
 - The `compose-smoke` CI job builds both images and runs the stack on every PR, so a bad digest or a broken healthcheck fails the PR.
