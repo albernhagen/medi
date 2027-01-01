@@ -9,7 +9,7 @@ One in, one out: this adds no screen, setting, store or endpoint. The models' sn
 - **14-day strip:** all 14 cards match: the models' lowest to highest snow, its bar, the snow type word and "N of M models". A day no model fully covers has no card. See [14 days, day by day](day-strip.md).
 - **Snow total chart:** each model's line runs to its last hour. A model that stops before the range ends has its "<name> ends" label there, and a dash in the readings after it.
 - **Snowfall per 6 hours:** a bar for every block at least one model in consensus reaches.
-- **Chances:** the chance bands and the "Chance of snow by day" rows cover all 14 days, as before ([probability view](probability-view.md)).
+- **Chances:** the likely range and the "Chance of snow by day" rows cover all 14 days, as before ([probability view](probability-view.md)).
 - **Storm headline:** a storm, smaller snowfall or next storm with any hour past day 7 is written low to high, never "about 5″". Day 1 is today's local date at the point; day 7 ends at local midnight after the 7th date.
 - **Daily email:** it never shows a day or total past day 7 (3 days of weather lines and a 7-day column) and makes no ensemble calls. `MaxEmailDays` in `apps/api/internal/digest/template.go` names the limit, and the weather lines go through `emailDays`, which holds any per-day list to it; a test feeds 14 days and checks none past day 7 shows.
 

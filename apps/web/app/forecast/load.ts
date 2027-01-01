@@ -243,6 +243,18 @@ export const loadProbabilities = cache(
 );
 
 /**
+ * The probabilities once more, for a press on "Try again" (MEDI-654). With no session it says so
+ * instead of leaving for sign-in, so the reader's charts stay.
+ */
+export async function reloadProbabilities(
+  point: LookupInput,
+  elevationFeet: number | null,
+): Promise<ProbabilityResult | null> {
+  if ((await sessionToken()) === null) return { ok: false, failure: "signed_out" };
+  return loadProbabilities(point.latitude, point.longitude, elevationFeet);
+}
+
+/**
  * Environment Canada's town forecast and alerts, for a point that is or may be Canadian (no call
  * otherwise). It rejects only with the redirect to sign-in: three parts of the page wait on it, and
  * any other rejection would reach the browser as an error.

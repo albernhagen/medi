@@ -26,6 +26,14 @@ const NO_ELEVATIONS = "no-elevations";
 /** This token gets the avalanche forecast late, so a test sees the page before the rating. */
 const SLOW_DANGER = { token: "slow-danger", ms: 2_500 };
 
+/**
+ * A token that starts with this gets no probabilities the first time it asks, and for "daily-limit-" none
+ * at all that day, for the likely range's errors and "Try again" (MEDI-654).
+ */
+const RANGE_FAILS_ONCE = "range-fails-once-";
+const DAILY_LIMIT = "daily-limit-";
+const rangeFailed = new Set();
+
 /** Devices signed up for notifications, by token. None is ever sent one. */
 const devices = new Map();
 
@@ -121,6 +129,17 @@ async function answer(request, path, query, token) {
   if (token === SLOW_DANGER.token && path === "/avalanche/forecast") await wait(SLOW_DANGER.ms);
   if (token === NO_ELEVATIONS && path === "/weather/forecast" && query.has("elevationFeet")) {
     return { status: 503, body: { error: "try again", code: "forecast_unavailable" } };
+  }
+  if (path === "/weather/probabilities" && token?.startsWith(DAILY_LIMIT)) {
+    return { status: 503, body: { error: "come back tomorrow", code: "daily_limit" } };
+  }
+  if (
+    path === "/weather/probabilities" &&
+    token?.startsWith(RANGE_FAILS_ONCE) &&
+    !rangeFailed.has(token)
+  ) {
+    rangeFailed.add(token);
+    return { status: 502, body: { error: "try again", code: "provider_failed" } };
   }
   const found = answerFor({ path, query, token });
   if (path === "/areas" && found.status === 200) return withDefaults(found, token);

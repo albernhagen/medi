@@ -9,7 +9,7 @@ The plan every redesign ticket builds from. Andy reviewed the mock and said to b
 | Forecast page order            | Danger and the storm headline first, then 14 days by day, the forecasters' words, hourly charts, reference tables                    |
 | Map                            | A real pannable map. The browser may load map tiles from named tile hosts. It still calls no other outside service                   |
 | Search suggestions as you type | Photon, the free OpenStreetMap search service, called by Medi's API. Nominatim's usage policy bars as-you-type search                |
-| Chances                        | One chart: chance bands behind, model lines on top, each can be hidden                                                               |
+| Chances                        | One chart: the likely range behind, model lines on top (MEDI-654)                                                                    |
 | Email map                      | A link to the Areas map. No map picture yet                                                                                          |
 | Forecast length                | 14 days, as a day-by-day strip and as hourly charts showing 3, 7 or 14 days                                                          |
 | Snow stations                  | Nearby SNOTEL stations (the US government's automated mountain snow sensors) with depth, new snow, water content and air temperature |
@@ -89,7 +89,7 @@ Top to bottom:
 
 1. A choice of 3, 7 or 14 days. A phone opens on 3.
 2. The model key. One chip per model, grouped as Blend, Conventional and AI. A chip shows the line's colour and dash and the model's snow total at the stake. Pressing it hides or shows the line. Its info button opens a card: name, kind, grid size, how far it runs, one or two sentences on what it is good at.
-3. Two checkboxes, "Model lines" and "Chance bands from", and a choice of ensemble: all together, or each one. A key in plain words: "8 in 10 runs fall in the wide band. Half fall in the bright band."
+3. Where the likely range comes from, in one line. It always shows, with no checkboxes. Its key, a "How to read this" and the choice of model family sit by the first chart that draws it (MEDI-654, which replaced two checkboxes here).
 4. The stake's date and hour, its slider, and a band of days with dates. This block sticks to the top of the screen while the charts scroll.
 5. Chance of 1, 6 and 12 inches for each day, as a number over a small bar.
 6. Chart groups that open and close. Each header shows the reading at the stake when closed. Open at first: Snow total, Snowfall per 6 hours, Temperature, Freezing level, Wind gusts, Sky (closed at first until MEDI-621). The choice is remembered on the device.
@@ -98,7 +98,7 @@ Every chart has darker columns for night, a line at each midnight, a dotted line
 
 | Chart                | Draws                                                                                                 |
 | -------------------- | ----------------------------------------------------------------------------------------------------- |
-| Snow total           | Chance bands, a line per model, an "ends" label where a model stops                                   |
+| Snow total           | The likely range, a line per model, an "ends" label where a model stops                               |
 | Snowfall per 6 hours | A pale bar to the highest model and a bright bar to the lowest. Reading adds water and the snow ratio |
 | Temperature          | A line per model, feels-like as a dotted line, a dashed line at 32°F                                  |
 | Freezing level       | A line per model that has it, a dashed line at the point's elevation                                  |

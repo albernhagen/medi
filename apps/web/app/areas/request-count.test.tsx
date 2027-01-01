@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AreasTablePage from "../areas-table/page";
+import { retryProbabilitiesAction } from "../forecast/actions";
 import ForecastPage from "../forecast/page";
 import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
 import RootLayout from "../layout";
@@ -207,6 +208,12 @@ describe("API requests per page and action (MEDI-487)", () => {
     api.calls.length = 0;
     const overview = await forecastLoad({ ...point, area: "a1" });
     expect(overview).toHaveLength(FORECAST_PAGE_REQUESTS);
+  });
+
+  it("GivenTryAgainForTheLikelyRange_WhenPressed_ThenOneRequestAndThePageIsNotLoadedAgain (MEDI-654)", async () => {
+    await retryProbabilitiesAction(point, null);
+    expect(api.calls).toEqual(["GET /weather/probabilities"]);
+    expect(revalidated).toEqual([]);
   });
 
   it("GivenMakeDefault_WhenItIsSaved_ThenOneRequestAndTheForecastPageLoadsOnceMore (MEDI-653)", async () => {

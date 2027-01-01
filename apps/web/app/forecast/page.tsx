@@ -13,6 +13,7 @@ import { DataAge } from "../reload/data-age";
 import { KeptPage } from "../shell/kept-page";
 import { AccuracySlot } from "./accuracy-section";
 import { AiSummarySlot } from "./ai-summary";
+import { retryProbabilitiesAction } from "./actions";
 import { areaTabs, openView } from "./area-tabs";
 import { DAY_PARAM, queryText, VIEW_PARAM } from "./area-view";
 import { AvalancheDetailsSlot, AvalancheSlot, DangerChipSlot } from "./avalanche";
@@ -126,8 +127,9 @@ export async function generateMetadata({
 // - CAIC's Regional Discussion, inside the center's full text, only once the avalanche forecast says
 //   the point is CAIC's (MEDI-84). The API sends its text to a few named accounts; the rest get the link.
 // - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
-//   42 of the day's Open-Meteo calls. The snow field shows the models view at once, and its
-//   Probability choice turns on when they arrive (MEDI-91).
+//   42 of the day's Open-Meteo calls. The snow field shows the model lines at once and draws the
+//   likely range behind them when it arrives (MEDI-91). A press on "Try again" asks for them once
+//   more, without loading the page again (MEDI-654).
 // - The user's saved areas, asked for at the start, so the page can offer "Save this area" for a
 //   point that isn't saved (MEDI-97). It opens the add-place sheet with the name the heading
 //   shows (MEDI-349). A saved area gets Manage there instead, with Edit elevations, Rename and
@@ -374,6 +376,7 @@ export default async function ForecastPage({
       )}
       aiSummary={shows("snow") ? ai("paragraph") : null}
       probabilities={probabilities}
+      retryProbabilities={retryProbabilitiesAction.bind(null, input, elevation)}
       rightNowStation={station}
       rightNowSnow={
         station ? <SnowReadingSlot station={station} season={season} now={now} zone={zone} /> : null

@@ -46,6 +46,9 @@ describe("imperial lengths", () => {
     expect(lengthRange(9.2, 14.6)).toBe("9–15″");
     expect(lengthRange(0.4, 1.6)).toBe("0.4–2″");
     expect(lengthRange(0.7, 7.9, { rounding: "tenths" })).toBe("0.7–7.9″");
+    // A lower end that rounds to zero is a plain 0 (MEDI-654).
+    expect(lengthRange(0.04, 0.1, { rounding: "tenths" })).toBe("0–0.1″");
+    expect(lengthRange(0, 0, { rounding: "tenths" })).toBe("0.0″");
   });
 
   it("GivenARangeWhoseEndsRoundAlike_ThenOneNumber", () => {
