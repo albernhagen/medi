@@ -100,8 +100,14 @@ resource "google_cloud_scheduler_job" "alert_check" {
   depends_on = [google_cloud_run_v2_job_iam_member.scheduler_runs_alert_check]
 }
 
+locals {
+  alert_check_runs = "resource.type = \"cloud_run_job\" AND resource.labels.job_name = \"${google_cloud_run_v2_job.alert_check.name}\" AND metric.type = \"run.googleapis.com/job/completed_execution_count\""
+}
+
 # One failed run is normal: the next one tries the same alerts again. 80 minutes hold at most 3 runs, so 3
-# failures in them are 3 in a row.
+# failures in them are 3 in a row. A job that never starts fails no run, so 2 hours without a good run send
+# an email too (ADR-0358), also when the spending stop pauses the schedule. A gap only counts after a good
+# run since the rule was made or last changed.
 resource "google_monitoring_alert_policy" "alert_check" {
   count                 = var.digest_schedule_enabled ? 1 : 0
   display_name          = "Medi: avalanche alerts"
@@ -112,12 +118,28 @@ resource "google_monitoring_alert_policy" "alert_check" {
   conditions {
     display_name = "3 runs in a row failed"
     condition_threshold {
-      filter          = "resource.type = \"cloud_run_job\" AND resource.labels.job_name = \"${google_cloud_run_v2_job.alert_check.name}\" AND metric.type = \"run.googleapis.com/job/completed_execution_count\" AND metric.labels.result = \"failed\""
+      filter          = "${local.alert_check_runs} AND metric.labels.result = \"failed\""
       comparison      = "COMPARISON_GT"
       threshold_value = 2
       duration        = "0s"
       aggregations {
         alignment_period     = "4800s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+      trigger {
+        count = 1
+      }
+    }
+  }
+
+  conditions {
+    display_name = "No run has succeeded for 2 hours"
+    condition_absent {
+      filter   = "${local.alert_check_runs} AND metric.labels.result = \"succeeded\""
+      duration = "7200s"
+      aggregations {
+        alignment_period     = "300s"
         per_series_aligner   = "ALIGN_SUM"
         cross_series_reducer = "REDUCE_SUM"
       }
@@ -133,6 +155,6 @@ resource "google_monitoring_alert_policy" "alert_check" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "The check for avalanche alerts failed 3 times in a row, so people may not hear of a warning. What to do: docs/runbooks/alerts.md in the medi repo, \"Avalanche alerts\"."
+    content   = "The check for avalanche alerts failed 3 times in a row, or no run has succeeded for 2 hours, so people may not hear of a warning. The spending stop also causes this email, because it pauses the check. What to do: docs/runbooks/alerts.md in the medi repo, \"Avalanche alerts\"."
   }
 }

@@ -751,9 +751,9 @@ func goodSnowDays() *avalanche.AvalancheForecast {
 	return f
 }
 
-func TestGetAreaGlance_GivenAnAreaNotLinkedToItsPlace_ThenThePointsOwnElevationIsTheDefault(t *testing.T) {
-	app, store, places := newAreasTestAppWithPlaces(t)
-	places.Err = errors.New("places are down")
+func TestGetAreaGlance_GivenAnAreaWhoseElevationIsNotKnown_ThenThePointsOwnElevationIsTheDefault(t *testing.T) {
+	app, store := newAreasTestApp(t)
+	app.areasService = areas.NewService(store, officialAreaPlaces{list: app.officialPlaces}, areaLocator{locations: downLocator{}}, nil)
 	store.Users["uid-1"] = map[string]areas.Area{
 		"A0000000000000000001": {ID: "A0000000000000000001", Name: "Old area", Latitude: 39, Longitude: -107, CreatedAt: meNow},
 	}

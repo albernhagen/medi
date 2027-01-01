@@ -5,7 +5,6 @@ import { AddPlaceSheet, type AddPlaceActions } from "./add-place-sheet";
 import { PlaceList } from "../forecast/nearby-view";
 import type { NearbyPlace } from "../forecast/nearby";
 import {
-  NAME_NOT_SAVED,
   NEARBY_UNCONFIRMED,
   type AddNearbyAnswer,
   type SharedPlace,
@@ -434,7 +433,6 @@ describe("once the area is saved (MEDI-665)", () => {
     href: "/forecast?area=a1",
     latitude: 39.201,
     longitude: -107.601,
-    unsavedName: null,
   } as const;
   const near = (name: string, change: Partial<NearbyPlace> = {}): NearbyPlace => ({
     name,
@@ -531,7 +529,6 @@ describe("once the area is saved (MEDI-665)", () => {
     await add("Trico Peak");
     expect(actions.addNearby).toHaveBeenCalledExactlyOnceWith({
       name: "Trico Peak",
-      kind: "peak",
       latitude: 39.21,
       longitude: -107.6,
     });
@@ -605,15 +602,6 @@ describe("once the area is saved (MEDI-665)", () => {
     expect(assign).toHaveBeenCalledExactlyOnceWith("/forecast?area=a1");
     expect(onClose).not.toHaveBeenCalled();
   });
-
-  it("GivenTheTypedNameWasntConfirmed_ThenTheScreenSaysSoUnderTheConfirmation", async () => {
-    actions.add.mockResolvedValue({ ...saved, name: "US 160", unsavedName: "Dawn patrol" });
-    await open();
-    await press("Save area");
-    expect(text()).toContain("US 160 is saved");
-    expect(text()).toContain(`Dawn patrol: ${NAME_NOT_SAVED}`);
-    expect(buttons()).toEqual(["Done"]);
-  });
 });
 
 describe("the forecast page's Save this area", () => {
@@ -625,29 +613,6 @@ describe("the forecast page's Save this area", () => {
     expect(server.shared).toHaveBeenCalledExactlyOnceWith(39.2, -107.6);
     await press("Cancel");
     expect(all((n) => n.nodeName === "dialog")).toEqual([]);
-  });
-});
-
-describe("the runbook for correcting a shared place's name", () => {
-  const runbook = readFileSync(
-    new URL("../../../../docs/runbooks/rename-shared-place.md", import.meta.url),
-    "utf8",
-  );
-  it("GivenItsCheck_WhenThePointIsOpenedWithoutAName_ThenTheNewNameAndEveryLabelItNamesShow", async () => {
-    const check = runbook.split("## Check\n")[1]!.split("\n## ")[0]!;
-    // The labels it names are in bold or quotes; a quoted point is what the operator types.
-    const named = [...check.matchAll(/\*\*(.+?)\*\*|"([^"\d]+)"/g)].map((m) => m[1] ?? m[2]!);
-    expect(named).toEqual(["Save this area", "Forecast for", "Cancel"]);
-    actions.shared.mockResolvedValue({
-      ok: true,
-      places: [{ ...pass, name: "Wolf Creek Pass", distanceMiles: 0.35 }],
-    });
-    await open();
-    for (const label of named) expect(text()).toContain(label);
-    expect(labels()[1]).toMatch(/^Wolf Creek Pass, 11,018 ft/);
-    await press("Cancel");
-    expect(actions.add).not.toHaveBeenCalled();
-    expect(runbook).not.toMatch(/already on medi/i);
   });
 });
 

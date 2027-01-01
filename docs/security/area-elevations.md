@@ -16,7 +16,7 @@ Covers `PUT /areas/{id}/elevations`, `defaultElevationFeet` on `PATCH /areas/{id
 - **Bounded data.** At most 3 elevations an area; labels at most 60 characters with no control characters; feet must be finite, 0 to 20,500 and within 6,000 of the place's own. Bodies stay under the 4 KB cap of the other area routes. A refused body changes nothing.
 - **No new spend.** A derived answer reads the forecast and ensembles at the place's own elevation, from the cache or the saved answers, so a user can't spend Open-Meteo calls by asking for many elevations. A bad `elevationFeet` is refused before any forecast call.
 - **A default is one of the area's own elevations.** Any other is refused before a write, and every reader checks the stored one again. The email job works it out through a provider that can't call Open-Meteo, so a default never spends a call.
-- **Labels are the user's own text**, kept on the user's area and never on the shared place, so no other user sees them.
+- **Labels are the user's own text**, kept on the user's area, so no other user sees them.
 
 ## Open risks
 

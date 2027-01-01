@@ -51,6 +51,18 @@ describe("listAreas (GET /areas)", () => {
     await expect(client.listAreas()).rejects.toBeInstanceOf(SignedOutError);
   });
 
+  it("GivenAnOfficialAndAnOwnPlace_WhenRead_ThenOnlyTheOfficialOneHasAPlaceId (MEDI-842)", () => {
+    const official = { ...area, official: true, placeId: "wolf-creek-pass-co" };
+    const own = { ...area, official: false, placeId: "" };
+    // An API before MEDI-842 sends the id of a place that isn't an official one.
+    const older = { ...area, placeId: "Hq2LmX8sVb1YcT9zP3kR" };
+    expect(toApiAreas({ areas: [official, own, older] })).toEqual([
+      { ...area, placeId: "wolf-creek-pass-co" },
+      area,
+      area,
+    ]);
+  });
+
   it("GivenUntrustedAreas_WhenRead_ThenEveryFieldIsChecked", () => {
     expect(toApiAreas({ areas: [] })).toEqual([]);
     expect(toApiAreas({ areas: [{ ...area, placeName: undefined }] })).toEqual([
@@ -92,11 +104,10 @@ describe("createArea (POST /areas)", () => {
       { label: "Pass", feet: null },
       { label: "Up", feet: 12518 },
     ];
-    await client.createArea({ ...input, placeId: "p1", kind: "pass", elevations });
+    await client.createArea({ ...input, placeId: "p1", elevations });
     expect(JSON.parse(String(fetch.mock.calls[0]![1]?.body))).toEqual({
       ...input,
       placeId: "p1",
-      kind: "pass",
       elevations,
     });
   });
@@ -109,6 +120,7 @@ describe("createArea (POST /areas)", () => {
     [400, "invalid_elevation", "invalid_elevation"],
     [400, "invalid_elevation_label", "invalid_elevation"],
     [409, "area_limit", "area_limit"],
+    [409, "place_already_saved", "place_already_saved"],
     [422, "not_covered", "not_covered"],
     [400, "invalid_request", "unavailable"],
     [409, "not_covered", "unavailable"],

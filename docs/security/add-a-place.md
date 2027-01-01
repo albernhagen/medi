@@ -4,19 +4,19 @@ Covers the add-place sheet and its server actions in `apps/web/app/areas/actions
 
 ## Entry points
 
-| Entry point                                    | Who can reach it                  | Authn/authz                                                                       | Note                                                                                                                                |
-| ---------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `sharedPlacesAction`, `placesAroundAction`     | Anyone who can reach the web site | `medi_session` cookie, sent by the server to the API; Next.js checks the `Origin` | The point is checked before the API is called                                                                                       |
-| `addPlaceAction` (the place)                   | Anyone who can reach the web site | The same                                                                          | At most 3 elevations; an odd value is refused before any API call                                                                   |
-| `addNearbyAction` (one nearby place, MEDI-665) | Anyone who can reach the web site | The same                                                                          | One place a post; its name, point and kind are checked before any API call. The place needn't be one Medi offered, as with any save |
+| Entry point                                    | Who can reach it                  | Authn/authz                                                                       | Note                                                                                                                          |
+| ---------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `sharedPlacesAction`, `placesAroundAction`     | Anyone who can reach the web site | `medi_session` cookie, sent by the server to the API; Next.js checks the `Origin` | The point is checked before the API is called                                                                                 |
+| `addPlaceAction` (the place)                   | Anyone who can reach the web site | The same                                                                          | At most 3 elevations; an odd value is refused before any API call                                                             |
+| `addNearbyAction` (one nearby place, MEDI-665) | Anyone who can reach the web site | The same                                                                          | One place a post; its name and point are checked before any API call. The place needn't be one Medi offered, as with any save |
 
 ## Mitigations in place
 
 - **Every value from the browser is checked twice.** Names, points, place ids, kinds and elevations are checked on the web server, then by the API. The user comes only from the token.
 - **The next page is Medi's own.** The address Done opens is built on the web server from the saved area's checked id and point, never from an address the browser sent.
-- **Untrusted answers.** Shared places are named by other users. Each field is checked, at most 5 are kept, and React shows names as text.
-- **A typed name stays private.** It names only the user's own area. A new shared place takes the location lookup's name ([ADR-0217](../architecture/adr/0217-shared-places-take-the-lookups-name.md)). On a shared place, only the user's area is renamed, with the id the API gave it in the same save. The name field says only the user sees it.
-- **Bounded work.** One post makes at most 3 API requests, each with a timeout: the list of areas, the save and a rename, or for a nearby place the list, the shared places and the save. The 25-area cap and the per-user rate limit still hold.
+- **Untrusted answers.** The official places come from Medi's own list, and are still checked: each field is read on its own, at most 5 are kept, and React shows names as text.
+- **A typed name stays private.** It names only the user's own area, and nothing a user saves is shown to another ([ADR-0355](../architecture/adr/0355-places-are-official-or-private.md)). The name field says only the user sees it.
+- **Bounded work.** One post makes at most 3 API requests, each with a timeout: the list of areas and the save, and for a nearby place the official places near it too. The 25-area cap and the per-user rate limit still hold.
 
 ## Open risks
 

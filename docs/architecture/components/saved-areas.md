@@ -4,7 +4,7 @@ Each user's saved areas, the Areas page and its numbers per area.
 
 ## Storage and rules
 
-Each user's saved areas are the Firestore documents `users/{uid}/areas/{areaId}`, served by `GET`, `POST /areas` and `PATCH`, `DELETE /areas/{id}`: the `internal/areas` domain package checks the name, the point (through the cached location service, US and Canada only) and a limit of 25 per user, and its `Store` port is implemented by `internal/areas/firestoreareas`, which checks the limit in a Firestore transaction.
+Each user's saved areas are the Firestore documents `users/{uid}/areas/{areaId}`, served by `GET`, `POST /areas` and `PATCH`, `DELETE /areas/{id}`: the `internal/areas` domain package checks the name, the point (through the cached location service, US and Canada only) and a limit of 25 per user, puts an area on an official place or keeps it the user's own ([ADR-0355](../adr/0355-places-are-official-or-private.md)), and its `Store` port is implemented by `internal/areas/firestoreareas`, which checks the limit in a Firestore transaction.
 
 That adapter calls Firestore through `internal/firestorerest`, a small shared REST client with tokens, caps and transactions; the invite adapter still has its own copy ([ADR-0067](../adr/0067-saved-areas-in-firestore.md), [feature](../../features/saved-areas.md)).
 
@@ -12,7 +12,7 @@ That adapter calls Firestore through `internal/firestorerest`, a small shared RE
 
 The web server's `/areas` dashboard, the first page after sign-in, lists, renames and deletes the saved areas through server actions, and `/forecast` offers "Save this area" for a point that isn't saved.
 
-Every Save opens one screen (the name, a shared place or the pin when that is a real choice, elevations) whose server actions call `GET /places/nearby`, `GET /location/forecast-point`, `POST /areas` and, to keep the user's name on a shared place, `PATCH /areas/{id}` (MEDI-349, MEDI-664, [ADR-0241](../adr/0241-save-on-one-screen.md), [feature](../../features/add-a-place.md)), and then offers nearby places from `GET /places/around`, each saved by its own action (MEDI-665, [ADR-0248](../adr/0248-nearby-places-are-added-one-at-a-time-after-the-save.md)); without JavaScript it saves in one step under the place's name ([ADR-0139](../adr/0139-save-an-area-in-one-step-with-no-coordinate-forms.md)) ([ADR-0070](../adr/0070-areas-dashboard-after-sign-in.md), [feature](../../features/areas-dashboard.md)).
+Every Save opens one screen (the name, an official place or the pin when that is a real choice, elevations) whose server actions call `GET /places/nearby`, `GET /location/forecast-point` and `POST /areas` (MEDI-349, MEDI-664, [ADR-0241](../adr/0241-save-on-one-screen.md), [feature](../../features/add-a-place.md)), and then offers nearby places from `GET /places/around`, each saved by its own action (MEDI-665, [ADR-0248](../adr/0248-nearby-places-are-added-one-at-a-time-after-the-save.md)); without JavaScript it saves in one step under the place's name ([ADR-0139](../adr/0139-save-an-area-in-one-step-with-no-coordinate-forms.md)) ([ADR-0070](../adr/0070-areas-dashboard-after-sign-in.md), [feature](../../features/areas-dashboard.md)).
 
 ## Numbers per area
 

@@ -69,6 +69,7 @@ All in `apps/api`:
 - `internal/alerts/alertjob`: wires both to Firestore, Resend, the push servers and the saved Open-Meteo answers. `cmd/alerts` and `cmd/digest/alerts.go` use it.
 - `push.Service.Notify` sends to every device of a person. It worked when one push server took it, so a failing second device never makes the first one ring twice.
 - In prod only the `medi-alerts` job runs the check: the digest's settings hold `MEDI_DIGEST_ALERTS=off`. Until the Terraform apply that makes the job, the digest's settings lack that line and it goes on checking each morning. The two can also overlap: each alert is claimed first, so it is sent once.
+- The owner gets an email after 3 failed runs of the job in a row, or when no run has succeeded for 2 hours ([what to do](../runbooks/alerts.md#avalanche-alerts)).
 - In the digest, as on the local stack, the check runs right after the emails and shares the run's avalanche forecasts. It logs `alerts: checked` with its counts. When it fails or breaks off, that is logged and the digest's report and exit code stay the same. A push key it can't read turns off only the notifications.
 
 Tests: `alertcheck/rules_test.go` and `alertcheck_test.go` (every rule and sending once, in memory), `alertjob_test.go` (the whole check over a fake Firestore, Resend and push server), `cmd/alerts/main_test.go` and `cmd/digest/alerts_test.go`.

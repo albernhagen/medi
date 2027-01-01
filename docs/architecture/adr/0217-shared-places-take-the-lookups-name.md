@@ -1,6 +1,6 @@
 ---
 title: A new shared place always takes the location lookup's name, never the area's
-status: proposed; where the sheet starts for a place picked by name superseded by ADR-0241
+status: superseded by ADR-0355; where the sheet starts for a place picked by name was superseded first by ADR-0241
 date: 2026-12-31
 ---
 

@@ -49,11 +49,15 @@ for (const colorScheme of ["light", "dark"] as const) {
     await fits("recent-avalanches");
 
     // A mark on the rest of the page, which a reload of the page would lose.
-    await page.locator("#avalanche").evaluate((danger) => danger.setAttribute("data-mark", "kept"));
+    // By role, which leaves out the hidden copy React keeps of a part that streams in. The mark waits for
+    // the forecast, which takes the loading line's place.
+    const danger = page.getByRole("region", { name: "Avalanche danger" });
+    await expect(danger).toContainText("Colorado Avalanche Information Center");
+    await danger.evaluate((section) => section.setAttribute("data-mark", "kept"));
     await days(page, 30).click();
     await expect(block(page)).toContainText("8 avalanches reported within 31 miles");
     await expect(block(page)).toContainText("in the last 30 days");
-    await expect(page.locator("#avalanche")).toHaveAttribute("data-mark", "kept");
+    await expect(danger).toHaveAttribute("data-mark", "kept");
     await block(page).getByText("Show all 8", { exact: true }).click();
     await expect(
       block(page).getByRole("link", { name: /^Original report for the avalanche/ }),

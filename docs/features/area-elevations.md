@@ -13,9 +13,9 @@ One in, one out: adds a field to areas and two area routes. Nothing goes: the ar
 - `PUT /areas/{id}/elevations` with `{"elevations": [...]}` replaces the whole list. The first entry's `feet` is ignored. Every other entry needs `feet`.
 - Limits: at most 3 entries (400 `too_many_elevations`). Each entry but the first must be between 0 and 20,500 ft and within 6,000 ft of the place's own (400 `invalid_elevation`, also for a missing `feet`). A label is trimmed and at most 60 characters with no control characters (400 `invalid_elevation_label`). An empty label becomes `Place` for the first and the feet for the others (`12,518 ft`). When any entry is refused, nothing changes.
 - An area saved before this change reads as one entry, the place's own.
-- An area not yet linked to its place (its own elevation is not known) answers 409 `no_own_elevation`; the next read links it.
-- Reading an area not yet linked to its place gives an empty `elevations` list, never a first entry at 0 ft. The answer to the save itself is the one exception: it uses the location lookup's elevation, which the extra elevations were checked against.
-- An extra elevation is checked against the lookup's elevation when a new area is saved without a place ID. If the area is then linked to a place that was already there at another elevation, an extra that is now more than 6,000 ft from the place's own is left out of every answer, since the forecast route would refuse it. The stored list is not changed, and `PUT /areas/{id}/elevations` replaces it.
+- An area whose own elevation is not known answers 409 `no_own_elevation`. That is only an area saved before MEDI-842 whose elevation could not be looked up yet; the next read tries again.
+- Reading such an area gives an empty `elevations` list, never a first entry at 0 ft.
+- Before MEDI-842 a new area could get another elevation than the one its extras were checked against. An extra that is more than 6,000 ft from the area's own is left out of every answer, since the forecast route would refuse it. The stored list is not changed, and `PUT /areas/{id}/elevations` replaces it.
 
 ### The default elevation
 
@@ -23,7 +23,7 @@ One of an area's elevations is its default (MEDI-652, [ADR-0264](../architecture
 
 - Every area answer has `defaultElevationFeet`, the feet of one of its `elevations`: the place's own until the user picks another. It is `null` while `elevations` is empty.
 - `PATCH /areas/{id}` with `{"defaultElevationFeet": 12518}` sets it, on the caller's own area only. Feet match to the whole foot. Sending the place's own goes back to the start.
-- An elevation the area doesn't follow is 400 `not_an_area_elevation`, and an area not yet linked to its place is 409 `no_own_elevation`. A body with both `name` and `defaultElevationFeet` is 400 `invalid_request`. Nothing changes in any of them.
+- An elevation the area doesn't follow is 400 `not_an_area_elevation`, and an area whose own elevation is not known is 409 `no_own_elevation`. A body with both `name` and `defaultElevationFeet` is 400 `invalid_request`. Nothing changes in any of them.
 - When `PUT /areas/{id}/elevations` leaves the default out of the new list, the stored default is cleared and the place's own is used. Following that elevation again doesn't bring it back.
 - When the default can't be worked out for the point (over 6,000 ft from the elevation the lookup gives it), the glance and the email use the place's own.
 - The web shows the default in the Areas table, and it is picked under "By elevation" on the area's page (MEDI-653, [forecast-elevations.md](forecast-elevations.md)).
