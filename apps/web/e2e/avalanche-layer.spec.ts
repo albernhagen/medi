@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { SESSION_COOKIE } from "../app/sign-in/session";
+import { addHiddenCopy } from "./hidden-copy";
 import { keepInside } from "./outside-hosts";
 
 /** "See on the map" at Red Mountain Pass: 3 degrees across, with the layer on. */
@@ -150,4 +151,12 @@ test("GivenAreasOpens_ThenTheLayerIsOff_AndNothingIsAskedUntilItIsTurnedOn", asy
   // The view is between the two saved areas, one in Colorado and one in British Columbia.
   await expect(status(page)).toContainText("this does not mean none happened.");
   expect(queries).toHaveLength(1);
+});
+
+test("GivenAHiddenCopyOfTheLayersPanel_ThenTheStatusReadIsTheOneOnScreen", async ({ page }) => {
+  await page.goto(SEE_ON_THE_MAP);
+  await expect(status(page)).toContainText("5 avalanches reported in this view");
+  // The status line with the block round it.
+  await addHiddenCopy(status(page).locator(".."));
+  await expect(status(page)).toContainText("5 avalanches reported in this view");
 });

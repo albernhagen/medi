@@ -1,6 +1,6 @@
 # Security: Avalanche Canada public reports
 
-Covers `GET /avalanche/reports` (MEDI-77, [ADR-0065](../architecture/adr/0065-avalanche-canada-public-reports.md), [ADR-0359](../architecture/adr/0359-public-reports-stream-with-the-nearby-block.md)): `apps/api/internal/avalanche/reports.go`, `apps/api/cmd/api/avalanchereports.go` and their place in the "Field reports" list, `apps/web/app/forecast/recent-avalanches-view.tsx`.
+Covers `GET /avalanche/reports` (MEDI-77, [ADR-0065](../architecture/adr/0065-avalanche-canada-public-reports.md), [ADR-0361](../architecture/adr/0361-public-reports-stream-with-the-nearby-block.md)): `apps/api/internal/avalanche/reports.go`, `apps/api/cmd/api/avalanchereports.go` and their place in the "Field reports" list, `apps/web/app/forecast/recent-avalanches-view.tsx`.
 
 The route reads Medi's stored reports. The outbound call and the store are in [avalanche-activity.md](avalanche-activity.md).
 

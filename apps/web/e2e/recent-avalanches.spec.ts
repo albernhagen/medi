@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { SESSION_COOKIE } from "../app/sign-in/session";
+import { addHiddenCopy } from "./hidden-copy";
 import { keepInside } from "./outside-hosts";
 
 const US = "/forecast?latitude=37.8989&longitude=-107.7128&view=avalanche";
@@ -79,6 +80,17 @@ test("GivenACanadianPoint_ThenItsPublicReportsShowOnceWithEveryField", async ({
   await days(page, 30).click();
   await expect(block(page)).toContainText("3 field reports within 31 miles");
   await expect(block(page)).toContainText("Selkirks. Skiing.");
+});
+
+test("GivenHiddenCopiesOfTheBlocks_ThenTheTestsReadTheOnesOnScreen", async ({ page }) => {
+  await page.goto(US);
+  const danger = page.getByRole("region", { name: "Avalanche danger" });
+  await expect(danger).toContainText("Colorado Avalanche Information Center");
+  await expect(block(page)).toContainText("6 avalanches reported within 31 miles");
+  await addHiddenCopy(danger);
+  await addHiddenCopy(block(page));
+  await expect(danger).toContainText("Colorado Avalanche Information Center");
+  await expect(block(page)).toContainText("6 avalanches reported within 31 miles");
 });
 
 test("GivenSeeOnTheMap_WhenPressed_ThenTheAreasMapShowsCentredOnThePoint", async ({

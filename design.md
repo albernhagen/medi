@@ -407,7 +407,14 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - No places, a failed search and the rate limit each show one plain sentence in the list's place, using the shared state message.
 - "Use my location" is a control drawn like the theme switch's buttons: ground colour, 1 px rule border, ink text.
 
-- **First area (MEDI-666):** while a user has no saved areas, the same box sits in the Areas page's body above the map, with a visible label over it and its list under it. The header has no search box then, so there is one place to type (MEDI-723).
+- **First area, any other place (MEDI-666):** while a user has no saved areas, the same box sits in the Areas page's body above the map, with a visible label over it and its list under it, for a place that isn't on the list below. The header has no search box then, so there is one place to type (MEDI-723).
+
+**First area (MEDI-845)**
+
+- While a user has no saved areas, the Areas page asks "Where do you ride?" and shows Medi's official places: a filter with a visible label, the list, the map, and one quiet button-shaped link to the search for any other place. Above 1000 px the list and the map are two equal columns with the link under the list; at 1000 px and narrower everything stacks in that order.
+- The list is flat on the ground. A state or province is a native disclosure at least 44 px tall, its name at row heading size with its count in quiet text and a 1 px rule between two. A mountain range is a quiet 14 px heading. A place is a row at least 44 px tall: its name in weight 700, then its kind and elevation in quiet 14 px text.
+- On a phone the states start closed. Above 700 px they start open and the list scrolls in its own 440 px box, each state's name pinned to its top.
+- On the map each place is the smaller open dot of "Nearby stations and places".
 
 **Save bar (MEDI-666)**
 

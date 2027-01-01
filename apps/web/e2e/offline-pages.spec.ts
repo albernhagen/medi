@@ -85,7 +85,7 @@ test("GivenPagesLoadedInTheApp_WhenTheConnectionGoes_ThenTheirCopiesShowUntilSig
   );
   await expect(page.locator(".areas-table .danger-chip").first()).toBeAttached();
   await page.getByRole("button", { name: "Safety" }).click();
-  await expect(page.locator(".areas-table")).toHaveAttribute("data-group", "safety");
+  await expect(page.locator(".areas-table:visible")).toHaveAttribute("data-group", "safety");
   await picture("kept-areas");
   await page.getByRole("link", { name: "Red Mountain Pass", exact: true }).click();
   await expect(banner).toBeVisible();

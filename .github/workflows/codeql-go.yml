@@ -1,0 +1,43 @@
+name: CodeQL (Go)
+
+# CodeQL for the Go API in apps/api (MEDI-471). security-scans.yml scans the other languages; this is
+# a file of its own because platform updates rewrite that one (as with ci-project.yml, ADR-0283).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 6 * * 1" # weekly run on main catches new queries against old code
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  codeql-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # upload results to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No build cache: every package is compiled afresh, and a PR can't leave a cache behind.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/api/go.mod
+          cache: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: go
+          # Our own build step, not autobuild: if the code doesn't compile, the job fails here. The
+          # analysis also fails when it extracted no Go files.
+          build-mode: manual
+      - name: Build the Go code
+        working-directory: apps/api
+        run: go build ./...
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:go

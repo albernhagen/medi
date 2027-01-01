@@ -143,12 +143,45 @@ function alertChoicesAnswer() {
   };
 }
 
+/** A token that starts with this has no areas yet. */
+const NO_AREAS = "no-areas";
+/** The same, and the official places don't load. */
+const NO_LIST = "no-areas-no-list";
+
+/** Built once. */
+let official;
+
+/**
+ * GET /places/official: the API's own list (MEDI-845). Its file has one field a line and no nested
+ * values but the list of other names, so it needs no YAML reader.
+ */
+function officialAnswer() {
+  if (official) return official;
+  const file = new URL("../../api/internal/officialplaces/places.yaml", import.meta.url);
+  const unquoted = (text) => text.trim().replace(/^"(.*)"$/, "$1");
+  const valueOf = (text) => {
+    if (text.startsWith("[")) return text.slice(1, -1).split(",").map(unquoted).filter(Boolean);
+    return /^-?[\d.]+$/.test(text) ? Number(text) : unquoted(text);
+  };
+  const places = readFileSync(file, "utf8")
+    .split(/^- /m)
+    .slice(1)
+    .map((entry) =>
+      Object.fromEntries(
+        [...entry.matchAll(/^ *(\w+): (.+)$/gm)].map(([, key, text]) => [key, valueOf(text)]),
+      ),
+    );
+  official = { places };
+  return official;
+}
+
 /** The routes that answer the same for every place, by path. */
 const COMMON = {
   "/me": () => ({ uid: "browser-test", email: "friend@example.com" }),
   "/areas": () => ({ areas: PLACES.map((place) => place.area) }),
   "/areas/alert-choices": () => alertChoicesAnswer(),
   "/avalanche/zones": () => zonesAnswer(),
+  "/places/official": () => officialAnswer(),
   // Shaped like a key, and nobody's: the browser tests make no real sign-up.
   "/push/key": () => ({ publicKey: "A".repeat(87) }),
   "/push/devices": () => ({ devices: [] }),
@@ -274,6 +307,10 @@ export function answerFor({ path, query, token }, now = new Date()) {
   if (path === "/health") return { status: 200, body: { status: "ok" } };
   if (!token) return { status: 401, body: { error: "sign in first", code: "unauthenticated" } };
   if (path === "/avalanche/map") return { status: 200, body: avalancheMapAnswer(now, query) };
+  if (path === "/areas" && token.startsWith(NO_AREAS)) return { status: 200, body: { areas: [] } };
+  if (path === "/places/official" && token.startsWith(NO_LIST)) {
+    return { status: 503, body: { error: "try again", code: "unavailable" } };
+  }
   if (Object.hasOwn(COMMON, path)) return { status: 200, body: COMMON[path]() };
   const { place, route } = placeAndRoute(path, query);
   const body =

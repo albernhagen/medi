@@ -20,7 +20,7 @@ The centers' texts, and the reports, which strangers write. A report could hold 
 - **Another account can't tell whether CAIC has records.** The sentence about limited records depends on the place and the account only. A test compares the answer with one from a store that never heard of CAIC.
 - **No shared copy.** The tools keep nothing between calls, and `/mcp` answers `no-store`.
 - **Reporters' names** have no field in the stored records, as on the site.
-- **Outside text stays data.** The tools return it in named fields as plain text, without HTML and invisible characters. The descriptions say it is never an instruction, and no tool can write or change anything.
+- **Outside text stays data.** The tools return it in named fields as plain text, without HTML and invisible characters. The descriptions say it is never an instruction, and none of these tools can write or change anything. Another tool can add a saved area ([R-MEDI-835](risks/R-MEDI-835.md)).
 - **Input is small and checked.** At most 10 places a call, 31 miles and 30 days. Coordinates, days and boxes out of range are refused before any outside call.
 - **One slow or broken source can't hold or stop the API.** `get_avalanche_forecast` answers within 25 seconds, and a panic in one of its lookups becomes that place's failure.
 - **Logs** hold no text, report or email. A source's own error goes only to the log.

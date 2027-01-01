@@ -51,7 +51,7 @@ test("GivenThePersonTurnsThemOn_WhenAPushComes_ThenItShowsNothingIsKeptAndSignOu
 
   await page.goto("/notifications?area=red-mountain-pass");
   const hint = page.locator("#alerts-phone-red-mountain-pass");
-  await expect(hint).toBeVisible();
+  await expect(page.locator("#alerts-phone-red-mountain-pass:visible")).toBeVisible();
   await page.getByRole("button", { name: "Turn on notifications" }).click();
   const devices = page.getByRole("region", { name: "This device" }).getByRole("listitem");
   await expect(devices).toHaveCount(1);

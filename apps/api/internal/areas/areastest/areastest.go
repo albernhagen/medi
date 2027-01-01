@@ -53,15 +53,16 @@ func (s *Store) Get(_ context.Context, userID, areaID string) (areas.Area, error
 	return a, nil
 }
 
-// Create saves the area under the next ID, unless the user has max areas or one on the same official place.
-func (s *Store) Create(_ context.Context, userID string, a areas.Area, max int) (areas.Area, error) {
+// Create saves the area under the next ID, unless the user has max areas, one on the same official place or,
+// with onePerPoint, one at the same point.
+func (s *Store) Create(_ context.Context, userID string, a areas.Area, max int, onePerPoint bool) (areas.Area, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Err != nil {
 		return areas.Area{}, s.Err
 	}
 	for _, saved := range s.Users[userID] {
-		if a.PlaceID != "" && saved.PlaceID == a.PlaceID {
+		if a.PlaceID != "" && saved.PlaceID == a.PlaceID || onePerPoint && saved.At(a.Latitude, a.Longitude) {
 			return areas.Area{}, &areas.PlaceSavedError{AreaName: saved.Name}
 		}
 	}

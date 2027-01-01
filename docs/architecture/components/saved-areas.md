@@ -8,6 +8,8 @@ Each user's saved areas are the Firestore documents `users/{uid}/areas/{areaId}`
 
 That adapter calls Firestore through `internal/firestorerest`, a small shared REST client with tokens, caps and transactions; the invite adapter still has its own copy ([ADR-0067](../adr/0067-saved-areas-in-firestore.md), [feature](../../features/saved-areas.md)).
 
+Claude reads a person's areas and can add one through tools on `/mcp`. They use the same domain service and store, and the same glance, with new Open-Meteo calls from Claude's share ([ADR-0376](../adr/0376-claude-can-add-an-area-and-owner-tools-have-their-own-server.md), [feature](../../features/claude-area-tools.md)).
+
 ## Areas page and saving
 
 The web server's `/areas` dashboard, the first page after sign-in, lists, renames and deletes the saved areas through server actions, and `/forecast` offers "Save this area" for a point that isn't saved.
