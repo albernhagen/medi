@@ -42,7 +42,7 @@ vi.mock("../areas/actions", () => ({
   sharedPlacesAction: shared,
   lookupPlaceAction: async () => ({ ok: false, failure: "unavailable" }),
   addPlaceAction: vi.fn(),
-  placesAroundAction: vi.fn(),
+  officialNearAction: vi.fn(),
   addNearbyAction: vi.fn(),
 }));
 

@@ -1,6 +1,6 @@
 # Official places
 
-Medi holds a checked list of 287 well-known places: ski areas, highway passes, peaks, and touring and sledding zones (MEDI-840, [ADR-0336](../architecture/adr/0336-official-places-in-a-checked-in-file.md)). Each has its official name, the other names people use for it, a point and an elevation. The [save screen](add-a-place.md) offers the ones within a mile, and an area can be [on one](place-registry.md). Later tickets use them in pick lists, search and maps.
+Medi holds a checked list of 287 well-known places: ski areas, highway passes, peaks, and touring and sledding zones (MEDI-840, [ADR-0336](../architecture/adr/0336-official-places-in-a-checked-in-file.md)). Each has its official name, the other names people use for it, a point and an elevation. The [save screen](add-a-place.md) offers the ones within a mile, and after a save the ones within 25 miles. An area can be [on one](place-registry.md). Later tickets use them in pick lists, search and maps.
 
 One in, one out: the `GET /places/official` route came first, and then replaced the list of places users shared (MEDI-842).
 

@@ -329,11 +329,12 @@ export const AIR_TEMP_MAX_F = 150;
 export const NEARBY_PLACES_TIMEOUT_MS = 15_000;
 /** The API sends at most 5 nearby places. */
 export const NEARBY_PLACES_MAX = 5;
-// The shared places within a mile of a point (MEDI-347): one Firestore read.
+// The official places within a mile of a point (MEDI-842), from the API's memory.
 export const SHARED_PLACES_TIMEOUT_MS = 10_000;
 /** The most shared places the API sends. */
 export const SHARED_PLACES_MAX = 5;
-// Every official place (MEDI-845), from the API's memory. The page waits for it.
+// The official places (MEDI-845), from the API's memory: all of them, which the page waits for, or the
+// ones near a point (MEDI-846).
 export const OFFICIAL_PLACES_TIMEOUT_MS = 5_000;
 /** Far more than the 287 the API has, so a broken answer can't swell the page. */
 export const OFFICIAL_PLACES_MAX = 1_000;
@@ -671,6 +672,26 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     return { ok: true, welcome: WELCOMES.find((w) => w === welcome) ?? "failed" };
   }
 
+  /** The official places near a point, each with its distance, from either route's answer. */
+  async function sharedPlaces(
+    asked: Promise<Answer>,
+    name: string,
+    most: number,
+  ): Promise<SharedPlacesResult> {
+    const answer = await asked;
+    if (answer.kind === "none") return { ok: false };
+    if (answer.kind === "error") {
+      log(`${name} returned HTTP ${answer.status}`);
+      return rateLimited(answer) ?? { ok: false };
+    }
+    const places = toSharedPlaces(answer.body, most);
+    if (!places) {
+      log(`${name} returned an unexpected shape`);
+      return { ok: false };
+    }
+    return { ok: true, places };
+  }
+
   /** GET `path` for the point, at `elevationFeet` when it is given (MEDI-350). */
   function get(
     path: string,
@@ -988,20 +1009,20 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return { ok: true, places };
     },
 
-    async getSharedPlaces(coordinates: Coordinates): Promise<SharedPlacesResult> {
+    getSharedPlaces(coordinates: Coordinates): Promise<SharedPlacesResult> {
       const name = "shared places";
-      const answer = await get("/places/nearby", coordinates, name, SHARED_PLACES_TIMEOUT_MS);
-      if (answer.kind === "none") return { ok: false };
-      if (answer.kind === "error") {
-        log(`${name} returned HTTP ${answer.status}`);
-        return rateLimited(answer) ?? { ok: false };
-      }
-      const places = toSharedPlaces(answer.body);
-      if (!places) {
-        log(`${name} returned an unexpected shape`);
-        return { ok: false };
-      }
-      return { ok: true, places };
+      const asked = get("/places/nearby", coordinates, name, SHARED_PLACES_TIMEOUT_MS);
+      return sharedPlaces(asked, name, SHARED_PLACES_MAX);
+    },
+
+    getOfficialPlacesNear(coordinates: Coordinates, miles: number): Promise<SharedPlacesResult> {
+      const name = "official places near a point";
+      const url = apiUrl("/places/official");
+      url?.searchParams.set("latitude", String(coordinates.latitude));
+      url?.searchParams.set("longitude", String(coordinates.longitude));
+      url?.searchParams.set("radiusMiles", String(miles));
+      const asked = send(url, name, OFFICIAL_PLACES_TIMEOUT_MS);
+      return sharedPlaces(asked, name, OFFICIAL_PLACES_MAX);
     },
 
     async getOfficialPlaces(): Promise<OfficialPlacesResult> {
@@ -3367,11 +3388,14 @@ function sharedPlaceOf(value: unknown): SharedPlace | undefined {
   return { id, name, kind, ...point, elevationFeet, distanceMiles };
 }
 
-/** GET /places/nearby, untrusted: at most SHARED_PLACES_MAX places, each checked, or undefined. */
-export function toSharedPlaces(body: unknown): SharedPlace[] | undefined {
-  if (!isRecord(body) || !Array.isArray(body.places)) return undefined;
-  if (body.places.length > SHARED_PLACES_MAX) return undefined;
-  return listOf(body.places, sharedPlaceOf);
+/**
+ * GET /places/nearby, or GET /places/official with a point, untrusted: at most `most` places, each
+ * checked, or undefined.
+ */
+export function toSharedPlaces(body: unknown, most = SHARED_PLACES_MAX): SharedPlace[] | undefined {
+  if (!isRecord(body) || !Array.isArray(body.places) || body.places.length > most) return undefined;
+  const places = body.places.map(sharedPlaceOf);
+  return places.every((place) => place !== undefined) ? places : undefined;
 }
 
 function officialPlaceOf(value: unknown): OfficialPlace | undefined {

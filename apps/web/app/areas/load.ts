@@ -9,7 +9,6 @@ import type { ApiArea, AreasResult, AreasSource } from "./areas";
 import type { AvalancheZonesSource, PlaceLookupSource, ZonesResult } from "./areas-map";
 import type { AvalancheMapSource } from "./avalanche-layer";
 import type { ElevationsSource } from "./elevations";
-import type { NearbyPlacesSource } from "../forecast/nearby";
 import type { AlertChoicesSource } from "../notifications/alerts";
 import type { DevicesSource } from "../notifications/devices";
 import type { SharedPlacesSource } from "./add-place";
@@ -30,7 +29,6 @@ export type AreasApi = AreasSource &
   PlaceLookupSource &
   SharedPlacesSource &
   OfficialPlacesSource &
-  NearbyPlacesSource &
   AlertChoicesSource &
   DevicesSource;
 

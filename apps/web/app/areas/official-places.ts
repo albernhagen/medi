@@ -91,7 +91,10 @@ export function matchingPlaces(places: readonly OfficialPlace[], typed: string):
 }
 
 /** "Pass, 11,018 ft". A touring or sledding zone has the kind "other", which says nothing. */
-export function officialAbout({ kind, elevationFeet }: OfficialPlace): string {
+export function officialAbout({
+  kind,
+  elevationFeet,
+}: Pick<OfficialPlace, "kind" | "elevationFeet">): string {
   const word = kind === "other" ? "riding area" : kind;
   return `${word.charAt(0).toUpperCase()}${word.slice(1)}, ${feetText(elevationFeet)}`;
 }

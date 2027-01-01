@@ -1,4 +1,4 @@
-/** The credit under every list of nearby places: the forecast page's and the add-place sheet's. */
+/** The credit under the forecast page's list of nearby places. */
 export function PlacesCredit() {
   return (
     <p className="note quiet">
