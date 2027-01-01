@@ -8,7 +8,7 @@ A check in front of every route sends a visitor without a session to `/sign-in` 
 
 A web app manifest and icons, open without a session, let people install the portal as an app ([ADR-0212](../adr/0212-install-as-app.md), [feature](../../features/install-as-app.md)).
 
-A service worker, `/sw.js`, also open without a session, shows phone notifications and opens Medi when one is tapped. It answers no page request and keeps nothing on the device ([ADR-0303](../adr/0303-service-worker-for-phone-notifications.md), [feature](../../features/phone-notifications.md)).
+A service worker, `/sw.js`, also open without a session, shows phone notifications and opens Medi when one is tapped ([ADR-0303](../adr/0303-service-worker-for-phone-notifications.md), [feature](../../features/phone-notifications.md)). In the installed app it also keeps still copies of the last Areas page and forecasts, and shows them when the network fails or takes over 5 seconds ([ADR-0334](../adr/0334-kept-pages-on-the-device.md), [feature](../../features/offline-pages.md)). The front check names the session's account in a header, so the worker deletes one account's pages before another's show.
 
 `/welcome` is the one public page, a static marketing page ([ADR-0243](../adr/0243-public-marketing-page.md)): it uses only sample data kept in the repo, gets no cookie, and calls neither the API nor an outside host ([feature](../../features/welcome-page.md)). `/robots.txt` blocks nothing, and every other page says `noindex`.
 

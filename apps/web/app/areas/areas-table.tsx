@@ -12,6 +12,8 @@
 import { Fragment, Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Measure } from "../../components/measure";
+import { expiryMarks, UntilExpiry } from "../../components/until-expiry";
+import { noNewSince } from "../../lib/no-new-forecast";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { useAreaChoice } from "./area-choice";
 import { areaForecastPath, type ApiArea } from "./areas";
@@ -126,6 +128,21 @@ function DangerDay({ label, day }: { label: string; day: ApiBandDangers | null }
  * starts tomorrow), or the center's answer in words.
  */
 function DangerLines({ avalanche }: { avalanche: ApiGlance["avalanche"] }) {
+  const words = <DangerWords avalanche={avalanche} />;
+  if (!hasForecast(avalanche)) return words;
+  return (
+    <UntilExpiry until={avalanche.expiresAt} after={`${noNewSince(avalanche.issuedDate)}.`}>
+      {words}
+    </UntilExpiry>
+  );
+}
+
+/** Whether the danger's words come from a forecast in force, which a kept page drops when it ends. */
+function hasForecast({ status }: ApiGlance["avalanche"]): boolean {
+  return ["rated", "no_rating", "early_season", "summary", "link_only"].includes(status);
+}
+
+function DangerWords({ avalanche }: { avalanche: ApiGlance["avalanche"] }) {
   if (hasRatedDay(avalanche)) {
     return (
       <>
@@ -321,7 +338,11 @@ function AreaCell({
   return (
     <th scope="row" role="rowheader" className="col-area">
       {band ? (
-        <span className={`row-danger-band danger-swatch-${band}`} aria-hidden="true" />
+        <span
+          className={`row-danger-band danger-swatch-${band}`}
+          aria-hidden="true"
+          {...expiryMarks(glance?.avalanche.expiresAt)}
+        />
       ) : null}
       <Lines>
         <a className="area-name" href={areaForecastPath(area)}>
@@ -342,7 +363,8 @@ function AreaCell({
         ) : null}
         {glance?.thawNote ? <span>{glance.thawNote.text}</span> : null}
         {goodSnow ? (
-          <span>
+          // Medi calls snow good only beside a danger rating below High.
+          <span {...expiryMarks(glance?.avalanche.expiresAt)}>
             <strong className="good-snow">Good snow</strong> <Measure text={goodSnow} />
           </span>
         ) : null}
@@ -605,7 +627,14 @@ export function AreasTable({
       {notice}
       <div className="areas-groups" role="group" aria-label="Columns to show">
         {COLUMN_GROUPS.map((g) => (
-          <button key={g} type="button" aria-pressed={group === g} onClick={() => setGroup(g)}>
+          <button
+            key={g}
+            type="button"
+            // For the kept copy of the page, where a script of its own changes the columns.
+            data-shows-group={g}
+            aria-pressed={group === g}
+            onClick={() => setGroup(g)}
+          >
             {GROUP_LABELS[g]}
           </button>
         ))}

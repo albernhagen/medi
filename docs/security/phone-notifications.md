@@ -16,7 +16,7 @@ Covers the devices people sign up, the calls to browser makers' push servers and
 ## Credentials
 
 - **`MEDI_PUSH_PRIVATEKEY`**, a P-256 private key. The API reads it once at start and never makes, stores, logs or returns it. An unreadable key stops the start with an error that names only the setting. Whoever has the key and a device's endpoint and keys can send that device a notification as Medi.
-- **In prod the key is the secret `medi-push-private-key`** in Secret Manager ([ADR-0283](../architecture/adr/0283-the-deploy-makes-the-push-signing-key-once.md)). Only the accounts of the API and the digest job have the right to read it. The digest job uses it for the morning [alert check](avalanche-alerts.md) (MEDI-587). Whoever owns the project can read any secret: Andy, and `medi-tf-apply`, which runs Terraform after his approval.
+- **In prod the key is the secret `medi-push-private-key`** in Secret Manager ([ADR-0283](../architecture/adr/0283-the-deploy-makes-the-push-signing-key-once.md)). Only the accounts of the API, the alert job (`medi-alerts`) and the digest job have the right to read it. The alert job signs [alerts](avalanche-alerts.md) with it (MEDI-590). The digest job no longer uses it; a later change takes its right away ([ADR-0337](../architecture/adr/0337-alert-check-every-30-minutes.md)). Whoever owns the project can read any secret: Andy, and `medi-tf-apply`, which runs Terraform after his approval.
 - **The first deploy makes it** and holds it in memory only: never in a file, a log, a command line or the Terraform state. `medi-deploy`, the account deploys run as, can add a version and see which exist, but not read one.
 - **Each device's endpoint and two keys**, in Firestore. An endpoint is a secret address: whoever has it can call it. No route returns one.
 
@@ -30,7 +30,7 @@ Covers the devices people sign up, the calls to browser makers' push servers and
 - **Caps.** 10 devices a person, checked in a transaction. 200 notifications a person a UTC day, counted in Firestore before the send. If the count fails, nothing is sent.
 - **No personal email leaves Medi.** The contact push servers get is `MEDI_PUBLIC_URL`.
 - **Browsers can't read the devices.** `firestore.rules` refuse every client.
-- **Nothing stays on the device.** The service worker has no `fetch` handler and uses no store. `service-worker.test.ts` runs the real script and fails if it listens for more than a push and a tap. A browser test checks that the caches stay empty.
+- **No notification stays on the device.** The part of the service worker that shows them stores nothing: `service-worker.test.ts` runs the real script with no store or network to use. The pages the same worker keeps in the installed app are in [install-as-app.md](install-as-app.md). A browser test checks that a browser tab with notifications on keeps none.
 - **A notification can't open another site.** The worker compares the parsed address with its own origin. iOS 18.4 and later opens the address itself, and the API builds that one from `MEDI_PUBLIC_URL`.
 - **One person's notifications don't follow the next.** Sign-out removes the device from the API and ends the sign-up in the browser; either alone is enough. If someone else signs in without that, the first page they open ends the old sign-up. Turning on always makes a new one, so two people never share an endpoint.
 - **No one is signed up without asking.** A page makes a new sign-up by itself only for the account that turned it on in that browser, and only while permission is granted.

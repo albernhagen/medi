@@ -1,6 +1,6 @@
 ---
 title: Alerts are claimed one by one in Firestore, by a check that the digest and a command of its own both run
-status: proposed
+status: proposed; which command runs the check in prod changed by ADR-0337 (a job of its own every 30 minutes, not the digest)
 date: 2026-12-31
 ---
 

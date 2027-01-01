@@ -26,8 +26,9 @@ var ErrBlocked = errors.New("the source asked not to be read")
 // PagedSource reads one publisher's reports page by page, newest first (MEDI-691, ADR-0327).
 type PagedSource interface {
 	Info() Info
-	// Covers reports whether a point is so near the source's area that its reports may be within RadiusKm.
-	Covers(latitude, longitude float64) bool
+	// Covers reports whether any point of a box is so near the source's area that its reports may be within
+	// RadiusKm of it.
+	Covers(box Box) bool
 	// Allowed returns ErrBlocked when the source's robots.txt disallows a feed, and another error when that
 	// can't be told. Every collection asks it first.
 	Allowed(ctx context.Context) error
@@ -116,7 +117,8 @@ func (c *feedCollection) open(ctx context.Context) error {
 		st.Lease = c.lease
 		if st.BackfillVersion != pagedVersion {
 			st = State{CollectedAt: st.CollectedAt, FailedAt: st.FailedAt, BlockedAt: st.BlockedAt,
-				BackfillVersion: pagedVersion, Lease: st.Lease, LeaseUntil: st.LeaseUntil}
+				BackfillVersion: pagedVersion, IndexedTo: st.IndexedTo, IndexVersion: st.IndexVersion, Writing: st.Writing,
+				Lease: st.Lease, LeaseUntil: st.LeaseUntil}
 		}
 		c.state = st
 		return st, changed
@@ -288,7 +290,8 @@ func (c *feedCollection) askPage(ctx context.Context, number int) (Page, map[str
 // storePage stores what is new or changed on a page. A stored report that the source now gives in a form
 // Medi leaves out, such as one no longer approved, is hidden.
 func (c *feedCollection) storePage(ctx context.Context, page Page, stored map[string]Mark) error {
-	if err := c.store.Save(ctx, changed(page.Reports, stored, c.started)); err != nil {
+	// State.Writing and the seasons' lists belong to the source, whichever feed this is.
+	if err := c.Service.save(ctx, c.source, c.lease, changed(page.Reports, stored, c.started)); err != nil {
 		return err
 	}
 	usable := make(map[string]bool, len(page.Reports))
@@ -301,7 +304,7 @@ func (c *feedCollection) storePage(ctx context.Context, page Page, stored map[st
 			gone = append(gone, sourceID)
 		}
 	}
-	return c.store.MarkRemoved(ctx, c.source, gone, c.started)
+	return c.markRemoved(ctx, c.source, c.lease, gone, c.started)
 }
 
 // block writes down that the source refused Medi, whichever feed it was and whoever has the lease by now.

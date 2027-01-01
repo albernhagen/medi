@@ -41,6 +41,7 @@ None of them exist unless `MEDI_PUBLIC_URL` is the site's https address (`http:/
 ### Tools
 
 - `whoami` returns the signed-in `email`, and `owner`, true for the account that manages the invite list.
+- Every other group of tools has its own page, `docs/features/claude-<group>-tools.md`.
 
 ## Architecture
 

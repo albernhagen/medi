@@ -255,8 +255,9 @@ func joinFieldReports(reports []Nearby) []Nearby {
 
 // Summary counts some reports and their avalanches.
 type Summary struct {
-	Reports int
-	// Cracking and Collapsing are how many reports have that sign.
+	// Reports is how many there are, and Cracking and Collapsing how many have that sign. A map answer, which
+	// counts avalanches only, leaves the three at 0.
+	Reports    int
 	Cracking   int
 	Collapsing int
 	Avalanches int
@@ -278,36 +279,22 @@ type RoseCount struct {
 
 // Summarise counts the reports and their avalanches.
 func Summarise(reports []Nearby) Summary {
-	s := Summary{Reports: len(reports), Rose: []RoseCount{}}
-	cells := map[[2]string]int{}
+	s := summarise(func(yield func(Avalanche) bool) {
+		for _, r := range reports {
+			for _, a := range r.Avalanches {
+				if !yield(a) {
+					return
+				}
+			}
+		}
+	})
+	s.Reports = len(reports)
 	for _, r := range reports {
 		if r.shows(SignCracking) {
 			s.Cracking++
 		}
 		if r.shows(SignCollapsing) {
 			s.Collapsing++
-		}
-		for _, a := range r.Avalanches {
-			s.Avalanches++
-			if a.Trigger == TriggerPerson {
-				s.PersonTriggered++
-			}
-			if a.DestructiveSize != nil && (s.LargestSize == nil || *a.DestructiveSize > *s.LargestSize) {
-				size := *a.DestructiveSize
-				s.LargestSize = &size
-			}
-			for _, aspect := range orUnknown(a.Aspects) {
-				for _, band := range orUnknown(a.Elevations) {
-					cells[[2]string{aspect, band}]++
-				}
-			}
-		}
-	}
-	for _, aspect := range append(slices.Clone(Aspects), Unknown) {
-		for _, band := range []string{BelowTreeline, NearTreeline, AboveTreeline, Unknown} {
-			if n := cells[[2]string{aspect, band}]; n > 0 {
-				s.Rose = append(s.Rose, RoseCount{Aspect: aspect, Elevation: band, Count: n})
-			}
 		}
 	}
 	return s

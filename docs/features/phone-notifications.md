@@ -74,7 +74,7 @@ Every route needs a sign-in and works only on the caller's own devices.
 
 In `apps/web`:
 
-- `public/sw.js` is the service worker, the script the browser runs when a push comes. It shows the message and opens its page on a tap. It has no `fetch` handler and stores nothing, so no page or API answer stays on the device. It answers without a session (`OPEN_PATHS` in `app/sign-in/session.ts`), or its updates would fail.
+- `public/sw.js` is the service worker, the script the browser runs when a push comes. It shows the message and opens its page on a tap. The same script keeps the installed app's last pages ([offline-pages.md](offline-pages.md)); the two parts share nothing. It answers without a session (`OPEN_PATHS` in `app/sign-in/session.ts`), or its updates would fail.
 - `app/notifications/devices.ts` has the rules with no browser or network: the `DevicesSource` port, what a device can do (`deviceState`), its label and every sentence. `lib/medi-api-client.ts` implements the port.
 - `app/notifications/this-device.ts` is the browser side: permission, service worker, push sign-up, and the mark `medi-notifications` in localStorage, which holds the device's id and a hash of the account that turned it on. ADR-0303 has what each mismatch means.
 - `app/notifications/device-actions.ts` has the server actions. The browser never calls the API.

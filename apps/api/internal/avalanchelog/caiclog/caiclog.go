@@ -75,9 +75,9 @@ func (s *Source) Info() avalanchelog.Info {
 	return avalanchelog.Info{ID: avalanchelog.CAIC, Name: "Colorado Avalanche Information Center", URL: PageURL}
 }
 
-// Covers reports whether a point is in or near Colorado.
-func (s *Source) Covers(latitude, longitude float64) bool {
-	return latitude >= south && latitude <= north && longitude >= west && longitude <= east
+// Covers reports whether some of a box is in or near Colorado.
+func (s *Source) Covers(box avalanchelog.Box) bool {
+	return box.MaxLatitude >= south && box.MinLatitude <= north && box.MaxLongitude >= west && box.MinLongitude <= east
 }
 
 // Feeds are the avalanches, of every winter Medi wants, and the field reports, of the current one.

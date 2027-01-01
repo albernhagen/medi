@@ -112,6 +112,13 @@ jobs:
           settings-secret: medi-api-runtime-settings
           smoke-checks: /health 403
 
+      # The API's image, and it doesn't start the job. A problem with it never holds up or undoes a release.
+      # Before the digest job, whose settings stop the digest's own alert check once this job exists.
+      - name: Update the alert job
+        env:
+          IMAGE: ${{ env.IMAGE_BASE }}/api@${{ steps.api-image.outputs.digest }}
+        run: infra/prod/deploy-job.sh medi-alerts || echo "::warning::The alert job wasn't updated. If Terraform apply still waits for approval, approve it, and a deploy follows."
+
       # Same image as the API. Changing the job doesn't start it.
       - name: Update the digest job
         env:

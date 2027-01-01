@@ -1063,6 +1063,154 @@ const docTemplate = `{
                 }
             }
         },
+        "/avalanche/map": {
+            "get": {
+                "description": "Returns the avalanches people reported in a box, from one day to another, both included. Up to 500 come one by one, newest first. When more match, grouped is true and they come as groups, one for each cell of a 16 by 16 grid over the box that has any. The summary counts every avalanche that matched, by aspect and elevation band and by month. The box is at most 60 degrees from south to north and 120 from west to east, and can't cross the 180th meridian. The same request gets the same answer for 5 minutes. Only the accounts that may read CAIC's Regional Discussion get CAIC's avalanches: for any other account they are not in the avalanches, the groups, the summary or the sources. 400 says in plain words what is wrong with the request. 503 with code store_unavailable means the store can't be read.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "avalanche"
+                ],
+                "summary": "Get the avalanches in a map box for a range of days",
+                "parameters": [
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -109.1,
+                        "description": "Western edge in decimal degrees",
+                        "name": "west",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 36.9,
+                        "description": "Southern edge in decimal degrees",
+                        "name": "south",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -102,
+                        "description": "Eastern edge in decimal degrees",
+                        "name": "east",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 41.1,
+                        "description": "Northern edge in decimal degrees",
+                        "name": "north",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "2026-10-01",
+                        "description": "First day, YYYY-MM-DD",
+                        "name": "from",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "2026-12-31",
+                        "description": "Last day, YYYY-MM-DD",
+                        "name": "to",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 5,
+                        "minimum": 1,
+                        "type": "number",
+                        "description": "Smallest destructive size; leaves out avalanches without one",
+                        "name": "size",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "natural",
+                            "person",
+                            "explosive",
+                            "other",
+                            "unknown"
+                        ],
+                        "type": "string",
+                        "description": "What set it off",
+                        "name": "trigger",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "N",
+                            "NE",
+                            "E",
+                            "SE",
+                            "S",
+                            "SW",
+                            "W",
+                            "NW",
+                            "unknown"
+                        ],
+                        "type": "string",
+                        "description": "An aspect it ran on, or unknown for none given",
+                        "name": "aspect",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "belowTreeline",
+                            "nearTreeline",
+                            "aboveTreeline",
+                            "unknown"
+                        ],
+                        "type": "string",
+                        "description": "An elevation band it ran in, or unknown for none given",
+                        "name": "elevation",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 12,
+                        "minimum": 1,
+                        "type": "integer",
+                        "description": "Month of any year",
+                        "name": "month",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AvalancheMapResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/avalanche/reports": {
             "get": {
                 "description": "Returns the reports members of the public posted to Avalanche Canada's Mountain Information Network within 50 km and 7 days of a point, newest first, at most 20, with the total found. They are not Avalanche Canada's forecasts. A point outside Canada gets an empty list. 502 with code source_failed means Avalanche Canada failed.",
@@ -2120,6 +2268,73 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "the shared places can't be read (code places_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/places/official": {
+            "get": {
+                "description": "The checked list of well-known ski areas, passes, peaks and touring and sledding zones. Without a point, every place. With latitude and longitude, the places within radiusMiles in a straight line, nearest first, each with its distance. The list is built into the API: no outside call.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "places"
+                ],
+                "summary": "Official places",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 37.8986,
+                        "description": "Latitude in decimal degrees; needs longitude",
+                        "name": "latitude",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.7123,
+                        "description": "Longitude in decimal degrees; needs latitude",
+                        "name": "longitude",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "type": "number",
+                        "default": 25,
+                        "description": "How far from the point to look, above 0 and at most 100",
+                        "name": "radiusMiles",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.OfficialPlacesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "only one of latitude and longitude, or a point out of range (code invalid_point); a radius out of range (code invalid_radius)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -4678,6 +4893,44 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AvalancheMapResponse": {
+            "type": "object",
+            "properties": {
+                "avalanches": {
+                    "description": "Avalanches are newest first, one by one; empty when grouped.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.MapAvalancheResponse"
+                    }
+                },
+                "grouped": {
+                    "description": "Grouped is true when more than 500 avalanches matched. They are then in groups and not in avalanches.",
+                    "type": "boolean"
+                },
+                "groups": {
+                    "description": "Groups are the avalanches in each cell of a grid over the box, at most 256; empty when not grouped.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.MapGroupResponse"
+                    }
+                },
+                "sources": {
+                    "description": "Sources credits each source and says how current it is.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivitySourceResponse"
+                    }
+                },
+                "summary": {
+                    "description": "Summary counts every avalanche that matched, grouped or not.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.MapSummaryResponse"
+                        }
+                    ]
+                }
+            }
+        },
         "main.AvalancheNoticeResponse": {
             "type": "object",
             "properties": {
@@ -6077,6 +6330,133 @@ const docTemplate = `{
                 }
             }
         },
+        "main.MapAvalancheResponse": {
+            "type": "object",
+            "properties": {
+                "aspects": {
+                    "description": "Aspects are compass points: N, NE, E, SE, S, SW, W or NW.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "N",
+                        "NE"
+                    ]
+                },
+                "date": {
+                    "description": "Date is the day of the observation, YYYY-MM-DD.",
+                    "type": "string",
+                    "example": "2026-12-24"
+                },
+                "elevations": {
+                    "description": "Elevations are belowTreeline, nearTreeline or aboveTreeline.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "aboveTreeline"
+                    ]
+                },
+                "id": {
+                    "description": "ID names the avalanche within its source: the report's ID, a dot and the avalanche's place in the report.",
+                    "type": "string",
+                    "example": "0d6f1c2e-1111-4a5b-9c1d-000000000001.1"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 51.3
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -117.52
+                },
+                "problem": {
+                    "description": "Problem is a code such as stormSlab, windSlab or looseWet; empty when not known.",
+                    "type": "string",
+                    "example": "stormSlab"
+                },
+                "reportId": {
+                    "description": "ReportID is the same for the avalanches of one report. They share the link, date, point and text.",
+                    "type": "string",
+                    "example": "0d6f1c2e-1111-4a5b-9c1d-000000000001"
+                },
+                "size": {
+                    "description": "Size is the destructive size, 1 to 5 in halves; null when not known.",
+                    "type": "number",
+                    "x-nullable": true,
+                    "example": 2.5
+                },
+                "source": {
+                    "description": "Source is the ID of the entry in sources it came from.",
+                    "type": "string",
+                    "example": "avcan"
+                },
+                "text": {
+                    "description": "Text is the report's, cut at 1,000 bytes with an ellipsis. It keeps its line breaks.",
+                    "type": "string"
+                },
+                "trigger": {
+                    "type": "string",
+                    "enum": [
+                        "natural",
+                        "person",
+                        "explosive",
+                        "other",
+                        "unknown"
+                    ]
+                },
+                "type": {
+                    "description": "Type is slab, loose, cornice or glide; empty when not known.",
+                    "type": "string",
+                    "example": "slab"
+                },
+                "url": {
+                    "description": "URL is the original report, or the source's page when the report has no known address.",
+                    "type": "string",
+                    "example": "https://avalanche.ca/min"
+                }
+            }
+        },
+        "main.MapGroupResponse": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer",
+                    "example": 42
+                },
+                "largestSize": {
+                    "description": "LargestSize is the largest destructive size; null when none has one.",
+                    "type": "number",
+                    "x-nullable": true,
+                    "example": 3
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 39.6123
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -106.0421
+                }
+            }
+        },
+        "main.MapMonthResponse": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer",
+                    "example": 17
+                },
+                "month": {
+                    "type": "integer",
+                    "maximum": 12,
+                    "minimum": 1,
+                    "example": 12
+                }
+            }
+        },
         "main.MapSnowStation": {
             "type": "object",
             "properties": {
@@ -6134,6 +6514,40 @@ const docTemplate = `{
                     "description": "WaterInches is the snow water equivalent.",
                     "type": "number",
                     "example": 12.4
+                }
+            }
+        },
+        "main.MapSummaryResponse": {
+            "type": "object",
+            "properties": {
+                "avalanches": {
+                    "type": "integer",
+                    "example": 5
+                },
+                "largestSize": {
+                    "description": "LargestSize is the largest destructive size; null when no avalanche has one.",
+                    "type": "number",
+                    "x-nullable": true,
+                    "example": 2.5
+                },
+                "months": {
+                    "description": "Months counts them by month of any year, from January, without the months that have none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.MapMonthResponse"
+                    }
+                },
+                "personTriggered": {
+                    "description": "PersonTriggered is how many avalanches people set off.",
+                    "type": "integer",
+                    "example": 1
+                },
+                "rose": {
+                    "description": "Rose counts avalanches by aspect and elevation band, without the empty cells. An avalanche on two\naspects counts under both.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivityRoseResponse"
+                    }
                 }
             }
         },
@@ -6303,6 +6717,78 @@ const docTemplate = `{
                 "token_type": {
                     "type": "string",
                     "example": "Bearer"
+                }
+            }
+        },
+        "main.OfficialPlace": {
+            "type": "object",
+            "properties": {
+                "alsoCalled": {
+                    "description": "AlsoCalled is other names people search by. Empty when there are none.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "Skyway"
+                    ]
+                },
+                "country": {
+                    "description": "Country is US or CA.",
+                    "type": "string",
+                    "example": "US"
+                },
+                "distanceMiles": {
+                    "description": "DistanceMiles is from the asked point, in a straight line. Left out when no point was asked about.",
+                    "type": "number",
+                    "example": 0.31
+                },
+                "elevationFeet": {
+                    "type": "number",
+                    "example": 11017
+                },
+                "id": {
+                    "description": "ID never changes and is never used again for another place.",
+                    "type": "string",
+                    "example": "red-mountain-pass-co"
+                },
+                "kind": {
+                    "description": "Kind is one of: peak, pass, ski area, town, trailhead, lake, other.",
+                    "type": "string",
+                    "example": "pass"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 37.898
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.713
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "region": {
+                    "description": "Region is the mountain region it is in.",
+                    "type": "string",
+                    "example": "San Juans"
+                },
+                "state": {
+                    "type": "string",
+                    "example": "Colorado"
+                }
+            }
+        },
+        "main.OfficialPlacesResponse": {
+            "type": "object",
+            "properties": {
+                "places": {
+                    "description": "Places are every official place or, with a point, those within the radius, nearest first. Empty when none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.OfficialPlace"
+                    }
                 }
             }
         },

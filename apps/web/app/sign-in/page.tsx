@@ -1,8 +1,9 @@
 // Entry point for /sign-in: reads the session cookie on the Next.js server and asks the API's
 // GET /me who it is for (ADR-0059). The token never reaches the browser's scripts.
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { getMe } from "../../lib/auth-client";
+import { ACCOUNT_HEADER, RENEWAL_WAITING } from "../../lib/session-renewal";
 import { signIn, signOut } from "./actions";
 import { returnPath, SESSION_COOKIE, signInMode, signInStatus, type MeAnswer } from "./session";
 import { SignInView } from "./sign-in-view";
@@ -27,6 +28,7 @@ export default async function SignInPage({
   return (
     <SignInView
       me={me}
+      waiting={(await headers()).get(ACCOUNT_HEADER) === RENEWAL_WAITING}
       status={me.kind === "signed-in" ? null : signInStatus(params.status)}
       mode={signInMode(process.env).kind}
       next={returnPath(params.next)}

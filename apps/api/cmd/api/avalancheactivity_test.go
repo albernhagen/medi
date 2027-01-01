@@ -38,6 +38,10 @@ type stubAvalancheLog struct {
 	err   error
 }
 
+func (s stubAvalancheLog) Map(context.Context, avalanchelog.MapQuery, avalanchelog.Access) (avalanchelog.MapAnswer, error) {
+	return avalanchelog.MapAnswer{}, s.err
+}
+
 func (s stubAvalancheLog) Near(context.Context, float64, float64, int, avalanchelog.Access) (avalanchelog.Found, error) {
 	return s.found, s.err
 }

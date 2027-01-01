@@ -4,6 +4,7 @@
 // makes no summary request for any other point. The storm's sentence, built in code, stays as it is, so
 // a missing summary hides nothing.
 import { Suspense, type ReactNode } from "react";
+import { expiryMarks, UntilExpiry } from "../../components/until-expiry";
 import type { Coordinates } from "../../lib/coordinates";
 import { savedAt, type AreasResult } from "../areas/areas";
 import type { SummaryResult } from "../areas/summary";
@@ -90,7 +91,7 @@ function Label({ shown }: { shown: Extract<SummaryShown, { kind: "summary" }> })
 export function AiParagraph({ shown }: { shown: SummaryShown }) {
   if (shown.kind !== "summary") return null;
   return (
-    <p className="quiet ai-paragraph">
+    <p className="quiet ai-paragraph" {...(shown.validUntil ? expiryMarks(shown.validUntil) : {})}>
       <strong>AI summary</strong> {shown.text}{" "}
       <span className="note">
         <Label shown={shown} />
@@ -112,15 +113,15 @@ export function AiSuggestions({ shown }: { shown: SummaryShown }) {
           </p>
         </Frame>
       );
-    case "summary":
+    case "summary": {
       if (
         !shown.suggestionsNote &&
         [shown.ride, shown.avoid, shown.watch, shown.gaps].every((list) => list.length === 0)
       ) {
         return null;
       }
-      return (
-        <Frame>
+      const lines = (
+        <>
           <Suggestions heading="Ride" lines={shown.ride} />
           <Suggestions heading="Avoid" lines={shown.avoid} />
           {shown.suggestionsNote ? <p className="note">{shown.suggestionsNote}</p> : null}
@@ -131,8 +132,20 @@ export function AiSuggestions({ shown }: { shown: SummaryShown }) {
           <p className="note quiet">
             <Label shown={shown} />
           </p>
+        </>
+      );
+      return (
+        <Frame>
+          {shown.validUntil ? (
+            <UntilExpiry until={shown.validUntil} after={SUMMARY_SENTENCES.expired}>
+              {lines}
+            </UntilExpiry>
+          ) : (
+            lines
+          )}
         </Frame>
       );
+    }
   }
 }
 

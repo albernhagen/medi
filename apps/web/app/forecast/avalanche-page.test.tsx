@@ -402,6 +402,18 @@ describe("ForecastPage with the avalanche forecast", () => {
     );
   });
 
+  it("GivenAThirdRatedDay_WhenShown_ThenItIsALineThatGoesWithTheForecast", async () => {
+    const body = sampleCanadianAvalancheBody();
+    const third = { ...body.danger[1]!, date: "2026-12-29", label: "Tuesday" };
+    const { page } = await render(() => reply({ ...body, danger: [...body.danger, third] }));
+    const top = dangerSection(page);
+    expect(plain(top)).toMatch(/Tue Dec 29: No Rating [^.]*, 1 - Low [^.]*\./);
+    // Inside the part a kept page drops when the forecast ends (MEDI-651).
+    const [before, dropped] = top.split(`data-valid-until="${body.expiresAt}"`);
+    expect(before).not.toContain("Tue Dec 29");
+    expect(dropped).toContain("Tue Dec 29");
+  });
+
   it("GivenACanadianPoint_WhenItsForecastFails_ThenTheSectionLinksAvalancheCanada", async () => {
     const f = sampleForecast();
     const { page } = await render(() => reply({ code: "source_failed" }, 502), {

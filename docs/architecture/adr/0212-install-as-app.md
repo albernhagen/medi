@@ -1,6 +1,6 @@
 ---
 title: Medi installs as an app from a web manifest, and the manifest and icons answer without sign-in
-status: proposed; its "no service worker or notifications" superseded by ADR-0303, which also extends its open list (/sw.js)
+status: proposed; its "no service worker or notifications" superseded by ADR-0303, which also extends its open list (/sw.js); its "no offline pages" superseded by ADR-0334
 date: 2026-12-31
 ---
 

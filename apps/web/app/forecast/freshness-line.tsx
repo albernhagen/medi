@@ -45,7 +45,7 @@ export function FreshnessLine({
     <span className={old ? "freshness old" : "freshness"}>
       {old ? "Old: " : null}
       {old ? whatOld : what} <time dateTime={at.iso}>{at.text}</time>
-      {age ? ` (${age})` : null}
+      {age ? <span className="freshness-age"> ({age})</span> : null}
       {at.expires ? (
         <>
           {/* Never the word "expired" (design.md, States). A source that expires is old from then on. */}
