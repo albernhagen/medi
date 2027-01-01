@@ -15,9 +15,9 @@ import { AccuracySlot } from "./accuracy-section";
 import { AiSummarySlot } from "./ai-summary";
 import { retryProbabilitiesAction } from "./actions";
 import { areaTabs, openView } from "./area-tabs";
-import { DAY_PARAM, queryText, VIEW_PARAM } from "./area-view";
+import { DAY_PARAM, queryText, VIEW_PARAM, viewNamed } from "./area-view";
 import { AvalancheDetailsSlot, AvalancheSlot, DangerChipSlot } from "./avalanche";
-import { asksAvalanche } from "./avalanche-forecast";
+import { showsAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
 import { ByElevationSlot } from "./by-elevation-slot";
 import { CaicDiscussionSlot } from "./caic";
@@ -104,12 +104,14 @@ export async function generateMetadata({
 }
 
 // The point comes from the address (/forecast?latitude=..&longitude=..), so every request renders
-// on the server from the API's answer. A signed-out visitor goes to /sign-in first (ADR-0062). The browser never calls the API (ADR-0032). The forecast is
-// awaited first, because it says which of the other calls the point needs; each of those streams
-// into its own part of the page, so a slow or failed one never holds up or hides the forecast. Only an
-// address that names Discussion or Tomer waits, when just the answer can say if the point has that
-// view. The page shows one of seven views (MEDI-706, ADR-0262) and makes only the calls that view and
-// the sub nav need (ADR-0315):
+// on the server from the API's answer. A signed-out visitor goes to /sign-in first (ADR-0062). The
+// browser never calls the API (ADR-0032). The page waits for the forecast, because it says which of
+// the other calls the point needs. Only the avalanche forecast and the recent reports start together
+// with it, as they need nothing but the point (MEDI-945). Each call but the forecast streams into its
+// own part of the page, so a slow or failed one never holds up or hides the forecast. Only an address
+// that names Discussion or Tomer waits, when just the answer can say if the point has that view. The
+// page shows one of seven views (MEDI-706, ADR-0262) and makes only the calls that view and the sub nav
+// need (ADR-0315):
 // - The NWS discussion, for every point but a Canadian one, which NWS doesn't cover. Only the
 //   Discussion view asks for a US point.
 // - Environment Canada's town forecast and alerts, for a Canadian point (MEDI-120), in every view: the
@@ -117,9 +119,10 @@ export async function generateMetadata({
 //   in, a warning must still show, so a point NWS says it doesn't cover is asked about too. A US point
 //   never calls the route.
 // - The avalanche forecast from avalanche.org or Avalanche Canada (MEDI-102, MEDI-76). It
-//   is asked for even when the weather forecast failed, so it still shows at the daily limit. The
-//   danger is a short summary on Overview and a section of its own in the Avalanche view, where the
-//   center's words follow it. Every view asks, for today's danger in the sub nav.
+//   shows even when the weather forecast failed, so also at the daily limit. For a point Medi doesn't
+//   cover, its answer is dropped. The danger is a short summary on Overview and a section of its own in
+//   the Avalanche view, where the center's words follow it. Every view asks, for today's danger in the
+//   sub nav.
 // - The avalanches and field reports within 50 km, after the center's words, for every US and Canadian
 //   point (MEDI-693, MEDI-764). A press on "30 days" makes one more call, for that block alone.
 // - Avalanche Canada's public reports nearby, only for a Canadian point, whose details the same block's
@@ -184,11 +187,19 @@ export default async function ForecastPage({
       : undefined;
   const wanted = elevationParam(params);
   const elevation = chosenElevation(area, wanted);
-  const state = await loadForecast(input.latitude, input.longitude, elevation);
   const query = queryText(params);
   const asked = new URLSearchParams(query);
-  // Every view: the sub nav's Avalanche link carries today's danger.
-  const avalanche = asksAvalanche(state) ? loadAvalanche(input, state) : null;
+  const forecast = loadForecast(input.latitude, input.longitude, elevation);
+  // These two need only the point, so they don't wait for the weather (MEDI-945). Every view asks for
+  // the avalanche forecast: the sub nav's Avalanche link carries today's danger.
+  const earlyAvalanche = loadAvalanche(input);
+  const view = viewNamed(asked.get(VIEW_PARAM)) ?? "overview";
+  const earlyActivity = showsSection(view, "avalanche-text") ? loadActivity(input) : null;
+  // A part that waits on one still gets its redirect to sign-in. This is for when none does: the page
+  // left for sign-in first, or dropped the answer.
+  for (const early of [earlyAvalanche, earlyActivity]) early?.catch(() => {});
+  const state = await forecast;
+  const avalanche = showsAvalanche(state) ? earlyAvalanche : null;
   const canadian = isCanadian(state);
   // When the forecast can't say the country, the NWS answer says if the point may be Canadian.
   const unsure = countryUnknown(state);
@@ -215,7 +226,7 @@ export default async function ForecastPage({
       ? loadDiscussion(input.latitude, input.longitude)
       : nws;
   const centerText = shows("avalanche-text") ? avalanche : null;
-  const activity = centerText ? loadActivity(input, state) : null;
+  const activity = centerText ? earlyActivity : null;
   const reports = centerText && asksReports(state) ? loadPublicReports(input, state) : null;
   const caic = centerText ? loadCaicDiscussion(input, state, centerText) : null;
   // The last of Overview's "Right now" readings is the nearest station's.

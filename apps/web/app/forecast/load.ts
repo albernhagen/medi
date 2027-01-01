@@ -273,15 +273,11 @@ export function loadTownForecast(
 }
 
 /**
- * The avalanche forecast for a US or Canadian point, asked for apart from the weather so neither
- * hides the other. It rejects only with the redirect to sign-in: two parts of
- * the page wait on it.
+ * The avalanche forecast for the point, asked for apart from the weather so neither waits on nor
+ * hides the other. It rejects only with the redirect to sign-in: two parts of the page wait on it.
  */
-export function loadAvalanche(
-  point: LookupInput,
-  state: ForecastState,
-): Promise<AvalancheResult | null> {
-  return signedIn(point, (api) => lookUpAvalanche(state, api)).catch(
+export function loadAvalanche(point: LookupInput): Promise<AvalancheResult | null> {
+  return signedIn(point, (api) => lookUpAvalanche(point, api)).catch(
     (error: unknown): AvalancheResult => {
       unstable_rethrow(error);
       return { ok: false, failure: "unavailable" };
@@ -307,13 +303,10 @@ export function loadPublicReports(
 
 /**
  * The avalanches reported near the point in the last 7 days (MEDI-693), asked for apart from the
- * forecast. It rejects only with the redirect to sign-in.
+ * weather. It rejects only with the redirect to sign-in.
  */
-export function loadActivity(
-  point: LookupInput,
-  state: ForecastState,
-): Promise<ActivityResult | null> {
-  return signedIn(point, (api) => lookUpActivity(state, api)).catch(
+export function loadActivity(point: LookupInput): Promise<ActivityResult | null> {
+  return signedIn(point, (api) => lookUpActivity(point, api)).catch(
     (error: unknown): ActivityResult => {
       unstable_rethrow(error);
       return { ok: false };
