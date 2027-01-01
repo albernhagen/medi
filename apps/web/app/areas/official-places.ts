@@ -1,10 +1,12 @@
-// The official places a user with no areas picks their first one from (MEDI-845): the port for the
-// API's GET /places/official, the groups of the list, the filter and the words. Pure rules: no React,
+// The official places a user with no areas picks their first one from (MEDI-845), and the Areas map's
+// open dots (MEDI-847): the port for the API's GET /places/official, the groups of the list, the filter,
+// which places aren't saved yet and the words. Pure rules: no React,
 // no Next.js, no fetch. The API's shape is in docs/features/official-places.md.
 import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
 import { UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import type { PlaceKind } from "../search/places";
+import type { AreasResult } from "./areas";
 import { feetText } from "./elevations";
 
 /** One well-known place from Medi's checked list, such as Red Mountain Pass. */
@@ -89,6 +91,16 @@ export function matchingPlaces(places: readonly OfficialPlace[], typed: string):
       return words.every((word) => name.includes(word));
     }),
   );
+}
+
+/**
+ * The official places none of the user's areas is on (MEDI-847). None when either list couldn't be read:
+ * without the areas, a saved place would be offered as new.
+ */
+export function unsavedPlaces(list: OfficialPlacesResult, saved: AreasResult): OfficialPlace[] {
+  if (!list.ok || !saved.ok) return [];
+  const taken = new Set(saved.areas.map(({ placeId }) => placeId));
+  return list.places.filter(({ id }) => !taken.has(id));
 }
 
 /** "Pass, 11,018 ft". A touring or sledding zone has the kind "other", which says nothing. */

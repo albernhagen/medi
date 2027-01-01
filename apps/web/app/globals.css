@@ -4085,6 +4085,28 @@ main.areas {
   display: none;
 }
 
+/* With the tag in the link, only the name is underlined. */
+.areas-table .area-name:has(.tagged-name) {
+  text-decoration: none;
+}
+
+.tagged-name {
+  text-decoration: underline;
+}
+
+/* An area on a place of the user's own (MEDI-847): an outline and a word, no colour of its own. */
+.custom-tag {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  color: var(--quiet);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 /* The link colour, never a danger colour: good snow isn't a rating. */
 .good-snow {
   display: inline-block;
@@ -4850,10 +4872,15 @@ main.areas {
   fill: var(--link);
 }
 
-/* A nearby place that isn't saved: an open dot (MEDI-306). */
+/* A nearby or official place that isn't saved: an open dot (MEDI-306, MEDI-847). */
 .map-pin-place {
   fill: var(--ground);
   stroke: var(--ink);
+}
+
+/* The Areas map has hundreds of official places, so theirs are the smallest. */
+.map-pin-official {
+  stroke-width: 1.5;
 }
 
 /* A saved area's pin, a station's square or a place's dot is a button with its label under it; the marked one has a link-colour ring. */

@@ -101,7 +101,7 @@ export function AddPlaceSheet({
   /** The user picked the place by `fields.name`, so that is the area's name (see placeToSave). */
   picked?: boolean;
   /** The official place itself, when the user picked it from the list: nothing is looked up (MEDI-845). */
-  official?: SharedPlace;
+  official?: SharedPlace | undefined;
   onClose: () => void;
   actions?: AddPlaceActions;
 }) {

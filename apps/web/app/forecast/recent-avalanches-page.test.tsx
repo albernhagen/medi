@@ -124,7 +124,8 @@ describe("ForecastPage with recent avalanches", () => {
     expect(own).toContain('href="https://avalanche.state.co.us/invented/1"');
     expect(words).toMatch(/Counts only what was reported to Avalanche Canada.* and Colorado/);
     expect(own).toContain('href="https://avalanche.ca/min"');
-    expect(html).toContain('href="/areas?latitude=39.11539&amp;longitude=-107.6584"');
+    // "See on the map": this point's Maps view.
+    expect(html).toMatch(/href="\/forecast\?latitude=39\.11539[^"]*view=maps#maps"/);
     expect(own).not.toMatch(/danger-\d/);
   });
 

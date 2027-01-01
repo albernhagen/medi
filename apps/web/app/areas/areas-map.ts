@@ -244,15 +244,29 @@ export function isClick(from: { x: number; y: number }, to: { x: number; y: numb
  */
 export const TOUCH_REACH_PX = 22;
 
-/** The pin a finger at `at` presses: the nearest one in reach, or undefined. All in screen pixels. */
-export function touchedPin<Pin extends MapPoint>(
+/**
+ * What a pin marks, and so its shape: a saved area (or the page's own point) is a dot, a snow station a
+ * square, and a nearby place or an official one that isn't saved a smaller open dot. The Areas map has
+ * hundreds of official ones, so theirs have no name beside them and give way to a saved area's.
+ */
+export type PinMark = "area" | "station" | "place" | "official";
+
+/**
+ * The pin a finger at `at` presses: the nearest one in reach, or undefined. A saved area in reach wins
+ * over a nearer official place (MEDI-847). All in screen pixels.
+ */
+export function touchedPin<Pin extends MapPoint & { mark?: PinMark }>(
   pins: readonly Pin[],
   at: MapPoint,
 ): Pin | undefined {
-  return pins
+  const inReach = pins
     .map((pin) => ({ pin, away: Math.hypot(pin.x - at.x, pin.y - at.y) }))
     .filter(({ away }) => away <= TOUCH_REACH_PX)
-    .sort((a, b) => a.away - b.away)[0]?.pin;
+    .sort((a, b) => a.away - b.away)
+    .map(({ pin }) => pin);
+  const [nearest] = inReach;
+  if (nearest?.mark !== "official") return nearest;
+  return inReach.find((pin) => pin.mark === "area") ?? nearest;
 }
 
 /** A pin's label on the plain map, in screen pixels: its lines are centred under or over the pin. */

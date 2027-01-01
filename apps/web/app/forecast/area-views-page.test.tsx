@@ -297,6 +297,19 @@ describe("the header", () => {
     expect(top).not.toContain("Save this area");
   });
 
+  it("GivenACustomArea_ThenATagBesideItsName_AndNoneOnAnOfficialPlaceOrAnUnsavedOne (MEDI-847)", async () => {
+    saved = [{ ...MESA_LAKES, official: false, placeId: "" }];
+    expect(head(await open({ area: "a1" }))).toContain(
+      '<h1>Mesa Lakes</h1><span class="custom-tag" title="Only you see this place">Custom</span>',
+    );
+    saved = [{ ...MESA_LAKES, official: true, placeId: "mesa-lakes-co" }];
+    const official = head(await open({ area: "a1" }));
+    expect(official).toContain("<h1>Mesa Lakes</h1>");
+    expect(official).not.toContain("custom-tag");
+    saved = [];
+    expect(head(await open({}))).not.toContain("custom-tag");
+  });
+
   it("GivenAPlaceThatIsntSaved_ThenSaveAndNoManage", async () => {
     const top = head(await open({}));
     expect(top).toContain("Save this area");

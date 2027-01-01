@@ -1,8 +1,18 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountUnits } from "../../components/account-units";
-import { toMapStations, toMapZones, toNearbyPlaces, toSnowPoint } from "../../lib/medi-api-client";
+import {
+  toAvalancheMap,
+  toMapStations,
+  toMapZones,
+  toNearbyPlaces,
+  toSnowPoint,
+} from "../../lib/medi-api-client";
 import type { PlaceLookupResult } from "../areas/areas-map";
+import { NONE_REPORTED, type AreaInView } from "../areas/avalanche-layer";
+import type { AvalancheMarks } from "../areas/avalanche-layer-style";
+import { STILL_MS } from "../areas/avalanche-layer-view";
+import { avalanche, mapBody } from "../areas/avalanche-sample";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import type { SnowPictures, StylePin } from "../areas/map-style";
 import { choicesFrom } from "./maps";
@@ -21,6 +31,7 @@ const base = vi.hoisted(() => ({
   snow: null as { tiles: string } | null,
   zones: 0,
   pins: [] as { id: string; snow?: string }[],
+  marks: null as unknown,
 }));
 vi.mock("../areas/base-map", () => ({
   keepBaseMap: ({ onState }: { onState: typeof base.state }) => ({
@@ -35,7 +46,7 @@ vi.mock("../areas/base-map", () => ({
     },
     setSnow: (snow: SnowPictures | null) => (base.snow = snow),
     setPicked: () => {},
-    setAvalanches: () => {},
+    setAvalanches: (marks: unknown) => (base.marks = marks),
     centre: () => {},
     zoom: () => false,
     detach: () => {},
@@ -53,12 +64,13 @@ const HERE = { latitude: 39.11539, longitude: -107.6584 };
 const ok = (body: object) => ({ ok: true, ...body });
 const point = (change: object = {}) => ok({ point: toSnowPoint(snowPointBody(change)) });
 const stations = () => ok(toMapStations(mapStationsBody())!);
+const reported = (...of: Parameters<typeof mapBody>) => ok({ map: toAvalancheMap(mapBody(...of)) });
 const LIMITED = { ok: false, failure: "rate_limited", retryAfterSeconds: 40 };
 const NO_DATA = { depthInches: null, waterInches: null };
 
 let page: FakePage;
 let asked: string[] = [];
-let answers: { point: (url: URL) => object; stations: () => object };
+let answers: { point: (url: URL) => object; stations: () => object; avalanches: () => object };
 const replaced = vi.fn<(state: unknown, title: string, address: string) => void>();
 const lookup = vi.fn<() => Promise<PlaceLookupResult>>();
 const loadPlaces = vi.fn<() => Promise<NearbyPlacesResult>>();
@@ -66,20 +78,25 @@ const loadPlaces = vi.fn<() => Promise<NearbyPlacesResult>>();
 beforeEach(async () => {
   page = await mountOnFakeDom();
   asked = [];
-  answers = { point: () => point(), stations };
+  answers = { point: () => point(), stations, avalanches: () => reported() };
   replaced.mockReset();
   lookup.mockReset();
   lookup.mockResolvedValue({ ok: true, place: { name: "Mesa Lakes", elevationFeet: 10_318 } });
   loadPlaces.mockReset();
   loadPlaces.mockResolvedValue({ ok: true, places: toNearbyPlaces(placesBody())! });
-  Object.assign(base, { snow: null, zones: 0, pins: [] });
+  Object.assign(base, { snow: null, zones: 0, pins: [], marks: null });
   const address = { pathname: "/forecast", search: "?latitude=1&view=maps", hash: "" };
   vi.stubGlobal("location", { ...address, origin: "http://medi", assign: vi.fn() });
   vi.stubGlobal("history", { replaceState: replaced });
   vi.stubGlobal("fetch", async (url: string) => {
     asked.push(url);
     const at = new URL(url, "http://medi");
-    const body = at.pathname.endsWith("/stations") ? answers.stations() : answers.point(at);
+    const body =
+      at.pathname === "/areas/avalanches"
+        ? answers.avalanches()
+        : at.pathname.endsWith("/stations")
+          ? answers.stations()
+          : answers.point(at);
     return new Response(JSON.stringify(body));
   });
 });
@@ -97,6 +114,8 @@ const view = (query = "", change: Partial<Parameters<typeof MapsView>[0]> = {}) 
     zones={{ ok: true, ...toMapZones(zonesBody())! }}
     areas={[]}
     otherMaps={[{ text: "NOAA's snow map, nohrsc.noaa.gov", url: "https://www.nohrsc.noaa.gov/" }]}
+    reports={{ text: "CAIC field reports", url: "https://avalanche.state.co.us/observations" }}
+    areasMapHref="/areas?latitude=39.11539&longitude=-107.6584"
     first={choicesFrom(query)}
     loadedAt="1"
     lookup={lookup}
@@ -333,6 +352,166 @@ describe("a press on the map", () => {
   });
 });
 
+describe("the reported avalanches (MEDI-812)", () => {
+  const AREA: AreaInView = { west: -108, south: 39, east: -107, north: 39.3, widthPx: 420 };
+  beforeEach(() => vi.useFakeTimers({ now: new Date("2026-12-31T20:00:00Z") }));
+  afterEach(() => vi.useRealTimers());
+
+  const stops = async (area: AreaInView = AREA) => {
+    await act(async () => base.on.onArea!(area as never));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(STILL_MS)));
+  };
+  const moves = () => act(async () => base.on.onArea!(null as never));
+  const sent = () =>
+    asked
+      .filter((url) => url.startsWith("/areas/avalanches"))
+      .map((url) => Object.fromEntries(new URL(url, "http://medi").searchParams));
+  const marks = () => base.marks as AvalancheMarks | null;
+  const range = (value: string) => {
+    const field = all((n) => n.attributes.get("aria-label") === "Time range")[0]!;
+    for (const option of (field as unknown as { options: FakeNode[] }).options) {
+      (option as unknown as { selected: boolean }).selected =
+        option.attributes.get("value") === value;
+    }
+    return page.send("change", Object.assign(field, { value }));
+  };
+  const link = (words: string) =>
+    all((n) => n.nodeName === "a" && n.textContent === words)[0]?.attributes.get("href");
+
+  it("GivenMapsOpens_ThenItAsksForTheLast30DaysOnceTheMapStops_AndDrawsRingedDotsWithTheKey", async () => {
+    await show();
+    expect(input("Avalanches").checked).toBe(true);
+    expect(sent()).toEqual([]);
+    await stops();
+    expect(sent()).toEqual([
+      {
+        west: "-108",
+        south: "39",
+        east: "-107",
+        north: "39.3",
+        from: "2026-12-01",
+        to: "2026-12-31",
+      },
+    ]);
+    expect(marks()).toMatchObject({ ringed: true, avalanches: [{ id: "r1.1" }] });
+    for (const words of [
+      "1 avalanche reported in this view in the last 30 days.",
+      "Other or not reported",
+      "Size 3",
+      "List of these avalanches",
+      "Counts only what was reported to",
+      "Medi may not have every report.",
+    ]) {
+      expect(text()).toContain(words);
+    }
+    expect(text()).not.toContain("Filters");
+    expect(text()).not.toContain("Pattern of");
+    expect(link("CAIC field reports")).toBe("https://avalanche.state.co.us/observations");
+    expect(link("All seasons and filters")).toBe("/areas?latitude=39.11539&longitude=-107.6584");
+    // The map moves: nothing is asked until it has stood still.
+    await moves();
+    expect(sent()).toHaveLength(1);
+    await stops({ ...AREA, west: -109 });
+    expect(sent().map(({ west }) => west)).toEqual(["-108", "-109"]);
+  });
+
+  it("GivenThePagesDataIsLoadedAgain_WhenTheMapHasNotMoved_ThenTheAvalanchesAreAskedAgain", async () => {
+    answers.avalanches = () => reported([]);
+    await show();
+    await stops();
+    expect(text()).toContain(NONE_REPORTED);
+    answers.avalanches = () => reported([avalanche()]);
+    await act(async () => page.root.render(view("", { loadedAt: "2" })));
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]).toEqual(sent()[0]);
+    expect(marks()).toMatchObject({ avalanches: [{ id: "r1.1" }] });
+    expect(text()).toContain("1 avalanche reported in this view in the last 30 days.");
+    // The same data again asks nothing.
+    await act(async () => page.root.render(view("", { loadedAt: "2" })));
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("GivenTheDataIsLoadedAgain_WhenAnAnswerIsStillOnItsWay_ThenTheNewOneIsTheOneShown", async () => {
+    await show();
+    const fetched = globalThis.fetch;
+    const waiting: (() => void)[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const answer = await fetched(url);
+      if (url.startsWith("/areas/avalanches")) await new Promise<void>((go) => waiting.push(go));
+      return answer;
+    });
+    await stops();
+    await act(async () => page.root.render(view("", { loadedAt: "2" })));
+    expect(sent()).toHaveLength(2);
+    await act(async () => waiting.forEach((go) => go()));
+    expect(text()).toContain("1 avalanche reported in this view in the last 30 days.");
+  });
+
+  it("GivenARange_ThenTheMapAndTheAddressChange", async () => {
+    await show();
+    await stops();
+    await range("7");
+    expect(sent().at(-1)!.from).toBe("2026-12-24");
+    expect(lastAddress().get("range")).toBe("7");
+    await range("season");
+    expect(sent().at(-1)!.from).toBe("2026-10-01");
+    expect(text()).toContain("reported in this view this season.");
+    await range("30");
+    expect(lastAddress().get("range")).toBeNull();
+  });
+
+  it("GivenAvalanchesOff_ThenTheDotsGo_AndNoAvalancheRequestIsMade", async () => {
+    await show();
+    await stops();
+    await turn("Avalanches", false);
+    expect(lastAddress().get("avalanches")).toBe("off");
+    expect(marks()).toBeNull();
+    await moves();
+    await stops({ ...AREA, west: -109 });
+    expect(sent()).toHaveLength(1);
+    for (const words of ["Last 30 days", "Other or not reported", "All seasons and filters"]) {
+      expect(text()).not.toContain(words);
+    }
+    await turn("Avalanches");
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("GivenALinkWithAvalanchesOff_ThenNoRequestAtAll", async () => {
+    await show("avalanches=off");
+    await stops();
+    expect(sent()).toEqual([]);
+  });
+
+  it("GivenNoneReturned_ThenItSaysItDoesNotMeanNoneHappened", async () => {
+    answers.avalanches = () => reported([]);
+    await show();
+    await stops();
+    expect(text()).toContain(NONE_REPORTED);
+    expect(text()).toContain("Medi may not have every report.");
+  });
+
+  it("GivenADotAndAStation_ThenOneCardShowsAtATime_AndEscapeClosesIt", async () => {
+    answers.avalanches = () => reported([avalanche()]);
+    await show();
+    await stops();
+    await pressBase("onPin", "station:1234");
+    await act(async () => base.on.onAvalanche!("r1.1" as never));
+    expect(card().textContent).toContain("Avalanche on Thu, Dec 24, 2026");
+    expect(marks()!.chosen).toBe("r1.1");
+    await pressBase("onPin", "station:1234");
+    expect(card().textContent).toContain("Invented Mesa SNOTEL");
+    expect(marks()!.chosen).toBeNull();
+    // From the two lists: each card takes the other's place.
+    await page.press(button("Thu, Dec 24, 2026"));
+    expect(card().textContent).toContain("Avalanche on");
+    await page.press(button("Quiet Park", all(hasClass("maps-stations"))[0]!));
+    expect(card().textContent).toContain("Quiet Park SNOTEL");
+    await page.press(button("Thu, Dec 24, 2026"));
+    await page.send("keydown", card(), { key: "Escape" });
+    expect(card().textContent).toContain("Grand Mesa");
+  });
+});
+
 describe("when the snow can't show", () => {
   it("GivenNoDataForTheArea_ThenItSaysSo_DangerShows_TheSnowIsOff_AndStationsStay", async () => {
     answers.point = () => point(NO_DATA);
@@ -373,12 +552,12 @@ describe("when the snow can't show", () => {
   });
 
   it("GivenNoaaOrTheStationsFail_ThenEachSaysSo_AndTryAgainAsksAgain", async () => {
-    answers = { point: () => ({ ok: false }), stations: () => LIMITED };
+    answers = { ...answers, point: () => ({ ok: false }), stations: () => LIMITED };
     await show();
     expect(text()).toContain("NOAA's snow map didn't load.");
     expect(text()).toContain("Try again in 40 seconds");
     expect(base.snow).toBeNull();
-    answers = { point: () => point(), stations };
+    answers = { ...answers, point: () => point(), stations };
     await page.press(button("Try again"));
     expect(text()).not.toContain("didn't load");
     expect(base.snow).not.toBeNull();

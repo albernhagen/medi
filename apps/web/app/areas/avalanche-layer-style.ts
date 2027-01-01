@@ -1,4 +1,4 @@
-// How the Avalanches layer is drawn on the Areas base map (MEDI-695), as plain data for MapLibre: one dot
+// How the Avalanches layer is drawn on the base map (MEDI-695), as plain data for MapLibre: one dot
 // for each avalanche, sized by destructive size and coloured by trigger, and numbered circles for a
 // grouped answer. No React, no map library and no network. base-map.ts adds the layers when they are
 // first needed, under the saved areas' pins.
@@ -11,7 +11,12 @@ export const AVALANCHE_LAYER = {
   points: "medi-avalanches",
   groups: "medi-avalanche-groups",
   counts: "medi-avalanche-counts",
+  /** Only on a map with other colours under the dots (AvalancheMarks.ringed). */
+  rings: "medi-avalanche-rings",
 } as const;
+
+/** A ringed dot's ring, outside the dot's own outline: a light band, then a dark edge, in pixels. */
+export const RING = { light: 3, dark: 1.5 } as const;
 
 /** What the layer draws: avalanches one by one, or circles. */
 export interface AvalancheMarks {
@@ -19,6 +24,8 @@ export interface AvalancheMarks {
   circles: readonly GroupCircle[];
   /** The avalanche whose card is open. */
   chosen: string | null;
+  /** Each dot gets a ring, so it shows on any colour under it, such as the snow's (MEDI-812). */
+  ringed?: boolean;
 }
 
 /** The key's four marks (design.md, Avalanches on the Areas map), and the triggers each stands for. */
@@ -85,11 +92,26 @@ const byTrigger = (colours: Record<TriggerMark, string>) => [
 /**
  * The layers, bottom to top; the first two go under the pins, the counts over them. Each trigger differs in fill and outline, not only in hue, and none looks
  * like a saved area's pin (ink with a light ring) or the clicked place's (link colour with a light
- * ring). Smaller avalanches are drawn over larger ones.
+ * ring). Smaller avalanches are drawn over larger ones. With `ringed`, a ring goes under the dots: light
+ * and dark, so one of the two stands out on any colour.
  */
-export function avalancheLayers(colours: MapColours, font: unknown): StyleLayer[] {
+export function avalancheLayers(colours: MapColours, font: unknown, ringed = false): StyleLayer[] {
   const { pin: ink, halo: ground, outline: quiet, picked: link } = colours;
+  /** The dot's outline, wider for the one whose card is open. */
+  const outline = ["case", ["get", "chosen"], 5, 2];
+  const ring: StyleLayer = {
+    id: AVALANCHE_LAYER.rings,
+    type: "circle",
+    source: AVALANCHES_SOURCE,
+    paint: {
+      "circle-radius": ["+", ["get", "radius"], outline, RING.light],
+      "circle-color": ground,
+      "circle-stroke-color": ink,
+      "circle-stroke-width": RING.dark,
+    },
+  };
   return [
+    ...(ringed ? [ring] : []),
     {
       id: AVALANCHE_LAYER.points,
       type: "circle",
@@ -109,7 +131,7 @@ export function avalancheLayers(colours: MapColours, font: unknown): StyleLayer[
           explosive: link,
           unknown: ground,
         }),
-        "circle-stroke-width": ["case", ["get", "chosen"], 5, 2],
+        "circle-stroke-width": outline,
       },
     },
     {

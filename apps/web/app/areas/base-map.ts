@@ -4,11 +4,12 @@
 // so no page carries the map library until it draws a map. Every failure (no WebGL, the style can't
 // be fetched or isn't one, the map errors before it has drawn) rejects, and the caller keeps the
 // plain map. Panning and zooming ask the two tile hosts for tiles and never Medi's API; a click
-// hands its point to the caller, which makes the one lookup. The Areas map also hears where the map
-// stops, for its Avalanches layer (MEDI-695), which draws between the zones and the pins. The Maps view
-// draws NOAA's snow under the zones and the place names (MEDI-811); its pictures come from Medi's own route.
+// hands its point to the caller, which makes the one lookup. For the Avalanches layer (MEDI-695, and in the
+// Maps view MEDI-812) the caller also hears where the map stops, and its dots draw between the zones and
+// the pins. The Maps view draws NOAA's snow under the zones and the place names (MEDI-811); its pictures
+// come from Medi's own route.
 import type { Coordinates } from "../../lib/coordinates";
-import { touchedPin, type LonLat, type MapPoint, type MapZone } from "./areas-map";
+import { touchedPin, type LonLat, type MapPoint, type MapZone, type PinMark } from "./areas-map";
 import { areaInView, type AreaInView } from "./avalanche-layer";
 import {
   AVALANCHE_LAYER,
@@ -31,6 +32,7 @@ import {
   buildMapStyle,
   canDrawWebGl,
   initialBounds,
+  isOfficial,
   isMapStyle,
   pinsGeoJson,
   zonesGeoJson,
@@ -56,9 +58,6 @@ const FIT_PADDING = { top: 32, right: 64, bottom: 64, left: 56 };
 const PIN_LAYERS: string[] = [LAYER.pins, LAYER.stations, LAYER.pinLabels];
 /** The same without their labels, which give way to an avalanche drawn under one. */
 const PIN_DOTS: string[] = [LAYER.pins, LAYER.stations];
-
-/** The layers a press on an avalanche or a circle of them can land on. */
-const MARK_LAYERS: string[] = Object.values(AVALANCHE_LAYER);
 
 /** How much closer a press on a circle of avalanches brings the map, in zoom levels. */
 const CIRCLE_ZOOM = 2;
@@ -135,7 +134,7 @@ export async function startBaseMap({
   container: HTMLElement;
   zones: readonly MapZone[];
   pins: readonly StylePin[];
-  /** The first view, exactly; without it, every pin with room round them. */
+  /** The first view, exactly; without it, every pin but the official places, with room round them. */
   bounds?: readonly [LonLat, LonLat] | undefined;
   onPick: (point: Coordinates) => void;
   onPin: (id: string) => void;
@@ -161,7 +160,9 @@ export async function startBaseMap({
     container,
     // Medi's own types name only the fields it writes; the shape is MapLibre's style, version 8.
     style: style as unknown as NonNullable<import("maplibre-gl").MapOptions["style"]>,
-    bounds: bounds ? [[...bounds[0]], [...bounds[1]]] : initialBounds(pins),
+    bounds: bounds
+      ? [[...bounds[0]], [...bounds[1]]]
+      : initialBounds(pins.filter((pin) => !isOfficial(pin))),
     fitBoundsOptions: { padding: bounds ? 0 : FIT_PADDING },
     attributionControl: { compact: true },
     // North stays up and the map stays flat: nothing to get lost in.
@@ -206,7 +207,8 @@ export async function startBaseMap({
   let shownZones = zones;
   let shownPins = pins;
   let marks: AvalancheMarks | null = null;
-  let marksAdded = false;
+  /** The layers a press on an avalanche or a circle of them can land on; none until they are added. */
+  let markLayers: string[] = [];
   let snowAdded = false;
   map.on("error", (event) => {
     if ((event as { sourceId?: unknown }).sourceId === SNOW_SOURCE) onSnowFailed?.();
@@ -224,9 +226,12 @@ export async function startBaseMap({
         const { x, y } = map.project([longitude, latitude]);
         return { press: () => press(id), x, y };
       };
+    const pressPin = onScreen(onPin);
     return touchedPin(
       [
-        ...shownPins.filter((pin) => pin.does).map(onScreen(onPin)),
+        ...shownPins
+          .filter((pin) => pin.does)
+          .map((pin) => ({ ...pressPin(pin), mark: pin.mark ?? "area" })),
         ...(marks ? [...marks.avalanches, ...marks.circles].map(onScreen(pressMark)) : []),
       ],
       at,
@@ -248,12 +253,15 @@ export async function startBaseMap({
   map.on("click", (event) => {
     const near = byTouch ? nearTouch(event.point) : undefined;
     if (near) return near.press();
-    const under = (layers: string[]) => {
-      const [hit] = map.queryRenderedFeatures(event.point, { layers });
+    const under = (layers: string[], except?: PinMark) => {
+      const hit = map
+        .queryRenderedFeatures(event.point, { layers })
+        .find((feature) => except === undefined || feature.properties?.mark !== except);
       return hit && String(hit.properties?.id);
     };
     if (marks) {
-      const mark = under(PIN_DOTS) === undefined ? under(MARK_LAYERS) : undefined;
+      // An official place's dot gives way to an avalanche under it: there are hundreds of them.
+      const mark = under(PIN_DOTS, "official") === undefined ? under(markLayers) : undefined;
       if (mark !== undefined) return pressMark(mark);
     }
     const pin = under(PIN_LAYERS);
@@ -267,13 +275,14 @@ export async function startBaseMap({
     }
   };
   pointAtLayers(PIN_LAYERS);
-  /** Most visits never turn the layer on, so it joins the map the first time there is something to draw. */
-  const addMarks = () => {
-    marksAdded = true;
+  /** The map may never have marks, so they join it the first time there is something to draw. */
+  const addMarks = (ringed: boolean) => {
     for (const id of [AVALANCHES_SOURCE, GROUPS_SOURCE]) {
       map.addSource(id, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     }
-    for (const layer of avalancheLayers(colours, baseFont(base))) {
+    const layers = avalancheLayers(colours, baseFont(base), ringed);
+    markLayers = layers.map((layer) => layer.id);
+    for (const layer of layers) {
       // As for the style: Medi's own type names only the fields it writes.
       // The counts go over the pins' dots, so a pin in a circle leaves its number readable.
       map.addLayer(
@@ -281,7 +290,7 @@ export async function startBaseMap({
         layer.id === AVALANCHE_LAYER.counts ? LAYER.pinLabels : LAYER.stations,
       );
     }
-    pointAtLayers(MARK_LAYERS);
+    pointAtLayers(markLayers);
   };
   if (onArea) {
     const report = () => {
@@ -318,8 +327,8 @@ export async function startBaseMap({
     },
     setAvalanches(next) {
       marks = next;
-      if (next && !marksAdded) addMarks();
-      if (!marksAdded) return;
+      if (next && markLayers.length === 0) addMarks(next.ringed === true);
+      if (markLayers.length === 0) return;
       const drawn = next ?? { avalanches: [], circles: [], chosen: null };
       setSource(AVALANCHES_SOURCE, avalanchesGeoJson(drawn));
       setSource(GROUPS_SOURCE, groupsGeoJson(drawn));
