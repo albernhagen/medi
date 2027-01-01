@@ -197,7 +197,7 @@ func TestHandleGetAvalancheActivity_GivenACAICReader_ThenItsRecordsWithTheLinkAn
 	for name, email := range map[string]string{"named by the setting": "owner@example.com", "chosen on the Admin page": "friend@example.com"} {
 		w := callAs(app, email, http.MethodGet, "/avalanche/activity"+colorado, "")
 		body := activityBody(t, w)
-		if body.Total != 4 || body.Summary.Avalanches != 2 || body.Summary.Reports != 4 || body.Summary.ReportsWithCracking != 1 || body.Summary.ReportsWithCollapsing != 1 || body.Summary.PersonTriggered != 1 || *body.Summary.LargestSize != 2 {
+		if body.Total != 4 || body.Summary.Avalanches != 2 || body.Summary.Reports != 3 || body.Summary.ReportsWithCracking != 1 || body.Summary.ReportsWithCollapsing != 1 || body.Summary.PersonTriggered != 1 || *body.Summary.LargestSize != 2 {
 			t.Fatalf("%s: %s", name, w.Body)
 		}
 		first := body.Reports[0]
@@ -205,6 +205,10 @@ func TestHandleGetAvalancheActivity_GivenACAICReader_ThenItsRecordsWithTheLinkAn
 			// The avalanche is in its field report, and not listed apart.
 			first.Text != "Made up: one of us set off a slab.\n\nMade up: <b>12 inches</b> deep & 40 feet wide.\nNobody was hurt." || len(first.Avalanches) != 1 || body.Reports[1].Incident {
 			t.Errorf("%s: reports = %+v", name, body.Reports)
+		}
+		// The avalanche without a field report stays an entry; summary.reports above leaves it out.
+		if bare := body.Reports[2]; bare.ID != "9000001" || bare.Text != "" || len(bare.Instability) != 0 || len(bare.Avalanches) != 1 {
+			t.Errorf("%s: the avalanche without a field report = %+v", name, bare)
 		}
 		cracking := body.Reports[1]
 		if cracking.Source != "caic" || cracking.URL != "https://avalanche.state.co.us/invented/cracking" || cracking.Date != "2026-12-24" || cracking.DistanceMiles == 0 ||

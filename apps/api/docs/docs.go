@@ -3597,6 +3597,7 @@ const docTemplate = `{
                     "example": 1
                 },
                 "reports": {
+                    "description": "Reports counts the field reports. A CAIC avalanche listed by itself, without one, is in reports and total\nbut not in this count, also when it has text.",
                     "type": "integer",
                     "example": 12
                 },
