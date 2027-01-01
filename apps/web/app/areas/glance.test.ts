@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   dangerLine,
+  endedAtText,
   reachedDailyLimit,
   type ApiGlanceAvalanche,
   type ApiGlanceWeather,
@@ -33,6 +34,14 @@ const avalanche = (over: Partial<ApiGlanceAvalanche> = {}): ApiGlanceAvalanche =
   problems: [],
   issuedDate: "",
   ...over,
+});
+
+describe("endedAtText", () => {
+  it("GivenALocalTimeWithItsOffset_WhenWorded_ThenTheAreasOwnClockTime", () => {
+    expect(endedAtText("2026-12-31T16:30:00-07:00")).toBe("4:30 PM");
+    expect(endedAtText("2026-12-31T00:05:00-07:00")).toBe("12:05 AM");
+    expect(endedAtText("2026-12-31T12:00:00-07:00")).toBe("12:00 PM");
+  });
 });
 
 describe("dangerLine", () => {

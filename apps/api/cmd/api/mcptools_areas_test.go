@@ -435,6 +435,35 @@ func TestCompareAreas_GivenClaudesShareIsUsedUp_ThenTheReasonAndTheRestOfTheRowA
 	}
 }
 
+func TestCompareAreas_GivenTheEvening_ThenTodaysDangerSaysWhereItIsFrom(t *testing.T) {
+	for _, tc := range []struct {
+		center string
+		saved  *avalanche.SavedDay
+		level  int
+		note   string
+	}{
+		{"CAIC", savedThisMorning(), 4, endedTodayNote("2026-12-31T16:30:00-07:00")}, {"CAIC", nil, 0, noSavedTodayNote}, {"BTAC", nil, 2, ""},
+	} {
+		at := newAreaTools(t)
+		at.save(t, at.friend, "First", 39)
+		at.app.avalancheService, at.app.glanceNow = eveningAt1815(tc.center, tc.saved)
+		at.app.timezones = denverTimezone{}
+		got, failure := at.friend.call(t, "compare_areas", `{}`)
+		if failure != "" {
+			t.Fatal(failure)
+		}
+		danger := got["areas"].([]any)[0].(map[string]any)["avalanche"].(map[string]any)
+		level := 0
+		if today, ok := danger["today"].(map[string]any); ok {
+			level = int(today["level"].(float64))
+		}
+		note, _ := danger["todayNote"].(string)
+		if level != tc.level || note != tc.note || danger["tomorrow"] == nil {
+			t.Errorf("%s: today %d, %q, tomorrow %v; want %d, %q", tc.center, level, note, danger["tomorrow"], tc.level, tc.note)
+		}
+	}
+}
+
 func TestCompareAreas_Given25AreasWithEverythingThereIs_ThenAShortAnswerThatNamesWhatIsLeftOut(t *testing.T) {
 	at := newAreaTools(t)
 	forecast := sampleAvalanche()
