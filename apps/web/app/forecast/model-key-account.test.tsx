@@ -35,6 +35,15 @@ const save = vi.fn((hidden: string[]) => {
   return outcome();
 });
 
+// The web server's clock: every read and every save is later than the one before.
+let clock = 0;
+const read = (hidden: string[] | null, account = "a"): SavedModels => ({
+  hidden,
+  account,
+  readAt: ++clock,
+});
+const succeed = async (): Promise<SaveModelsOutcome> => ({ savedAt: ++clock });
+
 const field = (savedModels: SavedModels | null) => (
   <SnowField
     hourly={view.hourly}
@@ -71,7 +80,7 @@ beforeEach(async () => {
   tab.now = createModelChoices();
   page = await mountOnFakeDom();
   stored = {};
-  outcome = async () => "saved";
+  outcome = succeed;
   save.mockClear();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => stored[key] ?? null,
@@ -87,24 +96,24 @@ afterEach(async () => {
 
 describe("the charts' models, from the account", () => {
   it("GivenASavedChoice_WhenTheServerDrawsTheCharts_ThenTheHiddenLinesAreNotThere", () => {
-    const html = renderToStaticMarkup(field({ hidden: ["EcmwIfs"] }));
+    const html = renderToStaticMarkup(field(read(["EcmwIfs"])));
     expect(html).not.toContain('class="line model-ecmwf" d=');
     expect(html).toContain('class="line model-gfs" d=');
-    expect(renderToStaticMarkup(field(null))).toContain('class="line model-ecmwf" d=');
+    expect(renderToStaticMarkup(field(read(null)))).toContain('class="line model-ecmwf" d=');
   });
 
   it("GivenASavedChoice_ThenItWinsOverThisBrowsers_AlsoWhenItIsEveryModel", async () => {
     stored[HIDDEN_KEY] = '["GfsSeamless"]';
-    await show({ hidden: ["EcmwIfs"] });
+    await show(read(["EcmwIfs"]));
     expect(off()).toEqual(["EcmwIfs"]);
-    await reopen({ hidden: [] });
+    await reopen(read([]));
     expect(off()).toEqual([]);
     expect(save).not.toHaveBeenCalled();
   });
 
   it("GivenNoSavedChoice_ThenThisBrowsersShows_AndTheNextChangeIsSaved", async () => {
     stored[HIDDEN_KEY] = '["GfsSeamless"]';
-    await show(null);
+    await show(read(null));
     expect(off()).toEqual(["GfsSeamless"]);
     expect(save).not.toHaveBeenCalled();
     await toggle("EcmwIfs");
@@ -112,12 +121,12 @@ describe("the charts' models, from the account", () => {
   });
 
   it("GivenNoChoiceAnywhere_ThenEveryModelShows", async () => {
-    await show(null);
+    await show(read(null));
     expect(off()).toEqual([]);
   });
 
   it("GivenASavedChoiceWithAModelTheForecastLacks_ThenOnlyTheOthersGoAndANewModelShows", async () => {
-    await show({ hidden: ["RetiredModel", "EcmwIfs"] });
+    await show(read(["RetiredModel", "EcmwIfs"]));
     // Every model but the named one is on, whether or not it existed when the choice was made.
     expect(off()).toEqual(["EcmwIfs"]);
     await toggle("GfsSeamless");
@@ -127,7 +136,7 @@ describe("the charts' models, from the account", () => {
 
 describe("a change to the models", () => {
   it("GivenAPressOnACheckboxANameOrShowAll_ThenTheChartsChangeAndTheListIsSaved", async () => {
-    await show({ hidden: [] });
+    await show(read([]));
     await toggle("EcmwIfs");
     expect(off()).toEqual(["EcmwIfs"]);
     await page.press(named("Show only GFS"));
@@ -141,7 +150,7 @@ describe("a change to the models", () => {
 
   it("GivenTheSaveHasNotAnswered_ThenTheChartsHaveChangedAlready", async () => {
     outcome = () => new Promise(() => {});
-    await show({ hidden: [] });
+    await show(read([]));
     await toggle("EcmwIfs");
     expect(off()).toEqual(["EcmwIfs"]);
   });
@@ -153,13 +162,13 @@ describe("a change to the models", () => {
   ] as [string, () => Promise<SaveModelsOutcome>, string][])(
     "GivenASaveThat_%s_ThenTheChoiceStaysHereAndInTheBrowserAndThePageSaysSo",
     async (_, fails, words) => {
-      await show({ hidden: [] });
+      await show(read([]));
       outcome = fails;
       await toggle("EcmwIfs");
       expect(off()).toEqual(["EcmwIfs"]);
       expect(stored[HIDDEN_KEY]).toBe('["EcmwIfs"]');
       expect(note()).toBe(words);
-      outcome = async () => "saved";
+      outcome = succeed;
       await toggle("GfsSeamless");
       expect(note()).toBe("");
       expect(off()).toEqual(["EcmwIfs", "GfsSeamless"]);
@@ -167,7 +176,7 @@ describe("a change to the models", () => {
   );
 
   it("GivenASavedChange_WhenTheReaderComesBackToTheSamePage_ThenItStillShows", async () => {
-    const first = { hidden: ["EcmwIfs"] };
+    const first = read(["EcmwIfs"]);
     await show(first);
     await showAll();
     await reopen(first);
@@ -175,12 +184,26 @@ describe("a change to the models", () => {
   });
 
   it("GivenAnotherDeviceSaved_WhenThePagesDataIsLoadedAgain_ThenItsChoiceShows", async () => {
-    await show({ hidden: [] });
+    await show(read([]));
     await toggle("EcmwIfs");
-    await show({ hidden: ["GfsSeamless"] });
+    await show(read(["GfsSeamless"]));
     expect(off()).toEqual(["GfsSeamless"]);
     // The account couldn't be read this time: what shows stays.
-    await show(null);
+    await show(read(null));
     expect(off()).toEqual(["GfsSeamless"]);
+  });
+
+  it("GivenAnUnsavedChoice_WhenAnotherAccountSignsInOnThisTab_ThenItsOwnChoiceShows", async () => {
+    await show(read([], "a"));
+    outcome = async () => "failed";
+    await toggle("EcmwIfs");
+    expect(note()).toBe(NOT_SAVED.failed);
+    // Sign-out and sign-in don't load the page again, so the tab's choices are still there.
+    outcome = succeed;
+    await reopen(read(["GfsSeamless"], "b"));
+    expect(off()).toEqual(["GfsSeamless"]);
+    expect(note()).toBe("");
+    await toggle("EcmwIfs");
+    expect(sent().at(-1)).toEqual(["GfsSeamless", "EcmwIfs"]);
   });
 });

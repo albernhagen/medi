@@ -1,13 +1,14 @@
 // The choices of models made in this tab and their way to the account (MEDI-428, ADR-0950), apart from
 // React. They outlive the charts: a press is saved even when the reader leaves the view at once, and after
-// Back Next.js shows an earlier answer from the server, which doesn't have the newer choice. Nothing here is
-// kept between people: on the server nobody makes a choice, so nothing is ever set there.
+// Back Next.js shows an earlier answer from the server, which doesn't have the newer choice. They belong to
+// one account: signing out and in again doesn't load the page afresh, so another account's answer drops
+// them. On the server nobody makes a choice, so no list is ever kept there.
 import type { SavedModels, SaveModelsOutcome } from "./model-lines";
 
 export type SaveModels = (hidden: string[]) => Promise<SaveModelsOutcome>;
 
 /** Under the key when the last choice is not in the account. */
-export const NOT_SAVED: Record<Exclude<SaveModelsOutcome, "saved">, string> = {
+export const NOT_SAVED: Record<Extract<SaveModelsOutcome, string>, string> = {
   failed: "Not saved to your account. This page keeps your choice. Change a model to try again.",
   signed_out:
     "Not saved to your account, because your sign-in has ended. Load the page again to sign in.",
@@ -16,7 +17,8 @@ export const NOT_SAVED: Record<Exclude<SaveModelsOutcome, "saved">, string> = {
 export interface ModelChoices {
   /**
    * The models that are off when charts open with the server's answer: the account's choice, or the one
-   * last made in this tab when that is newer. Null when there is neither.
+   * last made in this tab when that is newer. Null when there is neither. An answer for another account
+   * forgets what was chosen in this tab, and drops a save not yet sent.
    */
   start: (saved: SavedModels | null) => string[] | null;
   /** Saves a new choice. Of several made quickly, the last one is always sent, and sent last. */
@@ -27,30 +29,31 @@ export interface ModelChoices {
 }
 
 export function createModelChoices(): ModelChoices {
-  /** The last choice made in this tab, and how many there were. */
+  /** Whose choices these are. */
+  let account: string | null = null;
+  /** The last choice made in this tab. */
   let last: string[] | null = null;
-  let changes = 0;
-  /** Whether the account may not have `last` yet. */
-  let unsaved = false;
+  /** When the server stored `last`, on its clock. Null while the account may not have it. */
+  let savedAt: number | null = null;
   let failure: string | null = null;
   /** The save to send next. A newer choice takes its place. */
   let next: (() => Promise<SaveModelsOutcome>) | null = null;
   let sending = false;
   const listeners = new Set<() => void>();
-  /** How many of this tab's choices each of the server's answers can hold. */
-  const held = new WeakMap<SavedModels, number>();
 
   /** One save at a time, so an older one can't arrive after a newer one. */
   async function send() {
     sending = true;
     while (next) {
       const call = next;
+      const owner = account;
       next = null;
       // A dropped connection throws.
       const outcome = await call().catch((): SaveModelsOutcome => "failed");
-      if (next) continue;
-      unsaved = outcome !== "saved";
-      failure = outcome === "saved" ? null : NOT_SAVED[outcome];
+      // A newer choice is waiting, or someone else has signed in: this answer no longer matters.
+      if (next || owner !== account) continue;
+      savedAt = typeof outcome === "string" ? null : outcome.savedAt;
+      failure = typeof outcome === "string" ? NOT_SAVED[outcome] : null;
       for (const listener of listeners) listener();
     }
     sending = false;
@@ -58,15 +61,21 @@ export function createModelChoices(): ModelChoices {
 
   return {
     start(saved) {
-      // An answer that came while a save ran, or after one failed, may be from before it.
-      if (saved && !held.has(saved)) held.set(saved, unsaved ? changes - 1 : changes);
-      if (last && (!saved || held.get(saved)! < changes)) return last;
-      return saved?.hidden ?? null;
+      if (saved && saved.account !== account) {
+        account = saved.account;
+        last = null;
+        savedAt = null;
+        failure = null;
+        next = null;
+      }
+      const hidden = saved?.hidden ?? null;
+      // An answer read before the last choice was stored may not hold it, however late it is drawn.
+      if (last && (!hidden || savedAt === null || saved!.readAt <= savedAt)) return last;
+      return hidden;
     },
     change(hidden, save) {
       last = hidden;
-      changes += 1;
-      unsaved = true;
+      savedAt = null;
       next = () => save(hidden);
       if (!sending) void send();
     },

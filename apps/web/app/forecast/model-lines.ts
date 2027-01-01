@@ -5,16 +5,21 @@
 
 import type { ModelKind, Value } from "./forecast";
 
-/**
- * The account's saved choice, as the server sent it with the page: the ids of the models that are off.
- * An empty list is a choice: every model is on.
- */
+/** The account's saved choice, as the server read it for one page. */
 export interface SavedModels {
-  hidden: string[];
+  /**
+   * The ids of the models that are off. An empty list is a choice: every model is on. Null when the
+   * account never chose, or its choice couldn't be read.
+   */
+  hidden: string[] | null;
+  /** Tells accounts in one browser apart (accountMark in shell/nav-slot.ts). */
+  account: string | null;
+  /** The web server's clock, in ms, when it asked for the choice. */
+  readAt: number;
 }
 
-/** What came of saving a choice to the account. */
-export type SaveModelsOutcome = "saved" | "failed" | "signed_out";
+/** What came of saving a choice to the account: when it was stored, on the web server's clock, or why not. */
+export type SaveModelsOutcome = { savedAt: number } | "failed" | "signed_out";
 
 /** The API's routes for the choice. `hidden` is null for an account that never saved one. */
 export interface ChartModelsSource {

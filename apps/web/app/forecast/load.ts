@@ -21,6 +21,7 @@ import {
 import type { ZonesResult } from "../areas/areas-map";
 import { savedAreasQuietly } from "../areas/load";
 import type { SummaryResult } from "../areas/summary";
+import { accountMark } from "../shell/nav-slot";
 import { forecastPath, SESSION_COOKIE, signInPath, type SignInStatus } from "../sign-in/session";
 import {
   lookUpDiscussion,
@@ -222,17 +223,22 @@ export function loadElevationForecasts(
 }
 
 /**
- * The account's saved choice of models for the charts (MEDI-428), or null when it has none or it can't be
- * read: the charts then use the one kept in the browser. It rejects only with the redirect to sign-in.
+ * The account's saved choice of models for the charts (MEDI-428), with whose it is and when it was asked for.
+ * Its list is null when it has none or it can't be read: the charts then use the one kept in the browser. It
+ * rejects only with the redirect to sign-in.
  */
-export function loadSavedModels(point: LookupInput): Promise<SavedModels | null> {
-  return signedIn(point, (api) => api.getChartModels()).then(
-    (result) => (result.ok && result.hidden ? { hidden: result.hidden } : null),
+export async function loadSavedModels(point: LookupInput): Promise<SavedModels> {
+  // Before the read: a save that ends after this may be missing from the answer.
+  const readAt = Date.now();
+  const account = accountMark((await sessionToken()) ?? undefined);
+  const hidden = await signedIn(point, (api) => api.getChartModels()).then(
+    (result) => (result.ok ? result.hidden : null),
     (error: unknown) => {
       unstable_rethrow(error);
       return null;
     },
   );
+  return { hidden, account, readAt };
 }
 
 /**
@@ -243,7 +249,7 @@ export async function saveModels(hidden: string[]): Promise<SaveModelsOutcome> {
   const token = await sessionToken();
   if (!token) return "signed_out";
   try {
-    return (await medi(token).setChartModels(hidden)).ok ? "saved" : "failed";
+    return (await medi(token).setChartModels(hidden)).ok ? { savedAt: Date.now() } : "failed";
   } catch (error) {
     if (error instanceof SignedOutError) return "signed_out";
     throw error;

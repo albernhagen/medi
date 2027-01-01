@@ -19,6 +19,8 @@ Each person can switch weather models on and off on the forecast charts. The cho
 - **`GET` and `PUT /chart-models` read and replace the list.** An id Medi doesn't know is kept, because the forecast doesn't return every model for every point.
 - **The web server reads the choice before it draws the charts**, at the same time as the forecast, and waits at most 5 seconds. So a hidden line never shows first.
 - **The browser still keeps a copy.** It is used when the account has no choice or can't be read.
+- **A tab keeps its last choice over older answers.** The web server notes when it asked for the choice and when it stored a save, both on its own clock. An answer asked for before the save ended may not hold it, so the tab's choice shows instead.
+- **A tab's choices belong to one account.** Each answer carries a hash of the account's user ID. When it changes, the tab forgets its choices and drops a save it has not sent.
 
 ## Consequences
 

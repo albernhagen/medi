@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountMark } from "../shell/nav-slot";
 import { saveChartModelsAction } from "./chart-models-action";
+import { loadSavedModels } from "./load";
 
 // The server action that saves the choice of models (MEDI-428), over a stand-in for the API.
 
@@ -28,7 +30,9 @@ afterEach(() => {
 
 describe("saveChartModelsAction", () => {
   it("GivenAList_ThenItIsSentOnceWithTheSessionsToken", async () => {
-    expect(await saveChartModelsAction(["EcmwIfs"])).toBe("saved");
+    vi.spyOn(Date, "now").mockReturnValue(1_000);
+    // When it was stored, so the tab can tell an answer read before it from one read after.
+    expect(await saveChartModelsAction(["EcmwIfs"])).toEqual({ savedAt: 1_000 });
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0]!;
     expect([init?.method, url, init?.body]).toEqual([
@@ -63,4 +67,24 @@ describe("saveChartModelsAction", () => {
       expect(fetch).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("loadSavedModels", () => {
+  const point = { latitude: "37.9", longitude: "-107.7" };
+  const claims = Buffer.from('{"sub":"user-a"}').toString("base64url");
+
+  it("GivenASlowRead_ThenTheAnswerSaysWhoseItIsAndWhenItWasAsked", async () => {
+    session.token = `x.${claims}.x`;
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    fetch.mockImplementation(async () => {
+      // A save can end while the read is on its way.
+      now.mockReturnValue(2_000);
+      return new Response('{"hidden":null}');
+    });
+    expect(await loadSavedModels(point)).toEqual({
+      hidden: null,
+      account: accountMark(session.token),
+      readAt: 1_000,
+    });
+  });
 });

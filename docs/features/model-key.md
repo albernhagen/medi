@@ -41,7 +41,7 @@ Security notes: [chart-models.md](../security/chart-models.md).
 
 - `apps/api/internal/chartmodels`: the rules for a choice and the `Store` port. `firestorechartmodels` keeps it in the field `hiddenModels` on `users/{uid}`, with a write that names only that field ([ADR-0950](../architecture/adr/0950-chart-models-on-the-account.md)). Routes: `apps/api/cmd/api/chartmodels.go`.
 - `apps/web/app/forecast/load.ts`: `loadSavedModels` reads the choice, started together with the forecast and only for Charts. `page.tsx` waits for it, at most 5 seconds. `chart-models-action.ts` is the server action that saves one.
-- `apps/web/app/forecast/model-lines-session.ts`: the choices made in one browser tab. It sends one save at a time, and keeps the last choice for when Back shows a page the server drew before it.
+- `apps/web/app/forecast/model-lines-session.ts`: the choices made in one browser tab. It sends one save at a time, and keeps the last choice over any answer the web server asked for before that save ended, such as a page Back shows again. An answer for another account drops the tab's choices.
 - `apps/web/app/forecast/model-lines.ts`: the card text (`MODEL_GUIDES`), the key's order (`keyOrder`), what a name press does (`pressName`, `nameAction`, `allOn`, `onlyOn`), where an early line ends and its label's place (`endLabels`), which names each chart prints and where (`lineNames`), and reading and writing the hidden list (`hiddenAfterLoad`, `toggleAndKeep`, `keep`). No React; tested in `model-lines.test.ts` with a fake store.
 - `apps/web/app/forecast/forecast.ts`: `showOnly` drops the hidden models and works out the shading again from the ones left.
 - `apps/web/app/forecast/model-key.tsx`: the checkbox row, Show all and the card.

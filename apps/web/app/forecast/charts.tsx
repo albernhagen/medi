@@ -1659,11 +1659,15 @@ export function SnowField({
   }, []);
   const [hidden, setHidden] = useState<string[]>(() => modelChoices.start(savedModels) ?? []);
   // The page's data was loaded again: the account may have a newer choice, from another device. When it
-  // couldn't be read this time, the charts stay as they are.
+  // has none, or couldn't be read this time, the charts stay as they are.
   const [savedDrawn, setSavedDrawn] = useState(savedModels);
   if (savedDrawn !== savedModels) {
     setSavedDrawn(savedModels);
-    if (savedModels) setHidden(modelChoices.start(savedModels) ?? hidden);
+    if (savedModels) {
+      // Also without a list: it says whose page this is.
+      const next = modelChoices.start(savedModels);
+      if (savedModels.hidden) setHidden(next ?? hidden);
+    }
   }
   const notSaved = useSyncExternalStore(modelChoices.subscribe, modelChoices.failure, () => null);
   /** Draws a choice already kept on the device, then saves it to the account. */
@@ -1710,7 +1714,7 @@ export function SnowField({
     setSavedRange(firstRange(readRange(store), dates, startDay));
     setClosed(readClosed(store));
     // The account's choice, even an empty one, wins over an older one in this browser.
-    if (!savedModels) setHidden((started) => hiddenAfterLoad(started, store));
+    if (!savedModels?.hidden) setHidden((started) => hiddenAfterLoad(started, store));
     const saved = readChoices(store);
     if (saved) setChoices(saved);
     if (readHelpSeen(store)) setHelpOpen(false);
