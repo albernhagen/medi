@@ -1,10 +1,13 @@
 package weather
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -237,6 +240,35 @@ func TestSplitRiskColour(t *testing.T) {
 	} {
 		if event, colour := splitRiskColour(c.name, c.sent); event != c.event || colour != c.colour {
 			t.Errorf("%q, %q: %q, %q", c.name, c.sent, event, colour)
+		}
+	}
+}
+
+// A renamed colour field looks the same as warnings with no level, so the log must say so.
+func TestCanadaGetAlerts_GivenWarningsWithNoColour_ThenLogged(t *testing.T) {
+	for _, c := range []struct {
+		properties string
+		logged     bool
+	}{
+		{`"alert_type": "warning", "alert_name_en": "snowfall warning", "status_en": "issued", "renamed_colour": "orange"`, true},
+		{`"alert_type": "warning", "alert_name_en": "snowfall warning", "status_en": "issued", "risk_colour_en": "orange"`, false},
+		{`"alert_type": "warning", "alert_name_en": "yellow warning - snowfall", "status_en": "issued"`, false},
+		{`"alert_type": "warning", "alert_name_en": "snowfall warning", "status_en": "ended"`, false},
+		{`"alert_type": "statement", "alert_name_en": "special weather statement", "status_en": "issued"`, false},
+	} {
+		p := newFakeTownProvider(t)
+		p.alerts = &eccc.AlertResponse{}
+		if err := json.Unmarshal([]byte(`{"features": [{"properties": {`+c.properties+`}}]}`), p.alerts); err != nil {
+			t.Fatal(err)
+		}
+		var log bytes.Buffer
+		svc := NewCanadaAlertService(p, fakeTimezoneService{tz: "America/Vancouver"}, slog.New(slog.NewTextHandler(&log, nil)),
+			func() time.Time { return townTestNow })
+		if _, err := svc.GetAlerts(rogersLat, rogersLon); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(log.String(), "risk_colour_en") && strings.Contains(log.String(), "warnings=1"); got != c.logged {
+			t.Errorf("%s: logged %v, want %v:\n%s", c.properties, got, c.logged, log.String())
 		}
 	}
 }

@@ -332,12 +332,15 @@ func (s *ecccSource) GetAlerts(_, south, _, _ float64) (*eccc.AlertResponse, err
 	return &eccc.AlertResponse{}, nil
 }
 
+// fixedClock keeps the services' cached answers from running out during a slow test run.
+func fixedClock() time.Time { return time.Date(2026, 12, 30, 13, 30, 0, 0, time.UTC) }
+
 func TestWeatherFrom_GivenAPoint_ThenOnlyItsOwnCountryIsAskedAndAFailingSourceOnlyThreeTimes(t *testing.T) {
 	zones := zoneAt{37.9: "America/Denver", 38: "America/Denver", 39: "America/Denver", 40: "America/Denver",
 		51.3: "America/Vancouver", 46: "Europe/Zurich"}
 	us := &nwsSource{failAt: func(float64) bool { return true }}
 	canada := &ecccSource{failAt: func(float64) bool { return false }}
-	read := weatherFrom(zones, us, canada, time.Now, slog.New(slog.DiscardHandler))
+	read := weatherFrom(zones, us, canada, fixedClock, slog.New(slog.DiscardHandler))
 	for _, lat := range []float64{37.9, 38, 39, 40, 40} {
 		if list, err := read(lat, -107.7); err == nil || list != nil {
 			t.Errorf("US: %v, %v, want an error each time", list, err)
@@ -360,7 +363,7 @@ func TestWeatherFrom_GivenOneFailedRequestAnsweredAgain_ThenItCountsOnceAndOther
 		51.32: "America/Vancouver", 53: "America/Vancouver"}
 	us := &nwsSource{failAt: func(lat float64) bool { return lat == 37.9 }}
 	canada := &ecccSource{failAt: func(south float64) bool { return south < 52 }}
-	read := weatherFrom(zones, us, canada, time.Now, slog.New(slog.DiscardHandler))
+	read := weatherFrom(zones, us, canada, fixedClock, slog.New(slog.DiscardHandler))
 	// One US point three times, and three Canadian points in one cell.
 	for _, lat := range []float64{37.9, 37.9, 37.9, 51.3, 51.31, 51.32} {
 		if _, err := read(lat, -117.5); err == nil {

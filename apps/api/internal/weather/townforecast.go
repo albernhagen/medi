@@ -412,7 +412,26 @@ func (s *townForecastService) fetchAlerts(row, col int) (*eccc.AlertResponse, er
 	if resp == nil {
 		return nil, errors.New("the Environment Canada alert response was empty")
 	}
+	if n := warningsWithoutLevel(resp); n > 0 {
+		s.logger.Warn("environment canada sent warnings with no colour level, so a rise in level can't be seen; check the name of the risk_colour_en field",
+			"warnings", n, "latitude", latitude, "longitude", longitude)
+	}
 	return resp, nil
+}
+
+// warningsWithoutLevel counts the warnings in force with no colour Medi can read, in the field or in the name.
+func warningsWithoutLevel(resp *eccc.AlertResponse) int {
+	n := 0
+	for _, f := range resp.Features {
+		p := f.Properties
+		if !strings.EqualFold(p.AlertType, "warning") || strings.EqualFold(strings.TrimSpace(p.StatusEn), "ended") {
+			continue
+		}
+		if _, colour := splitRiskColour(p.AlertNameEn, p.RiskColourEn); colour == "" {
+			n++
+		}
+	}
+	return n
 }
 
 // mapAlerts keeps alerts whose area holds the point and that have not ended or expired. The same alert

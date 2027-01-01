@@ -30,6 +30,7 @@ The email means that the check for avalanche alerts failed 3 times in a row, so 
 
 - **"could not read an avalanche forecast":** avalanche.org or Avalanche Canada doesn't answer. It ends on its own.
 - **"could not read the weather warnings":** the National Weather Service or Environment Canada doesn't answer. It ends on its own.
+- **"environment canada sent warnings with no colour level":** alerts still go out, but a rise from yellow to orange or red is not told. If every Canadian warning is logged this way, Environment Canada's field has another name than `risk_colour_en`: correct it in `apps/api/internal/providers/eccc/models.go`.
 - **"could not read a saved forecast":** Firestore didn't answer, or the forecast it holds can't be used. The next forecast saved for the area replaces it.
 - **"could not send":** Resend or a push server refused. Look at [Resend](https://resend.com/overview) for the emails.
 - **"Nothing was sent":** a setting is missing or wrong, and the line names it. Run [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml), which ships the settings again.
