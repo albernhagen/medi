@@ -47,10 +47,13 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/avalanchehistory/firestorehistory"
 	"medi/internal/avalanchehistory/savedday"
+	"medi/internal/avalanchehistory/sources"
 	"medi/internal/digest"
 	"medi/internal/digest/authaccounts"
 	"medi/internal/digest/smtpmail"
 	"medi/internal/firestorerest"
+	"medi/internal/providers/avcan"
+	"medi/internal/providers/nac"
 	"medi/internal/timezone"
 )
 
@@ -245,8 +248,9 @@ func open(s settings, e endpoints) (checker, error) {
 		return nil, err
 	}
 	// Like the Areas page, the check keeps today's danger once a center has published tomorrow's forecast.
+	issues := sources.Published{US: sources.NewUS(nac.NewClient(s.logger, s.userAgent)), Canada: sources.NewCanada(avcan.NewClient(s.logger, s.userAgent))}
 	forecasts := avalanche.KeepToday(avalanche.NewAvalancheService(s.logger, s.userAgent, zones),
-		savedday.New(firestorehistory.New(store, s.now), s.now), zones, s.logger, s.now)
+		savedday.New(firestorehistory.New(store, s.now), issues, s.now), zones, s.logger, s.now)
 	return alertjob.New(alertjob.Options{Client: store, Invites: invites, Accounts: auth,
 		Avalanche: forecasts.GetForecast, Zones: zones,
 		Weather: alertjob.NewWeather(s.userAgent, zones, s.now, s.logger),

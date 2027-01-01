@@ -12,6 +12,7 @@ import (
 	"medi/internal/avalanche/firestorediscussions"
 	"medi/internal/avalanchehistory/firestorehistory"
 	"medi/internal/avalanchehistory/savedday"
+	historysources "medi/internal/avalanchehistory/sources"
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avcanlog"
 	"medi/internal/avalanchelog/caiclog"
@@ -36,6 +37,7 @@ import (
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/caic"
+	"medi/internal/providers/nac"
 	"medi/internal/providers/nohrsc"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
@@ -396,6 +398,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		canada: avcan.NewClient(logger, cfg.App.UserAgent), colorado: caic.NewAPIClient(logger, cfg.App.UserAgent), collectColorado: cfg.CAIC.Collect,
 	}, cfg.App.UserAgent, logger, firestorelog.New(fsClient), time.Now)
 	avalancheHistory := firestorehistory.New(fsClient, time.Now)
+	avalancheIssues := historysources.Published{US: historysources.NewUS(nac.NewClient(logger, cfg.App.UserAgent)), Canada: historysources.NewCanada(avcan.NewClient(logger, cfg.App.UserAgent))}
 	reportsSvc := avalanche.NewReportsService(logger, avalancheLog, tzSvc, time.Now)
 
 	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast
@@ -453,7 +456,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		stationFits:           stationFits,
 		todayService:          todaySvc,
 		probabilityService:    probabilitySvc,
-		avalancheService:      avalanche.KeepToday(avalancheSvc, savedday.New(avalancheHistory, time.Now), tzSvc, logger, time.Now),
+		avalancheService:      avalanche.KeepToday(avalancheSvc, savedday.New(avalancheHistory, avalancheIssues, time.Now), tzSvc, logger, time.Now),
 		timezones:             tzSvc,
 		avalancheZonesService: avalanche.NewZonesService(logger, cfg.App.UserAgent),
 		avalancheLog:          avalancheLog,

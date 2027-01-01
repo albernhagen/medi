@@ -665,7 +665,7 @@ func TestGetAreaGlance_GivenAnUndatedForecastFromAnotherDay_ThenItsRatingsAreOnT
 // savedDays is the forecasts Medi saved, with one day's danger or none.
 type savedDays struct{ day *avalanche.SavedDay }
 
-func (s savedDays) DangerOn(string, float64, float64, time.Time) (*avalanche.SavedDay, error) {
+func (s savedDays) DangerOn(string, float64, float64, time.Time, time.Time) (*avalanche.SavedDay, error) {
 	return s.day, nil
 }
 

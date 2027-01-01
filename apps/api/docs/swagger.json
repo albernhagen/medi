@@ -1267,14 +1267,14 @@
         },
         "/avalanche/zones": {
             "get": {
-                "description": "Returns a GeoJSON FeatureCollection of every US avalanche forecast zone on avalanche.org's map and every Canadian forecast area from Avalanche Canada, outlines simplified to within about 200 m, each with its center, zone name, today's danger (null when there is no current rating) and the center's forecast page. A Canadian zone's danger is the highest of its three elevation bands. Each source has one shared copy, refreshed at most every 30 minutes; while it is fresh the source is not asked again. When a source fails, its copy under 24 hours old is returned with stale true and its status stale. With no such copy the other source's zones still come back and the failed one has status failed in sources. Only when neither source has zones is the answer 503 with code source_unavailable. Each source's name and link are in sources: show them with its zones.",
+                "description": "Returns a GeoJSON FeatureCollection of every US avalanche forecast zone on avalanche.org's map and every Canadian forecast area from Avalanche Canada, outlines simplified to within about 200 m, each with its center, zone name, today's danger (null when there is no current rating; a later day's, named in ratingDate, once the center has published tomorrow's forecast) and the center's forecast page. A Canadian zone's danger is the highest of its three elevation bands. Each source has one shared copy, refreshed at most every 30 minutes; while it is fresh the source is not asked again. When a source fails, its copy under 24 hours old is returned with stale true and its status stale. With no such copy the other source's zones still come back and the failed one has status failed in sources. Only when neither source has zones is the answer 503 with code source_unavailable. Each source's name and link are in sources: show them with its zones.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "avalanche"
                 ],
-                "summary": "Get every avalanche forecast zone's outline with today's danger",
+                "summary": "Get every avalanche forecast zone's outline with today's danger, or a later day's",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -5376,7 +5376,7 @@
                     "example": "CAIC"
                 },
                 "danger": {
-                    "description": "Danger is today's single rating for the zone, 1 (Low) to 5 (Extreme): avalanche.org's map rating, or the highest of Avalanche Canada's alpine, treeline and below-treeline ratings. Null when the center is off-season, gave no rating, or the rating has expired.",
+                    "description": "Danger is the zone's single rating, 1 (Low) to 5 (Extreme), for today unless ratingDate is there: avalanche.org's map rating, or the highest of Avalanche Canada's alpine, treeline and below-treeline ratings. Null when the center is off-season, gave no rating, or the rating has expired.",
                     "type": "integer",
                     "example": 3
                 },
@@ -5384,6 +5384,11 @@
                     "description": "Link is the center's forecast page. Empty when avalanche.org gave none; a Canadian zone always has one.",
                     "type": "string",
                     "example": "https://avalanche.state.co.us/"
+                },
+                "ratingDate": {
+                    "description": "RatingDate is set when the rating is for a later day than today in the zone's time zone, as from a forecast published in the afternoon: YYYY-MM-DD. Name that day beside the rating.",
+                    "type": "string",
+                    "example": "2027-01-01"
                 },
                 "source": {
                     "description": "Source is the id of the source the zone came from; see sources.",

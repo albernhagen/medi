@@ -2076,7 +2076,11 @@ function zoneOf(value: unknown): MapZone | undefined {
   const polygons = polygonsOf(value.geometry);
   if (id === undefined || zone === undefined || center === undefined) return undefined;
   if (danger === undefined || !polygons) return undefined;
-  return { id, zone, center, danger, polygons };
+  // A later day's rating must be named: a date that can't be read would pass it off as today's.
+  const date = properties.ratingDate ?? null;
+  if (date === null) return { id, zone, center, danger, polygons };
+  if (typeof date !== "string" || !isDay(date)) return undefined;
+  return { id, zone, center, danger, polygons, ratingDate: date };
 }
 
 function zoneSourceOf(value: unknown): ZoneSourceCredit | undefined {

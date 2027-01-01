@@ -15,9 +15,11 @@ type SavedDay struct {
 
 // SavedDays reads a day's danger from the forecasts Medi saved. avalanchehistory/savedday implements it.
 type SavedDays interface {
-	// DangerOn returns the danger on the local day that starts at day, from the last saved forecast that was in
-	// force on it, or nil when none was saved. country is "US" or "CA".
-	DangerOn(country string, latitude, longitude float64, day time.Time) (*SavedDay, error)
+	// DangerOn returns the danger on the local day that starts at day, from the last forecast that was in force
+	// on it before the forecast published at replacedAt, or nil when Medi has none. An update that Medi never
+	// saved counts too: when the source can't be asked for one, the answer is an error and not an older rating.
+	// country is "US" or "CA".
+	DangerOn(country string, latitude, longitude float64, day, replacedAt time.Time) (*SavedDay, error)
 }
 
 // EndedToday is today's danger from the center's earlier forecast. A center that publishes in the afternoon
@@ -75,7 +77,7 @@ func (k *keepToday) GetForecast(latitude, longitude float64) (*AvalancheForecast
 	midnight := func(days int) time.Time {
 		return time.Date(local.Year(), local.Month(), local.Day()+days, 0, 0, 0, 0, loc)
 	}
-	day, err := k.saved.DangerOn(country, latitude, longitude, midnight(0))
+	day, err := k.saved.DangerOn(country, latitude, longitude, midnight(0), f.PublishedTime)
 	if err != nil {
 		k.logger.Error("failed to read today's saved avalanche danger; the forecast goes without it", "error", err)
 		return f, nil

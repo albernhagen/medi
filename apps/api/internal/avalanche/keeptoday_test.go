@@ -30,9 +30,12 @@ type fakeSaved struct {
 	day   *SavedDay
 	err   error
 	asked []string
+	// replacedAt is the publish time of the forecast that replaced today's, as last asked.
+	replacedAt time.Time
 }
 
-func (s *fakeSaved) DangerOn(country string, _, _ float64, day time.Time) (*SavedDay, error) {
+func (s *fakeSaved) DangerOn(country string, _, _ float64, day, replacedAt time.Time) (*SavedDay, error) {
+	s.replacedAt = replacedAt
 	s.asked = append(s.asked, country+" "+day.Format(time.RFC3339))
 	return s.day, s.err
 }
@@ -123,8 +126,8 @@ func TestKeepToday_GivenAnEvening_ThenTodaysDangerUntilMidnightInTheAreasZone(t 
 			if len(tc.saved.asked) > 0 {
 				asked = tc.saved.asked[0]
 			}
-			if asked != tc.asked {
-				t.Errorf("asked the saved forecasts for %q, want %q", asked, tc.asked)
+			if asked != tc.asked || asked != "" && !tc.saved.replacedAt.Equal(tc.f.PublishedTime) {
+				t.Errorf("asked the saved forecasts for %q before %v, want %q before %v", asked, tc.saved.replacedAt, tc.asked, tc.f.PublishedTime)
 			}
 			if (g.EndedToday != nil) != tc.ended {
 				t.Fatalf("ended = %+v, want one: %v", g.EndedToday, tc.ended)

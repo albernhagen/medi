@@ -58,6 +58,20 @@ const zonesBody = {
 };
 
 describe("getAvalancheZones", () => {
+  it("GivenARatingForALaterDay_WhenRead_ThenItsDateAndABadDateIsUnreadable", async () => {
+    const dated = (ratingDate: unknown) => {
+      const zone = feature(2);
+      const properties = { ...zone.properties, ratingDate };
+      return { ...zonesBody, features: [{ ...zone, properties }] };
+    };
+    const read = (body: unknown) => api(() => reply(body)).client.getAvalancheZones();
+    expect(await read(dated("2027-01-01"))).toMatchObject({
+      ok: true,
+      zones: [{ ratingDate: "2027-01-01" }],
+    });
+    expect(await read(dated("tomorrow"))).toEqual({ ok: false });
+  });
+
   it("GivenTheZones_WhenRead_ThenEachZoneWithItsDangerAndTheSources", async () => {
     const { client, fetch } = api(() => reply(zonesBody));
     const result = await client.getAvalancheZones();

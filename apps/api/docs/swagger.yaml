@@ -1558,8 +1558,8 @@ definitions:
         example: CAIC
         type: string
       danger:
-        description: 'Danger is today''s single rating for the zone, 1 (Low) to 5
-          (Extreme): avalanche.org''s map rating, or the highest of Avalanche Canada''s
+        description: 'Danger is the zone''s single rating, 1 (Low) to 5 (Extreme),
+          for today unless ratingDate is there: avalanche.org''s map rating, or the highest of Avalanche Canada''s
           alpine, treeline and below-treeline ratings. Null when the center is off-season,
           gave no rating, or the rating has expired.'
         example: 3
@@ -1568,6 +1568,12 @@ definitions:
         description: Link is the center's forecast page. Empty when avalanche.org
           gave none; a Canadian zone always has one.
         example: https://avalanche.state.co.us/
+        type: string
+      ratingDate:
+        description: 'RatingDate is set when the rating is for a later day than today
+          in the zone''s time zone, as from a forecast published in the afternoon: YYYY-MM-DD.
+          Name that day beside the rating.'
+        example: "2027-01-01"
         type: string
       source:
         description: Source is the id of the source the zone came from; see sources.
@@ -5556,7 +5562,8 @@ paths:
       description: 'Returns a GeoJSON FeatureCollection of every US avalanche forecast
         zone on avalanche.org''s map and every Canadian forecast area from Avalanche
         Canada, outlines simplified to within about 200 m, each with its center, zone
-        name, today''s danger (null when there is no current rating) and the center''s
+        name, today''s danger (null when there is no current rating; a later day''s, named in ratingDate,
+        once the center has published tomorrow''s forecast) and the center''s
         forecast page. A Canadian zone''s danger is the highest of its three elevation
         bands. Each source has one shared copy, refreshed at most every 30 minutes;
         while it is fresh the source is not asked again. When a source fails, its
@@ -5578,7 +5585,8 @@ paths:
             additionalProperties:
               type: string
             type: object
-      summary: Get every avalanche forecast zone's outline with today's danger
+      summary: Get every avalanche forecast zone's outline with today's danger,
+        or a later day's
       tags:
       - avalanche
   /forecast-scores/benchmark:

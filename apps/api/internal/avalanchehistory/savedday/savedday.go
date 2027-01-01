@@ -1,7 +1,7 @@
 // Package savedday reads one day's avalanche danger at a point from the forecasts avalanchehistory saved each
 // morning (MEDI-885). It is avalanche.KeepToday's adapter: on the evening a center replaces its forecast with
-// tomorrow's, today's danger is only in what Medi saved. It reads Firestore through Store and never calls an
-// avalanche center.
+// tomorrow's, today's danger is in what Medi saved. A center can also update today's forecast after the
+// morning's runs, so it asks the source through Published for the issues it didn't save.
 package savedday
 
 import (
@@ -23,17 +23,27 @@ const (
 	// DailyCap is the most look-ups that read Firestore in one process in one UTC day. Each is at most 4
 	// queries, so this is about 20,000 document reads, or a cent.
 	DailyCap = 5_000
+	// ListCap is the most calls to Published in one process in one UTC day. One answers every zone of a US
+	// center whose zones were published together, and is kept for an hour.
+	ListCap = 500
+	// maxLists is how many of Published's answers are kept.
+	maxLists = 64
 	// maxCached is how many points' answers are kept.
 	maxCached = 1024
 	// foundTTL, noneTTL and failedTTL are how long each answer is kept. Records are never changed, and a day
 	// with none can get one only from a later run.
+	// A source that refused a call (403 or 429) is not asked again for foundTTL.
 	foundTTL  = time.Hour
 	noneTTL   = 15 * time.Minute
 	failedTTL = time.Minute
 )
 
-// errDailyCap means the process has made DailyCap look-ups today.
-var errDailyCap = errors.New("reached the daily cap of saved avalanche danger look-ups")
+var (
+	// errDailyCap means the process has made DailyCap look-ups today.
+	errDailyCap = errors.New("reached the daily cap of saved avalanche danger look-ups")
+	// errListCap means the process has made ListCap calls to Published today.
+	errListCap = errors.New("reached the daily cap of calls for updated avalanche forecasts")
+)
 
 // Store reads the saved forecasts and zone maps. avalanchehistory/firestorehistory implements it.
 type Store interface {
@@ -43,28 +53,41 @@ type Store interface {
 	ZoneDays(ctx context.Context, country, centerID, zoneID, from, to string) ([]avalanchehistory.Record, error)
 }
 
+// Published asks a source what a center issued, since a center can update today's forecast after Medi's
+// morning runs. avalanchehistory/sources.Published implements it.
+type Published interface {
+	// Issues returns one record for each zone of the center's forecasts around the local day that starts at
+	// day, up to the ones in force just before the time before. Each call makes one call to the source. An
+	// error that is avalanchehistory.ErrBlocked means the source refused it.
+	Issues(ctx context.Context, country, centerID string, day, before time.Time) ([]avalanchehistory.Record, error)
+}
+
 // Reader answers for a point and a day.
 type Reader struct {
-	store Store
-	now   func() time.Time
-	cache *ttlcache.Cache[*avalanche.SavedDay]
+	store     Store
+	published Published
+	now       func() time.Time
+	cache     *ttlcache.Cache[*avalanche.SavedDay]
+	lists     *ttlcache.Cache[[]avalanchehistory.Record]
 
-	// mu guards the count of look-ups in one UTC day.
+	// mu guards the counts of one UTC day.
 	mu       sync.Mutex
 	countDay string
 	count    int
+	listed   int
 }
 
 var _ avalanche.SavedDays = (*Reader)(nil)
 
-// New returns a Reader over a Store.
-func New(store Store, now func() time.Time) *Reader {
-	return &Reader{store: store, now: now, cache: ttlcache.New[*avalanche.SavedDay](maxCached)}
+// New returns a Reader over a Store and the sources.
+func New(store Store, published Published, now func() time.Time) *Reader {
+	return &Reader{store: store, published: published, now: now,
+		cache: ttlcache.New[*avalanche.SavedDay](maxCached), lists: ttlcache.New[[]avalanchehistory.Record](maxLists)}
 }
 
 // DangerOn implements avalanche.SavedDays.
-func (r *Reader) DangerOn(country string, latitude, longitude float64, day time.Time) (*avalanche.SavedDay, error) {
-	key := fmt.Sprintf("%s/%v/%v/%s", country, latitude, longitude, day.Format(time.DateOnly))
+func (r *Reader) DangerOn(country string, latitude, longitude float64, day, replacedAt time.Time) (*avalanche.SavedDay, error) {
+	key := fmt.Sprintf("%s/%v/%v/%s/%d", country, latitude, longitude, day.Format(time.DateOnly), replacedAt.Unix())
 	return r.cache.Load(key, r.now(),
 		func() (*avalanche.SavedDay, error) {
 			if err := r.spend(); err != nil {
@@ -72,7 +95,11 @@ func (r *Reader) DangerOn(country string, latitude, longitude float64, day time.
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 			defer cancel()
-			return r.read(ctx, country, latitude, longitude, day)
+			before := replacedAt
+			if before.IsZero() {
+				before = r.now()
+			}
+			return r.read(ctx, country, latitude, longitude, day, before)
 		},
 		func(saved *avalanche.SavedDay, err error) time.Duration {
 			switch {
@@ -87,22 +114,28 @@ func (r *Reader) DangerOn(country string, latitude, longitude float64, day time.
 
 // spend counts one look-up, or returns errDailyCap when the day's are used up.
 func (r *Reader) spend() error {
+	return r.spendFrom(&r.count, DailyCap, errDailyCap)
+}
+
+// spendFrom adds one to a count of the UTC day, or returns used when the count has reached limit.
+func (r *Reader) spendFrom(count *int, limit int, used error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if today := r.now().UTC().Format(time.DateOnly); today != r.countDay {
-		r.countDay, r.count = today, 0
+		r.countDay, r.count, r.listed = today, 0, 0
 	}
-	if r.count >= DailyCap {
-		return errDailyCap
+	if *count >= limit {
+		return used
 	}
-	r.count++
+	*count++
 	return nil
 }
 
 // read looks for a forecast whose first day is the day, then for the day before's, whose second day it is. Each
 // is looked up in the zone that held the point that morning: Colorado and Avalanche Canada regroup their zones
-// from day to day, so tonight's zone can have been another area's this morning.
-func (r *Reader) read(ctx context.Context, country string, latitude, longitude float64, day time.Time) (*avalanche.SavedDay, error) {
+// from day to day, so tonight's zone can have been another area's this morning. The source's issues of that
+// zone count beside the saved ones, and only those from before the forecast that replaced them.
+func (r *Reader) read(ctx context.Context, country string, latitude, longitude float64, day, before time.Time) (*avalanche.SavedDay, error) {
 	date := day.Format(time.DateOnly)
 	for _, first := range []string{date, day.AddDate(0, 0, -1).Format(time.DateOnly)} {
 		tiles, err := r.store.Tiles(ctx, country, latitude, longitude, first, first)
@@ -114,16 +147,48 @@ func (r *Reader) read(ctx context.Context, country string, latitude, longitude f
 			if !ok {
 				continue
 			}
-			records, err := r.store.ZoneDays(ctx, country, zone.CenterID, zone.ZoneID, first, first)
+			saved, err := r.store.ZoneDays(ctx, country, zone.CenterID, zone.ZoneID, first, first)
 			if err != nil {
 				return nil, fmt.Errorf("read the forecasts for %s: %w", first, err)
 			}
-			if saved := last(records, day); saved != nil {
-				return saved, nil
+			listed, err := r.issues(ctx, country, zone.CenterID, day, before)
+			if err != nil {
+				return nil, fmt.Errorf("ask %s for updates to the forecast for %s: %w", zone.CenterID, date, err)
+			}
+			// The source's first: of two with one issue time, last keeps the one it still shows.
+			var records []avalanchehistory.Record
+			for _, record := range listed {
+				if record.ZoneID == zone.ZoneID {
+					records = append(records, record)
+				}
+			}
+			records = slices.DeleteFunc(append(records, saved...), func(record avalanchehistory.Record) bool {
+				return !record.IssuedAt.Before(before)
+			})
+			if found := last(records, day); found != nil {
+				return found, nil
 			}
 		}
 	}
 	return nil, nil
+}
+
+// issues is Published's answer, kept so that a center's zones share one call.
+func (r *Reader) issues(ctx context.Context, country, centerID string, day, before time.Time) ([]avalanchehistory.Record, error) {
+	key := fmt.Sprintf("%s/%s/%s/%d", country, centerID, day.Format(time.DateOnly), before.Unix())
+	return r.lists.Load(key, r.now(),
+		func() ([]avalanchehistory.Record, error) {
+			if err := r.spendFrom(&r.listed, ListCap, errListCap); err != nil {
+				return nil, err
+			}
+			return r.published.Issues(ctx, country, centerID, day, before)
+		},
+		func(_ []avalanchehistory.Record, err error) time.Duration {
+			if err != nil && !errors.Is(err, avalanchehistory.ErrBlocked) {
+				return failedTTL
+			}
+			return foundTTL
+		})
 }
 
 // last is the day's danger from the last issue that rates it and was in force on it. An older forecast's
