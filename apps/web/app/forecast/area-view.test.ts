@@ -12,7 +12,6 @@ import {
   viewForSection,
   viewHref,
 } from "./area-view";
-import { dangerLabel } from "./avalanche-forecast";
 import type { ForecastState } from "./forecast";
 import { AREA_VIEWS, PAGE_SECTIONS, showsSection } from "./page-sections";
 import { sampleForecast } from "./sample";
@@ -334,14 +333,9 @@ describe("the sub nav's styles", () => {
     );
     expect(css).toMatch(/\.area-nav a,\s*\.area-nav-held::before \{[^}]*white-space: nowrap;/);
     expect(css).toMatch(/\[aria-current="page"\] \{\s*border-bottom-color: var\(--ink\);/);
-    // The danger's place is as wide as the longest danger word, whatever the rating (MEDI-757).
-    const longest = [1, 2, 3, 4, 5]
-      .map((level) => dangerLabel(level).split(" ")[1]!)
-      .reduce((a, b) => (b.length > a.length ? b : a));
+    // The danger's place is as wide as one chip, whatever the rating (MEDI-757, MEDI-850).
     expect(css).toMatch(
-      new RegExp(
-        `\\.area-nav-danger::before \\{[^}]*visibility: hidden;\\s*content: "${longest}";`,
-      ),
+      /\.area-nav-danger::before \{\s*min-width: 1\.5em;\s*visibility: hidden;\s*content: "0";/,
     );
     // Tokens only.
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|box-shadow/i);

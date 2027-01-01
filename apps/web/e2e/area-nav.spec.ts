@@ -30,6 +30,7 @@ function measure(page: Page) {
     return {
       page: { content: document.documentElement.scrollWidth, window: window.innerWidth },
       bottom: nav.getBoundingClientRect().bottom,
+      tall: nav.getBoundingClientRect().height,
       row: { left: box.left, right: box.right, scrolls: row.scrollWidth > row.clientWidth },
       cut: {
         start: nav.classList.contains("cut-start"),
@@ -78,6 +79,7 @@ async function expectRowHolds(page: Page, view: AreaView) {
   }).toPass({ timeout: 5_000 });
   const found = await measure(page);
   expect(found.row.scrolls, "seven tabs are wider than a phone").toBe(true);
+  expect(found.tall, "the row's height").toBe(48);
   expect(found.cut.fades).toBe(true);
   expect(found.page.content, "the page scrolls sideways").toBeLessThanOrEqual(found.page.window);
   expect(new Set(found.tabs.map((tab) => tab.top)).size, "the tabs are in one row").toBe(1);
@@ -154,6 +156,89 @@ for (const width of WIDTHS) {
     expect(Math.abs(current.bottom - found.bottom)).toBeLessThan(0.5);
     for (const tab of found.tabs) expect(tab.oneLine, `${tab.name} is on one line`).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`area-nav-large-${width}.png`) });
+
+    // On Overview the row starts at its first tab, so Avalanche and its hidden words are off the
+    // screen. The bar adds nothing to the page's width, which other parts make too wide at this size.
+    await page.goto(`${AREA}&view=overview`);
+    await expectRowHolds(page, "overview");
+    await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    const [shown, gone] = await page.evaluate(() => {
+      const width = () => document.documentElement.scrollWidth;
+      const shown = width();
+      document.querySelector<HTMLElement>(".area-nav")!.style.display = "none";
+      return [shown, width()];
+    });
+    expect(shown, "the sub nav widens the page").toBe(gone);
+  });
+}
+
+// Today's danger in the Avalanche link is the number alone, on its colour (MEDI-850). The page has
+// one rating, so each level's colour is put on its chip in turn.
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`GivenEachDangerLevelIn_${colorScheme}_ThenItsNumberAloneIsReadableBesideAvalanche`, async ({
+    page,
+    context,
+    baseURL,
+  }, testInfo) => {
+    await signIn(context, baseURL!);
+    await page.emulateMedia({ colorScheme });
+    for (const width of [...WIDTHS, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${AREA}&view=avalanche`);
+      const link = tabs(page).getByRole("link", { name: /^Avalanche ?, danger 4 High$/ });
+      await expect(link).toBeVisible();
+      // Not found through the link's name: that changes with the number put on the chip below.
+      const chip = tabs(page).locator(".danger-chip");
+      await expect(chip).toHaveText("4");
+      for (const level of [1, 2, 3, 4, 5]) {
+        const found = await chip.evaluate((element, level) => {
+          element.setAttribute("class", `danger-chip danger-swatch-${level}`);
+          element.textContent = String(level);
+          const style = getComputedStyle(element);
+          const light = (colour: string) => {
+            const [r, g, b] = colour
+              .match(/[\d.]+/g)!
+              .slice(0, 3)
+              .map((part) => {
+                const c = Number(part) / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              });
+            return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+          };
+          const [low, high] = [light(style.color), light(style.backgroundColor)].sort();
+          const link = element.closest("a")!;
+          const name = link.querySelector(".area-nav-text")!.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          // What the link draws: its text, less what is for screen readers only.
+          const copy = link.cloneNode(true) as HTMLElement;
+          for (const hidden of copy.querySelectorAll(".visually-hidden")) hidden.remove();
+          return {
+            contrast: (high! + 0.05) / (low! + 0.05),
+            drawn: copy.textContent!.replaceAll(/\s+/g, ""),
+            size: style.fontSize,
+            weight: style.fontWeight,
+            width: box.width,
+            offLine: Math.abs((box.top + box.bottom) / 2 - (name.top + name.bottom) / 2),
+            after: box.left - name.right,
+            outline: style.outlineColor,
+            outlined: style.outlineStyle,
+          };
+        }, level);
+        const at = `level ${level} at ${width}px`;
+        expect(found.contrast, at).toBeGreaterThanOrEqual(4.5);
+        expect(found.drawn, at).toBe(`Avalanche${level}`);
+        expect([found.size, found.weight], at).toEqual(["14px", "700"]);
+        expect(found.width, at).toBeCloseTo(21, 0);
+        expect(found.offLine, at).toBeLessThan(4);
+        expect(found.after, at).toBeGreaterThan(0);
+        if (level === 5 && colorScheme === "dark") {
+          expect([found.outlined, found.outline], at).toEqual(["solid", "rgb(182, 184, 190)"]);
+        }
+      }
+      await page.screenshot({
+        path: testInfo.outputPath(`area-nav-danger-${colorScheme}-${width}.png`),
+      });
+    }
   });
 }
 

@@ -206,14 +206,18 @@ describe("links from Overview to a section in another view", () => {
 describe("today's danger beside the Avalanche link", () => {
   // The streamed chip follows the page, in its own hidden block.
   const chip = (html: string) =>
-    /<span class="area-nav-danger"[^>]+><span>[^]*?<\/div>/.exec(html)?.[0] ?? null;
+    /<span class="area-nav-danger"[^>]+><span>(?:<span [^>]*>[^<]*<\/span>)*<\/span><\/span>/.exec(
+      html,
+    )?.[0] ?? null;
 
-  it("GivenACurrentRating_ThenTheHighestNumberShowsInItsColourWithItsWord", async () => {
+  it("GivenACurrentRating_ThenOnlyTheHighestNumberShowsInItsColour", async () => {
     for (const view of AREA_VIEWS) {
-      const html = await open({ view });
-      expect(chip(html)).toContain(
-        '<span class="danger-chip danger-swatch-4">4</span> <!-- -->High',
-      );
+      const found = chip(await open({ view }))!;
+      expect(found).toContain('<span class="danger-chip danger-swatch-4">4</span>');
+      // The word and "danger" are for screen readers, which name the link "Avalanche, danger 4 High".
+      const shown = found.replaceAll(/<span class="visually-hidden">[^<]*<\/span>/g, "");
+      expect(plain(shown).trim()).toBe("4");
+      expect(plain(found).trim()).toBe(", danger 4 High");
     }
   });
 
