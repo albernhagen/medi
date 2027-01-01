@@ -19,9 +19,21 @@ The Dockerfiles pin each base image by tag and digest (`image:tag@sha256:...`), 
 
 The emulator image comes from one community maintainer (R-MEDI-19 in `docs/security/local-emulators.md`). Before moving it to a new tag, read what changed in its source repository since the pinned one.
 
+## Trusted certificate authorities
+
+The API image and the test tools' image take `/etc/ssl/certs/ca-certificates.crt`, the list of certificate authorities Go trusts, from their build stage (`golang:1.26-alpine`), not from distroless ([ADR-0359](../architecture/adr/0359-api-trusts-the-build-images-certificate-list.md)).
+
+Why: distroless carries Debian's list, which can be months behind. The newest `static-debian12` and `static-debian13` images lacked the root "SwissSign RSA TLS Root CA 2022 - 1" (MEDI-917). The certificate of `www.env.gov.bc.ca`, British Columbia's snow readings, leads to that root, so every reading failed in production. Tests and laptops use their own, newer list and don't show this.
+
+- A new `golang` digest is how the list gets newer. A new distroless digest doesn't change it.
+- A newer list can also drop roots. After deploying a new `golang` digest, look in the API's and jobs' logs for `x509:` errors.
+- `apps/api/cmd/rootcheck` runs in the build stage and stops the image build when the list lacks that root (SHA-256 fingerprint `193144F431E0FDDB740717D4DE926A571133884B4360D30E272913CBE660CE41`). If it fails, pick a `golang` digest whose list has the root. If the province has moved to another root, change the name and fingerprint in `apps/api/cmd/rootcheck/main.go`.
+- A source that fails with `x509: certificate signed by unknown authority` may need a newer `golang` digest. Never turn certificate checks off or add an exception for one host.
+
 ## When
 
 - A base image has a security fix you want, or the Go or Node version moves (`apps/api/go.mod`, `.nvmrc`).
+- The API needs a newer list of certificate authorities (above).
 
 ## Steps
 
