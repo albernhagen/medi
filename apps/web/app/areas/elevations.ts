@@ -1,6 +1,7 @@
 // The elevations a saved area follows (MEDI-348, MEDI-350): which one the forecast page shows, what
 // its elevation controls offer, saving the default (MEDI-653), and the editor's checks and messages. Pure functions only: no
 // React, no fetch. The API's rules are in docs/features/area-elevations.md; it checks them again.
+import { elevation } from "../../lib/units";
 import { AREA_ID, type ApiArea, type AreaElevation } from "./areas";
 
 /** The API's limits: at most 3 elevations, a label of up to 60 characters, 0 to 20,500 ft. */
@@ -64,7 +65,7 @@ export function savedDefaultIndex(area: ApiArea): number {
 
 /** "11,018 ft". */
 export function feetText(feet: number): string {
-  return `${Math.round(feet).toLocaleString("en-US")} ft`;
+  return elevation(feet);
 }
 
 /**

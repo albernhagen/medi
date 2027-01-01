@@ -203,7 +203,12 @@ function searchAnswer(query, token) {
 
 /** The routes that answer the same for every place, by path. */
 const COMMON = {
-  "/me": () => ({ uid: "browser-test", email: "friend@example.com" }),
+  "/me": () => ({
+    uid: "browser-test",
+    email: "friend@example.com",
+    owner: false,
+    units: "imperial",
+  }),
   "/areas": () => ({ areas: PLACES.map((place) => place.area) }),
   "/areas/alert-choices": () => alertChoicesAnswer(),
   "/avalanche/zones": () => zonesAnswer(),

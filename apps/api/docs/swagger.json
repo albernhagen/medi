@@ -54,14 +54,14 @@
         },
         "/admin/status": {
             "get": {
-                "description": "When the morning email, the forecast check and the Chris Tomer video job last finished and whether they worked, and today's use of each daily cap. Also lists the spots two or more users saved as custom places within 1 mile of each other, with no user and no saved point. Reads only what Medi's own Firestore holds: it calls no data source and spends nothing from a cap. A line that can't be read is unknown and the rest stand. Only for the owner.",
+                "description": "When the morning email, the forecast check and the Chris Tomer video job last finished and whether they worked, and today's use of each daily cap. Also lists the spots two or more users saved as custom places within 1 mile of each other, with no user and no saved point, and says how many counties have a summary of Chris Tomer's newest video and which rule refused the others. Reads only what Medi's own Firestore holds: it calls no data source and spends nothing from a cap. A line that can't be read is unknown and the rest stand. Only for the owner.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "admin"
                 ],
-                "summary": "Get the state of the daily jobs and caps, and the candidate official places",
+                "summary": "Get the state of the daily jobs, caps and video summaries, and the candidate official places",
                 "parameters": [
                     {
                         "type": "string",
@@ -811,14 +811,14 @@
         },
         "/areas/{id}/video-summary": {
             "get": {
-                "description": "For one of the signed-in user's areas: an AI summary of what the newest \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, wind and temperature, and the rest of the state, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: the newest AI summary Medi has of what a \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, wind and temperature, and the rest of the state, with the video's title, date and YouTube link. Areas in one county share it, and a county without one of its own shows another's in the same mountain region. It may be from an earlier video: newestVideo is then the newest one, which has no summary for the area yet. It is its own call because Claude can take several seconds when nothing is stored for an area; otherwise it asks Claude for nothing. Video is null when Medi has no summary for the area, for any reason. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "areas"
                 ],
-                "summary": "What Chris Tomer's newest video says for a saved area",
+                "summary": "What Chris Tomer says for a saved area",
                 "parameters": [
                     {
                         "type": "string",
@@ -855,7 +855,7 @@
                         }
                     },
                     "503": {
-                        "description": "the saved areas can't be read (code areas_unavailable)",
+                        "description": "the saved areas can't be read (code areas_unavailable), or the area's point or its stored summaries can't (code video_summary_unavailable)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -1267,14 +1267,14 @@
         },
         "/avalanche/zones": {
             "get": {
-                "description": "Returns a GeoJSON FeatureCollection of every US avalanche forecast zone on avalanche.org's map and every Canadian forecast area from Avalanche Canada, outlines simplified to within about 200 m, each with its center, zone name, today's danger (null when there is no current rating) and the center's forecast page. A Canadian zone's danger is the highest of its three elevation bands. Each source has one shared copy, refreshed at most every 30 minutes; while it is fresh the source is not asked again. When a source fails, its copy under 24 hours old is returned with stale true and its status stale. With no such copy the other source's zones still come back and the failed one has status failed in sources. Only when neither source has zones is the answer 503 with code source_unavailable. Each source's name and link are in sources: show them with its zones.",
+                "description": "Returns a GeoJSON FeatureCollection of every US avalanche forecast zone on avalanche.org's map and every Canadian forecast area from Avalanche Canada, outlines simplified to within about 200 m, each with its center, zone name, today's danger (null when there is no current rating; a later day's, named in ratingDate, once the center has published tomorrow's forecast) and the center's forecast page. A Canadian zone's danger is the highest of its three elevation bands. Each source has one shared copy, refreshed at most every 30 minutes; while it is fresh the source is not asked again. When a source fails, its copy under 24 hours old is returned with stale true and its status stale. With no such copy the other source's zones still come back and the failed one has status failed in sources. Only when neither source has zones is the answer 503 with code source_unavailable. Each source's name and link are in sources: show them with its zones.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "avalanche"
                 ],
-                "summary": "Get every avalanche forecast zone's outline with today's danger",
+                "summary": "Get every avalanche forecast zone's outline with today's danger, or a later day's",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1835,7 +1835,7 @@
         },
         "/me": {
             "get": {
-                "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list. Every route but /health, /ping, /mcp and the open OAuth ones makes the same check and gives the same 401, 403 and 503 answers.",
+                "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list, and the units the account reads Medi in. Every route but /health, /ping, /mcp and the open OAuth ones makes the same check and gives the same 401, 403 and 503 answers.",
                 "produces": [
                     "application/json"
                 ],
@@ -1873,6 +1873,71 @@
                     },
                     "503": {
                         "description": "Google's signing keys or the invite list could not be read",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/me/units": {
+            "put": {
+                "description": "Saves inches (imperial) or metric on the signed-in user's own account. GET /me then returns it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Choose the units to read Medi in",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "The choice",
+                        "name": "units",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.UnitsBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.UnitsBody"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_request or invalid_units; nothing saved",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_invited, or invalid_user",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "units_unavailable: the choice could not be saved",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -3725,6 +3790,14 @@
                     "items": {
                         "$ref": "#/definitions/main.JobStatus"
                     }
+                },
+                "tomerVideo": {
+                    "description": "TomerVideo is absent when it can't be read.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.TomerVideoStatus"
+                        }
+                    ]
                 }
             }
         },
@@ -3852,7 +3925,7 @@
                     "example": "2026-12-26"
                 },
                 "day": {
-                    "description": "Day is today, tomorrow or later for the rated day. Avalanche Canada's evening forecast starts tomorrow.",
+                    "description": "Day is today, tomorrow or later for the rated day. An evening forecast starts tomorrow; today is then the\nrating of the one it replaced, when Medi saved it (endedToday).",
                     "type": "string",
                     "example": "today"
                 },
@@ -3860,6 +3933,14 @@
                     "description": "DayName is the center's name for the day, such as Saturday, when it gives one.",
                     "type": "string",
                     "example": "Saturday"
+                },
+                "endedToday": {
+                    "description": "EndedToday is there only when today, and the level with it, are from the center's earlier forecast: this\none starts tomorrow. Say beside the rating that its forecast has ended. Without it, a null today beside a\nrated tomorrow means Medi saved no rating for today.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceEndedToday"
+                        }
+                    ]
                 },
                 "expiresAt": {
                     "description": "ExpiresAt is when the center says the forecast stops being valid; left out when unknown.",
@@ -4027,6 +4108,21 @@
                 }
             }
         },
+        "main.AreaGlanceEndedToday": {
+            "type": "object",
+            "properties": {
+                "endedAt": {
+                    "description": "EndedAt is when the forecast ended: its own end, or when the center published the newer one.",
+                    "type": "string",
+                    "example": "2026-12-31T16:30:00-07:00"
+                },
+                "until": {
+                    "description": "Until is midnight at the end of today, when the rating no longer holds.",
+                    "type": "string",
+                    "example": "2027-01-01T00:00:00-07:00"
+                }
+            }
+        },
         "main.AreaGlanceFreezing": {
             "type": "object",
             "properties": {
@@ -4048,6 +4144,24 @@
         "main.AreaGlanceGoodSnow": {
             "type": "object",
             "properties": {
+                "averageInches": {
+                    "description": "AverageInches and LastDay are the sentence's snow, before rounding, and its day, so a client can write it\nin its own units (MEDI-897).",
+                    "type": "number",
+                    "example": 9.2
+                },
+                "lastDay": {
+                    "type": "string",
+                    "enum": [
+                        "Sunday",
+                        "Monday",
+                        "Tuesday",
+                        "Wednesday",
+                        "Thursday",
+                        "Friday",
+                        "Saturday"
+                    ],
+                    "example": "Friday"
+                },
                 "reason": {
                     "description": "Reason is one short plain sentence.",
                     "type": "string",
@@ -4717,6 +4831,14 @@
                     "type": "string",
                     "example": "Not sure. The snow only comes if the storm tracks south."
                 },
+                "newestVideo": {
+                    "description": "NewestVideo is the newest video Medi knows, when the summary isn't from it or there is no summary. Left\nout when the summary is from it, and when Medi knows no video.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaVideo"
+                        }
+                    ]
+                },
                 "restOfState": {
                     "description": "RestOfState is what he says for the other parts of the area's state or province, at most 50 words. The\npage shows it as \"Rest of\" State.",
                     "type": "string",
@@ -4740,7 +4862,7 @@
                     "example": "The next storm is Jan 9 to 10, and he doubts the forecast for it."
                 },
                 "video": {
-                    "description": "Video is the video the summary comes from; null when there is nothing to show.",
+                    "description": "Video is the video the summary comes from, which may be days old; null when Medi has no summary for the\narea. That never means he said nothing about it.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/main.AreaVideo"
@@ -4867,7 +4989,7 @@
                     "example": "2026-12-26"
                 },
                 "day": {
-                    "description": "Day is \"today\" or \"tomorrow\" for avalanche.org's days. For a dated day it is \"today\", \"tomorrow\" or \"later\" against the forecast's own time zone.",
+                    "description": "Day is \"today\" or \"tomorrow\" for avalanche.org's days, counted from the day the forecast is for: an evening forecast's \"today\" is the next day. For a dated day it is \"today\", \"tomorrow\" or \"later\" against the forecast's own time zone.",
                     "type": "string",
                     "example": "today"
                 },
@@ -4913,6 +5035,29 @@
                 }
             }
         },
+        "main.AvalancheEndedTodayResponse": {
+            "type": "object",
+            "properties": {
+                "danger": {
+                    "description": "Danger is the day's rating; its day is \"today\" and its date is always given.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheDangerDayResponse"
+                        }
+                    ]
+                },
+                "endedAt": {
+                    "description": "EndedAt is when that forecast ended: its own end, or when the center published the newer one. Say so beside the rating.",
+                    "type": "string",
+                    "example": "2026-12-31T23:30:00Z"
+                },
+                "until": {
+                    "description": "Until is midnight at the end of that day in the point's time zone.",
+                    "type": "string",
+                    "example": "2027-01-01T07:00:00Z"
+                }
+            }
+        },
         "main.AvalancheForecastResponse": {
             "type": "object",
             "properties": {
@@ -4948,6 +5093,14 @@
                 "discussion": {
                     "description": "Discussion is the full hazard discussion, as HTML with only basic formatting tags and http(s) links.",
                     "type": "string"
+                },
+                "endedToday": {
+                    "description": "EndedToday is today's danger from the forecast this one replaced, given when this one starts tomorrow and Medi saved the earlier one; null otherwise. It holds until midnight in the point's time zone.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheEndedTodayResponse"
+                        }
+                    ]
                 },
                 "expired": {
                     "description": "Expired is true once ExpiresAt has passed, or when there is no expiry time. An expired forecast has an empty danger list.",
@@ -5339,7 +5492,7 @@
                     "example": "CAIC"
                 },
                 "danger": {
-                    "description": "Danger is today's single rating for the zone, 1 (Low) to 5 (Extreme): avalanche.org's map rating, or the highest of Avalanche Canada's alpine, treeline and below-treeline ratings. Null when the center is off-season, gave no rating, or the rating has expired.",
+                    "description": "Danger is the zone's single rating, 1 (Low) to 5 (Extreme), for today unless ratingDate is there: avalanche.org's map rating, or the highest of Avalanche Canada's alpine, treeline and below-treeline ratings. Null when the center is off-season, gave no rating, or the rating has expired.",
                     "type": "integer",
                     "example": 3
                 },
@@ -5347,6 +5500,11 @@
                     "description": "Link is the center's forecast page. Empty when avalanche.org gave none; a Canadian zone always has one.",
                     "type": "string",
                     "example": "https://avalanche.state.co.us/"
+                },
+                "ratingDate": {
+                    "description": "RatingDate is set when the rating is for a later day than today in the zone's time zone, as from a forecast published in the afternoon: YYYY-MM-DD. Name that day beside the rating.",
+                    "type": "string",
+                    "example": "2027-01-01"
                 },
                 "source": {
                     "description": "Source is the id of the source the zone came from; see sources.",
@@ -6734,6 +6892,15 @@
                 "uid": {
                     "type": "string",
                     "example": "Hk3x9"
+                },
+                "units": {
+                    "description": "Units are what this account reads Medi in: its saved choice; else metric when it has saved areas and all\nare in Canada; else imperial, also when Medi could not find out within 2 seconds.",
+                    "type": "string",
+                    "enum": [
+                        "imperial",
+                        "metric"
+                    ],
+                    "example": "imperial"
                 }
             }
         },
@@ -8100,6 +8267,41 @@
                 }
             }
         },
+        "main.TomerVideoRefusal": {
+            "type": "object",
+            "properties": {
+                "counties": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "rule": {
+                    "type": "string",
+                    "example": "takeaway: an amount that is not in the transcript"
+                }
+            }
+        },
+        "main.TomerVideoStatus": {
+            "type": "object",
+            "properties": {
+                "publishedAt": {
+                    "description": "PublishedAt is when the newest video came out, absent when none is stored.",
+                    "type": "string",
+                    "example": "2026-12-31T16:00:00Z"
+                },
+                "refused": {
+                    "description": "Refused are the counties with none because Claude's answers broke a rule, by rule, most counties first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.TomerVideoRefusal"
+                    }
+                },
+                "written": {
+                    "description": "Written is how many counties with a saved area have a summary of it.",
+                    "type": "integer",
+                    "example": 4
+                }
+            }
+        },
         "main.TownAlertsPart": {
             "type": "object",
             "properties": {
@@ -8249,6 +8451,19 @@
                 "url": {
                     "type": "string",
                     "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538"
+                }
+            }
+        },
+        "main.UnitsBody": {
+            "type": "object",
+            "properties": {
+                "units": {
+                    "type": "string",
+                    "enum": [
+                        "imperial",
+                        "metric"
+                    ],
+                    "example": "metric"
                 }
             }
         },

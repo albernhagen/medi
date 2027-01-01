@@ -15,6 +15,7 @@ One in, one out: adds a command and two Firestore collections. Nothing goes, bec
 
 - **Once.** A repeat of the same danger level on the same day is not told again. A rise is, from 3 to 4 for example. A fall is not. The next day counts anew. A warning is told once however many days it holds.
 - **A US warning whose text can't be read** is told when no warning was told for the area that day or the day before. Otherwise Medi can't tell the old warning from a new one, so it waits until the text can be read.
+- **In the evening**, once a center has published tomorrow's forecast, today's danger is the one from the forecast it replaced, as on the [Areas page](area-glance.md) (MEDI-885): "Avalanche danger today 4 High (from the forecast that ended at 4:30 PM), tomorrow 2 Moderate." With none saved, the alert names tomorrow's only.
 - **No danger alert** when the forecast has expired, has no rating, says "early season" or can't be read. Nor for a zone whose center publishes only on its own page, such as Utah's: its one rating names no day.
 - **Quiet hours:** from 21:00 to 06:00 in the area's own time zone nothing goes. What still holds at 06:00 goes then.
 - **Grouped:** everything new for a person in one check is one email, and one notification for each area.

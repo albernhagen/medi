@@ -17,6 +17,7 @@ Takes `places`, 1 to 10 of `{name, latitude, longitude}`, and answers with one e
 
 - **`status`** is `ok`, `no_zone`, `off_season`, `no_forecast` or `failed`.
 - **The forecast** has the zone, the center, its link (`forecastUrl`), issue and expiry times, danger by elevation band for today and tomorrow, problems, the bottom line, and the warnings in effect. It is the answer of [`GET /avalanche/forecast`](avalanche-forecast.md) in a shorter form. Avalanche Canada's third day is left out.
+- **In the evening** (MEDI-885), when the center's forecast starts tomorrow, `danger` has only the days to come. Today's is in `endedToday`, with when its forecast ended, and a note says so; with none saved the note says that. `compare_areas` has the same in `today` and `todayNote`. The rule is the [Areas page's](area-glance.md).
 - **Expired:** there is no danger rating. The old problems and text are still there, as in the route.
 - **`fullText`**, for one place only, adds the discussion, each problem's text, the other summaries, the travel advice and the forecaster's confidence.
 
@@ -28,6 +29,7 @@ Takes `region`, `box` or both, and lists each zone with its single rating for to
 - **`box`** has `south`, `west`, `north` and `east`. A zone counts when some of it is in the box.
 - **`latitude` and `longitude`** are roughly the middle of the zone. CAIC gives all its zones the name "CAIC zone", so nothing else tells them apart.
 - **`rating`** is `expired` when the last rating is too old, and `noRating` off-season or when the center gave none.
+- A zone whose rating is for a later day, from a forecast published that afternoon, has that day in `ratingDate` (MEDI-885). The list doesn't look up today's rating: `get_avalanche_forecast` has it.
 - When no zone matches, the answer is an error, because an empty list could read as no danger. It lists the centers' names, or, when a source of zones has failed, names that source and says to ask again.
 
 ### `list_nearby_avalanches`

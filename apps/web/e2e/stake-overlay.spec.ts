@@ -246,6 +246,9 @@ test.describe("with a finger at 390 px", () => {
     await expectStake(page, false);
     await expect(release(page)).toBeHidden();
 
+    // With every day on the screen a drag moves the stake; with fewer it scrolls the charts
+    // (chart-scroll.spec.ts).
+    await page.locator(".range-option", { hasText: "14 days" }).tap();
     await swipe(page, await spot(page, 0.5, 1), 100, 0);
     await expectStake(page, true);
     await expect(release(page)).toBeHidden();

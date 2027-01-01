@@ -19,8 +19,17 @@ const STILL = 6;
  * leaves the chart, which a browser says only once a drag that left it ends. A lifted finger leaves
  * too, but nothing moved on, so that doesn't count. `onEnter` is called when a mouse comes onto the
  * chart. A page scrolled under a still mouse says only that and the leave, with no move.
+ *
+ * Without `fingerDrags` a finger's sideways drag moves nothing here: it scrolls the charts
+ * (chart-scroller.tsx, MEDI-916), and the time is picked by a tap.
  */
-export function usePlotPointer(moveTo: Move, onClick?: Move, onLeave?: () => void, onEnter?: Move) {
+export function usePlotPointer(
+  moveTo: Move,
+  onClick?: Move,
+  onLeave?: () => void,
+  onEnter?: Move,
+  fingerDrags = true,
+) {
   const press = useRef<{ x: number; y: number; dragging: boolean; moved: boolean } | null>(null);
   return {
     onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
@@ -35,7 +44,8 @@ export function usePlotPointer(moveTo: Move, onClick?: Move, onLeave?: () => voi
       if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= STILL) {
         start.moved = true;
       }
-      if (start && !start.dragging && isSideways(e.clientX - start.x, e.clientY - start.y)) {
+      const sideways = start && isSideways(e.clientX - start.x, e.clientY - start.y);
+      if (fingerDrags && sideways && !start.dragging) {
         start.dragging = true;
         e.currentTarget.setPointerCapture?.(e.pointerId);
       }

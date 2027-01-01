@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/areas/areastest"
 	"medi/internal/auth"
 	"medi/internal/auth/authtest"
 	"medi/internal/config"
@@ -23,6 +24,8 @@ import (
 	"medi/internal/mcpauth/clientdocs"
 	"medi/internal/mcpauth/mcpauthtest"
 	"medi/internal/ratelimit"
+	"medi/internal/units"
+	"medi/internal/units/unitstest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -82,6 +85,7 @@ func newMCPFixture(t *testing.T, issuer string) *mcpFixture {
 	me := auth.NewService(verifier, f.invites, f.clock, logger)
 	f.app = &App{
 		router: gin.New(), logger: logger, meService: me, ownerEmail: "owner@example.com",
+		unitsService: units.NewService(unitstest.NewStore(), areaZones{store: areastest.NewStore()}),
 		mcp: &mcpConnection{
 			oauth: mcpauth.NewService(mcpauth.Options{
 				Issuer: issuer, Store: f.store, Documents: clientdocs.New("medi (test)", f.site),

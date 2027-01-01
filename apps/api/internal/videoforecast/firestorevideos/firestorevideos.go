@@ -143,6 +143,53 @@ func (s *Store) Newest(ctx context.Context) (videoforecast.Transcript, bool, err
 	return videoforecast.Transcript{}, false, nil
 }
 
+// Recent returns the most recently published videos, newest first, at most limit. It reads no transcript. A
+// video whose document can't be read is left out.
+func (s *Store) Recent(ctx context.Context, limit int) ([]videoforecast.Video, error) {
+	field := func(path string) map[string]any { return map[string]any{"fieldPath": path} }
+	status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("runQuery"), map[string]any{"structuredQuery": map[string]any{
+		"select":  map[string]any{"fields": []map[string]any{field("videoId"), field("title"), field("publishedAt")}},
+		"from":    []map[string]any{{"collectionId": TranscriptCollection}},
+		"orderBy": []map[string]any{{"field": field("publishedAt"), "direction": "DESCENDING"}},
+		"limit":   limit,
+	}})
+	switch {
+	case err != nil:
+		return nil, err
+	case status != http.StatusOK:
+		return nil, &firestorerest.StatusError{Status: status}
+	}
+	var entries []struct {
+		Document *struct {
+			Fields struct {
+				VideoID     struct{ StringValue string }    `json:"videoId"`
+				Title       struct{ StringValue string }    `json:"title"`
+				PublishedAt struct{ TimestampValue string } `json:"publishedAt"`
+			} `json:"fields"`
+		} `json:"document"`
+		Error json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, errors.New("firestore query answer is not JSON")
+	}
+	var out []videoforecast.Video
+	for _, e := range entries {
+		if e.Error != nil {
+			return nil, errors.New("firestore query answer holds an error")
+		}
+		if e.Document == nil {
+			continue
+		}
+		f := e.Document.Fields
+		published, err := time.Parse(time.RFC3339Nano, f.PublishedAt.TimestampValue)
+		if err != nil || !videoforecast.ValidVideoID(f.VideoID.StringValue) {
+			continue
+		}
+		out = append(out, videoforecast.Video{ID: f.VideoID.StringValue, Title: f.Title.StringValue, PublishedAt: published})
+	}
+	return out, nil
+}
+
 // TakeAttempt records one Gemini request on day if fewer than limit are recorded, in one transaction.
 func (s *Store) TakeAttempt(ctx context.Context, day string, limit int) (int, error) {
 	if _, err := time.Parse(time.DateOnly, day); err != nil {

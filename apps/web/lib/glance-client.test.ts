@@ -165,6 +165,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           today: { above: 3, near: 2, below: null },
           tomorrow: { above: 4, near: 3, below: 2 },
           problems: ["Persistent Slab", "Wind Slab"],
+          endedToday: null,
           issuedDate: "2026-12-25",
           expiresAt: "2026-12-27T00:00:00Z",
         },
@@ -282,6 +283,17 @@ describe("toApiGlance", () => {
     for (const expiresAt of [undefined, null, "soon", 3]) {
       const glance = toApiGlance({ ...answer, avalanche: { ...answer.avalanche, expiresAt } });
       expect(glance?.avalanche).toMatchObject({ status: "rated", expiresAt: null });
+    }
+  });
+
+  it("GivenTodaysDangerFromAForecastThatEnded_ThenWhenItEnded_AndAnOddOneIsNotLoaded", () => {
+    const read = (endedToday: unknown) =>
+      toApiGlance({ ...answer, avalanche: { ...answer.avalanche, endedToday } });
+    const ended = { endedAt: "2026-12-31T16:30:00-07:00", until: "2027-01-01T00:00:00-07:00" };
+    expect(read(ended)?.avalanche.endedToday).toEqual(ended);
+    expect(read(undefined)?.avalanche.endedToday).toBeNull();
+    for (const odd of [{ ...ended, endedAt: "4:30 PM" }, { ...ended, until: null }, "ended"]) {
+      expect(read(odd)).toBeUndefined();
     }
   });
 

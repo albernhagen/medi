@@ -51,6 +51,9 @@ type DangerGlance struct {
 	// day or isn't a rated forecast (expired, link-only, a summary).
 	Today    *BandDangers
 	Tomorrow *BandDangers
+	// EndedToday is set when Today, and Level with it, come from the center's earlier forecast and not from
+	// this one, which starts tomorrow (MEDI-885). Say so beside the rating.
+	EndedToday *EndedToday
 	// Problems are the forecast's avalanche problem names, primary first. Empty when there is no rated forecast,
 	// or it covers neither today nor tomorrow. An evening forecast has them while its first day is tomorrow.
 	Problems []string
@@ -86,7 +89,8 @@ const eveningIssueHour = 15
 
 // KnownDanger is the danger today and tomorrow for a rule that must not take an unknown rating as low
 // (MEDI-636): each day's highest band, or DangerNone when a band has no rating or the rating may be for
-// another day. date is the area's current day, YYYY-MM-DD, and zone its IANA time zone.
+// another day. Today's from a forecast that ended counts as unknown. date is the area's current day,
+// YYYY-MM-DD, and zone its IANA time zone.
 func (g DangerGlance) KnownDanger(date, zone string) (today, tomorrow DangerLevel) {
 	undatedCurrent := g.undatedDaysAreCurrent(date, zone)
 	known := func(b *BandDangers) DangerLevel {
@@ -94,6 +98,9 @@ func (g DangerGlance) KnownDanger(date, zone string) (today, tomorrow DangerLeve
 			return DangerNone
 		}
 		return b.Highest()
+	}
+	if g.EndedToday != nil {
+		return DangerNone, known(g.Tomorrow)
 	}
 	return known(g.Today), known(g.Tomorrow)
 }
@@ -150,12 +157,16 @@ func UndatedDay(validDay string, published, expires, now time.Time, zone string)
 }
 
 // OnDay is the forecast with its undated ratings named for the day it is at now in zone (UndatedDay), and
-// without those for a day that is over. Dated ratings stay as they are; so does a nil forecast.
+// without those for a day that is over, EndedToday included. Dated ratings stay as they are; so does a nil
+// forecast.
 func (f *AvalancheForecast) OnDay(now time.Time, zone string) *AvalancheForecast {
 	if f == nil {
 		return nil
 	}
 	out := *f
+	if f.EndedToday != nil && !now.Before(f.EndedToday.Until) {
+		out.EndedToday = nil
+	}
 	out.DangerRatings = make([]DangerRating, 0, len(f.DangerRatings))
 	for _, d := range f.DangerRatings {
 		if d.Date == "" {
@@ -212,12 +223,17 @@ func Glance(f *AvalancheForecast, err error) DangerGlance {
 		return g
 	}
 
-	g.Today, g.Tomorrow = bandDangers(f.DangerRatings, "today"), bandDangers(f.DangerRatings, "tomorrow")
+	ratings := f.DangerRatings
+	if f.EndedToday != nil && f.StartsAfterToday() {
+		g.EndedToday = f.EndedToday
+		ratings = append([]DangerRating{f.EndedToday.Danger}, ratings...)
+	}
+	g.Today, g.Tomorrow = bandDangers(ratings, "today"), bandDangers(ratings, "tomorrow")
 	if g.Today != nil || g.Tomorrow != nil {
 		g.Problems = problemNames(f.Problems)
 	}
 
-	days := append([]DangerRating(nil), f.DangerRatings...)
+	days := append([]DangerRating(nil), ratings...)
 	sort.SliceStable(days, func(i, j int) bool { return order(days[i].ValidDay) < order(days[j].ValidDay) })
 	early := false
 	for _, d := range days {

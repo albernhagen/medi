@@ -58,7 +58,7 @@ type Forecast struct {
 	Summary string
 	// SummaryMadeAt is when the AI summary was made; zero when unknown.
 	SummaryMadeAt time.Time
-	// Video is what Chris Tomer's newest video says for the area (MEDI-408); nil leaves it out.
+	// Video is the newest summary of what Chris Tomer says for the area (MEDI-408); nil leaves it out.
 	Video *Video
 	// Weather is one entry per day, earliest first.
 	Weather []WeatherDay
@@ -101,7 +101,7 @@ type Forecast struct {
 	Warning bool
 }
 
-// Video is the stored summary of Chris Tomer's newest "Mountain Weather Update" video for one area. An
+// Video is the newest stored summary of a Chris Tomer "Mountain Weather Update" video for one area. An
 // empty field is not shown, and neither is the section when all are empty.
 type Video struct {
 	Takeaway           string
@@ -117,6 +117,9 @@ type Video struct {
 	URL string
 	// PublishedAt is when the video came out; zero when unknown.
 	PublishedAt time.Time
+	// NewerURL and NewerPublishedAt are a newer video Medi has no summary of for the area; empty when there is none.
+	NewerURL         string
+	NewerPublishedAt time.Time
 	// TimeZone is the area's IANA zone, for the video's day and time.
 	TimeZone string
 }
@@ -134,6 +137,10 @@ type Outlook struct {
 	// GoodSnow is why the next 3 days are good snow, such as "9″ of dry snow by Friday, light wind"; empty
 	// when they aren't.
 	GoodSnow string
+	// GoodSnowIn and GoodSnowDay are that sentence's snow in inches, before rounding, and its day, such as
+	// "Friday"; zero and empty without one. The email's text doesn't use them yet.
+	GoodSnowIn  float64
+	GoodSnowDay string
 }
 
 // SnowSpan is the models' snow over a window, in inches.
@@ -362,24 +369,39 @@ type videoView struct {
 	Lines    []videoLine
 	Note     string // "Chris Tomer, yesterday 9:08 AM. Summarized by AI from his video."
 	URL      string // empty for a bad link
+	// Old says the video's day when it is older than yesterday's (MEDI-907): "From his video of Mon, Dec 28. Medi
+	// has no newer summary for this area yet." Empty for a newer one.
+	Old string
+	// Newer names a newer video Medi has no summary of, "Watch his newest video, Thu, Dec 31", and links to it.
+	// Both are empty without one.
+	Newer, NewerURL string
 	// Rest is the label of the line for the rest of the state, such as "Rest of Colorado"; empty without one.
 	Rest string
+	// PublishedAt is when the video the text is from came out.
+	PublishedAt time.Time
 }
 
-// onceAState takes out the line for the rest of the state when seen holds its label, else adds the label. It
-// returns nil when nothing is left to show.
-func (v *videoView) onceAState(seen map[string]bool) *videoView {
-	if v == nil || v.Rest == "" {
-		return v
-	}
-	if seen[v.Rest] {
-		v.Lines = slices.DeleteFunc(v.Lines, func(l videoLine) bool { return l.Label == v.Rest })
-		if v.Takeaway == "" && len(v.Lines) == 0 {
-			return nil
+// onceAState leaves each "Rest of" line in one block: the one from the newest video, since blocks can be from
+// different videos (MEDI-907), and the first of those. A section with nothing left to show is taken out.
+func onceAState(areas []areaView) {
+	keep := map[string]int{} // the block that shows each label
+	for i, a := range areas {
+		if v := a.Video; v != nil && v.Rest != "" {
+			if j, ok := keep[v.Rest]; !ok || v.PublishedAt.After(areas[j].Video.PublishedAt) {
+				keep[v.Rest] = i
+			}
 		}
 	}
-	seen[v.Rest] = true
-	return v
+	for i := range areas {
+		v := areas[i].Video
+		if v == nil || v.Rest == "" || keep[v.Rest] == i {
+			continue
+		}
+		v.Lines = slices.DeleteFunc(v.Lines, func(l videoLine) bool { return l.Label == v.Rest })
+		if v.Takeaway == "" && len(v.Lines) == 0 {
+			areas[i].Video = nil
+		}
+	}
 }
 
 // videoLine is a label with its text, one line per storm under "Storms".
@@ -511,7 +533,6 @@ func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, some
 		v.Count = "You have 1 saved area in Medi."
 	}
 	var notOut, quiet, more []string
-	states := map[string]bool{} // whose "Rest of" line is already in a block
 	v.AreasURL, v.NotificationsURL = portalPage(sorted, "/areas"), portalPage(sorted, "/notifications")
 	for _, ar := range sorted {
 		area := areaOf(ar, now)
@@ -534,10 +555,10 @@ func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, some
 		case area.Anchor == "":
 			more = append(more, area.Name)
 		default:
-			area.Video = area.Video.onceAState(states)
 			v.Areas = append(v.Areas, area)
 		}
 	}
+	onceAState(v.Areas)
 	if len(notOut) > 0 {
 		v.NotOut = "The avalanche forecast was not out yet for " + strings.Join(notOut, ", ") + ". Check your avalanche center before you go."
 	}
@@ -632,7 +653,10 @@ func areaOf(ar AreaForecast, now time.Time) areaView {
 			v.Video = &videoView{
 				Takeaway: takeaway, Lines: lines,
 				Note: strings.TrimSpace(videoFreshness(*vid, now) + " Summarized by AI from his video."),
-				URL:  httpURL(vid.URL), Rest: restLabel(*vid),
+				URL:  httpURL(vid.URL), Old: oldVideo(*vid, now), Rest: restLabel(*vid), PublishedAt: vid.PublishedAt,
+			}
+			if url := httpURL(vid.NewerURL); url != "" {
+				v.Video.Newer, v.Video.NewerURL = "Watch his newest video, "+videoDay(vid.NewerPublishedAt, *vid), url
 			}
 		}
 	}
@@ -1120,6 +1144,9 @@ Summary
 {{- with .Video}}
 
 What Chris Tomer says
+{{- if .Old}}
+{{.Old}}
+{{- end}}
 {{- if .Takeaway}}
 {{.Takeaway}}
 {{- end}}
@@ -1135,6 +1162,10 @@ What Chris Tomer says
 {{- if .URL}}
 Watch it on YouTube
 {{.URL}}
+{{- end}}
+{{- if .Newer}}
+{{.Newer}}
+{{.NewerURL}}
 {{- end}}
 {{- end}}
 
@@ -1296,13 +1327,16 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 {{- end}}
 {{- with .Video}}
 <h3 style="margin:16px 0 8px;font-size:18px">What Chris Tomer says</h3>
+{{- if .Old}}
+<p style="margin:0 0 8px">{{.Old}}</p>
+{{- end}}
 {{- if .Takeaway}}
 <p style="margin:0;font-weight:600">{{.Takeaway}}</p>
 {{- end}}
 {{- range .Lines}}
 <p style="margin:8px 0 0"><strong style="font-weight:700">{{.Label}}</strong>{{range .Items}}<br>{{.}}{{end}}</p>
 {{- end}}
-<p style="margin:8px 0 0;font-size:14px;color:#55575C">{{.Note}}{{if .URL}} <a href="{{.URL}}" style="color:#1747B5">Watch it on YouTube</a>{{end}}</p>
+<p style="margin:8px 0 0;font-size:14px;color:#55575C">{{.Note}}{{if .URL}} <a href="{{.URL}}" style="color:#1747B5">Watch it on YouTube</a>{{end}}{{if .Newer}} <a href="{{.NewerURL}}" style="color:#1747B5">{{.Newer}}</a>{{end}}</p>
 {{- end}}
 <h3 style="margin:16px 0 8px;font-size:18px">Weather</h3>
 {{- if .Weather}}

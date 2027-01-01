@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -216,6 +217,51 @@ func TestNewest(t *testing.T) {
 				t.Errorf("Newest = %+v", got)
 			}
 			if !strings.Contains(asked, ":runQuery") || !strings.Contains(asked, `"DESCENDING"`) || !strings.Contains(asked, "publishedAt") {
+				t.Errorf("asked %s", asked)
+			}
+		})
+	}
+}
+
+func TestRecent(t *testing.T) {
+	doc := func(id, published string) string {
+		return `{"document":{"fields":{"videoId":{"stringValue":"` + id + `"},"title":{"stringValue":"Invented"},"publishedAt":{"timestampValue":"` + published + `"}}}}`
+	}
+	for name, tc := range map[string]struct {
+		answer string
+		status int
+		want   []string
+		ok     bool
+	}{
+		"two, and two that can't be read": {"[" + doc("aaaaaaaaaa2", "2026-12-31T16:00:00Z") + "," + doc("../x", "2026-12-30T16:00:00Z") + "," + doc("aaaaaaaaaa0", "soon") + "," +
+			doc("aaaaaaaaaa1", "2026-12-29T16:00:00Z") + "]", 200, []string{"aaaaaaaaaa2", "aaaaaaaaaa1"}, true},
+		"none stored":    {`[{"readTime":"2026-12-30T17:00:00Z"}]`, 200, nil, true},
+		"an error entry": {`[{"error":{"code":9}}]`, 200, nil, false},
+		"not JSON":       {"x", 200, nil, false},
+		"refused":        {`{}`, 403, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				asked = r.URL.Path + string(raw)
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.answer)
+			}))
+			defer srv.Close()
+			client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(srv.URL, "http://")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := firestorevideos.New(client).Recent(context.Background(), 20)
+			var ids []string
+			for _, v := range got {
+				ids = append(ids, v.ID)
+			}
+			if (err == nil) != tc.ok || !slices.Equal(ids, tc.want) {
+				t.Errorf("Recent = %+v, %v; want %v", got, err, tc.want)
+			}
+			if !strings.Contains(asked, ":runQuery") || !strings.Contains(asked, `"DESCENDING"`) || !strings.Contains(asked, `"limit":20`) || strings.Contains(asked, `"transcript"`) {
 				t.Errorf("asked %s", asked)
 			}
 		})

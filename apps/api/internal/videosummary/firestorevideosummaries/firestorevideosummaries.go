@@ -2,7 +2,9 @@
 // summary is the Firestore document videoSummaries/{videosummary.Key}, with the fields videoId, county,
 // state, country, text (the takeaway), storms (a list of when and what), amounts, dependsOn, changed,
 // windAndTemperature, restOfState (ADR-0321; none counts as empty), format (the version of these fields, ADR-0273), failures (tries with no usable answer),
-// failedBefore (those tries from before this answer; none counts as 0) and madeAt (a timestamp). The takeaway is empty when it failed its check (ADR-0298); with every line empty
+// refusal (the rule the last such try broke), failedBefore (those tries from before this answer; none counts as 0),
+// madeAt (a timestamp) and, only while no line has text, earlier: a map with the same lines in an earlier format,
+// shown until there is a new answer (ADR-0952). The takeaway is empty when it failed its check (ADR-0298); with every line empty
 // too, the video says nothing for the place. A document from before ADR-0273 has no format and no line but
 // text, which was the whole summary: it is read as format 0. Put replaces the whole document with one PATCH.
 // videoSummaryRuns/{videoId} holds the fingerprint of the saved areas the video was written for. It calls
@@ -13,7 +15,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -91,6 +95,25 @@ func (s *Store) Get(ctx context.Context, key string) (videosummary.Summary, bool
 	}
 	out, err := d.summary()
 	return out, err == nil, err
+}
+
+// Find reads the summaries stored under the keys. One that can't be read has no entry, like a missing one.
+func (s *Store) Find(ctx context.Context, keys []string) (map[string]videosummary.Summary, error) {
+	docs, err := s.client.GetDocuments(ctx, Collection, keys)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]videosummary.Summary, len(docs))
+	for key, raw := range docs {
+		var d fields
+		if json.Unmarshal(raw, &d.Fields) != nil {
+			continue
+		}
+		if v, err := d.summary(); err == nil {
+			out[key] = v
+		}
+	}
+	return out, nil
 }
 
 // maxOfVideo caps the summaries read for one video, so the answer stays under firestorerest.MaxBodyBytes at
@@ -179,24 +202,46 @@ func (d fields) summary() (videosummary.Summary, error) {
 		Format:       format,
 		VideoID:      text["videoId"],
 		Place:        videosummary.Place{County: text["county"], State: text["state"], Country: text["country"]},
-		Content: videosummary.Content{
-			Takeaway:           text["text"],
-			Amounts:            d.text("amounts"),
-			DependsOn:          d.text("dependsOn"),
-			Changed:            d.text("changed"),
-			WindAndTemperature: d.text("windAndTemperature"),
-			RestOfState:        d.text("restOfState"),
-		},
-		MadeAt: madeAt,
+		Content:      d.content(),
+		Refusal:      d.text("refusal"),
+		MadeAt:       madeAt,
 	}
-	if list := d.Fields["storms"].ArrayValue; list != nil {
+	if earlier := d.Fields["earlier"].MapValue; earlier != nil {
+		out.Earlier = earlier.content()
+	}
+	return out, nil
+}
+
+// content reads the takeaway and the lines; one that is missing is empty.
+func (f fields) content() videosummary.Content {
+	out := videosummary.Content{
+		Takeaway:           f.text("text"),
+		Amounts:            f.text("amounts"),
+		DependsOn:          f.text("dependsOn"),
+		Changed:            f.text("changed"),
+		WindAndTemperature: f.text("windAndTemperature"),
+		RestOfState:        f.text("restOfState"),
+	}
+	if list := f.Fields["storms"].ArrayValue; list != nil {
 		for _, v := range list.Values {
 			if v.MapValue != nil {
 				out.Storms = append(out.Storms, videosummary.Storm{When: v.MapValue.text("when"), What: v.MapValue.text("what")})
 			}
 		}
 	}
-	return out, nil
+	return out
+}
+
+// contentFields is what content reads.
+func contentFields(c videosummary.Content) map[string]value {
+	storms := array{Values: []value{}}
+	for _, s := range c.Storms {
+		storms.Values = append(storms.Values, value{MapValue: &fields{Fields: map[string]value{"when": str(s.When), "what": str(s.What)}}})
+	}
+	return map[string]value{
+		"text": str(c.Takeaway), "storms": {ArrayValue: &storms}, "amounts": str(c.Amounts), "dependsOn": str(c.DependsOn),
+		"changed": str(c.Changed), "windAndTemperature": str(c.WindAndTemperature), "restOfState": str(c.RestOfState),
+	}
 }
 
 // Put replaces the summary's document.
@@ -205,19 +250,18 @@ func (s *Store) Put(ctx context.Context, v videosummary.Summary) error {
 		return ErrBadKey
 	}
 	failures, failedBefore, format := strconv.Itoa(v.Failures), strconv.Itoa(v.FailedBefore), strconv.Itoa(v.Format)
-	storms := array{Values: []value{}}
-	for _, s := range v.Storms {
-		storms.Values = append(storms.Values, value{MapValue: &fields{Fields: map[string]value{"when": str(s.When), "what": str(s.What)}}})
-	}
 	madeAt := v.MadeAt.UTC().Format(time.RFC3339Nano)
+	doc := contentFields(v.Content)
+	maps.Copy(doc, map[string]value{
+		"videoId": str(v.VideoID), "county": str(v.Place.County), "state": str(v.Place.State), "country": str(v.Place.Country),
+		"madeAt": {TimestampValue: &madeAt}, "failures": {IntegerValue: &failures}, "refusal": str(v.Refusal),
+		"failedBefore": {IntegerValue: &failedBefore}, "format": {IntegerValue: &format},
+	})
+	if !reflect.DeepEqual(v.Earlier, videosummary.Content{}) {
+		doc["earlier"] = value{MapValue: &fields{Fields: contentFields(v.Earlier)}}
+	}
 	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(Collection, videosummary.Key(v.VideoID, v.Place)), map[string]any{
-		"fields": map[string]value{
-			"videoId": str(v.VideoID), "county": str(v.Place.County), "state": str(v.Place.State),
-			"country": str(v.Place.Country), "text": str(v.Takeaway), "storms": {ArrayValue: &storms},
-			"amounts": str(v.Amounts), "dependsOn": str(v.DependsOn), "changed": str(v.Changed),
-			"windAndTemperature": str(v.WindAndTemperature), "restOfState": str(v.RestOfState), "madeAt": {TimestampValue: &madeAt},
-			"failures": {IntegerValue: &failures}, "failedBefore": {IntegerValue: &failedBefore}, "format": {IntegerValue: &format},
-		},
+		"fields": doc,
 	})
 	if err != nil {
 		return err
