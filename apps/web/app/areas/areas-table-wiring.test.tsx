@@ -1,5 +1,6 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountUnits } from "../../components/account-units";
 import type { ApiArea } from "./areas";
 import { AreasTable } from "./areas-table";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
@@ -253,5 +254,41 @@ describe("an area's more elevations button (MEDI-637)", () => {
     await page.press(more("Alta"));
     await sortBy("7 days");
     expect(shown()).toEqual(["Skyway", "Alta", "Alta, 11,000 ft", "Alta, 12,000 ft"]);
+  });
+});
+
+describe("the sort in both units (MEDI-899)", () => {
+  // Values that read the same in inches and differ in centimetres, and the other way round.
+  const close = {
+    a1: { ok: true, glance: glance(6.1, []) },
+    a2: { ok: true, glance: glance(6.4, []) },
+    a3: { ok: true, glance: glance(6.45, []) },
+  } as const;
+  const three = [...areas, area("a3", "Bell")];
+
+  it("GivenEachUnits_WhenEveryColumnIsPressedTwice_ThenTheRowsAreInTheSameOrder", async () => {
+    const orders = async (units: "imperial" | "metric") => {
+      vi.stubGlobal("localStorage", fakeStorage());
+      page = await mountOnFakeDom();
+      await act(async () =>
+        page.root.render(
+          <AccountUnits units={units}>
+            <AreasTable areas={three} glances={close} />
+          </AccountUnits>,
+        ),
+      );
+      const columns = page.container.all((n) => className(n) === "sort-button");
+      const seen: string[][] = [];
+      for (const column of [...columns, ...columns]) {
+        await page.press(column);
+        seen.push(shown());
+      }
+      expect(page.container.textContent).toContain(units === "metric" ? "16 cm" : "6″");
+      await act(async () => page.root.unmount());
+      return seen;
+    };
+    const inches = await orders("imperial");
+    expect(inches).toContainEqual(["Bell", "Skyway", "Alta"]);
+    expect(await orders("metric")).toEqual(inches);
   });
 });

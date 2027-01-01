@@ -3,6 +3,7 @@
 // no Next.js, no fetch. The API's shape is in docs/features/official-places.md.
 import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
+import { UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import type { PlaceKind } from "../search/places";
 import { feetText } from "./elevations";
 
@@ -91,12 +92,12 @@ export function matchingPlaces(places: readonly OfficialPlace[], typed: string):
 }
 
 /** "Pass, 11,018 ft". A touring or sledding zone has the kind "other", which says nothing. */
-export function officialAbout({
-  kind,
-  elevationFeet,
-}: Pick<OfficialPlace, "kind" | "elevationFeet">): string {
+export function officialAbout(
+  { kind, elevationFeet }: Pick<OfficialPlace, "kind" | "elevationFeet">,
+  units: UnitSystem = UNIT_SYSTEM,
+): string {
   const word = kind === "other" ? "riding area" : kind;
-  return `${word.charAt(0).toUpperCase()}${word.slice(1)}, ${feetText(elevationFeet)}`;
+  return `${word.charAt(0).toUpperCase()}${word.slice(1)}, ${feetText(elevationFeet, units)}`;
 }
 
 /** What the filter found, for the line under it. */

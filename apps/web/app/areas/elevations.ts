@@ -1,7 +1,14 @@
 // The elevations a saved area follows (MEDI-348, MEDI-350): which one the forecast page shows, what
 // its elevation controls offer, saving the default (MEDI-653), and the editor's checks and messages. Pure functions only: no
 // React, no fetch. The API's rules are in docs/features/area-elevations.md; it checks them again.
-import { elevation } from "../../lib/units";
+import {
+  elevation,
+  elevationUnit,
+  feetToMetres,
+  metresToFeet,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
 import { AREA_ID, type ApiArea, type AreaElevation } from "./areas";
 
 /** The API's limits: at most 3 elevations, a label of up to 60 characters, 0 to 20,500 ft. */
@@ -63,9 +70,9 @@ export function savedDefaultIndex(area: ApiArea): number {
   );
 }
 
-/** "11,018 ft". */
-export function feetText(feet: number): string {
-  return elevation(feet);
+/** "11,018 ft", or "3,358 m" in metric. */
+export function feetText(feet: number, units: UnitSystem = UNIT_SYSTEM): string {
+  return elevation(feet, units);
 }
 
 /**
@@ -108,12 +115,19 @@ export function chosenElevation(area: ApiArea | undefined, wanted: number | null
 
 /**
  * The name a user gave an elevation, or "": the API's own label "Place" and one that only repeats
- * the feet ("12,518 ft") aren't names.
+ * the feet ("12,518 ft") aren't names. In metric, nor is one that only repeats the metres ("3,815 m").
  */
-export function elevationName({ label, feet }: AreaElevation): string {
+export function elevationName(
+  { label, feet }: AreaElevation,
+  units: UnitSystem = UNIT_SYSTEM,
+): string {
   const name = label.trim();
-  const height = /^([\d,]+)\s*(?:ft|feet)?\.?$/i.exec(name)?.[1]?.replaceAll(",", "");
-  return name === "Place" || Number(height) === Math.round(feet) ? "" : name;
+  const heightIn = (unit: RegExp) => Number(unit.exec(name)?.[1]?.replaceAll(",", ""));
+  const repeats =
+    heightIn(/^([\d,]+)\s*(?:ft|feet)?\.?$/i) === Math.round(feet) ||
+    (units === "metric" &&
+      heightIn(/^([\d,]+)\s*(?:m|metres|meters)?\.?$/i) === Math.round(feetToMetres(feet)));
+  return name === "Place" || repeats ? "" : name;
 }
 
 /** One of an area's elevations in the forecast page's elevation controls (MEDI-653). */
@@ -197,15 +211,56 @@ export async function saveDefault(
   }
 }
 
-/** One row of the editor as typed: a label and the feet as text. */
+/** One elevation to save: a label and the feet as text. */
 export interface ElevationRow {
   label: string;
   feet: string;
 }
 
-/** The editor's rows for an area: its elevations as text. */
-export function editorRows(area: ApiArea): ElevationRow[] {
-  return elevationsOf(area).map((e) => ({ label: e.label, feet: String(Math.round(e.feet)) }));
+/** One row of the editor: the height as typed, in the account's units, and the feet it started from. */
+export interface EditorRow extends ElevationRow {
+  height: string;
+}
+
+/** Feet as the height field shows them: as they are, or in metric the whole metres. */
+const heightText = (feet: string, units: UnitSystem): string =>
+  units === "imperial" || feet === "" ? feet : String(Math.round(feetToMetres(Number(feet))));
+
+/** A row that starts from these feet, as text; "" starts an empty one. */
+export function editorRow(label: string, feet: string, units: UnitSystem): EditorRow {
+  return { label, feet, height: heightText(feet, units) };
+}
+
+/**
+ * The editor's rows for an area: its elevations as text. In metric a label that only repeats the feet
+ * is left empty, and the API writes it again when the row is saved.
+ */
+export function editorRows(area: ApiArea, units: UnitSystem = UNIT_SYSTEM): EditorRow[] {
+  return elevationsOf(area).map((e) =>
+    editorRow(
+      units === "metric" ? elevationName(e, units) : e.label,
+      String(Math.round(e.feet)),
+      units,
+    ),
+  );
+}
+
+/** A typed number without its spaces and commas: "12,500" is "12500". */
+const digitsOf = (typed: string): string => typed.trim().replaceAll(",", "");
+const WHOLE_NUMBER = /^\d{1,5}$/;
+
+/**
+ * The editor's rows in feet, to save. A height nobody changed keeps its feet, so rounding to metres never
+ * moves a stored elevation. Text that isn't a whole number goes on as typed, and the check refuses it.
+ */
+export function rowsInFeet(rows: readonly EditorRow[], units: UnitSystem): ElevationRow[] {
+  return rows.map(({ label, feet, height }) => {
+    if (units === "imperial") return { label, feet: height };
+    const typed = digitsOf(height);
+    if (typed === heightText(feet, units)) return { label, feet };
+    const metres = WHOLE_NUMBER.test(typed);
+    return { label, feet: metres ? String(Math.round(metresToFeet(Number(typed)))) : height };
+  });
 }
 
 /** A suggested elevation's feet: 1,500 ft above the place, the API's own suggestion, or "" out of range. */
@@ -214,10 +269,24 @@ export function suggestedFeet(ownFeet: number): string {
   return up <= MAX_ELEVATION_FEET ? String(up) : "";
 }
 
+/**
+ * How far an elevation can be from the place's own: "6,000 ft". Limits in metres are rounded down, so
+ * that every height the editor says is allowed is allowed.
+ */
+export function offsetLimitText(units: UnitSystem): string {
+  return `${limitNumber(MAX_ELEVATION_OFFSET_FEET, units)} ${elevationUnit(units)}`;
+}
+
+const limitNumber = (feet: number, units: UnitSystem): string =>
+  (units === "metric" ? Math.floor(feetToMetres(feet)) : feet).toLocaleString("en-US");
+
+const invalidElevation = (units: UnitSystem): string =>
+  `Enter each elevation in ${units === "metric" ? "metres" : "feet"}, from ${MIN_ELEVATION_FEET} to ${limitNumber(MAX_ELEVATION_FEET, units)} and within ${offsetLimitText(units)} of the place's own.`;
+
 /** The plain sentence for each reason new elevations weren't saved (design.md, Tone). */
 export const ELEVATION_MESSAGES: Record<Exclude<SetElevationsFailure, "not_found">, string> = {
   too_many_elevations: `An area can follow at most ${MAX_ELEVATIONS} elevations. Remove one, then save.`,
-  invalid_elevation: `Enter each elevation in feet, from ${MIN_ELEVATION_FEET} to ${MAX_ELEVATION_FEET.toLocaleString("en-US")} and within ${MAX_ELEVATION_OFFSET_FEET.toLocaleString("en-US")} ft of the place's own.`,
+  invalid_elevation: invalidElevation("imperial"),
   invalid_elevation_label: `Give each elevation a label of up to ${ELEVATION_LABEL_MAX} characters, such as Ski line.`,
   no_own_elevation:
     "Medi doesn't know this place's own elevation yet, so it can't add others. Reload the page and try again.",
@@ -225,6 +294,14 @@ export const ELEVATION_MESSAGES: Record<Exclude<SetElevationsFailure, "not_found
   unavailable:
     "Medi couldn't confirm that the elevations were saved. Reload the page to see what is saved, and try again if it is wrong.",
 };
+
+/** The sentence for a reason, with its limits in the account's units. */
+export function elevationMessage(
+  failure: keyof typeof ELEVATION_MESSAGES,
+  units: UnitSystem,
+): string {
+  return failure === "invalid_elevation" ? invalidElevation(units) : ELEVATION_MESSAGES[failure];
+}
 
 /** A label the API would take: trimmed, at most 60 characters, no control characters. "" is fine. */
 function checkLabel(text: string): string | null {
@@ -237,11 +314,13 @@ function checkLabel(text: string): string | null {
 /**
  * The rows as the API's list, checked as the API would: at most 3, each label fine, and every row
  * but the first a whole number of feet in range and within 6,000 ft of the place's own. The first
- * row is the place's own: its feet always follow the place, so only its label is sent.
+ * row is the place's own: its feet always follow the place, so only its label is sent. `units` is for
+ * the message.
  */
 export function checkElevations(
   rows: readonly ElevationRow[],
   ownFeet: number,
+  units: UnitSystem = UNIT_SYSTEM,
 ): { ok: true; elevations: ElevationRequest[] } | { ok: false; message: string } {
   if (rows.length === 0 || rows.length > MAX_ELEVATIONS) {
     return { ok: false, message: ELEVATION_MESSAGES.too_many_elevations };
@@ -254,15 +333,15 @@ export function checkElevations(
       elevations.push({ label, feet: null });
       continue;
     }
-    const typed = row.feet.trim().replaceAll(",", "");
-    const feet = /^\d{1,5}$/.test(typed) ? Number(typed) : NaN;
+    const typed = digitsOf(row.feet);
+    const feet = WHOLE_NUMBER.test(typed) ? Number(typed) : NaN;
     if (
       !Number.isFinite(feet) ||
       feet < MIN_ELEVATION_FEET ||
       feet > MAX_ELEVATION_FEET ||
       Math.abs(feet - ownFeet) > MAX_ELEVATION_OFFSET_FEET
     ) {
-      return { ok: false, message: ELEVATION_MESSAGES.invalid_elevation };
+      return { ok: false, message: elevationMessage("invalid_elevation", units) };
     }
     elevations.push({ label, feet });
   }
@@ -275,26 +354,29 @@ export type ElevationsOutcome =
 
 /**
  * Saves an area's elevations: the id and rows are checked first, so an odd one never reaches the
- * API, then the API checks again. Its refusals come back as the sentences above.
+ * API, then the API checks again. Its refusals come back as the sentences above. `unitsRead` is what the
+ * browser says the account reads, which only picks the units of a sentence.
  */
 export async function saveElevations(
   id: unknown,
   rows: unknown,
   ownFeet: unknown,
   source: ElevationsSource,
+  unitsRead: unknown = UNIT_SYSTEM,
 ): Promise<ElevationsOutcome> {
+  const units: UnitSystem = unitsRead === "metric" ? "metric" : "imperial";
   if (typeof id !== "string" || !AREA_ID.test(id)) return { status: "gone" };
   if (typeof ownFeet !== "number" || !Number.isFinite(ownFeet)) {
     return { status: "failed", message: ELEVATION_MESSAGES.no_own_elevation };
   }
   const typed = readRows(rows);
   if (!typed) return { status: "failed", message: ELEVATION_MESSAGES.too_many_elevations };
-  const checked = checkElevations(typed, ownFeet);
+  const checked = checkElevations(typed, ownFeet, units);
   if (!checked.ok) return { status: "failed", message: checked.message };
   const result = await source.setAreaElevations(id, checked.elevations);
   if (result.ok) return { status: "saved" };
   if (result.failure === "not_found") return { status: "gone" };
-  return { status: "failed", message: ELEVATION_MESSAGES[result.failure] };
+  return { status: "failed", message: elevationMessage(result.failure, units) };
 }
 
 /** Rows posted from the browser, which is untrusted input: at most 3 of {label, feet} text. */

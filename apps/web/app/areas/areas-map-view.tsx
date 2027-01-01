@@ -5,6 +5,7 @@
 // the table with the map, so the marked pin has a card that leads back to its row (MEDI-649). The
 // Avalanches layer (avalanche-layer-view.tsx, MEDI-695) is off until a person turns it on.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useUnits } from "../../components/account-units";
 import { Measure } from "../../components/measure";
 import type { Coordinates } from "../../lib/coordinates";
 import { useAreaChoice } from "./area-choice";
@@ -87,10 +88,11 @@ export function AreasMap({
   }, [first, show]);
   const layer = useAvalancheLayer(first !== undefined);
   const loaded = useLoadedGlances(glances);
+  const units = useUnits();
   const areaPins = useMemo<ZoneMapPin[]>(
     () =>
       pins.map((pin) => {
-        const snow = pinSnowText(loaded[pin.id]);
+        const snow = pinSnowText(loaded[pin.id], units);
         return {
           ...pin,
           snow,
@@ -99,7 +101,7 @@ export function AreasMap({
           does: "mark its row",
         };
       }),
-    [pins, loaded, choice],
+    [pins, loaded, choice, units],
   );
   const chosen = areaPins.find((pin) => pin.chosen);
   // A chosen row moves the map; a chosen pin is already in view. Only a new choice moves it, so a

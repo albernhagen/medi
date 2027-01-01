@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { AccountUnits } from "../../components/account-units";
 import { SAVE_IDLE, type SaveAreaState } from "./areas";
 import type { MapZone, PlaceLookupResult, ZonesResult } from "./areas-map";
 import { AreaChoiceProvider } from "./area-choice";
@@ -263,5 +264,36 @@ describe("PlaceCard", () => {
       />,
     );
     expect(html).toContain('name="name" value="39.5, -107.5"');
+  });
+});
+
+describe("the map in metric (MEDI-899)", () => {
+  it("GivenMetric_WhenTheMapAndItsCardRender_ThenCentimetresAndMetresWithTheirWords", () => {
+    const glance = {
+      weather: { status: "ok", next7d: { average: 9.8, likely: null, modelsSplit: false } },
+    } as unknown as ApiGlance;
+    const found = { ok: true, place: { name: "Mesa", elevationFeet: 10318 } } as const;
+    const html = renderToStaticMarkup(
+      <AccountUnits units="metric">
+        <AreasMap
+          pins={pins}
+          zones={zones}
+          glances={{ a1: { ok: true, glance } }}
+          lookup={lookup}
+          save={save}
+        />
+        <PlaceCard
+          point={{ latitude: 39, longitude: -108 }}
+          lookup={{ status: "done", result: found }}
+          zones={zones}
+          save={save}
+        />
+      </AccountUnits>,
+    );
+    expect(html).toMatch(/<tspan[^>]*>Mesa Lakes<\/tspan><tspan[^>]*>25 cm<\/tspan>/);
+    expect(html).toContain("Mesa Lakes, 25 centimetres of snow in 7 days: mark its row");
+    expect(html).toContain(
+      '<span aria-hidden="true">3,145 m</span><span class="visually-hidden">3,145 metres</span>',
+    );
   });
 });

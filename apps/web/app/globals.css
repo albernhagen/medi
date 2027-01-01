@@ -4111,6 +4111,11 @@ main.areas {
   white-space: normal;
 }
 
+/* "likely 24–41 cm" is wider than inches: the range may go under "likely" (MEDI-899). */
+.areas-table .likely-wraps {
+  white-space: normal;
+}
+
 /* The snowpack sources' credit under the table (MEDI-475): a licence asks for its statement. */
 .areas-credit {
   margin-top: var(--space-3);
@@ -4221,6 +4226,10 @@ main.areas {
   /* A fifth of a 360 px screen is too narrow for "likely 10–18″" or a sorted "Next 24 h" on one line. */
   .areas-table .sort-button,
   .areas-table td:is(.col-snow, .col-snowpack) {
+    white-space: normal;
+  }
+
+  .areas-table .likely-wraps > .cell-part {
     white-space: normal;
   }
 
