@@ -6,7 +6,7 @@ date: 2027-01-01
 
 # ADR-0952: Always show the newest stored video summary for an area, with its video's date
 
-Amends [ADR-0189](0189-video-summaries-per-county.md) (a video over 48 hours old shows nothing, and an opened page writes the summary the newest video lacks) and [ADR-0273](0273-video-summary-as-labelled-lines.md) (a summary in an older format counts as not written). Ticket MEDI-907.
+Amends [ADR-0189](0189-video-summaries-per-county.md) (a video over 48 hours old shows nothing, and an opened page writes the summary the newest video lacks), [ADR-0273](0273-video-summary-as-labelled-lines.md) (a summary in an older format counts as not written), [ADR-0315](0315-forecasters-have-their-own-area-page-tabs.md) (the Tomer tab shows only with a summary, so every view asks for it) and [ADR-0321](0321-mountain-regions-and-the-rest-of-the-state.md) (the email's "Rest of" line is in the first block that has it). Ticket MEDI-907.
 
 ## Context
 
@@ -18,9 +18,9 @@ On 2026-12-31 Andy saw no Tomer tab on a saved area, although that day's video w
 - **The county's own text counts in any format.** It is written again as before. When that answer is refused, the old text stays beside the count of failed tries, in `earlier`.
 - **Only a summary in the current format is borrowed.** Since format 4 every county of a region is asked about with the same region and places, so the text is for all of it. A line that names the other county is left out.
 - **The route asks Claude only when none of the four is stored.** The hourly job writes the rest.
-- **A saved area always has the tab.** Without a summary it says so and links to the newest video. It never says that he said nothing.
+- **A saved area always has the tab.** Without a summary it says so and links to the newest video. It never says that he said nothing. Only the Tomer view asks for the summary, since the tab no longer depends on the answer.
 - **No age limit on the page.** The email leaves out a video over 7 days old, and Medi makes no new summary of one. Both are `MaxAge`, which was 48 hours.
-- **The email's "Rest of" line comes from the newest video.** Areas in one email can now show different videos. The line still shows once a state, but in the newest video's block, not the first that has it ([ADR-0321](0321-mountain-regions-and-the-rest-of-the-state.md)).
+- **The email's "Rest of" line comes from the newest video.** Areas in one email can now show different videos. The line still shows once a state, but in the newest video's block, and the first of those, not simply the first that has it.
 - **The Admin page counts counties,** not areas: areas in one county share a summary, and the count is then one query with no place lookup.
 
 ## Options not taken
