@@ -1,6 +1,6 @@
 ---
 title: Nearby places are added one at a time after the save, each by its own server action, and neither save renders the page again
-status: proposed
+status: proposed; its shared places are the official ones since ADR-0355
 date: 2026-12-31
 ---
 

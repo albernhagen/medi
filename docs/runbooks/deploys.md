@@ -51,12 +51,35 @@ Don't change settings in the Google Cloud console: the next deploy overwrites th
 
 ## A bad release
 
-A release that doesn't start or answer never gets traffic. One that starts but answers with many server errors in its first 10 minutes goes back on its own, and the run turns red: go to step 2. For anything else:
+A release that doesn't start or answer never gets traffic. One that starts but answers with many server errors in its first 10 minutes goes back on its own, and the run turns red: go to step 2.
+
+**Don't put the API back to a version from before [#817](https://github.com/albernhagen/medi/pull/817), and don't revert that pull request.** It made the places people save private (MEDI-842). The API before it shares them: when it next reads such a place, it offers the point to every user. For a problem that #817 itself brought, merge a fix instead. If Medi can't stay up until then, take the site offline: the row "The site must go offline now" in [first-deploy.md](first-deploy.md#rollback). The fix can't ship while it is offline: [open it first](#ship-a-fix-while-the-site-is-offline). If the API did go back to before #817, by hand or on its own, follow [the steps below](#the-api-went-back-to-before-817).
+
+For anything else:
 
 1. **Go back now.** In [Cloud Run](https://console.cloud.google.com/run), open the service, then **Revisions**, **Manage traffic**, and give the previous revision 100%. That takes seconds. The deploy run's summary names it.
 2. **Then revert the commit on `main`.** The next deploy always ships `main`, so without the revert it brings the problem back.
 
 The five jobs have no revisions. The revert's deploy fixes them; to stop one sooner, pause its schedules in Cloud Scheduler.
+
+### Ship a fix while the site is offline
+
+A deploy checks from outside that `medi-web` answers. Offline, it answers 403, so the deploy fails and puts the API back to the revision it had before. Open the site first:
+
+1. Get the fix ready to merge: every check on its pull request has passed.
+2. Open the site: `gcloud run services update medi-web --region "$REGION" --no-invoker-iam-check`. `REGION` is the region you chose in [first-deploy.md](first-deploy.md). People reach the broken version until the fix is live, about 10 minutes.
+3. Merge the fix right away. If it is already merged and its deploy failed, run [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml) from Actions instead.
+4. Check that the run is green. If it is red, take the site offline again and start over with a new fix.
+
+### The API went back to before #817
+
+The old API writes a shared place, a document in the database collection `places`, at the point of each private place it reads. Delete those documents. Nobody's saved areas are lost: each keeps its own name and point, and the new API never reads `places`.
+
+1. **Get the API forward first,** or the old one makes more. If a revision of `medi-api` from after #817 works well enough, give it 100% in **Manage traffic**. Otherwise merge a fix and wait until its deploy has succeeded. If the fix takes more than an hour to write, take the site offline as above, then [open it to ship the fix](#ship-a-fix-while-the-site-is-offline). While it is open, the old API can share more places. Step 3 finds those too, so do steps 2 to 5 only once the new API has 100% of the traffic.
+2. Open [Firestore](https://console.cloud.google.com/firestore), pick Medi's project, then the `(default)` database and the `places` collection.
+3. Filter the collection: field `createdAt`, condition greater than, type timestamp, value the time #817 was merged, which its page on GitHub shows. The new API never adds a document here, so the old one made everything the filter finds.
+4. Delete each document the filter finds. This can't be undone. Leave the older ones.
+5. Check: reload the filter. It must find nothing. If it finds a document, the old API still has traffic: go back to step 1.
 
 ## Connect GitHub (once)
 

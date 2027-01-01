@@ -1,48 +1,64 @@
-# Shared places
+# Official places and your own
 
-Medi keeps one list of places shared by all users (MEDI-347, [ADR-0135](../architecture/adr/0135-shared-place-registry.md)). A saved area points at a place, so two people who save "Red Mountain Pass" can share one place. Before saving a new point, a client can ask for the places already near it. The web's [add-place sheet](add-a-place.md) reuses one within 0.1 mile or of the same name, and offers one up to a mile from a point pressed on a map (MEDI-349, MEDI-664).
+A saved area is on an official place, or it is a place of the user's own (MEDI-842, [ADR-0355](../architecture/adr/0355-places-are-official-or-private.md)). [Official places](official-places.md) are the 287 well-known passes, peaks, ski areas and zones on a checked list, such as Wolf Creek Pass. A user's own place, called a custom place, is seen only by that user.
 
-The well-known places with checked names, such as Wolf Creek Pass, are another list, kept in the repo: see [official places](official-places.md).
+Before this, every saved point became a place other users were offered, often under a road's name (MEDI-347).
 
-One in, one out: this adds the `places` data store and the `GET /places/nearby` route. Nothing is replaced: Medi had no shared places before, and areas keep their own documents.
+One in, one out: this removes the shared list, its Firestore code and the runbook for correcting a shared place's name. It adds no route, screen or data store.
 
 ## Product
 
 Every route needs a valid sign-in token, and counts toward the per-user rate limit.
 
-`GET /places/nearby?latitude=37.8986&longitude=-107.7123` answers the shared places within 1 mile of the point, nearest first, at most 5:
+`GET /places/nearby?latitude=37.9&longitude=-107.713` answers the official places within 1 mile of the point, nearest first, at most 5. It never answers a place a user made:
 
 ```json
 {
   "places": [
     {
-      "id": "Hq2LmX8sVb1YcT9zP3kR",
+      "id": "red-mountain-pass-co",
       "name": "Red Mountain Pass",
       "kind": "pass",
-      "latitude": 37.8986,
-      "longitude": -107.7123,
-      "elevationFeet": 11018,
-      "distanceMiles": 0.31
+      "latitude": 37.898,
+      "longitude": -107.713,
+      "elevationFeet": 11017,
+      "distanceMiles": 0.14
     }
   ]
 }
 ```
 
 - No place within a mile answers `{"places": []}`.
-- A missing point, or one out of range, is 400 `invalid_point`. The store failing is 503 `places_unavailable`.
-- It reads only Medi's own store: no outside call.
-- Nothing in the answer, and no route, says which users saved a place.
+- A missing point, or one out of range, is 400 `invalid_point`.
+- It makes no outside call and reads no database.
 
-To save an area on a place, send `POST /areas` with `{"placeId": "..."}` (see [saved-areas.md](saved-areas.md)). The area takes the place's name, point and elevation. Without `placeId`, the API saves the area first, then links it to the place within about a metre of its point, or makes a new place from the point and `kind` (peak, pass, ski area, town, trailhead, lake or other, the default). The new place takes the location lookup's name, never the area's ([ADR-0217](../architecture/adr/0217-shared-places-take-the-lookups-name.md)), so Wolf Creek Pass can be the shared place "US 160, Mineral County, Colorado" while the user's area stays "Wolf Creek Pass". Because the area comes first, a save that is refused makes no place, and saving the same point twice makes one place. When the place can't be made, the area is still saved and the next read links it. An unknown `placeId` is 400 `place_not_found` and saves nothing.
+`POST /areas` ([saved areas](saved-areas.md)):
 
-- A user renaming their area changes only their area's name, never the place's. To correct a shared place's name, see the [runbook](../runbooks/rename-shared-place.md). Deleting an area leaves the place.
-- An area saved before shared places existed is linked the first time it is read: to a place within about a metre of its point, or to a new one named by the location lookup ("Million Dollar Highway, Ouray County, Colorado"), never by the area's own name: the user typed that name before names were shared. One list links at most 5 such areas, so the first read stays quick; the rest are linked on the next reads.
-- Place names are 1 to 60 characters, with control characters and text-direction marks stripped. Every signed-in user can see them.
+| Sent              | The area                                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| With `placeId`    | Is official: at that place's point and elevation, under the name sent, or the official name when none is sent                                         |
+| Without `placeId` | Is custom: at the point sent, with that point's elevation, under the name sent. That also holds at an official place's point, or under a name it uses |
+
+- An unknown `placeId` is 400 `place_not_found` and saves nothing.
+- An official place the user already has is 409 `place_already_saved`. The error gives the user's own name for that area.
+- Renaming an area changes neither its place nor whether it is official.
+
+### Areas saved before
+
+The first time such an area is read, Medi decides what it is:
+
+- **Official,** when its point is within 1 mile of an official place and its name is that place's name or one of its other names (`alsoCalled`). Case and punctuation don't count, and "Mt." is "Mount". It must be the whole name: "Wolf Creek Pass parking" doesn't count.
+- **Custom** otherwise.
+
+The area keeps its own name, point and elevation. So an old area on an official place can be up to a mile from it. Every read answers the decision, and one list saves it for at most 5 areas; the next reads save the rest. An old area with no elevation stored also gets it looked up then. Renaming an area that is not saved yet first saves the decision for its old name. If that fails (the database, or the elevation lookup), the rename fails too.
+
+**The old `places/{placeId}` documents stay in Firestore.** No route and no job reads or writes them. They hold a name, kind, point, elevation and time, and no user.
 
 ## Architecture
 
-- **Domain** (`apps/api/internal/placeregistry`): `Place`, the `Store` port and `Service` (`Get`, `NearbyPlaces`, `Create`, `AtPoint`). `NearbyPlaces` asks the store for the places in a latitude band about 1 mile wide on each side, at most 200, then keeps those within 1 mile by great-circle distance, sorts them and keeps 5. `AtPoint` finds a place within about a metre or makes one.
-- **Adapter** (`apps/api/internal/placeregistry/firestoreplaces`): documents at `places/{placeId}` with `name`, `kind`, `latitude`, `longitude`, `elevationFeet` and `createdAt`, and no user ID. The band is one `runQuery` with two range filters on `latitude`, which needs no composite index.
-- **Areas** (`apps/api/internal/areas`): `Area` gains `PlaceID` and `ElevationFeet`; the `Places` port is adapted from the registry by `registryPlaces` in `cmd/api/areas.go`. The `Store` port gains `LinkPlace`.
-- **Route** (`apps/api/cmd/api/nearbyplaces.go`, on the `signedIn` group in `routes.go`); wired in `app.go` to the same Firestore client as the areas.
-- Tests: `internal/placeregistry/placeregistry_test.go`, `internal/placeregistry/firestoreplaces/firestoreplaces_test.go` (also checks `firestore.rules` opens nothing for `places`), `internal/areas/areas_test.go`, `cmd/api/nearbyplaces_test.go`, `cmd/api/areas_test.go`.
+- **Official places** (`apps/api/internal/officialplaces`): `Nearby` answers the route, `Get` finds a place by ID, and `Named` finds the one within a mile that goes by a name.
+- **Areas** (`apps/api/internal/areas`): `Area.Link` is official, custom, or undecided for an area from before. `Create` sets it; `List`, `Get` and `Rename` decide an undecided one and save that with `Store.SetPlace`. The `Places` port is adapted from the list by `officialAreaPlaces` in `cmd/api/areas.go`.
+- **Stored fields** (`apps/api/internal/areas/firestoreareas`): `official` on `users/{uid}/areas/{areaId}`, and `placeId` only when it is true. A document without `official` is undecided, and its `placeId` is ignored.
+- **Shared rules** (`apps/api/internal/placeregistry`): the name, kind, point and distance rules of every place. Its name is from when it kept the shared list.
+- **Route**: `apps/api/cmd/api/nearbyplaces.go`, on the `signedIn` group.
+- Tests: `internal/officialplaces/officialplaces_test.go`, `internal/areas/areas_test.go`, `internal/areas/firestoreareas/firestoreareas_test.go`, `cmd/api/areas_test.go` (also that a custom place changes no route's answer to another user), `cmd/api/nearbyplaces_test.go`.

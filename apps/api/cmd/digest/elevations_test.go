@@ -278,10 +278,10 @@ func TestSavedAreasGivesTheDefaultElevationOnlyWhenItIsNotThePlacesOwn(t *testin
 	top, gone := 12518.0, 9000.0
 	elevations := []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Top", Feet: 12518}}
 	for uid, a := range map[string]areas.Area{
-		"with":     {PlaceID: "P1", ElevationFeet: 11018, Elevations: elevations, DefaultElevationFeet: &top},
-		"without":  {PlaceID: "P1", ElevationFeet: 11018, Elevations: elevations},
-		"removed":  {PlaceID: "P1", ElevationFeet: 11018, Elevations: elevations, DefaultElevationFeet: &gone},
-		"unlinked": {Elevations: elevations, DefaultElevationFeet: &top},
+		"with":    {ElevationKnown: true, ElevationFeet: 11018, Elevations: elevations, DefaultElevationFeet: &top},
+		"without": {ElevationKnown: true, ElevationFeet: 11018, Elevations: elevations},
+		"removed": {ElevationKnown: true, ElevationFeet: 11018, Elevations: elevations, DefaultElevationFeet: &gone},
+		"unknown": {Elevations: elevations, DefaultElevationFeet: &top},
 	} {
 		if _, err := store.Create(context.Background(), uid, a, 1); err != nil {
 			t.Fatal(err)

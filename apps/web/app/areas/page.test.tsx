@@ -300,7 +300,7 @@ describe("the Areas map (MEDI-323)", () => {
 describe("the add-place sheet's actions (MEDI-349)", () => {
   const at = { latitude: 39.1, longitude: -107.6 };
   const input = { name: "Mesa Lakes", ...at, placeId: null, elevations: null };
-  const trico = { name: "Trico Peak", kind: "peak" as const, latitude: 39.2, longitude: -107.6 };
+  const trico = { name: "Trico Peak", latitude: 39.2, longitude: -107.6 };
 
   it("GivenThePlaceThenANearbyOne_WhenSaved_ThenBothAreAreasAndThePageIsLeftAsItIs", async () => {
     expect(await addPlaceAction(input)).toEqual({
@@ -308,7 +308,6 @@ describe("the add-place sheet's actions (MEDI-349)", () => {
       name: "Mesa Lakes",
       href: "/forecast?latitude=39.1&longitude=-107.6&area=a1",
       ...at,
-      unsavedName: null,
     });
     expect(await addNearbyAction(trico)).toEqual({ status: "added" });
     // A second press, from another tab say, saves nothing more.

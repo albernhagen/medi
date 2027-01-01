@@ -140,7 +140,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Saves a named point in the US or Canada for the signed-in user. With placeId, the area takes that shared place's name, point and elevation. Without it, the name is trimmed and must be 1 to 60 characters with no control characters, and the area is linked to the shared place at its point, or a new one made from the kind and point when none is there. A new shared place takes the location lookup's name, never the area's, because every signed-in user can see it. The point is looked up (cached) for its place name. A user may save at most 25 areas. No route says which users saved a place. elevations, 1 to 3, are the elevations to follow: the first is always the place's own (its feet are ignored), each other must be 0 to 20,500 ft and within 6,000 ft of it.",
+                "description": "Saves a named point in the US or Canada for the signed-in user. With placeId, the area is on that official place: it takes its point and elevation, and its name when name is empty. Without placeId, the area is a custom place at the point sent, which only the caller sees. The name is trimmed and must be 1 to 60 characters with no control characters. The point is looked up (cached) for its place name. A user may save at most 25 areas, and an official place once. elevations, 1 to 3, are the elevations to follow: the first is always the place's own (its feet are ignored), each other must be 0 to 20,500 ft and within 6,000 ft of it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -177,7 +177,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "bad body (invalid_request), name (invalid_name), coordinates (invalid_point), kind (invalid_kind), an unknown placeId (place_not_found), more than 3 elevations (too_many_elevations), an elevation out of range or with no feet (invalid_elevation) or a bad label (invalid_elevation_label)",
+                        "description": "bad body (invalid_request), name (invalid_name), coordinates (invalid_point), an unknown placeId (place_not_found), more than 3 elevations (too_many_elevations), an elevation out of range or with no feet (invalid_elevation) or a bad label (invalid_elevation_label)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -189,7 +189,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "the user has 25 areas already (code area_limit)",
+                        "description": "the user has 25 areas already (code area_limit), or an area on this official place, which the error names (code place_already_saved)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -315,7 +315,7 @@ const docTemplate = `{
         },
         "/areas/{id}": {
             "delete": {
-                "description": "Deletes one of the signed-in user's areas; the shared place stays. Another user's area answers 404, like a missing one.",
+                "description": "Deletes one of the signed-in user's areas. Another user's area answers 404, like a missing one.",
                 "tags": [
                     "areas"
                 ],
@@ -361,7 +361,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Changes one thing about one of the signed-in user's areas: name, or defaultElevationFeet, the elevation the Areas list and the daily email use (MEDI-652). Send one of the two, not both. The shared place keeps its own name. defaultElevationFeet must be the feet, to the whole foot, of one of the area's elevations; any other changes nothing. Another user's area answers 404, like a missing one.",
+                "description": "Changes one thing about one of the signed-in user's areas: name, or defaultElevationFeet, the elevation the Areas list and the daily email use (MEDI-652). Send one of the two, not both. defaultElevationFeet must be the feet, to the whole foot, of one of the area's elevations; any other changes nothing. Another user's area answers 404, like a missing one.",
                 "consumes": [
                     "application/json"
                 ],
@@ -423,7 +423,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "a default elevation for an area not linked to its place yet, so its own elevation is unknown (code no_own_elevation)",
+                        "description": "a default elevation for an area whose own elevation is not known yet (code no_own_elevation)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -573,7 +573,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "the area is not linked to its place yet, so its own elevation is unknown (code no_own_elevation)",
+                        "description": "the area's own elevation is not known yet (code no_own_elevation)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -633,7 +633,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "the area is not linked to its place yet, so its own elevation is unknown (code no_own_elevation)",
+                        "description": "the area's own elevation is not known yet (code no_own_elevation)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -2210,14 +2210,14 @@ const docTemplate = `{
         },
         "/places/nearby": {
             "get": {
-                "description": "The shared places within 1 mile of the point, nearest first, at most 5, each with its distance in miles. Read from Medi's own store only: no outside call. Place names are written by users and seen by every signed-in user. Nothing in the answer says who saved a place.",
+                "description": "The official places within 1 mile of the point, nearest first, at most 5, each with its distance in miles, to offer before saving an area. Never a place a user made. The list is built into the API: no outside call. GET /places/official answers the same places with more about each and a radius of your choice.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "places"
                 ],
-                "summary": "Shared places near a point",
+                "summary": "Official places near a point",
                 "parameters": [
                     {
                         "type": "string",
@@ -2262,12 +2262,6 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "no valid token",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "503": {
-                        "description": "the shared places can't be read (code places_unavailable)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -4476,12 +4470,12 @@ const docTemplate = `{
                     "example": 12518
                 },
                 "elevationFeet": {
-                    "description": "ElevationFeet is the shared place's elevation; 0 until the area is linked.",
+                    "description": "ElevationFeet is the elevation of the area's point; 0 while elevations is empty.",
                     "type": "number",
                     "example": 11018
                 },
                 "elevations": {
-                    "description": "Elevations are the 1 to 3 elevations followed at the area (MEDI-348). The first is always the\nplace's own, elevationFeet; pass any of them to the forecast routes as elevationFeet. Empty while\nthe area is not linked to its place (placeId is empty), since its own elevation is not known. An\nelevation that no longer fits the limits for the place's elevation is left out.",
+                    "description": "Elevations are the 1 to 3 elevations followed at the area (MEDI-348). The first is always the\nplace's own, elevationFeet; pass any of them to the forecast routes as elevationFeet. Empty only for an\narea saved before MEDI-842 whose own elevation could not be looked up on this read. An\nelevation that no longer fits the limits for the place's elevation is left out.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.AreaElevation"
@@ -4503,10 +4497,15 @@ const docTemplate = `{
                     "type": "string",
                     "example": "Mesa Lakes"
                 },
+                "official": {
+                    "description": "Official is true when the area is on one of the official places (MEDI-842), and false for a place of the\nuser's own, which only they see.",
+                    "type": "boolean",
+                    "example": true
+                },
                 "placeId": {
-                    "description": "PlaceID is the shared place the area points at (MEDI-347). Empty only when an area saved\nbefore shared places could not be linked on this read; the next read tries again.",
+                    "description": "PlaceID is the official place's ID, from GET /places/official or /places/nearby. Empty when official is\nfalse.",
                     "type": "string",
-                    "example": "Hq2LmX8sVb1YcT9zP3kR"
+                    "example": "red-mountain-pass-co"
                 },
                 "placeName": {
                     "description": "PlaceName is the name the location service gave the point when the area was saved.",
@@ -5565,11 +5564,6 @@ const docTemplate = `{
                         "$ref": "#/definitions/main.AreaElevationRequest"
                     }
                 },
-                "kind": {
-                    "description": "Kind is the new place's kind: peak, pass, ski area, town, trailhead, lake or other (the\ndefault). Ignored with placeId.",
-                    "type": "string",
-                    "example": "lake"
-                },
                 "latitude": {
                     "type": "number",
                     "example": 39.11539
@@ -5579,13 +5573,14 @@ const docTemplate = `{
                     "example": -107.6584
                 },
                 "name": {
+                    "description": "Name is the caller's own name for the area. With placeId, leaving it out gives the official name.",
                     "type": "string",
                     "example": "Mesa Lakes"
                 },
                 "placeId": {
-                    "description": "PlaceID is a shared place from GET /places/nearby to reuse.",
+                    "description": "PlaceID is an official place, from GET /places/official or /places/nearby.",
                     "type": "string",
-                    "example": "Hq2LmX8sVb1YcT9zP3kR"
+                    "example": "red-mountain-pass-co"
                 }
             }
         },
@@ -6741,11 +6736,11 @@ const docTemplate = `{
                 },
                 "elevationFeet": {
                     "type": "number",
-                    "example": 11018
+                    "example": 11017
                 },
                 "id": {
                     "type": "string",
-                    "example": "Hq2LmX8sVb1YcT9zP3kR"
+                    "example": "red-mountain-pass-co"
                 },
                 "kind": {
                     "description": "Kind is one of: peak, pass, ski area, town, trailhead, lake, other.",
@@ -6754,11 +6749,11 @@ const docTemplate = `{
                 },
                 "latitude": {
                     "type": "number",
-                    "example": 37.8986
+                    "example": 37.898
                 },
                 "longitude": {
                     "type": "number",
-                    "example": -107.7123
+                    "example": -107.713
                 },
                 "name": {
                     "type": "string",
@@ -6770,7 +6765,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "places": {
-                    "description": "Places are the shared places within 1 mile, nearest first, at most 5. Empty when none.",
+                    "description": "Places are the official places within 1 mile, nearest first, at most 5. Empty when none.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.NearbyPlace"

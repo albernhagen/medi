@@ -36,7 +36,7 @@ describe("getSharedPlaces (GET /places/nearby)", () => {
   });
 
   it.each([
-    ["503", () => json({ code: "places_unavailable" }, 503), { ok: false }],
+    ["503", () => json({}, 503), { ok: false }],
     ["timeout", () => Promise.reject(new DOMException("late", "TimeoutError")), { ok: false }],
     ["odd shape", () => json({ places: "none" }), { ok: false }],
     [

@@ -53,7 +53,7 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/places/search", app.handleSearchPlaces)
 	// The named peaks, passes and ski areas round a point, for the forecast page (MEDI-306, ADR-0206)
 	signedIn.GET("/places/around", app.handleGetPlacesAround)
-	// The shared places within a mile of a point, to offer before saving a new one (MEDI-347, ADR-0135)
+	// The official places within a mile of a point, to offer before saving an area (MEDI-347, ADR-0355)
 	signedIn.GET("/places/nearby", app.handleGetNearbyPlaces)
 	// The checked list of well-known places, built into the binary (MEDI-840, ADR-0336)
 	signedIn.GET("/places/official", app.handleGetOfficialPlaces)
