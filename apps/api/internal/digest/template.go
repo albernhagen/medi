@@ -1359,8 +1359,9 @@ const (
 
 // Colours and sizes follow design.md: ink on a white ground, quiet text, 1 px rules, the danger
 // scale colours only next to a rating's number and word, nothing smaller than 14 px. Styles are
-// inline because many email clients drop a style sheet; only the overview's columns need one. Nothing has a fixed width over 375 px, so
-// the email fits a phone; max-width only keeps lines short on a wide screen.
+// inline because many email clients drop a style sheet: they alone must give a complete email, and a
+// style sheet may only add to it, here the overview's columns (ADR-0767). Nothing has a fixed width over
+// 375 px, so the email fits a phone; max-width only keeps lines short on a wide screen.
 //
 // The overview is a real table whose inline styles stack each row as a block: name and danger, then the
 // snow averages with their periods, then the wind and notes (MEDI-767). So it still fits a phone where the
@@ -1384,7 +1385,9 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 @media only screen and (min-width:480px){
 .r{display:table-row!important}
 .r td,.r th{display:table-cell!important;padding:8px 4px;text-align:right;vertical-align:top;overflow-wrap:normal}
-.r .t{padding-left:8px;text-align:left;overflow-wrap:anywhere}
+.r .t{width:24%;padding-left:8px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.r b{font-size:14px}
+.r .t b{white-space:normal}
 .r th{white-space:nowrap}
 .r th,.r .q{color:#55575C}
 .r span{display:none!important}

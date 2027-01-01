@@ -186,16 +186,16 @@ The table's snow, notes and danger are the [area glance](area-glance.md)'s (MEDI
 
 ### Layout
 
-The layout follows `design.md`: white ground, ink text, 1 px rules, the five danger colours only with a rating's number and word, Sofia Sans with system fonts as fallback, nothing smaller than 14 px. Styles are inline, but for the overview table's columns. No element has a fixed width over 375 px, so it fits a phone; a test checks this. The email is light only.
+The layout follows `design.md`: white ground, ink text, 1 px rules, the five danger colours only with a rating's number and word, Sofia Sans with system fonts as fallback, nothing smaller than 14 px. Styles are inline; a style sheet only adds the overview table's columns ([ADR-0767](../architecture/adr/0767-a-style-sheet-may-add-to-the-emails-inline-styles.md)). No element has a fixed width over 375 px, so it fits a phone; a test checks this. The email is light only.
 
-The overview table has two forms (MEDI-767). Its text is 14 px, with the average snow at 16 px, and the danger colour is the row's 6 px left border, white in a row with no rating, so the names line up.
+The overview table has two forms (MEDI-767). Its text is 14 px, with the average snow at 16 px when stacked, and the danger colour is the row's 6 px left border, white in a row with no rating, so the names line up.
 
 - **Stacked**, on a screen under 480 px: each area is a block. First its name with today's and tomorrow's danger and any warning, then `24 h 6″ · 3 d 13″ · 7 d 20″ · 14 d 31″`, then `Wind 14 mph, gusts 32 W at 2 PM`, then any rain, thaw or good-snow note. The likely ranges and the headings are hidden.
-- **Columns**, from 480 px: area and danger, 24 h, 3 days, 7 days and 14 days, and wind with the notes.
+- **Columns**, from 480 px: area and danger, 24 h, 3 days, 7 days and 14 days, and wind with the notes. The name and wind columns each ask for 24% of the width, and their headings and ratings wrap, so the table fits at 480 px in Arial too.
 
 The stacked form is the inline styles alone. The columns come from a small style sheet with one media query in the email's head. So a mail app that drops the style sheet or the media query, as Gmail does for some accounts, shows the stacked form at any width, with nothing to scroll sideways.
 
-`apps/web/e2e/daily-email.spec.ts` draws two saved emails (`apps/api/internal/digest/testdata`) in Chromium, in inches and metric: at 320, 360 and 479 px with and without the style sheet, and at 480, 600 and 1280 px. It checks that nothing reaches past the screen, the stacked order and the columns. A Go test fails when the saved emails are not what the template writes; its comment has the command that rewrites them. No test opens a real mail app. Outlook on Windows ignores media queries and styles on table rows, so expect no rules between rows and no danger colour there; the number and word still show.
+`apps/web/e2e/daily-email.spec.ts` draws two saved emails (`apps/api/internal/digest/testdata`) in Chromium, in inches and metric: at 320, 360 and 479 px with and without the style sheet, and at 480, 600 and 1280 px, at 480 px also in Arial and DejaVu Sans. It checks that nothing reaches past the screen, the stacked order and the columns. A Go test fails when the saved emails are not what the template writes; its comment has the command that rewrites them. No test opens a real mail app. Outlook on Windows ignores media queries and styles on table rows, so expect no rules between rows and no danger colour there; the number and word still show.
 
 Example plain-text part, for Red Mountain Pass, Colorado (CAIC zone 2660), and a quiet Berthoud Pass, with made-up values from the tests:
 

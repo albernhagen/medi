@@ -15,6 +15,14 @@ const withoutStyles = (html: string) => {
   expect(bare).not.toBe(html);
   return bare;
 };
+/** The email in one font, so a runner whose own fonts are narrow still tries wide ones. */
+const inFont = (html: string, font: string) => {
+  const other = html.replace(/font-family:[^;]*;/, `font-family:${font};`);
+  expect(other).not.toBe(html);
+  return other;
+};
+// The email's own fonts, Arial (or Liberation Sans, as wide) and DejaVu Sans, wider than any mail app's.
+const fonts = [undefined, "Arial,'Liberation Sans'", "'DejaVu Sans'"];
 
 test.skip(({ viewport }) => viewport?.width !== 360, "the tests set their own width");
 
@@ -95,6 +103,10 @@ for (const units of ["inches", "metric"]) {
   test(`GivenTheEmailIn_${units}_WhenTheScreenIsWide_ThenTheTableHasColumns`, async ({
     page,
   }, testInfo) => {
+    for (const font of fonts) {
+      await open(page, font ? inFont(email(units), font) : email(units), 480);
+      await expectFits(page);
+    }
     for (const width of [480, 600, 1280]) {
       await open(page, email(units), width);
       await expectFits(page);
