@@ -94,6 +94,19 @@ func TestLoad_HoldsTheLiveChecksCorrections(t *testing.T) {
 	}
 }
 
+// The plateau's peak is not Utah Route 12's summit, so a search for the road summit must not answer it (MEDI-871).
+func TestLoad_BoulderMountainUtahIsNotCalledASummit(t *testing.T) {
+	for _, p := range load(t).All() {
+		if p.ID == "boulder-mountain-ut" {
+			if want := []string{"Aquarius Plateau"}; !slices.Equal(p.AlsoCalled, want) {
+				t.Errorf("%s is also called %q, want %q", p.ID, p.AlsoCalled, want)
+			}
+			return
+		}
+	}
+	t.Error("boulder-mountain-ut is not in the list")
+}
+
 // A search for a town, a long road or a whole canyon must not answer one place in or near it.
 func TestLoad_NoPlaceIsAlsoCalledByTheNameOfAnother(t *testing.T) {
 	others := []string{"West Yellowstone", "Island Park", "Waterton", "Icefields Parkway", "Going-to-the-Sun Road", "Little Cottonwood Canyon"}
