@@ -182,8 +182,8 @@ func NewWriter(claude summary.Summarizer, logger *slog.Logger) *Writer {
 // fails a check is left out. When the takeaway fails, it asks once more; when that gives no takeaway either,
 // it returns the lines that passed, of the second answer or else of the first, and only with none of those an
 // error. A takeaway that lost a sentence for a snow amount with no unit fails too; what is left of it is one of
-// the lines that passed. failed is each rule an answer broke, fit for the log. The error is the Summarizer's,
-// ErrTooLong or ErrBadAnswer.
+// the lines that passed, and a second answer with no takeaway gives way to a first answer that has that. failed
+// is each rule an answer broke, fit for the log. The error is the Summarizer's, ErrTooLong or ErrBadAnswer.
 func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place) (out Content, failed []string, err error) {
 	req, err := NewRequest(t, p)
 	if err != nil {
@@ -206,6 +206,9 @@ func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place)
 	}
 	failed = append(failed, again...)
 	switch {
+	// Only a cut takeaway is left in a refused answer. Its answer is kept whole, so two are never mixed.
+	case second.Takeaway == "" && first.Takeaway != "":
+		return first, failed, nil
 	case err == nil || !second.empty():
 		return second, failed, nil
 	case !first.empty():

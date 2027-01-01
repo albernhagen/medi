@@ -205,6 +205,26 @@ func TestGet_AsksAgainForATakeawayThatLostASentence(t *testing.T) {
 	}
 }
 
+// What is left of a cut takeaway stays, with its answer's lines, when the second answer has other lines and none.
+func TestGet_KeepsTheCutTakeawayWhenTheSecondAnswerHasNone(t *testing.T) {
+	const first = `{"covered": true, "takeaway": "Snow Jan 9. Kicking Horse could get 10.", "amounts": "San Juans: 8 to 14 inches."}`
+	for name, second := range map[string]string{
+		"nothing left of it":       `{"covered": true, "takeaway": "Kicking Horse could get 10.", "amounts": "San Juans: 8 inches."}`,
+		"it fails another check":   `{"covered": true, "takeaway": "Snow, 99 inches.", "amounts": "San Juans: 8 inches."}`,
+		"it is empty":              `{"covered": true, "takeaway": "", "amounts": "San Juans: 8 inches."}`,
+		"only the rest of state":   `{"covered": true, "takeaway": "", "restOfState": "The Front Range gets 2 inches."}`,
+		"the answer says no cover": `{"covered": false}`,
+	} {
+		svc, c, _, _, _ := setup("")
+		asked := inTurn(c, first, second)
+		got, err := svc.Get(context.Background(), ouray)
+		if err != nil || got.Takeaway != "Snow Jan 9." || got.Amounts != "San Juans: 8 to 14 inches." ||
+			got.RestOfState != "" || len(*asked) != 2 {
+			t.Errorf("%s: %+v, %v, %d requests", name, got.Content, err, len(*asked))
+		}
+	}
+}
+
 // Text from before format 4 was for one county, and stays there, whatever the format of the document holding it.
 func TestBorrowed_NotTheEarlierTextOfOneCounty(t *testing.T) {
 	ctx := context.Background()
