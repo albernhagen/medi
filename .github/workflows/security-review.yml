@@ -43,7 +43,7 @@ jobs:
 
       - name: Scope
         id: scope
-        uses: albernhagen/andy-intelligence/platform/actions/review-owner-check@e5d69c52fef620e84a103cfb9abc9f9e7ed2346a # main
+        uses: albernhagen/andy-intelligence/platform/actions/review-owner-check@f3ccd7e4978ea0055c504f471bcc967093bfb9a9 # main
         with:
           mode: scope
           base-sha: ${{ github.event.pull_request.base.sha }}
@@ -79,7 +79,7 @@ jobs:
       - name: Prepare
         id: prep
         if: needs.security-review-scope.outputs.owner != 'true'
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@e5d69c52fef620e84a103cfb9abc9f9e7ed2346a # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@f3ccd7e4978ea0055c504f471bcc967093bfb9a9 # main
         with:
           label: security-accepted
           marker: "<!-- security-review -->"
@@ -124,7 +124,7 @@ jobs:
       - name: Finish
         id: finish
         if: needs.security-review-scope.outputs.owner != 'true'
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@e5d69c52fef620e84a103cfb9abc9f9e7ed2346a # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@f3ccd7e4978ea0055c504f471bcc967093bfb9a9 # main
         with:
           role: security
           marker: "<!-- security-review -->"
@@ -140,7 +140,7 @@ jobs:
 
       - name: Andy reviews this PR himself
         if: needs.security-review-scope.outputs.owner == 'true'
-        uses: albernhagen/andy-intelligence/platform/actions/review-owner-check@e5d69c52fef620e84a103cfb9abc9f9e7ed2346a # main
+        uses: albernhagen/andy-intelligence/platform/actions/review-owner-check@f3ccd7e4978ea0055c504f471bcc967093bfb9a9 # main
         with:
           mode: report
           role: security
@@ -168,7 +168,7 @@ jobs:
       - name: Record findings
         # Best effort; also lets the PR that adds this action pass while its base lacks it.
         continue-on-error: true
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@e5d69c52fef620e84a103cfb9abc9f9e7ed2346a # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@f3ccd7e4978ea0055c504f471bcc967093bfb9a9 # main
         with:
           role: security
           findings: ${{ needs.security-review.outputs.findings }}
