@@ -34,7 +34,7 @@ A source's `status`:
 - `stale`: its stored reports are older than that, because it failed, was slow, or is being read right now. Or some of the days asked for are not read yet: they are in a gap, or the backfill has not reached them.
 - `failed`: it was never read. An empty answer then says nothing about avalanches.
 
-CAIC has one status for its avalanches and field reports together: `ok` only when both are. `collectedAt` is the older of the two times.
+Here CAIC has one status for its avalanches and field reports together: `ok` only when both are. `collectedAt` is the older of the two times. The map lists no field reports, so there both are those of the avalanches alone.
 
 CAIC is in `sources` only for one of its readers, at a point in or near Colorado: 36.5 to 41.5 north and 101.4 to 109.7 west, a little over 50 km around the state. For any other account the answer is the same as if Medi had no CAIC records: none in `reports`, `total` or `summary`, and no credit. The answer has `Cache-Control: private, no-store`.
 
@@ -61,7 +61,7 @@ CAIC is in `sources` only for one of its readers, at a point in or near Colorado
 | `avalanches` | When not grouped, each one, newest first: `id`, `source`, `reportId`, `url`, `date`, `latitude`, `longitude`, `size`, `trigger`, `type`, `problem`, `aspects`, `elevations` and `text`, the report's, cut at 1,000 bytes                       |
 | `groups`     | When grouped, the cells of a 16 by 16 grid over the box that have any: `count`, `largestSize`, and as `latitude` and `longitude` the average position of its avalanches                                                                        |
 | `summary`    | Counts over every avalanche that matches, grouped or not: `avalanches`, `largestSize`, `personTriggered` and `rose` as above, and `months`, the count for each `month` of any year. A filter applies here too. Months without any are left out |
-| `sources`    | The credits, as above. Also `stale` while a season asked for isn't listed yet (below)                                                                                                                                                          |
+| `sources`    | The credits, as above, but CAIC's `status` and `collectedAt` are those of its avalanches alone. Also `stale` while a season asked for isn't listed yet (below)                                                                                 |
 
 The same request gets the same answer for 5 minutes. A map read starts a collection when the last one is too old, like the other route, and waits at most 10 seconds for it. CAIC is in the answer only for its readers and when the box touches the area in or near Colorado. Any other account gets the same answer as if Medi had no CAIC records.
 

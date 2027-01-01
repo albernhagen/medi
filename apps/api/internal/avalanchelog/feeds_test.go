@@ -149,20 +149,25 @@ func TestFeeds_GivenAHistoryReadByAnOlderVersion_ThenTheSeasonsListsAreKept(t *t
 	}
 }
 
-// The map lists avalanches only.
+// The map lists avalanches only, so its status and time are those of the avalanches.
 func TestMap_GivenTheFieldReportsFail_ThenItsCreditIsStillOK(t *testing.T) {
 	p, second := twoFeeds(0, 0)
-	for page := range 3 { // back to before the days asked for
-		p.feed.post(1, "2026-12-01")
-		p.feed.reports[0].SourceID = fmt.Sprint("f", page)
+	for i, feed := range []*fakePages{p.feed, second} {
+		for page := range 3 { // back to before the days asked for
+			feed.post(1, "2026-12-01")
+			feed.reports[0].SourceID = fmt.Sprint("f", i, "-", page)
+		}
 	}
+	p.collect(t)
+	bothRead := p.clock.now()
+	p.clock.add(31 * time.Minute)
 	second.fail[1] = errors.New("down")
 	box := avalanchelog.Box{MinLatitude: lat - 1, MaxLatitude: lat + 1, MinLongitude: lon - 1, MaxLongitude: lon + 1}
 	answer, err := p.service.Map(t.Context(), avalanchelog.MapQuery{Box: box, From: "2026-12-20", To: "2026-12-26"}, reader)
-	if err != nil || len(answer.Credits) != 1 || answer.Credits[0].Status != avalanchelog.StatusOK {
+	if err != nil || len(answer.Credits) != 1 || answer.Credits[0].Status != avalanchelog.StatusOK || !answer.Credits[0].CollectedAt.Equal(p.clock.now()) {
 		t.Errorf("credits = %+v, %v", answer.Credits, err)
 	}
-	if found := p.read(t, 7, reader); found.Credits[0].Status != avalanchelog.StatusStale {
+	if found := p.read(t, 7, reader); found.Credits[0].Status != avalanchelog.StatusStale || !found.Credits[0].CollectedAt.Equal(bothRead) {
 		t.Errorf("near a point, credits = %+v", found.Credits)
 	}
 }
