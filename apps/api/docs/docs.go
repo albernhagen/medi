@@ -871,7 +871,7 @@ const docTemplate = `{
         },
         "/avalanche/activity": {
             "get": {
-                "description": "Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches reported to CAIC. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.",
+                "description": "Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, each with the signs of instability and weak layers the observer reported, and with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches and field reports sent to CAIC. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.",
                 "produces": [
                     "application/json"
                 ],
@@ -3503,6 +3503,10 @@ const docTemplate = `{
         "main.ActivityReportResponse": {
             "type": "object",
             "properties": {
+                "approximateLocation": {
+                    "description": "ApproximateLocation is true when the source hides the exact place, so the position and the distance are\nonly roughly right.",
+                    "type": "boolean"
+                },
                 "avalanches": {
                     "type": "array",
                     "items": {
@@ -3528,8 +3532,15 @@ const docTemplate = `{
                     "example": "0d6f1c2e-1111-4a5b-9c1d-000000000001"
                 },
                 "incident": {
-                    "description": "Incident is true when the source marked the report as an accident or a close call. Only CAIC does.",
+                    "description": "Incident is true when the source marked the report as an accident or a close call, or its observer was\ncaught in an avalanche. Only CAIC says so.",
                     "type": "boolean"
+                },
+                "instability": {
+                    "description": "Instability are the signs of instability the observer reported; empty when nobody said.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivitySignResponse"
+                    }
                 },
                 "killed": {
                     "type": "integer",
@@ -3566,6 +3577,50 @@ const docTemplate = `{
                     "description": "URL is the original report, or the source's page when the report has no known address.",
                     "type": "string",
                     "example": "https://avalanche.ca/min"
+                },
+                "weakLayers": {
+                    "description": "WeakLayers is what the observer said about weak layers, as plain text with its line breaks; empty when\nnothing was said. Only CAIC's field reports have it.",
+                    "type": "string"
+                }
+            }
+        },
+        "main.ActivityReportSummaryResponse": {
+            "type": "object",
+            "properties": {
+                "avalanches": {
+                    "type": "integer",
+                    "example": 5
+                },
+                "largestSize": {
+                    "description": "LargestSize is the largest destructive size; null when no avalanche has one.",
+                    "type": "number",
+                    "x-nullable": true,
+                    "example": 2.5
+                },
+                "personTriggered": {
+                    "description": "PersonTriggered is how many avalanches people set off.",
+                    "type": "integer",
+                    "example": 1
+                },
+                "reports": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "reportsWithCollapsing": {
+                    "type": "integer",
+                    "example": 2
+                },
+                "reportsWithCracking": {
+                    "description": "ReportsWithCracking and ReportsWithCollapsing count the reports with that sign of instability.",
+                    "type": "integer",
+                    "example": 3
+                },
+                "rose": {
+                    "description": "Rose counts avalanches by aspect and elevation band, without the empty cells. An avalanche on two\naspects counts under both.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivityRoseResponse"
+                    }
                 }
             }
         },
@@ -3585,6 +3640,25 @@ const docTemplate = `{
                     "description": "Elevation is belowTreeline, nearTreeline, aboveTreeline or unknown.",
                     "type": "string",
                     "example": "aboveTreeline"
+                }
+            }
+        },
+        "main.ActivitySignResponse": {
+            "type": "object",
+            "properties": {
+                "sign": {
+                    "description": "Sign is cracking, collapsing (also called whumpfing), or none when the observer looked and saw neither.",
+                    "type": "string",
+                    "enum": [
+                        "cracking",
+                        "collapsing",
+                        "none"
+                    ]
+                },
+                "strength": {
+                    "description": "Strength is the source's own word for how strong it was; empty when it gives none.",
+                    "type": "string",
+                    "example": "Moderate"
                 }
             }
         },
@@ -3616,33 +3690,6 @@ const docTemplate = `{
                 "url": {
                     "type": "string",
                     "example": "https://avalanche.ca/min"
-                }
-            }
-        },
-        "main.ActivitySummaryResponse": {
-            "type": "object",
-            "properties": {
-                "avalanches": {
-                    "type": "integer",
-                    "example": 5
-                },
-                "largestSize": {
-                    "description": "LargestSize is the largest destructive size; null when no avalanche has one.",
-                    "type": "number",
-                    "x-nullable": true,
-                    "example": 2.5
-                },
-                "personTriggered": {
-                    "description": "PersonTriggered is how many avalanches people set off.",
-                    "type": "integer",
-                    "example": 1
-                },
-                "rose": {
-                    "description": "Rose counts avalanches by aspect and elevation band, without the empty cells. An avalanche on two\naspects counts under both.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/main.ActivityRoseResponse"
-                    }
                 }
             }
         },
@@ -4713,7 +4760,7 @@ const docTemplate = `{
                     "example": 50
                 },
                 "reports": {
-                    "description": "Reports are the newest 200, newest first, each with the avalanches it saw, if any.",
+                    "description": "Reports are newest first, each with the avalanches it saw, if any. At most 200: when more were found,\nthe oldest ones without an avalanche are left out first.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.ActivityReportResponse"
@@ -4727,7 +4774,7 @@ const docTemplate = `{
                     }
                 },
                 "summary": {
-                    "$ref": "#/definitions/main.ActivitySummaryResponse"
+                    "$ref": "#/definitions/main.ActivityReportSummaryResponse"
                 },
                 "total": {
                     "description": "Total is how many reports were found, including those not listed.",

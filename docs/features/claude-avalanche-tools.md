@@ -35,9 +35,9 @@ Takes `region`, `box` or both, and lists each zone with its single rating for to
 Takes one place, and optionally `maxMiles` (up to 31, the 50 km of the site), `from` and `to`. It lists avalanches and field reports, newest first, each with its date, distance, source and link.
 
 - **Days** are UTC dates in the last 30 days. Without dates it is the last 7.
-- **Sources** are those of [`GET /avalanche/activity`](avalanche-activity.md): Avalanche Canada's public reports and, for some accounts, the avalanches reported to CAIC, Colorado's avalanche center. Medi has none for other places, and the description says so.
+- **Sources** are those of [`GET /avalanche/activity`](avalanche-activity.md): Avalanche Canada's public reports and, for some accounts, the avalanches and field reports sent to CAIC, Colorado's avalanche center. Field reports come with the signs of instability, the weak layers and whether the place is only approximate. Medi has none for other places, and the description says so.
 - **`limited`** says that some records are limited, for a place in or near Colorado, when the account isn't one of [CAIC's readers](caic-regional-discussion.md#who-reads-it). It never says whether there are any.
-- At most 200 reports are listed. `total` counts all that were found. The reporter's name is never there, as on the site.
+- At most 200 reports are listed, as on the route: the oldest without an avalanche are left out first. `total` counts all that were found. The reporter's name is never there, as on the site.
 
 ### `get_regional_discussion`
 

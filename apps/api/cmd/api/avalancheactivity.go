@@ -30,17 +30,18 @@ type GetAvalancheActivityInput struct {
 type AvalancheActivityResponse struct {
 	Days     int `json:"days" example:"7"`
 	RadiusKm int `json:"radiusKm" example:"50"`
-	// Reports are the newest 200, newest first, each with the avalanches it saw, if any.
+	// Reports are newest first, each with the avalanches it saw, if any. At most 200: when more were found,
+	// the oldest ones without an avalanche are left out first.
 	Reports []ActivityReportResponse `json:"reports"`
 	// Total is how many reports were found, including those not listed.
-	Total   int                     `json:"total" example:"12"`
-	Summary ActivitySummaryResponse `json:"summary"`
+	Total   int                           `json:"total" example:"12"`
+	Summary ActivityReportSummaryResponse `json:"summary"`
 	// Sources credits each source and says how current it is.
 	Sources []ActivitySourceResponse `json:"sources"`
 }
 
-// ActivityReportResponse is one report. Title, region and text are a stranger's plain text: show them as
-// text, never as HTML. The poster's name is never included.
+// ActivityReportResponse is one report. Title, region, text and weakLayers are a stranger's plain text: show
+// them as text, never as HTML. The poster's name is never included.
 type ActivityReportResponse struct {
 	// Source is the ID of the entry in sources the report came from.
 	Source string `json:"source" example:"avcan"`
@@ -57,12 +58,29 @@ type ActivityReportResponse struct {
 	// Text keeps its line breaks.
 	Text         string `json:"text"`
 	SawAvalanche bool   `json:"sawAvalanche"`
+	// Instability are the signs of instability the observer reported; empty when nobody said.
+	Instability []ActivitySignResponse `json:"instability"`
+	// WeakLayers is what the observer said about weak layers, as plain text with its line breaks; empty when
+	// nothing was said. Only CAIC's field reports have it.
+	WeakLayers string `json:"weakLayers"`
+	// ApproximateLocation is true when the source hides the exact place, so the position and the distance are
+	// only roughly right.
+	ApproximateLocation bool `json:"approximateLocation"`
 	// Caught and Killed count people over the whole report; null when the source didn't say.
 	Caught *int `json:"caught" extensions:"x-nullable"`
 	Killed *int `json:"killed" extensions:"x-nullable"`
-	// Incident is true when the source marked the report as an accident or a close call. Only CAIC does.
+	// Incident is true when the source marked the report as an accident or a close call, or its observer was
+	// caught in an avalanche. Only CAIC says so.
 	Incident   bool                        `json:"incident"`
 	Avalanches []ActivityAvalancheResponse `json:"avalanches"`
+}
+
+// ActivitySignResponse is one sign of instability, in Medi's codes, the same for every source.
+type ActivitySignResponse struct {
+	// Sign is cracking, collapsing (also called whumpfing), or none when the observer looked and saw neither.
+	Sign string `json:"sign" enums:"cracking,collapsing,none"`
+	// Strength is the source's own word for how strong it was; empty when it gives none.
+	Strength string `json:"strength" example:"Moderate"`
 }
 
 // ActivityAvalancheResponse is one avalanche, in Medi's codes, the same for every source.
@@ -94,6 +112,15 @@ type ActivitySummaryResponse struct {
 	Rose []ActivityRoseResponse `json:"rose"`
 }
 
+// ActivityReportSummaryResponse also counts the reports found, listed or not.
+type ActivityReportSummaryResponse struct {
+	ActivitySummaryResponse
+	Reports int `json:"reports" example:"12"`
+	// ReportsWithCracking and ReportsWithCollapsing count the reports with that sign of instability.
+	ReportsWithCracking   int `json:"reportsWithCracking" example:"3"`
+	ReportsWithCollapsing int `json:"reportsWithCollapsing" example:"2"`
+}
+
 // ActivityRoseResponse is one cell of the rose.
 type ActivityRoseResponse struct {
 	// Aspect is a compass point, or unknown.
@@ -117,7 +144,7 @@ type ActivitySourceResponse struct {
 
 // handleGetAvalancheActivity godoc
 // @Summary Get avalanche activity near a point
-// @Description Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches reported to CAIC. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.
+// @Description Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, each with the signs of instability and weak layers the observer reported, and with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches and field reports sent to CAIC. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.
 // @Tags avalanche
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(51.3014)
@@ -151,14 +178,22 @@ func toAvalancheActivityResponse(found avalanchelog.Found, days int) AvalancheAc
 	resp := AvalancheActivityResponse{
 		Days: days, RadiusKm: avalanchelog.RadiusKm, Total: len(found.Reports),
 		Reports: []ActivityReportResponse{}, Sources: toActivitySources(found.Credits),
-		Summary: toActivitySummary(avalanchelog.Summarise(found.Reports)),
+		Summary: ActivityReportSummaryResponse{
+			ActivitySummaryResponse: toActivitySummary(avalanchelog.Summarise(found.Reports)), Reports: len(found.Reports),
+			ReportsWithCracking:   avalanchelog.WithSign(found.Reports, avalanchelog.SignCracking),
+			ReportsWithCollapsing: avalanchelog.WithSign(found.Reports, avalanchelog.SignCollapsing),
+		},
 	}
-	for _, r := range found.Reports[:min(len(found.Reports), maxActivityReports)] {
+	for _, r := range avalanchelog.Newest(found.Reports, maxActivityReports) {
 		item := ActivityReportResponse{
 			Source: r.Source, ID: r.SourceID, URL: r.URL, Date: r.ObservedOn, Latitude: r.Latitude, Longitude: r.Longitude,
 			DistanceMiles: r.DistanceMiles(),
 			Title:         r.Title, Region: r.Region, Text: r.Text, SawAvalanche: r.SawAvalanche, Caught: r.Caught, Killed: r.Killed, Incident: r.Incident,
+			Instability: []ActivitySignResponse{}, WeakLayers: r.WeakLayers, ApproximateLocation: r.ApproximateLocation,
 			Avalanches: []ActivityAvalancheResponse{},
+		}
+		for _, sign := range r.Signs {
+			item.Instability = append(item.Instability, ActivitySignResponse{Sign: sign.Code, Strength: sign.Strength})
 		}
 		for _, a := range r.Avalanches {
 			item.Avalanches = append(item.Avalanches, ActivityAvalancheResponse{

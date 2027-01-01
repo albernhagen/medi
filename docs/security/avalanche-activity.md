@@ -1,6 +1,6 @@
 # Security: avalanche activity
 
-Covers the stored avalanche reports (MEDI-690, [ADR-0287](../architecture/adr/0287-stored-avalanche-reports.md), [feature](../features/avalanche-activity.md)) and their map (MEDI-692, [ADR-0338](../architecture/adr/0338-avalanche-map-from-season-lists.md)): `apps/api/internal/avalanchelog`, `apps/api/internal/providers/avcan/submissions.go`, `avalancheactivity.go` and `avalanchemap.go` in `apps/api/cmd/api`, and the web app's "Recent avalanches nearby" block (MEDI-693). CAIC's avalanches, which only some accounts get, are in [caic-regional-discussion.md](caic-regional-discussion.md).
+Covers the stored avalanche reports (MEDI-690, [ADR-0287](../architecture/adr/0287-stored-avalanche-reports.md), [feature](../features/avalanche-activity.md)) and their map (MEDI-692, [ADR-0338](../architecture/adr/0338-avalanche-map-from-season-lists.md)): `apps/api/internal/avalanchelog`, `apps/api/internal/providers/avcan/submissions.go`, `avalancheactivity.go` and `avalanchemap.go` in `apps/api/cmd/api`, and the web app's "Recent avalanches nearby" block (MEDI-693). CAIC's avalanches and field reports, which only some accounts get, are in [caic-regional-discussion.md](caic-regional-discussion.md).
 
 ## Entry points
 

@@ -1,6 +1,6 @@
 # Choose who sees CAIC's full Regional Discussion and avalanches
 
-CAIC is the Colorado Avalanche Information Center. The same people get its full Regional Discussion on the forecast page and the avalanches reported to it from `GET /avalanche/activity` and `GET /avalanche/map`, which no page shows yet, and the discussion and the avalanches near a place from [Claude](../features/claude-avalanche-tools.md) when they have connected it. This page also says how to [start reading the avalanches again](#start-reading-the-avalanches-again) after CAIC refused Medi, and how to [stop and delete them](#stop-and-delete-the-avalanches).
+CAIC is the Colorado Avalanche Information Center. The same people get its full Regional Discussion on the forecast page, the avalanches reported to it from `GET /avalanche/activity` and `GET /avalanche/map`, and the field reports without an avalanche from the first of the two, which no page shows yet, and the discussion and the avalanches near a place from [Claude](../features/claude-avalanche-tools.md) when they have connected it. This page also says how to [start reading the avalanches again](#start-reading-the-avalanches-again) after CAIC refused Medi, and how to [stop and delete them](#stop-and-delete-the-avalanches).
 
 Use the switch on Medi's Admin page. It needs no deploy ([ADR-0239](../architecture/adr/0239-the-owner-picks-caic-readers-on-the-admin-page.md)). At most 3 people see the full text. CAIC's terms prohibit automated reading, so turning someone on means accepting that risk for them.
 
@@ -31,11 +31,11 @@ Nor does it stop Medi from collecting CAIC's avalanches: that doesn't depend on 
 
 ## Start reading the avalanches again
 
-When CAIC answers 401, 403 or 429, or its robots.txt disallows the feed, Medi stops asking for avalanches until a person says otherwise. The log line is `the avalanche source refused Medi`, and gives the reason. The Regional Discussion is read from another host and goes on, or pauses for a day, by itself.
+When CAIC answers 401, 403 or 429, or its robots.txt disallows a feed, Medi stops asking for avalanches and field reports until a person says otherwise. The log line is `the avalanche source refused Medi`, and gives the reason. The Regional Discussion is read from another host and goes on, or pauses for a day, by itself.
 
 1. Find out why first. Open https://api.avalanche.state.co.us/robots.txt. If it disallows `/api/`, or if CAIC wrote to Andy, don't go on: [stop and delete](#stop-and-delete-the-avalanches) instead. After a 429, wait at least a day.
 2. Open [Firestore](https://console.cloud.google.com/firestore), pick Medi's project, then the `(default)` database, the `avalancheSources` collection and the `caic` document.
-3. Delete the field `blockedAt`. Change nothing else.
+3. Delete the field `blockedAt`. Change nothing else. The document `caic_reports` beside it has no such field: this one covers both.
 4. Check: reload the document after the next call to `GET /avalanche/activity` for a point in Colorado. No page makes that call yet, but asking Claude for avalanches near a Colorado pass starts the same collection. `collectedAt` is then the time of the call. If it didn't move and the document has a `leaseUntil`, Medi was still making the map's lists: call again 30 minutes after that time. If `blockedAt` is back, CAIC refused again: leave it.
 
 ## Stop and delete the avalanches
@@ -50,4 +50,4 @@ Use this if CAIC objects to Medi keeping its records. The delete can't be undone
 
 The daily database backups still hold the records for 7 days. If you [restore one](alerts.md) from before, delete both collections again.
 
-To collect again later, set `MEDI_CAIC_COLLECT` back in both files and delete the `caic` document. Medi then reads the whole history again.
+To collect again later, set `MEDI_CAIC_COLLECT` back in both files and delete the documents `caic` and `caic_reports`. Medi then reads the whole history of avalanches, and this season's field reports, again.

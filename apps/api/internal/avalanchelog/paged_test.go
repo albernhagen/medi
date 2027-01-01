@@ -2,6 +2,7 @@ package avalanchelog_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,8 +19,11 @@ import (
 	"medi/internal/avalanchelog/memorylog"
 )
 
-// fakePages is CAIC's feed: its reports newest first, 100 a page.
+// fakePages is one list of CAIC's, or its feed with both: its reports newest first, 100 a page.
 type fakePages struct {
+	// field is the list of field reports, 50 a page. Nil means there is none this season.
+	field   *fakePages
+	per     int
 	mu      sync.Mutex
 	reports []avalanchelog.Report
 	// dropped are IDs the feed still gives in a form that can't be stored.
@@ -48,6 +52,13 @@ func (f *fakePages) Allowed(context.Context) error {
 	return f.robots
 }
 
+func (f *fakePages) FieldReports(ctx context.Context, number int) (avalanchelog.Page, error) {
+	if f.field == nil {
+		return avalanchelog.Page{BeforeHistory: true}, nil
+	}
+	return f.field.Page(ctx, number)
+}
+
 func (f *fakePages) Page(_ context.Context, number int) (avalanchelog.Page, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -58,8 +69,8 @@ func (f *fakePages) Page(_ context.Context, number int) (avalanchelog.Page, erro
 	if f.empty[number] {
 		return avalanchelog.Page{}, nil
 	}
-	page := avalanchelog.Page{BeforeHistory: f.beforeHistory > 0 && number >= f.beforeHistory}
-	for _, r := range f.reports[min(100*(number-1), len(f.reports)):min(100*number, len(f.reports))] {
+	page, per := avalanchelog.Page{BeforeHistory: f.beforeHistory > 0 && number >= f.beforeHistory}, cmp.Or(f.per, 100)
+	for _, r := range f.reports[min(per*(number-1), len(f.reports)):min(per*number, len(f.reports))] {
 		page.IDs, page.Oldest = append(page.IDs, r.SourceID), r.ObservedOn
 		if !f.dropped[r.SourceID] {
 			page.Reports = append(page.Reports, r)
@@ -152,7 +163,8 @@ func TestPages_ReadsFiveRecentAndFiveOlderPagesTwoSecondsApartAndResumes(t *test
 	if got := p.collect(t); got != "1 2 3 4 5 6 7 8 9 10" {
 		t.Fatalf("the first collection read %s", got)
 	}
-	if len(p.pauses) != 10 || slices.Max(p.pauses) != 2*time.Second || slices.Min(p.pauses) != 2*time.Second {
+	// The two others are for the field reports.
+	if len(p.pauses) != 12 || slices.Max(p.pauses) != 2*time.Second || slices.Min(p.pauses) != 2*time.Second {
 		t.Errorf("pauses = %v, want 2 seconds before each page", p.pauses)
 	}
 	// It goes on from the page it stopped at, also after a restart.

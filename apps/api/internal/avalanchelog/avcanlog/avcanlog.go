@@ -83,6 +83,24 @@ func (s *Source) Collect(ctx context.Context, from, to string) (avalanchelog.Bat
 	return batch, nil
 }
 
+// signs are the codes of Avalanche Canada's that say what Medi calls cracking, collapsing or neither. The
+// others, windLoading and newSnow, are about the weather.
+var signs = map[string]string{
+	"whumpfing": avalanchelog.SignCollapsing, "shootingcracks": avalanchelog.SignCracking, "none": avalanchelog.SignNone,
+}
+
+// Signs maps the instability codes. Avalanche Canada gives no strength. "none" counts only on its own.
+func (s *Source) Signs(instability []string) []avalanchelog.Sign {
+	var out []avalanchelog.Sign
+	for _, sign := range []string{avalanchelog.SignCracking, avalanchelog.SignCollapsing, avalanchelog.SignNone} {
+		given := slices.ContainsFunc(instability, func(c string) bool { return signs[plain(c)] == sign })
+		if given && (sign != avalanchelog.SignNone || len(instability) == 1) {
+			out = append(out, avalanchelog.Sign{Code: sign})
+		}
+	}
+	return out
+}
+
 var validID = regexp.MustCompile(`^[A-Za-z0-9-]{1,100}$`)
 
 // toReport maps one report of either shape. False when it has no usable position or day.

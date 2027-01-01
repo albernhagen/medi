@@ -3,7 +3,7 @@
 Medi stores the avalanches and field reports people post, in one form for every source, and answers what happened near a point over 7 or 30 days (MEDI-690, [ADR-0287](../architecture/adr/0287-stored-avalanche-reports.md)) or in a map box over any days (MEDI-692, [ADR-0338](../architecture/adr/0338-avalanche-map-from-season-lists.md)). There are two sources:
 
 - **Avalanche Canada's** Mountain Information Network, where the public posts what it saw. Everyone signed in gets it.
-- **The Colorado Avalanche Information Center (CAIC)**, whose feed lists the avalanches reported to it (MEDI-691, [ADR-0327](../architecture/adr/0327-caic-avalanches-stored-for-its-readers.md)). Only CAIC's readers get it: the accounts that may read [CAIC's Regional Discussion](caic-regional-discussion.md).
+- **The Colorado Avalanche Information Center (CAIC)**, whose feeds list the avalanches reported to it (MEDI-691, [ADR-0327](../architecture/adr/0327-caic-avalanches-stored-for-its-readers.md)) and the field reports, also those without an avalanche (MEDI-763, [ADR-0357](../architecture/adr/0357-caic-field-reports-beside-its-avalanches.md)). Only CAIC's readers get it: the accounts that may read [CAIC's Regional Discussion](caic-regional-discussion.md).
 
 ## Product
 
@@ -17,7 +17,7 @@ Medi stores the avalanches and field reports people post, in one form for every 
 - **See on the map** opens the [Areas map](areas-map.md) centred on the point. The avalanches are not on that map yet; its Avalanches layer will read `GET /avalanche/map`.
 - **Credits** link each source. A `stale` source adds "Some reports may be missing" and when it was last read.
 - **Nothing reported:** "No avalanches reported nearby in the last 7 days. Few people report here, so this does not mean none happened." A failure, and the rate limit, show the [standard states](loading-empty-error-states.md). So does an empty answer when no source was ever read.
-- No reporter's title, region or text shows here. Distances are in miles, or kilometres once Medi has a units setting ([units](length-units.md)).
+- No reporter's title, region or text shows here, nor do signs of instability and weak layers: the API has them, and no page shows them yet. Distances are in miles, or kilometres once Medi has a units setting ([units](length-units.md)).
 - An account that can't read CAIC's records sees only Avalanche Canada's, which are few in the US. The credit line names what was counted.
 
 One in, one out: nothing goes. The public reports below have the reporters' own words, which this block leaves out, and the US link to the center's field reports leads to reports Medi may not show.
@@ -28,24 +28,36 @@ Claude can [list the avalanches near a place](claude-avalanche-tools.md). The [p
 
 `GET /avalanche/activity?latitude=&longitude=&days=7|30` (signed in, under the per-user rate limit) looks within 50 km of the point. The days are UTC dates.
 
-| Field     | Meaning                                                                                                                                                                                                                                                                                                                                              |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reports` | The newest 200, newest first. Each has `source`, `id`, `url`, `date`, `latitude`, `longitude`, `distanceMiles`, `title`, `region`, `text`, `sawAvalanche`, `caught`, `killed`, `incident` (true when CAIC marked it as an accident or a close call) and `avalanches` (`size`, `relativeSize`, `trigger`, `type`, `problem`, `aspects`, `elevations`) |
-| `total`   | How many reports were found, listed or not                                                                                                                                                                                                                                                                                                           |
-| `summary` | Counts over every report found: `avalanches`, `largestSize`, `personTriggered`, and `rose`, the number of avalanches for each `aspect` and `elevation` band. An avalanche on two aspects counts under both; one with no aspect or band counts under `unknown`. Empty cells are left out                                                              |
-| `sources` | One credit per source: `id`, `name`, `url`, `status` and `collectedAt`                                                                                                                                                                                                                                                                               |
+| Field     | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reports` | At most 200, newest first. When more are found, the oldest without an avalanche are left out first. Each has `source`, `id`, `url`, `date`, `latitude`, `longitude`, `approximateLocation` (true when the source hides the exact place), `distanceMiles`, `title`, `region`, `text`, `instability` (below), `weakLayers` (the observer's words, from CAIC only), `sawAvalanche`, `caught`, `killed`, `incident` (true when CAIC marked it as an accident or a close call, or its observer was caught) and `avalanches` (`size`, `relativeSize`, `trigger`, `type`, `problem`, `aspects`, `elevations`) |
+| `total`   | How many reports were found, listed or not                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `summary` | Counts over every report found: `avalanches`, `largestSize`, `personTriggered`, and `rose`, the number of avalanches for each `aspect` and `elevation` band. An avalanche on two aspects counts under both; one with no aspect or band counts under `unknown`. Empty cells are left out. Also `reports` (the same as `total`), `reportsWithCracking` and `reportsWithCollapsing`                                                                                                                                                                                                                       |
+| `sources` | One credit per source: `id`, `name`, `url`, `status` and `collectedAt`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+`instability` is a list of `sign` and `strength`. An empty list means that nobody said. The signs are the same for every source:
+
+| `sign`       | Meaning                                      | Avalanche Canada's code | CAIC's field                                |
+| ------------ | -------------------------------------------- | ----------------------- | ------------------------------------------- |
+| `cracking`   | Cracks shoot through the snow                | `shootingCracks`        | `cracking`, with a word other than "None"   |
+| `collapsing` | The snowpack settles, often with a "whumpf"  | `whumpfing`             | `collapsing`, with a word other than "None" |
+| `none`       | The observer looked for both and saw neither | `none`, on its own      | "None" for both                             |
+
+`strength` is CAIC's own word, such as "Moderate" or "Rumbling". Avalanche Canada gives none. Its other two codes, `windLoading` and `newSnow`, are about the weather and give no sign.
+
+A CAIC field report holds its avalanches, so an event is listed once. CAIC publishes the two apart, and Medi keeps them apart and puts them together when it answers. The observer's words about the avalanche then follow the report's. An avalanche whose field report isn't stored, is more than 50 km away or is from before the days asked for is listed by itself.
 
 A source's `status`:
 
 - `ok`: it was read in the last 30 minutes, for all the days asked for.
-- `stale`: its stored reports are older than that, because it failed, was slow, or is being read right now. Or some of the days asked for are not read yet: they are in a gap, or the backfill has not reached them.
-- `failed`: it was never read. An empty answer then says nothing about avalanches.
+- `stale`: its stored reports are older than that, because it failed, was slow, or is being read right now. Or some of the days asked for are not read yet: they are in a gap, or the backfill has not reached them. For CAIC this also covers its field reports.
+- `failed`: it was never read, for CAIC its avalanches. An empty answer then says nothing about avalanches.
 
 CAIC is in `sources` only for one of its readers, at a point in or near Colorado: 36.5 to 41.5 north and 101.4 to 109.7 west, a little over 50 km around the state. For any other account the answer is the same as if Medi had no CAIC records: none in `reports`, `total` or `summary`, and no credit. The answer has `Cache-Control: private, no-store`.
 
 400 for bad coordinates or other days. 503 `store_unavailable` when Firestore can't be read.
 
-`title`, `region` and `text` are strangers' words: show them as text, never as HTML. A point far from both Canada and Colorado gets no reports.
+`title`, `region`, `text`, `weakLayers` and `strength` are strangers' words: show them as text, never as HTML. A point far from both Canada and Colorado gets no reports.
 
 ## On a map
 
@@ -78,7 +90,7 @@ The same request gets the same answer for 5 minutes. A map read starts a collect
 
 - `internal/avalanchelog`: the record, Medi's codes, and `Service`, which decides when to collect. The map's filters, groups and counts are in `avalanchemap.go`. Ports: `Source` (read by days), `PagedSource` (read by pages, in `paged.go`) and `Store`.
 - `avalanchelog/avcanlog`: Avalanche Canada's reports turned into Medi's codes, over `internal/providers/avcan`. The made-up samples are in `avcanlog/avcanlogtest`, which only the tests and two test tools use.
-- `avalanchelog/caiclog`: the same for CAIC, over `internal/providers/caic`. Its made-up samples are in `caiclog/caiclogtest`, and `caiclog/caicfeedtest` serves them over HTTP in tests.
+- `avalanchelog/caiclog`: the same for CAIC, over `internal/providers/caic`. `reports.go` has the field reports. Its made-up samples are in `caiclog/caiclogtest`, and `caiclog/caicfeedtest` serves them over HTTP in tests.
 - `avalanchelog/firestorelog`: the store. `avalanchelog/memorylog`: the same in memory, for the `summarize` command and tests. Both pass the contract in `avalanchelogtest`.
 - The page (`apps/web/app/forecast`): `recent-avalanches.ts` has every rule and sentence (the pattern, the match, what the list says) and the port. `getAvalancheActivity` in `lib/medi-api-client.ts` checks the answer and drops the reporters' words. `recent-avalanches-slot.tsx` streams the block in on the server and waits for the avalanche forecast too, for the match. `recent-avalanches-view.tsx` is the client part with the switch, which calls the server action `recentAvalanchesAction`. `aspect-rose.tsx` draws this rose and the forecast's.
 - Readers: the two routes above, Claude's `list_nearby_avalanches`, and `avalanche.ReportsService` for `GET /avalanche/reports` and the AI summary, which takes only Avalanche Canada's reports.
@@ -101,25 +113,29 @@ The read waits at most 10 seconds, then answers with what is stored. After a fai
 
 ## Collecting from CAIC
 
-`MEDI_CAIC_COLLECT` turns it on. It is on in prod and off by default. Off means no request to CAIC; what is stored is still served to CAIC's readers. The collector doesn't know who they are, and collects the same when there are none.
+`MEDI_CAIC_COLLECT` turns it on, for avalanches and field reports together. It is on in prod and off by default. Off means no request to CAIC; what is stored is still served to CAIC's readers. The collector doesn't know who they are, and collects the same when there are none.
 
 A read of a point in or near Colorado, whoever asks, starts a collection when the last one is more than 30 minutes old. It has the same lease. After a failure the next try is 30 minutes later, not a minute, because CAIC prohibits robots. When the process stops in the middle, the next collection starts 30 minutes after that one did. Then:
 
-1. It reads robots.txt on `api.avalanche.state.co.us`.
-2. It reads the feed's first page of 100 avalanches, newest first, and then further pages until one holds a stored avalanche, at most 5 in all.
-3. It reads at most 5 older pages, back to water year 2011, which starts in October 2010.
+1. It reads robots.txt on `api.avalanche.state.co.us`. It must allow both feeds.
+2. It reads the avalanches' first page of 100, newest first, and then further pages until one holds a stored avalanche, at most 5 in all.
+3. It reads the field reports' first page of 50, and further pages in the same way, at most 3 in all.
+4. It reads at most 3 older pages of field reports, back to 1 October of the current season.
+5. It reads at most 5 older pages of avalanches, back to water year 2011, which starts in October 2010.
+
+Each feed has its own place, and one that fails leaves the other. The rest of this section is about both. Where it says avalanche, read field report too.
 
 Requests are at least 2 seconds apart. Each page is stored, and its number written down, before the next is asked for. Only new and changed avalanches are written, by CAIC's ID, because page numbers shift as reports arrive.
 
-- **Going on.** The older pages start with the page the last collection stopped at, so 4 of the 5 are new.
-- **A gap** opens when 5 pages don't reach a stored avalanche, or a request fails before one is reached. Its pages are read before the rest of the history. Until then an answer that covers its days is `stale`.
-- **An empty page** says nothing about the avalanches after it. In step 2 it ends the collection, and the next one asks for that page again. In a gap it closes the gap only when it is still empty at least a day later.
-- **The end.** One empty page doesn't end the history. It does when it is still empty at least a day later. So does a page with nothing newer than water year 2011.
-- **A refusal.** On a 401, 403 or 429, or when robots.txt disallows the feed, Medi writes `blockedAt` in `avalancheSources/caic` and asks CAIC's feed nothing more until a person clears it ([runbook](../runbooks/caic-readers.md)). Its readers then get the stored avalanches, marked `stale` after 30 minutes. The Regional Discussion is read from another host and has its own one-day pause.
-- **Left out:** an avalanche dated more than a day ahead, without coordinates, or not approved by CAIC. A stored one that is no longer approved is hidden, like a removed report. A first page with nothing usable counts as a failure.
+- **Going on.** The older pages start with the page the last collection stopped at, so 4 of the 5 are new, and 2 of the 3 for field reports.
+- **A gap** opens when the newest pages don't reach a stored avalanche, or a request fails before one is reached. Its pages are read before the rest of the history. Until then an answer that covers its days is `stale`.
+- **An empty page** says nothing about the avalanches after it. In steps 2 and 3 it ends the reading of that feed, and the next collection asks for that page again. In a gap it closes the gap only when it is still empty at least a day later.
+- **The end.** One empty page doesn't end the history. It does when it is still empty at least a day later. So does a page with nothing newer than water year 2011, or for field reports with nothing from this season. Field reports of the last season stay stored.
+- **A refusal.** On a 401, 403 or 429 from either feed, or when robots.txt disallows one of them, Medi writes `blockedAt` in `avalancheSources/caic` and asks both feeds nothing more until a person clears it ([runbook](../runbooks/caic-readers.md)). Its readers then get the stored avalanches, marked `stale` after 30 minutes. The Regional Discussion is read from another host and has its own one-day pause.
+- **Left out:** an avalanche or field report dated more than a day ahead, without coordinates, or not approved by CAIC. A stored one that is no longer approved is hidden, like a removed report. A first page with nothing usable counts as a failure.
 - **Missed:** an avalanche CAIC adds, approves or edits further back than the first page, after the backfill has passed it. One that CAIC deletes stays.
 
-To read CAIC's whole history again, for example after a change to its code tables, delete the fields `backfillPage` and `backfillDoneAt` of `avalancheSources/caic` in Firestore.
+To read CAIC's whole history again, for example after a change to its code tables, delete the fields `backfillPage` and `backfillDoneAt` of `avalancheSources/caic` in Firestore, or of `avalancheSources/caic_reports` for this season's field reports.
 
 ## Removed reports
 
@@ -132,39 +148,43 @@ An answer that is empty, or holds an item Medi can't read, marks nothing. Neithe
 ## Source rules
 
 - **Credit.** Every answer names each source with a link. Avalanche Canada's rule is a credit with a link to avalanche.ca. CAIC's credit links to its site, and each CAIC avalanche to its original report.
-- **The poster.** The username, user ID and photos are dropped as the answer is decoded, and so is the name of CAIC's observer. They are never stored, logged or returned.
+- **The poster.** The username, user ID and photos are dropped as the answer is decoded, and so are the names of CAIC's observer, their organization and route, CAIC's staff comments and its photos. They are never stored, logged or returned.
 - **CAIC's terms** prohibit robots and reuse without permission. Andy accepted that risk for CAIC's readers only ([security](../security/caic-regional-discussion.md)).
 - **Links.** The address of a single Avalanche Canada report isn't known, so `url` is the network's page. A CAIC avalanche without a usable https address links to CAIC's site.
 - **The two shapes.** Reports up to about 2024 come without `date` and `avalanches`. Medi stores them with their text and no avalanche, unless they have an `observations.avalanche` part. That part gives elevation bands as a list of `btl` (below treeline), `tln` (near treeline) and `alp` (above treeline). An avalanche with two bands keeps both, so it counts under both in the rose. One item that can't be read costs only itself.
 - **The day** is the one the poster typed, or the day it was posted when that is missing or in the future. CAIC gives a time, and the day is that time's in Colorado.
-- **CAIC's codes.** The trigger and type are the American Avalanche Association's (SWAG): `AS` is a skier. A skier, snowboarder, snowshoer, snowmobile or person on foot is `person`. A code or problem name that isn't known is stored as `unknown` or empty, with CAIC's own word kept in `given`. HTML entities are decoded; the text can still hold `<` and is never HTML.
+- **CAIC's codes.** The trigger and type are the American Avalanche Association's (SWAG): `AS` is a skier. A skier, snowboarder, snowshoer, snowmobile or person on foot is `person`. A code or problem name that isn't known is stored as `unknown` or empty, with CAIC's own word kept in `given`. HTML entities are decoded; the text can still hold `<` and is never HTML. A field report's words can be HTML: they become plain text with line breaks. Its `title` is the area the observer named, and its `region` is CAIC's zone, such as "Front Range".
 
 ## The record
 
 `avalancheReports/{source}_{source's ID}`:
 
-| Field                                 | Meaning                                                                                                                                                           |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `source`, `sourceId`, `url`           | Where it came from                                                                                                                                                |
-| `observedOn`, `postedAt`              | The day of the observation (YYYY-MM-DD) and when it was posted                                                                                                    |
-| `latitude`, `longitude`, `region`     | Where                                                                                                                                                             |
-| `title`, `text`                       | The poster's plain text, cut at 1,000 and 20,000 bytes                                                                                                            |
-| `activities`, `instability`           | The source's codes                                                                                                                                                |
-| `sawAvalanche`                        | Whether the poster saw an avalanche                                                                                                                               |
-| `caught`, `killed`                    | People, over the whole report. Absent when not given; Avalanche Canada gives no `killed`, and CAIC neither                                                        |
-| `incident`                            | True when CAIC marked it as an accident or a close call. Absent otherwise                                                                                         |
-| `avalanches[]`                        | None, one or several, at most 20                                                                                                                                  |
-| `avalanches[].destructiveSize`        | 1 to 5, such as 2.5                                                                                                                                               |
-| `avalanches[].relativeSize`           | R1 to R5 as a number. Only CAIC gives it                                                                                                                          |
-| `avalanches[].trigger`                | `natural`, `person`, `explosive`, `other` or `unknown`                                                                                                            |
-| `avalanches[].type`                   | `slab`, `loose`, `cornice`, `glide` or empty. Avalanche Canada's comes from the problem, and CAIC's from its type code                                            |
-| `avalanches[].problem`                | `stormSlab`, `windSlab`, `persistentSlab`, `deepPersistentSlab`, `wetSlab`, `looseDry`, `looseWet`, `cornice`, `glide` or empty                                   |
-| `avalanches[].aspects`, `.elevations` | Compass points; `belowTreeline`, `nearTreeline`, `aboveTreeline`                                                                                                  |
-| `avalanches[].given`                  | The source's own codes, each kind cut at 100 bytes                                                                                                                |
-| `sourceDay`, `cellDay`                | For queries: `avcan_2026-12-24`, and the whole degrees and day, `51_-118_2026-12-24`. CAIC's starts with `caic_`, so the query for another account can't match it |
-| `hash`, `collectedAt`, `removedAt`    | A hash of what the source said, when Medi last wrote it, and when the source was found to no longer have it                                                       |
+| Field                                 | Meaning                                                                                                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `source`, `sourceId`, `url`           | Where it came from                                                                                                                                                                                           |
+| `observedOn`, `postedAt`              | The day of the observation (YYYY-MM-DD) and when it was posted                                                                                                                                               |
+| `latitude`, `longitude`, `region`     | Where                                                                                                                                                                                                        |
+| `title`, `text`                       | The poster's plain text, cut at 1,000 and 20,000 bytes                                                                                                                                                       |
+| `activities`, `instability`           | The source's codes. Empty for CAIC                                                                                                                                                                           |
+| `sawAvalanche`                        | Whether the poster saw an avalanche                                                                                                                                                                          |
+| `caught`, `killed`                    | People, over the whole report. Absent when not given; Avalanche Canada gives no `killed`, and CAIC neither                                                                                                   |
+| `incident`                            | True when CAIC marked it as an accident or a close call, or its observer was caught. Absent otherwise                                                                                                        |
+| `reportId`                            | CAIC only: the `sourceId` of the field report an avalanche belongs to. A field report has its own, which is `report-` and CAIC's ID. Absent on avalanches stored before MEDI-763, which are matched by `url` |
+| `signs[]`                             | CAIC only: `code` and `strength`, as `instability` above. Avalanche Canada's are made from its codes when a report is read                                                                                   |
+| `weakLayers`                          | CAIC only: the observer's words, cut at 2,000 bytes                                                                                                                                                          |
+| `approximateLocation`                 | True when CAIC hides the exact place. Absent otherwise                                                                                                                                                       |
+| `avalanches[]`                        | None, one or several, at most 20                                                                                                                                                                             |
+| `avalanches[].destructiveSize`        | 1 to 5, such as 2.5                                                                                                                                                                                          |
+| `avalanches[].relativeSize`           | R1 to R5 as a number. Only CAIC gives it                                                                                                                                                                     |
+| `avalanches[].trigger`                | `natural`, `person`, `explosive`, `other` or `unknown`                                                                                                                                                       |
+| `avalanches[].type`                   | `slab`, `loose`, `cornice`, `glide` or empty. Avalanche Canada's comes from the problem, and CAIC's from its type code                                                                                       |
+| `avalanches[].problem`                | `stormSlab`, `windSlab`, `persistentSlab`, `deepPersistentSlab`, `wetSlab`, `looseDry`, `looseWet`, `cornice`, `glide` or empty                                                                              |
+| `avalanches[].aspects`, `.elevations` | Compass points; `belowTreeline`, `nearTreeline`, `aboveTreeline`                                                                                                                                             |
+| `avalanches[].given`                  | The source's own codes, each kind cut at 100 bytes                                                                                                                                                           |
+| `sourceDay`, `cellDay`                | For queries: `avcan_2026-12-24`, and the whole degrees and day, `51_-118_2026-12-24`. CAIC's starts with `caic_`, so the query for another account can't match it                                            |
+| `hash`, `collectedAt`, `removedAt`    | A hash of what the source said, when Medi last wrote it, and when the source was found to no longer have it                                                                                                  |
 
-`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `indexedTo`, `indexVersion`, `writing` (true while reports and their lists are being written), `lease` and `leaseUntil`. CAIC's has `backfillPage`, `backfillEmptyAt` (when that page was first empty), `backfillDoneAt`, `gapPage`, `gapSince`, `gapEmptyAt` (when a page of the gap was first empty) and `blockedAt` too.
+`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `indexedTo`, `indexVersion`, `writing` (true while reports and their lists are being written), `lease` and `leaseUntil`. CAIC's has `backfillPage`, `backfillEmptyAt` (when that page was first empty), `backfillDoneAt`, `gapPage`, `gapSince`, `gapEmptyAt` (when a page of the gap was first empty) and `blockedAt` too. `avalancheSources/caic_reports` holds the same fields for the place in the field reports. Its lease is the one of `caic`, which alone decides when to collect, and it never has `blockedAt`.
 
 `avalancheSeasons/{source}_{first year}`, such as `caic_2026` for October 2026 to September 2027, holds `data`, the season's list as compressed JSON, and `cut`, true when the list was too long and its oldest reports were left out. None of the three collections expires.
 
@@ -182,7 +202,7 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:909
 
 They count as just collected, so the API doesn't ask the live site for 30 minutes. A later read does. With no internet, the made-up reports stay and are marked `stale`. With internet, the live reports come in and the made-up ones of the last 7 days are hidden as removed; run the command again to bring them back. The command also adds the made-up-data stack's test accounts.
 
-CAIC's made-up avalanches, near Berthoud Pass, are in the made-up-data stack only. Start it with `MEDI_CAIC_COLLECT=true` in the shell and ask as `owner@example.com`, at 39.80, -105.78.
+CAIC's made-up avalanches and field reports, near Berthoud Pass, are in the made-up-data stack only. Start it with `MEDI_CAIC_COLLECT=true` in the shell and ask as `owner@example.com`, at 39.80, -105.78.
 
 In both, the Avalanche view at 51.30, -117.52 shows "2 avalanches reported within 31 miles in the last 7 days", and 30 days adds the older ones. The made-up-data stack's check in CI looks for that line.
 

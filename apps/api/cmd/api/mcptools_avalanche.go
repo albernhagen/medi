@@ -193,7 +193,9 @@ type avalancheToolReport struct {
 	Incident      bool                        `json:"incident" jsonschema:"the source marked it as an accident or a close call"`
 	Caught        *int                        `json:"caught" jsonschema:"people caught; null when not known"`
 	Killed        *int                        `json:"killed" jsonschema:"people killed; null when not known"`
-	Instability   []string                    `json:"instability,omitempty" jsonschema:"signs of instability the observer saw"`
+	Instability   []string                    `json:"instability,omitempty" jsonschema:"signs of instability the observer saw, with CAIC's word for how strong; none means the observer looked and saw none"`
+	WeakLayers    string                      `json:"weakLayers,omitempty" jsonschema:"what the observer said about weak layers"`
+	Approximate   bool                        `json:"approximateLocation,omitempty" jsonschema:"true when the source hides the exact place, so the distance is only roughly right"`
 	Avalanches    []ActivityAvalancheResponse `json:"avalanches" jsonschema:"empty for a field report with no avalanche"`
 }
 
@@ -556,7 +558,7 @@ func (app *App) mcpListNearbyAvalanches(ctx context.Context, _ *mcp.CallToolRequ
 	access := avalanchelog.Access{CAIC: app.isCAICReader(ctx)}
 	point := avalanchelog.Box{MinLatitude: in.Latitude, MaxLatitude: in.Latitude, MinLongitude: in.Longitude, MaxLongitude: in.Longitude}
 	if !access.CAIC && caiclog.Covers(point) {
-		out.Limited = "Some records are limited: Medi shows the avalanches reported to the Colorado Avalanche Information Center (CAIC) only to some accounts, and not to this one. None are in this answer. See " + caicURL
+		out.Limited = "Some records are limited: Medi shows the avalanches and field reports sent to the Colorado Avalanche Information Center (CAIC) only to some accounts, and not to this one. None are in this answer. See " + caicURL
 	}
 	found, err := app.avalancheLog.Near(ctx, in.Latitude, in.Longitude, days, access)
 	if err != nil {
@@ -567,32 +569,39 @@ func (app *App) mcpListNearbyAvalanches(ctx context.Context, _ *mcp.CallToolRequ
 		return r.ObservedOn < out.From || r.ObservedOn > out.To || r.DistanceMiles() > out.MaxMiles
 	})
 
-	// The same mapping as GET /avalanche/activity, which lists the newest 200.
+	// The same mapping as GET /avalanche/activity, which lists at most 200.
 	site := toAvalancheActivityResponse(found, days)
 	out.Total, out.Sources = site.Total, site.Sources
 	names := map[string]string{}
 	for _, source := range site.Sources {
 		names[source.ID] = source.Name
 	}
+	listed := avalanchelog.Newest(found.Reports, maxActivityReports)
 	for i, r := range site.Reports {
 		var instability []string
-		for _, code := range found.Reports[i].Instability {
+		// Avalanche Canada's own codes say more than Medi's. CAIC's reports have none.
+		for _, code := range listed[i].Instability {
 			instability = append(instability, plainWords(code))
+		}
+		if len(instability) == 0 {
+			for _, sign := range r.Instability {
+				instability = append(instability, strings.TrimSpace(sign.Sign+" "+plainWords(sign.Strength)))
+			}
 		}
 		out.Reports = append(out.Reports, avalancheToolReport{
 			Date: r.Date, DistanceMiles: r.DistanceMiles, Source: names[r.Source], URL: plainWords(r.URL),
 			Title: plainWords(r.Title), Region: plainWords(r.Region), Text: plainWords(r.Text),
-			Incident: r.Incident, Caught: r.Caught, Killed: r.Killed, Instability: instability, Avalanches: r.Avalanches,
+			Incident: r.Incident, Caught: r.Caught, Killed: r.Killed, Instability: instability, WeakLayers: plainWords(r.WeakLayers), Approximate: r.ApproximateLocation, Avalanches: r.Avalanches,
 		})
 	}
-	texts := make([]*string, len(out.Reports))
+	var texts []*string
 	for i := range out.Reports {
-		texts[i] = &out.Reports[i].Text
+		texts = append(texts, &out.Reports[i].Text, &out.Reports[i].WeakLayers)
 	}
 	shortenTexts(&out, &out.LeftOut, texts)
 	for cut := out.LeftOut; ; out.Reports = out.Reports[:len(out.Reports)-1] {
 		if missing := out.Total - len(out.Reports); missing > 0 {
-			out.LeftOut = strings.TrimSpace(fmt.Sprintf("The %d oldest reports were left out. Ask for fewer days or miles to get them. %s", missing, cut))
+			out.LeftOut = strings.TrimSpace(fmt.Sprintf("%d reports were left out, the oldest first. Ask for fewer days or miles to get them. %s", missing, cut))
 		}
 		if len(out.Reports) == 0 || !tooLongForClaude(out) {
 			return nil, out, nil

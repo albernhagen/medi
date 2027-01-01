@@ -67,6 +67,8 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) avalanchelog.Sto
 		full.Activities, full.Instability = []string{"skiing"}, []string{"whumpfing", "shootingCracks"}
 		full.Caught, full.Killed = Number(1), Number(0)
 		full.Incident = true
+		full.ReportID, full.WeakLayers, full.ApproximateLocation = "full", "Facets\nSurface hoar", true
+		full.Signs = []avalanchelog.Sign{{Code: avalanchelog.SignCracking, Strength: "Moderate"}, {Code: avalanchelog.SignCollapsing}}
 		full.Avalanches = []avalanchelog.Avalanche{
 			{DestructiveSize: Number(2.5), RelativeSize: Number(3.0), Trigger: avalanchelog.TriggerPerson, Type: avalanchelog.TypeSlab,
 				Problem: avalanchelog.ProblemStormSlab, Aspects: []string{"N", "NE"}, Elevations: []string{avalanchelog.AboveTreeline},
