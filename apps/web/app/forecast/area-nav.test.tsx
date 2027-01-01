@@ -1,8 +1,9 @@
-import { act, startTransition, Suspense, use, type ReactNode } from "react";
+import { act, startTransition, Suspense, use, useEffect, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeNode, mountOnFakeDom, type FakePage } from "../areas/fake-dom";
 import { AreaNav, LateDanger } from "./area-nav";
 import type { AreaTab } from "./area-tabs";
+import { ForecastScreen } from "./forecast-screen";
 import { AREA_VIEWS, type AreaView } from "./page-sections";
 import { SourcesDisclosure } from "./sources-disclosure";
 import { DayStrip } from "./day-strip-view";
@@ -247,7 +248,7 @@ describe("a press on another tab (MEDI-922)", () => {
     expect(marked()).toEqual(["Avalanche"]);
     expect(shapes()).toBe(1);
     expect(status()).toEqual(["Loading Avalanche"]);
-    expect(page.container.textContent).not.toContain("Next storm");
+    expect(page.container.shownText).not.toContain("Next storm");
     await show("avalanche", <section id="avalanche">Danger</section>);
     await end();
     expect(marked()).toEqual(["Avalanche"]);
@@ -264,7 +265,35 @@ describe("a press on another tab (MEDI-922)", () => {
     expect(shapes()).toBe(1);
     await end();
     expect([marked(), shapes(), status()]).toEqual([["Overview"], 0, [""]]);
-    expect(page.container.textContent).toContain("Next storm");
+    expect(page.container.shownText).toContain("Next storm");
+  });
+
+  it("GivenAViewTheReaderChanged_WhenTheyPressAwayAndBack_ThenItIsAsTheyLeftItAndWasOffMeanwhile", async () => {
+    const effects: string[] = [];
+    function Counter() {
+      const [count, setCount] = useState(0);
+      // As the copy for offline is made (shell/keep-page.tsx): it must stop while the view is hidden.
+      useEffect(() => {
+        effects.push("on");
+        return () => void effects.push("off");
+      }, []);
+      return <button onClick={() => setCount(count + 1)}>Pressed {count}</button>;
+    }
+    at(POINT);
+    await show("overview", <Counter />);
+    await page.press(page.container.all((n) => n.nodeName === "button")[0]!);
+    const away = slowPush();
+    await page.press(tabNamed("Charts"));
+    expect(page.container.shownText).not.toContain("Pressed");
+    expect(effects).toEqual(["on", "off"]);
+    const back = slowPush();
+    await page.press(tabNamed("Overview"));
+    expect([marked(), shapes()]).toEqual([["Overview"], 0]);
+    expect(page.container.shownText).toContain("Pressed 1");
+    expect(effects).toEqual(["on", "off", "on"]);
+    await away();
+    await back();
+    expect(page.container.shownText).toContain("Pressed 1");
   });
 
   it("GivenNoAnswerIn20Seconds_ThenItSaysSoWithALinkInPlaceOfTheShapes", async () => {
@@ -329,6 +358,45 @@ describe("a press on another tab (MEDI-922)", () => {
     expect(tabNamed("Tomer")).toBe(link);
     await show("overview", overview, tabs(new Promise(() => {})));
     expect(tabNamed("Tomer")).toBe(link);
+  });
+});
+
+describe("another place's page (MEDI-922)", () => {
+  it("GivenItsAnswersAreLate_ThenTheLastPlacesRatingAndLateTabAreGone", async () => {
+    at(POINT);
+    const screen = (query: string, has: AreaTab["has"], chip: Promise<ReactNode>) => (
+      <ForecastScreen
+        state={{
+          status: "failed",
+          input: { latitude: "39.1", longitude: "-107.6" },
+          failure: "unavailable",
+        }}
+        now={new Date("2026-02-20T00:30:00Z")}
+        query={query}
+        tabs={[
+          { view: "overview", has: true },
+          { view: "avalanche", has: true },
+          { view: "tomer", has },
+        ]}
+        danger={<LateDanger chip={chip} />}
+      />
+    );
+    const names = () => page.container.all((n) => n.nodeName === "a" && inNav(n));
+    const inNav = (node: FakeNode) => node.closest("nav") !== null;
+    const shown = () => names().map((a) => a.shownText);
+    await act(async () =>
+      page.root.render(
+        screen("latitude=39.1&longitude=-107.6", Promise.resolve(true), Promise.resolve("4 High")),
+      ),
+    );
+    expect(shown()).toEqual(["Overview", "Avalanche4 High", "Tomer"]);
+    const never = new Promise<never>(() => {});
+    await act(async () =>
+      startTransition(() =>
+        page.root.render(screen("latitude=40.5&longitude=-111.6", never, never)),
+      ),
+    );
+    expect(shown()).toEqual(["Overview", "Avalanche"]);
   });
 });
 

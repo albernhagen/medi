@@ -220,7 +220,7 @@ test.describe("a press on a tab with a slow API, at 390 px", () => {
               const done =
                 text?.textContent === name &&
                 view.querySelector(".skeletons") !== null &&
-                view.querySelector("section") === null;
+                ![...view.querySelectorAll("section")].some((s) => s.checkVisibility());
               if (done) resolve(performance.now() - event.timeStamp);
               else requestAnimationFrame(look);
             };
@@ -355,6 +355,39 @@ test.describe("a press on a tab with a slow API, at 390 px", () => {
     await expect(shapes(page)).toBeVisible();
     await tab(page, "discussion").tap();
     await expectView("discussion", "#discussion");
+  });
+
+  test("GivenTheReaderSetTheCharts_WhenTheyTapAwayAndBackWhileItLoads_ThenTheChartsAreAsLeft", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    // A day past the first range, so the charts open on a longer one than the reader then picks.
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver" }).format(
+      Date.now() + 9 * 86_400_000,
+    );
+    const slow = await openArea(
+      { page, context, baseURL: baseURL! },
+      `${AREA}&view=charts&day=${day}`,
+    );
+    const threeDays = page.getByRole("radio", { name: "3 days" });
+    const stake = page.locator('.snow-field input[type="range"]');
+    await expect(threeDays).not.toBeChecked();
+    await page.getByText("3 days", { exact: true }).tap();
+    await expect(threeDays).toBeChecked();
+    await stake.fill("50");
+    await expect(page).not.toHaveURL(new RegExp(`day=${day}`));
+    const address = page.url();
+
+    await slow({ "*": LATE_MS });
+    await tab(page, "snowpack").tap();
+    await expect(shapes(page)).toBeVisible();
+    await expect(stake).toBeHidden();
+    await tab(page, "charts").tap();
+    await expect(shapes(page)).toHaveCount(0, SOON);
+    await expect(stake).toHaveValue("50");
+    await expect(threeDays).toBeChecked();
+    expect(page.url()).toBe(address);
   });
 
   test("GivenThePinnedBar_WhenATabIsTapped_ThenTheViewOpensAtItsTopAndTheAddressKeepsTheRest", async ({

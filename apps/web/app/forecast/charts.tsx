@@ -1571,9 +1571,13 @@ export function SnowField({
   // The range: the reader's saved choice once the browser has read it, else the width's default
   // (MEDI-301). A day chosen on Overview past the range also sets it, without saving it. Every chart, the day band and the slider take the range's first hours.
   const [savedRange, setSavedRange] = useState<RangeDays | null>(null);
+  const rangeRead = useRef(false);
   useEffect(() => {
+    // Once: after that the range is the reader's. The effect runs again when a view that was hidden
+    // while another loaded is shown again (view-change.tsx).
+    if (rangeRead.current) return;
+    rangeRead.current = true;
     const dates = days.map((d) => d.date);
-    // Once: after that the range is the reader's.
     setSavedRange(firstRange(readRange(storage()), dates, startDay));
   }, []);
   const span = savedRange ?? startDays ?? defaultRange(phone);

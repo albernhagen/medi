@@ -5,8 +5,8 @@
 // at once and puts loading shapes where the old view was, for as long as the new one is on its way.
 import { useRouter } from "next/navigation";
 import {
+  Activity,
   createContext,
-  Fragment,
   startTransition,
   useContext,
   useEffect,
@@ -84,13 +84,16 @@ export function ViewBody({ children }: { children: ReactNode }) {
         {loading ? `Loading ${VIEW_LABELS[marked]}` : null}
       </p>
       <div className="area-view">
-        {loading ? (
-          <LoadingView key={marked} view={marked} href={href} />
-        ) : (
-          // A new view starts every part afresh, so one that is still waiting shows its own loading
-          // state. In the old view's boundaries React would hold the whole new view back for it.
-          <Fragment key={current}>{children}</Fragment>
-        )}
+        {loading ? <LoadingView key={marked} view={marked} href={href} /> : null}
+        {/* The old view is hidden and not removed, so a press back or a load that fails returns it as
+            it was left: removed, it would start again from what the server first sent. Hidden, its
+            effects are off, so no copy of it is kept for offline (shell/keep-page.tsx).
+            A new view has its own key and starts every part afresh, so one that is still waiting shows
+            its own loading state. In the old view's boundaries React would hold the whole new view
+            back for it. */}
+        <Activity key={current} mode={loading ? "hidden" : "visible"}>
+          {children}
+        </Activity>
       </div>
     </>
   );
