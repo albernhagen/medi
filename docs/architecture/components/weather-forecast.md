@@ -6,6 +6,8 @@ The weather and location services in `apps/api`, and the routes the forecast pag
 
 The API's weather service reaches Open-Meteo only through caching clients that reuse a point's answer for 3 hours (ensembles 6) from memory, then from answers saved in Firestore (`openMeteoAnswers`, shared with the digest), and stop at a daily cap of weighted calls counted in Firestore (`apiOpenMeteoCalls`) ([ADR-0048](../adr/0048-open-meteo-cache-and-daily-call-cap.md), [ADR-0115](../adr/0115-open-meteo-answers-and-daily-count-in-firestore.md), [feature](../../features/open-meteo-call-budget.md)).
 
+Claude's weather tools read the same caches and spend from a share of their own, a quarter of the cap, counted in `mcpOpenMeteoCalls` ([ADR-0365](../adr/0365-claude-has-one-share-of-the-open-meteo-cap.md), [feature](../../features/claude-weather-tools.md)).
+
 The API's location service asks USGS for a point's elevation (8 second timeout); when USGS fails for a US or Canadian point it falls back to Open-Meteo's elevation model behind the same service, spending from the same daily budget, and the point says which source it used ([ADR-0061](../adr/0061-open-meteo-elevation-fallback.md), [feature](../../features/elevation-fallback.md)).
 
 ## Forecast and probabilities

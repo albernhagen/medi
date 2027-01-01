@@ -79,7 +79,9 @@ type CachingClient struct {
 
 // pointCache holds the cache, the one-call-per-point rule, the failure pauses and the budget check that
 // every caching client shares. T is the decoded answer; stamp returns a pointer to its FetchedAt field.
+// A copy shares the answers and the pauses, and may have its own budget (spendingFrom).
 type pointCache[T any] struct {
+	*pointAnswers[T]
 	budget     *DailyBudget
 	ttl        time.Duration
 	staleTTL   time.Duration
@@ -89,7 +91,10 @@ type pointCache[T any] struct {
 	store      Store
 	stamp      func(*T) *time.Time
 	what       string // names the answer in errors and Store keys, such as "forecast"
+}
 
+// pointAnswers is what a pointCache remembers.
+type pointAnswers[T any] struct {
 	mu       sync.Mutex
 	entries  map[cacheKey]*list.Element // values are *cacheEntry[T]
 	order    *list.List                 // most recently used at the front
@@ -146,9 +151,10 @@ type cacheEntry[T any] struct {
 }
 
 type inflightCall[T any] struct {
-	done chan struct{}
-	resp *T
-	err  error
+	budget *DailyBudget // the one it spends from
+	done   chan struct{}
+	resp   *T
+	err    error
 }
 
 // NewCachingClient wraps next. budget is shared with every other Open-Meteo caller.
@@ -190,11 +196,29 @@ func newPointCache[T any](budget *DailyBudget, opts CacheOptions, logger *slog.L
 		store:      opts.Store,
 		stamp:      stamp,
 		what:       what,
-		entries:    map[cacheKey]*list.Element{},
-		order:      list.New(),
-		inflight:   map[cacheKey]*inflightCall[T]{},
-		failures:   map[cacheKey]pause{},
+		pointAnswers: &pointAnswers[T]{
+			entries:  map[cacheKey]*list.Element{},
+			order:    list.New(),
+			inflight: map[cacheKey]*inflightCall[T]{},
+			failures: map[cacheKey]pause{},
+		},
 	}
+}
+
+// SpendingFrom returns a client over the same answers, in memory and in the Store, that spends its calls from
+// budget. Whatever either client fetches, the other reuses; a call one budget refuses never stops the other.
+func (c *CachingClient) SpendingFrom(budget *DailyBudget) *CachingClient {
+	out := *c
+	out.pointCache = c.spendingFrom(budget)
+	out.conditions = c.conditions.spendingFrom(budget)
+	out.upperAir = c.upperAir.spendingFrom(budget)
+	return &out
+}
+
+func (c *pointCache[T]) spendingFrom(budget *DailyBudget) *pointCache[T] {
+	out := *c
+	out.budget = budget
+	return &out
 }
 
 // Budget returns the daily budget this cache spends from, so a caller can check which share it was given.
@@ -308,22 +332,29 @@ func (c *pointCache[T]) peek(key cacheKey, ok func(*T) bool) *T {
 }
 
 // get returns key's fresh answer from memory, or waits for a load already under way, or loads it: from
-// the Store, else by spending cost and calling.
+// the Store, else by spending cost and calling. A load that spends from another budget and ends with no fresh
+// answer, perhaps only because that budget is used up, is not the last word: this one then loads for itself.
 func (c *pointCache[T]) get(key cacheKey, cost float64, call func() ([]byte, error)) (*T, error) {
-	c.mu.Lock()
-	if e := c.lookup(key); e != nil && c.fresh(key, e.resp) {
-		c.mu.Unlock()
-		return e.resp, nil
-	}
-	if waiting, ok := c.inflight[key]; ok {
+	// The error stays set if the call panics, so waiters never get a nil answer with no error.
+	running := &inflightCall[T]{budget: c.budget, done: make(chan struct{}), err: errors.New("open-meteo call did not finish")}
+	for {
+		c.mu.Lock()
+		if e := c.lookup(key); e != nil && c.fresh(key, e.resp) {
+			c.mu.Unlock()
+			return e.resp, nil
+		}
+		waiting, ok := c.inflight[key]
+		if !ok {
+			c.inflight[key] = running
+			c.mu.Unlock()
+			break
+		}
 		c.mu.Unlock()
 		<-waiting.done
-		return waiting.resp, waiting.err
+		if waiting.budget == c.budget || waiting.err == nil && c.fresh(key, waiting.resp) {
+			return waiting.resp, waiting.err
+		}
 	}
-	// The error stays set if the call panics, so waiters never get a nil answer with no error.
-	running := &inflightCall[T]{done: make(chan struct{}), err: errors.New("open-meteo call did not finish")}
-	c.inflight[key] = running
-	c.mu.Unlock()
 
 	defer func() {
 		c.mu.Lock()

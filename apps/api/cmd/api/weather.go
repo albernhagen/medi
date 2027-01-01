@@ -341,14 +341,7 @@ func (app *App) handleGetWeatherForecast(c *gin.Context) {
 // addAdjustment puts the adjusted water into the response: the fit in resp.Adjustment and each adjusted
 // model's factor and arrays in its hourly model. Values are rounded to a thousandth of an inch.
 func addAdjustment(resp *WeatherForecastResponse, a weather.WaterAdjustment) {
-	resp.Adjustment = WeatherAdjustment{
-		Status:              string(a.Status),
-		Reason:              a.Reason,
-		StationName:         a.StationName,
-		From:                a.From,
-		To:                  a.To,
-		ModelsWithoutFactor: append([]string{}, a.ModelsWithoutFactor...),
-	}
+	resp.Adjustment = newWeatherAdjustment(a)
 	for i := range resp.Hourly.Models {
 		m := &resp.Hourly.Models[i]
 		adj, ok := a.Models[m.Model]
@@ -359,6 +352,17 @@ func addAdjustment(resp *WeatherForecastResponse, a weather.WaterAdjustment) {
 		m.AdjustmentFactor = &factor
 		m.AdjustedPrecipitation = roundedThousandths(adj.Precipitation)
 		m.AdjustedSnowfall = roundedThousandths(adj.Snowfall)
+	}
+}
+
+func newWeatherAdjustment(a weather.WaterAdjustment) WeatherAdjustment {
+	return WeatherAdjustment{
+		Status:              string(a.Status),
+		Reason:              a.Reason,
+		StationName:         a.StationName,
+		From:                a.From,
+		To:                  a.To,
+		ModelsWithoutFactor: append([]string{}, a.ModelsWithoutFactor...),
 	}
 }
 

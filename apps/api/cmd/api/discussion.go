@@ -69,11 +69,9 @@ func (app *App) handleGetForecastDiscussion(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, ForecastDiscussionResponse{
-		OfficeID:    d.OfficeID,
-		ProductName: d.ProductName,
-		IssuedAt:    d.IssuedAt,
-		Text:        d.Text,
-		URL:         d.URL,
-	})
+	c.JSON(http.StatusOK, newForecastDiscussionResponse(d))
+}
+
+func newForecastDiscussionResponse(d *weather.ForecastDiscussion) ForecastDiscussionResponse {
+	return ForecastDiscussionResponse{OfficeID: d.OfficeID, ProductName: d.ProductName, IssuedAt: d.IssuedAt, Text: d.Text, URL: d.URL}
 }

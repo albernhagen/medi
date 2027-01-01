@@ -1,0 +1,152 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"medi/internal/location"
+	"medi/internal/placeregistry"
+	"medi/internal/placeregistry/placeregistrytest"
+	"medi/internal/places"
+	"medi/internal/weather"
+)
+
+// placeTools is /mcp over the place services and the two countries' weather services.
+func placeTools(t *testing.T, provider *placeProvider, point location.Service) *snowTools {
+	t.Helper()
+	f := newMCPFixture(t, mcpTestIssuer)
+	f.app.placesService = places.NewService(provider, provider, f.clock)
+	f.app.locationService = point
+	f.app.claude.locations = point
+	f.app.nearbyPlacesService = placeregistry.NewService(placeregistrytest.NewStore(), f.clock)
+	return &snowTools{mcpFixture: f, token: f.connect(t, "friend@example.com").AccessToken}
+}
+
+func TestFindPlace_GivenAName_ThenTheSearchBoxsPlaces(t *testing.T) {
+	candidates := redMountainCandidates()
+	candidates[0].Name = "Red Mountain\u200b Pass" // an invisible character
+	tools := placeTools(t, &placeProvider{candidates: candidates}, &stubLocationService{fp: testPoint()})
+	got, failure := tools.call(t, "find_place", `{"name":"red mountain pass"}`)
+	if failure != "" {
+		t.Fatal(failure)
+	}
+	found := got["places"].([]any)
+	if len(found) != 1 {
+		t.Fatalf("%d places, want 1: Mexico isn't covered", len(found))
+	}
+	wantFields(t, found[0].(map[string]any), map[string]any{"name": "Red Mountain Pass", "kind": "pass",
+		"region": "San Juan County, Colorado, United States", "latitude": 37.8986, "longitude": -107.7123})
+	if !strings.Contains(got["source"].(string), "OpenStreetMap") {
+		t.Errorf("source = %v", got["source"])
+	}
+	if got, _ = placeTools(t, &placeProvider{}, nil).call(t, "find_place", `{"name":"nowhere"}`); !strings.Contains(got["note"].(string), "No place") {
+		t.Errorf("nothing found: %v", got)
+	}
+}
+
+func TestFindPlace_GivenAPoint_ThenItsElevationAndTheNamedPlacesAsTheSiteHasThem(t *testing.T) {
+	provider := &placeProvider{candidates: redMountainNo3()}
+	tools := placeTools(t, provider, &stubLocationService{fp: testPoint()})
+	got, failure := tools.call(t, "find_place", `{"latitude":37.8986,"longitude":-107.7123}`)
+	if failure != "" {
+		t.Fatal(failure)
+	}
+	wantFields(t, got["point"].(map[string]any), map[string]any{"name": "Mesa Lakes", "elevationFeet": 10318.0, "timeZone": "America/Denver"})
+	named := got["namedPlaces"].([]any)[0].(map[string]any)
+	wantFields(t, named, map[string]any{"name": "Red Mountain No 3", "kind": "peak", "elevationFeet": 12890.0})
+	req := placesAround(tools.app, "latitude=37.8986&longitude=-107.7123", true)
+	if req.Code != http.StatusOK || !strings.Contains(req.Body.String(), "Red Mountain No 3") {
+		t.Errorf("the site: %d %s", req.Code, req.Body)
+	}
+
+	// One source down leaves the others, and says so.
+	provider = &placeProvider{err: errors.New("photon is down at 10.0.0.1")}
+	got, failure = placeTools(t, provider, &stubLocationService{fp: testPoint()}).call(t, "find_place", `{"latitude":37.8986,"longitude":-107.7123}`)
+	if failure != "" || got["point"] == nil || len(got["unavailable"].([]any)) != 1 || got["namedPlaces"] != nil {
+		t.Errorf("%v %q", got, failure)
+	}
+}
+
+func TestFindPlace_GivenAWrongQuestion_ThenTheReason(t *testing.T) {
+	down := &placeProvider{err: errors.New("photon is down at 10.0.0.1")}
+	for name, c := range map[string]struct {
+		point           location.Service
+		arguments, want string
+	}{
+		"nothing":          {nil, `{}`, "give a name"},
+		"both":             {nil, `{"name":"Aspen","latitude":39,"longitude":-107}`, "give a name"},
+		"half a point":     {nil, `{"latitude":39}`, "both latitude and longitude"},
+		"one letter":       {nil, `{"name":"A"}`, "2 to 80"},
+		"the search fails": {nil, `{"name":"Aspen"}`, searchUnavailableMessage},
+		"outside":          {&stubLocationService{err: location.ErrNotCovered}, `{"latitude":19,"longitude":-99}`, "outside the US and Canada"},
+	} {
+		if _, failure := placeTools(t, down, c.point).call(t, "find_place", c.arguments); !strings.Contains(failure, c.want) || strings.Contains(failure, "10.0.0.1") {
+			t.Errorf("%s: %q, want %q", name, failure, c.want)
+		}
+	}
+}
+
+func TestGetWeatherWarnings_GivenEitherCountry_ThenThatServicesWarnings(t *testing.T) {
+	tools := placeTools(t, &placeProvider{}, nil)
+	warning := weather.WeatherAlert{ID: "1", Type: "warning", Name: "Winter Storm Warning", Text: strings.Repeat("Heavy snow. ", 9000), Issuer: "NWS Grand Junction CO", URL: "https://forecast.weather.gov/"}
+	tools.app.usAlertService = stubUSAlertService{alerts: []weather.WeatherAlert{warning, {ID: "2", Name: "Avalanche Watch", Avalanche: true}}}
+	// call fails the test over 60,000 characters.
+	got, failure := tools.call(t, "get_weather_warnings", `{"latitude":37.9,"longitude":-107.7}`)
+	if failure != "" {
+		t.Fatal(failure)
+	}
+	first := got["warnings"].([]any)[0].(map[string]any)
+	wantFields(t, first, map[string]any{"name": "Winter Storm Warning", "issuer": "NWS Grand Junction CO", "severity": nil})
+	if got["source"] != sourceNWS || got["leftOut"] == nil || got["checkedAt"] != meNow.Format(time.RFC3339) || len(got["warnings"].([]any)) != 2 {
+		t.Errorf("source %v, left out %v, checked at %v", got["source"], got["leftOut"], got["checkedAt"])
+	}
+
+	tools.app.usAlertService = stubUSAlertService{err: weather.ErrNotCovered}
+	canada := &stubTownForecastService{report: &weather.TownForecastReport{TownErr: errors.New("down"), Alerts: []weather.WeatherAlert{}}}
+	tools.app.townForecastService = canada
+	got, failure = tools.call(t, "get_weather_warnings", `{"latitude":51.3,"longitude":-117.5}`)
+	if failure != "" || got["source"] != sourceECCC || len(got["warnings"].([]any)) != 0 || got["credit"] == nil {
+		t.Errorf("Canada with none: %v %q", got, failure)
+	}
+	canada.report = &weather.TownForecastReport{AlertsErr: errors.New("10.0.0.1 refused")}
+	if _, failure = tools.call(t, "get_weather_warnings", `{"latitude":51.3,"longitude":-117.5}`); !strings.Contains(failure, "ask again") || strings.Contains(failure, "10.0.0.1") {
+		t.Errorf("a failed lookup: %q, want an error and not an empty list", failure)
+	}
+	canada.err = weather.ErrNotInCanada
+	if _, failure = tools.call(t, "get_weather_warnings", `{"latitude":19,"longitude":-99}`); !strings.Contains(failure, "neither") {
+		t.Errorf("Mexico: %q", failure)
+	}
+}
+
+func TestGetForecastDiscussion_GivenEitherCountry_ThenTheForecastersWords(t *testing.T) {
+	tools := placeTools(t, &placeProvider{}, nil)
+	issued := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	us := &stubWeatherService{discussion: &weather.ForecastDiscussion{OfficeID: "GJT", ProductName: "Area Forecast Discussion", IssuedAt: issued,
+		Text: ".DISCUSSION...\nSnow <likely> & windy.", URL: "https://forecast.weather.gov/product.php?site=GJT"}}
+	canada := &stubTownForecastService{err: weather.ErrNotInCanada}
+	tools.app.weatherService, tools.app.townForecastService = us, canada
+	got, failure := tools.call(t, "get_forecast_discussion", `{"latitude":37.9,"longitude":-107.7}`)
+	if failure != "" {
+		t.Fatal(failure)
+	}
+	wantFields(t, got["discussion"].(map[string]any), map[string]any{"officeId": "GJT", "text": ".DISCUSSION...\nSnow <likely> & windy.",
+		"issuedAt": "2026-12-25T10:00:00Z", "url": "https://forecast.weather.gov/product.php?site=GJT"})
+	us.err = errors.New("10.0.0.1 refused")
+	if _, failure = tools.call(t, "get_forecast_discussion", `{"latitude":37.9,"longitude":-107.7}`); !strings.Contains(failure, "ask again") || strings.Contains(failure, "10.0.0.1") {
+		t.Errorf("a failed lookup: %q", failure)
+	}
+
+	canada.err, canada.report = nil, &weather.TownForecastReport{Town: golden(), AlertsErr: errors.New("down")}
+	got, failure = tools.call(t, "get_forecast_discussion", `{"latitude":51.3,"longitude":-117.5}`)
+	if failure != "" || got["source"] != sourceECCC || got["note"] != townForecastNote || got["credit"] == nil {
+		t.Fatalf("Canada: %v %q", got, failure)
+	}
+	wantFields(t, got["townForecast"].(map[string]any), map[string]any{"name": "Golden", "distanceKm": 38.2, "issuedAt": "2026-12-25T18:00:00Z"})
+	canada.report = &weather.TownForecastReport{TownErr: weather.ErrNoTownNearby}
+	if got, failure = tools.call(t, "get_forecast_discussion", `{"latitude":60,"longitude":-130}`); failure != "" || !strings.Contains(got["note"].(string), "no town forecast") {
+		t.Errorf("no town: %v %q", got, failure)
+	}
+}

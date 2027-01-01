@@ -217,6 +217,11 @@ func NewEnsembleCachingClient(next EnsembleFetcher, budget *DailyBudget, opts Ca
 	}
 }
 
+// SpendingFrom is CachingClient.SpendingFrom for the ensemble answers.
+func (c *EnsembleCachingClient) SpendingFrom(budget *DailyBudget) *EnsembleCachingClient {
+	return &EnsembleCachingClient{pointCache: c.spendingFrom(budget), next: c.next}
+}
+
 // GetEnsemble returns one ensemble request's answer for the point, from the cache when it has a fresh
 // answer. It sends the rounded point, like CachingClient. Each request has its own cache entry and saved
 // answer, since its variables and models are in the key.
