@@ -78,6 +78,7 @@ Set the video before the first run of the video job. A summary stored earlier st
 - **Stored history:** a season of past days for Red Mountain Pass and Rogers Pass ([made-up season](mock-season.md)).
 - **Snow stations:** real names and positions with made-up readings, this season and past ones, which follow the past weather.
 - **Snow map:** bands of snow that get deeper to the north, none in the south, and no data north of 54 degrees ([snow map](snow-map.md)). Water is 30% of the depth and has the depth's colours. It doesn't match the made-up station readings.
+- **Production logs:** an entry every 5 minutes up to now for each service and job, for [Claude's log tool](claude-log-tools.md). Some hold a made-up address, IP or query, to show that Medi takes them out. The stand-in takes only the API's made-up token.
 - **Video and summaries:** written for this tool, and they say they are made up. No real transcript is used.
 
 ## Phone notifications

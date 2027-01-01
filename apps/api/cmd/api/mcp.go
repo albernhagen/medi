@@ -38,6 +38,8 @@ type mcpConnection struct {
 	limiter *ratelimit.Limiter
 	// now is the clock for tools that take dates.
 	now func() time.Time
+	// logs is what read_logs searches (MEDI-904).
+	logs prodLogReader
 }
 
 // newMCPConnection returns nil, and so no route for Claude exists, when there is no Firebase project or
@@ -59,6 +61,7 @@ func newMCPConnection(cfg *config.Config, logger *slog.Logger, client *firestore
 		invites: invites,
 		limiter: ratelimit.New(ratelimit.PerInstance(mcpCallsPerMinute, cfg.RateLimit.MaxInstances), time.Now),
 		now:     time.Now,
+		logs:    newProdLogs(cfg, time.Now),
 	}
 }
 

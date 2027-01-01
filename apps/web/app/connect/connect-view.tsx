@@ -1,6 +1,6 @@
 // The consent page's markup, apart from the session and the API so it renders in unit tests. What Claude
-// may read and change is Andy's answer on MEDI-831, with the change accepted on MEDI-837: only the owner
-// is told that Medi has an invite list and daily jobs.
+// may read and change is Andy's answer on MEDI-831, with the changes accepted on MEDI-837 and MEDI-904:
+// only the owner is told that Medi has an invite list, daily jobs and logs.
 import type { Consent, OAuthFailure, OAuthRequest } from "../../lib/oauth-client";
 import { CONNECT_CLAUDE_PATH } from "../connect-claude/connect-claude";
 import { cancelAddress, isThisComputer } from "./connect";
@@ -71,6 +71,7 @@ export function ConnectView({
         </li>
         <li>Add a saved area</li>
         {owner ? <li>Read the state of Medi&apos;s daily jobs and caps, as the owner</li> : null}
+        {owner ? <li>Read Medi&apos;s production logs, as the owner</li> : null}
       </ul>
       <h2>Claude won&apos;t be able to</h2>
       <ul>

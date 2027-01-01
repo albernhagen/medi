@@ -18,14 +18,17 @@ import (
 	"medi/internal/avalanchelog/caiclog"
 	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/config"
+	"medi/internal/firestorerest"
 	"medi/internal/forecastscore"
 	"medi/internal/forecastscore/sources"
 	"medi/internal/location"
+	"medi/internal/prodlogs"
 	"medi/internal/providers/absnow"
 	"medi/internal/providers/anthropic"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/caic"
+	"medi/internal/providers/cloudlogging"
 	"medi/internal/providers/gemini"
 	"medi/internal/providers/nac"
 	"medi/internal/providers/openmeteo"
@@ -495,5 +498,60 @@ func TestTheAvalancheLogFillsFromTheStandInForCAIC(t *testing.T) {
 	if err != nil || len(found.Reports) != 4 || !found.Reports[0].Incident || avalanchelog.Summarise(found.Reports).Avalanches != 2 ||
 		avalanchelog.WithSign(found.Reports, avalanchelog.SignCracking) != 1 || found.Credits[0].Status == avalanchelog.StatusFailed {
 		t.Errorf("%+v, %v", found, err)
+	}
+}
+
+func TestTheOwnersLogSearchAnswersFromTheStandIn(t *testing.T) {
+	mustNotMissAny(t)
+	now := time.Now()
+	source := cloudlogging.NewClient("demo-medi", userAgent, firestorerest.StaticToken(cloudlogging.MadeUpToken), "")
+	logs := prodlogs.NewReader(source, time.Now)
+	for _, name := range prodlogs.ServiceNames() {
+		// A day has 288 or 289 entries, more than one answer holds.
+		got, err := logs.Read(t.Context(), prodlogs.Query{Service: name, Start: now.Add(-24 * time.Hour), End: now})
+		if err != nil || len(got.Lines) != prodlogs.MaxLines || !got.Cut || got.Incomplete {
+			t.Fatalf("%s: %d lines, cut %v, %v", name, len(got.Lines), got.Cut, err)
+		}
+		for i, line := range got.Lines {
+			if i > 0 && !line.Time.Before(got.Lines[i-1].Time) {
+				t.Fatalf("%s: line %d is not older than the one before", name, i)
+			}
+			for _, private := range []string{"example.com,", "friend1", "203.0.113", "39.8", "made-up browser", "code="} {
+				if strings.Contains(line.Text, private) {
+					t.Errorf("%s: %q holds %q", name, line.Text, private)
+				}
+			}
+		}
+	}
+	// Two hours have 24 or 25 entries: 1 in 4 is the source's error, 1 in 8 a failed request, 1 in 4 has no level.
+	got, err := logs.Read(t.Context(), prodlogs.Query{Service: "medi-api", Start: now.Add(-2 * time.Hour), End: now, MinSeverity: "error"})
+	seen := map[prodlogs.Severity]int{}
+	for _, line := range got.Lines {
+		seen[line.Severity]++
+	}
+	if err != nil || got.Cut || len(seen) != 2 || seen[prodlogs.Error] < 8 || seen[prodlogs.Unknown] < 5 {
+		t.Errorf("severities %v, %v", seen, err)
+	}
+	// Pages join up: each entry once.
+	pages := map[time.Time]int{}
+	search := prodlogs.Search{Service: prodlogs.Service{Name: "medi-api"}, Start: now.AddDate(0, 0, -5), End: now}
+	for range 2 {
+		page, err := source.Page(t.Context(), search)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range page.Entries {
+			pages[e.Time]++
+		}
+		search.PageToken = page.Next
+	}
+	if len(pages) < 1440 || search.PageToken != "" || slices.Max(slices.Collect(maps.Values(pages))) != 1 {
+		t.Errorf("%d entries over two pages, next %q", len(pages), search.PageToken)
+	}
+
+	_, err = prodlogs.NewReader(cloudlogging.NewClient("demo-medi", userAgent, firestorerest.StaticToken("ya29.a-real-one"), ""), time.Now).
+		Read(t.Context(), prodlogs.Query{Service: "medi-api", Start: now, End: now})
+	if !errors.Is(err, prodlogs.ErrNoAccess) {
+		t.Errorf("another token: %v, want a refusal", err)
 	}
 }

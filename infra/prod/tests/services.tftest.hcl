@@ -93,6 +93,10 @@ run "services_are_capped_and_only_web_is_public" {
     error_message = "The web service's account must be able to invoke the API."
   }
   assert {
+    condition     = google_project_iam_member.firestore["api"].role == "roles/datastore.user" && google_project_iam_member.api_reads_logs.role == "roles/logging.viewer"
+    error_message = "The API's account uses Firestore and may only read the project's logs."
+  }
+  assert {
     condition     = toset(keys(local.api_settings.secrets)) == toset(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL", "MEDI_PUSH_PRIVATEKEY"])
     error_message = "The API's secrets must come from Secret Manager, not plain values."
   }

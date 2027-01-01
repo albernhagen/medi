@@ -73,13 +73,16 @@ func (app *App) isOwner(user auth.User) bool {
 	return app.ownerEmail != "" && auth.NormaliseEmail(user.Email) == app.ownerEmail
 }
 
+// notOwnerMessage refuses what only the owner may do, on the site and in Claude's tools.
+const notOwnerMessage = "only Medi's owner can do this"
+
 // requireOwner lets only the owner through; everyone else gets 403 not_owner. It runs after
 // requireSignIn, so the email is the one Google verified.
 func (app *App) requireOwner(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	user, ok := auth.UserFrom(c.Request.Context())
 	if !ok || !app.isOwner(user) {
-		c.AbortWithStatusJSON(http.StatusForbidden, ErrorResponse{Error: "only Medi's owner can do this", Code: "not_owner"})
+		c.AbortWithStatusJSON(http.StatusForbidden, ErrorResponse{Error: notOwnerMessage, Code: "not_owner"})
 	}
 }
 
