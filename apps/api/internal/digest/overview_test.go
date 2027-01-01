@@ -44,7 +44,7 @@ func threeAreas() []AreaForecast {
 	return []AreaForecast{{vail, Forecast{Avalanche: Avalanche{Note: "The avalanche center is off-season."}}}, {redMountain, red}, {wolfCreek, wolf}}
 }
 
-// The good-snow label's inches and day are for a later email in the reader's own units: today's text is the
+// The good-snow label's inches and day are for a metric email (units_test.go): in inches the text is the
 // sentence alone.
 func TestComposeGivenTheGoodSnowFieldsThenTheTextIsTheSame(t *testing.T) {
 	without, with := threeAreas(), threeAreas()
@@ -359,10 +359,15 @@ func minContentPx(cell string, px float64) float64 {
 // width, nothing has a fixed width over it, its text is at least 14 px, and its columns' narrowest
 // widths add up to less than the 288 px left inside the email's 16 px padding.
 func TestComposeOverviewTableIsReadableAt320px(t *testing.T) {
+	t.Run("inches", func(t *testing.T) { readableAt320px(t, compose) })
+	t.Run("metric", func(t *testing.T) { readableAt320px(t, composeMetric) })
+}
+
+func readableAt320px(t *testing.T, compose func(*testing.T, ...AreaForecast) Message) {
 	list := threeAreas()
 	list = append(list, AreaForecast{Area{Name: "Rogers Pass, Glacier National Park"}, Forecast{Outlook: &Outlook{
 		Snow24h: snowSpan(6.1, 0.3, 12.4, 20), Snow3d: snowSpan(24, 10.2, 38.6, 60), Snow7d: snowSpan(102, 100.2, 104, 140),
-		GoodSnow: "102″ of dry snow by Wednesday, light wind"}, DangerToday: 3, DangerTomorrow: 3, Warning: true}})
+		GoodSnow: "102″ of dry snow by Wednesday, light wind", GoodSnowIn: 102, GoodSnowDay: "Wednesday"}, DangerToday: 3, DangerTomorrow: 3, Warning: true}})
 	msg := compose(t, list...)
 	table := msg.HTML[strings.Index(msg.HTML, "<table"):strings.Index(msg.HTML, "</table>")]
 	open := table[:strings.Index(table, ">")]
@@ -422,11 +427,11 @@ func TestSnowCellIsNarrow(t *testing.T) {
 		{0, 0, 0.04, snowView{"0″", "0″"}}, {0.3, 0.04, 0.6, snowView{"0.3″", "0–0.6″"}}, {0.96, 0.3, 0.96, snowView{"1″", "0.3–1″"}},
 		{5.5, 2.04, 8.96, snowView{"6″", "2–9″"}}, {10.3, 10.2, 10.4, snowView{"10″", "10″"}}, {50, 0.2, 104.4, snowView{"50″", "0.2–104″"}},
 	} {
-		if got := snowCell(snowSpan(c.avg, c.low, c.high, 200)); got != c.want {
+		if got := snowCell(snowSpan(c.avg, c.low, c.high, 200), units{}); got != c.want {
 			t.Errorf("snowCell(%v, %v, %v) = %q, want %q", c.avg, c.low, c.high, got, c.want)
 		}
 	}
-	if snowCell(nil) != (snowView{Average: dash}) {
+	if snowCell(nil, units{}) != (snowView{Average: dash}) {
 		t.Error("a missing period is not a dash alone")
 	}
 }
@@ -488,13 +493,13 @@ func TestComposeWritesInchesWithTheMarkInHTMLAndAStraightQuoteInText(t *testing.
 	}
 }
 
-func TestSpokenInchesSaysTheUnitInWords(t *testing.T) {
+func TestSpokenSnowSaysTheUnitInWords(t *testing.T) {
 	for in, want := range map[string]string{
 		"2–9″": "2 to 9 inches", "1″": "1 inch", "0.6″": "0.6 inches",
 		"Mon Dec 28: 2.0–9.0″ of snow": "Mon Dec 28: 2.0 to 9.0 inches of snow", "–": "–",
 	} {
-		if got := spokenInches(in); got != want {
-			t.Errorf("spokenInches(%q) = %q, want %q", in, got, want)
+		if got := spokenSnow(in); got != want {
+			t.Errorf("spokenSnow(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
