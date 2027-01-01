@@ -20,7 +20,7 @@ test("GivenASavedAlert_WhenTheUserLeavesAndPressesBack_ThenItStillShowsAndTheNex
   const alert = (name: string) => page.getByRole("group", { name, exact: true });
   const weather = alert("Weather warning").getByLabel("Phone");
   const forecast = alert("New avalanche forecast").getByLabel("Email");
-  const status = page.locator("#alerts-red-mountain-pass [role=status]");
+  const status = page.locator("#alerts-red-mountain-pass:visible [role=status]");
 
   await page.goto("/notifications?area=red-mountain-pass");
   await weather.check();

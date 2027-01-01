@@ -26,7 +26,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     const note = page.getByRole("region", { name: "Put Medi on your home screen" });
     await expect(note).toBeVisible();
     // Below the table, and the last thing in the page's content.
-    const table = (await page.locator(".areas-table-wrap").boundingBox())!;
+    const table = (await page.locator(".areas-table-wrap:visible").boundingBox())!;
     expect((await note.boundingBox())!.y).toBeGreaterThan(table.y + table.height);
     expect(await page.locator("main > :last-child").getAttribute("class")).toBe("install-note");
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
