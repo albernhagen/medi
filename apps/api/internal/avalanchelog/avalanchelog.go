@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"math"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -223,33 +222,15 @@ type RoseCount struct {
 
 // Summarise counts the avalanches of the reports.
 func Summarise(reports []Nearby) Summary {
-	s := Summary{Rose: []RoseCount{}}
-	cells := map[[2]string]int{}
-	for _, r := range reports {
-		for _, a := range r.Avalanches {
-			s.Avalanches++
-			if a.Trigger == TriggerPerson {
-				s.PersonTriggered++
-			}
-			if a.DestructiveSize != nil && (s.LargestSize == nil || *a.DestructiveSize > *s.LargestSize) {
-				size := *a.DestructiveSize
-				s.LargestSize = &size
-			}
-			for _, aspect := range orUnknown(a.Aspects) {
-				for _, band := range orUnknown(a.Elevations) {
-					cells[[2]string{aspect, band}]++
+	return summarise(func(yield func(Avalanche) bool) {
+		for _, r := range reports {
+			for _, a := range r.Avalanches {
+				if !yield(a) {
+					return
 				}
 			}
 		}
-	}
-	for _, aspect := range append(slices.Clone(Aspects), Unknown) {
-		for _, band := range []string{BelowTreeline, NearTreeline, AboveTreeline, Unknown} {
-			if n := cells[[2]string{aspect, band}]; n > 0 {
-				s.Rose = append(s.Rose, RoseCount{Aspect: aspect, Elevation: band, Count: n})
-			}
-		}
-	}
-	return s
+	})
 }
 
 func orUnknown(codes []string) []string {

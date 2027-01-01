@@ -1,15 +1,15 @@
 # Avalanche activity
 
-Medi stores the avalanches and field reports people post, in one form for every source, and answers what happened near a point over 7 or 30 days (MEDI-690, [ADR-0287](../architecture/adr/0287-stored-avalanche-reports.md)). There are two sources:
+Medi stores the avalanches and field reports people post, in one form for every source, and answers what happened near a point over 7 or 30 days (MEDI-690, [ADR-0287](../architecture/adr/0287-stored-avalanche-reports.md)) or in a map box over any days (MEDI-692, [ADR-0338](../architecture/adr/0338-avalanche-map-from-season-lists.md)). There are two sources:
 
 - **Avalanche Canada's** Mountain Information Network, where the public posts what it saw. Everyone signed in gets it.
 - **The Colorado Avalanche Information Center (CAIC)**, whose feed lists the avalanches reported to it (MEDI-691, [ADR-0327](../architecture/adr/0327-caic-avalanches-stored-for-its-readers.md)). Only CAIC's readers get it: the accounts that may read [CAIC's Regional Discussion](caic-regional-discussion.md).
 
 ## Product
 
-No new screen yet; later work reads the route. The [public reports section](avalanche-canada-reports.md) and the [AI summary](ai-summary.md) look the same, and now read stored reports. They keep working for a day when Avalanche Canada's site is down. Neither ever holds a CAIC record, and no email does.
+No new screen yet; later work reads the routes. The Areas map's Avalanches layer will read `GET /avalanche/map`. The [public reports section](avalanche-canada-reports.md) and the [AI summary](ai-summary.md) look the same, and now read stored reports. They keep working for a day when Avalanche Canada's site is down. Neither ever holds a CAIC record, and no email does.
 
-## The route
+## Near a point
 
 `GET /avalanche/activity?latitude=&longitude=&days=7|30` (signed in, under the per-user rate limit) looks within 50 km of the point. The days are UTC dates.
 
@@ -32,14 +32,41 @@ CAIC is in `sources` only for one of its readers, at a point in or near Colorado
 
 `title`, `region` and `text` are strangers' words: show them as text, never as HTML. A point far from both Canada and Colorado gets no reports.
 
+## On a map
+
+`GET /avalanche/map?west=&south=&east=&north=&from=&to=` (signed in, under the per-user rate limit) gives the avalanches in a box from one day to another, both included. Reports without an avalanche are left out.
+
+| Parameter                        | Meaning                                                                                                                |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `west`, `south`, `east`, `north` | The box in degrees, at most 60 from south to north and 120 from west to east. It can't cross the 180th meridian        |
+| `from`, `to`                     | Days, YYYY-MM-DD. Any range is fine: before October 2010 there is nothing, so `from=2010-10-01` means all seasons      |
+| `size`                           | Optional. The smallest destructive size, 1 to 5. An avalanche without a size is then left out                          |
+| `trigger`                        | Optional. `natural`, `person`, `explosive`, `other` or `unknown`                                                       |
+| `aspect`, `elevation`            | Optional. One compass point, and one band. An avalanche on two aspects matches both. `unknown` matches one without any |
+| `month`                          | Optional. 1 to 12, in any year                                                                                         |
+
+| Field        | Meaning                                                                                                                                                                                                                                        |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `grouped`    | True when more than 500 avalanches match                                                                                                                                                                                                       |
+| `avalanches` | When not grouped, each one, newest first: `id`, `source`, `reportId`, `url`, `date`, `latitude`, `longitude`, `size`, `trigger`, `type`, `problem`, `aspects`, `elevations` and `text`, the report's, cut at 1,000 bytes                       |
+| `groups`     | When grouped, the cells of a 16 by 16 grid over the box that have any: `count`, `largestSize`, and as `latitude` and `longitude` the average position of its avalanches                                                                        |
+| `summary`    | Counts over every avalanche that matches, grouped or not: `avalanches`, `largestSize`, `personTriggered` and `rose` as above, and `months`, the count for each `month` of any year. A filter applies here too. Months without any are left out |
+| `sources`    | The credits, as above. Also `stale` while a season asked for isn't listed yet (below)                                                                                                                                                          |
+
+The same request gets the same answer for 5 minutes. A map read starts a collection when the last one is too old, like the other route, and waits at most 10 seconds for it. CAIC is in the answer only for its readers and when the box touches the area in or near Colorado. Any other account gets the same answer as if Medi had no CAIC records.
+
+400 with a plain reason in `error` for a wrong box, day or filter. 503 `store_unavailable` when Firestore can't be read.
+
+**Season lists.** A map answer is made from one prepared list per source and season, not from the reports, so it reads at most 536 documents ([how, and the counts](../architecture/adr/0338-avalanche-map-from-season-lists.md)). Saving or hiding a report updates its season's list. Seasons stored before MEDI-692 are listed by the next collections, about 5,000 reports each time. After a write that failed or stopped midway, every list of that source is made again, the same way. A collection that stops at another time, such as between two pages, costs no list. When CAIC isn't asked (switched off, or it refused Medi), requests still make its lists, from Firestore only, at most once every 30 minutes until all are made. To make every list again, raise `indexVersion` in `avalanchemap.go`.
+
 ## Architecture
 
-- `internal/avalanchelog`: the record, Medi's codes, and `Service`, which decides when to collect. Ports: `Source` (read by days), `PagedSource` (read by pages, in `paged.go`) and `Store`.
+- `internal/avalanchelog`: the record, Medi's codes, and `Service`, which decides when to collect. The map's filters, groups and counts are in `avalanchemap.go`. Ports: `Source` (read by days), `PagedSource` (read by pages, in `paged.go`) and `Store`.
 - `avalanchelog/avcanlog`: Avalanche Canada's reports turned into Medi's codes, over `internal/providers/avcan`. The made-up samples are in `avcanlog/avcanlogtest`, which only the tests and two test tools use.
 - `avalanchelog/caiclog`: the same for CAIC, over `internal/providers/caic`. Its made-up samples are in `caiclog/caiclogtest`, and `caiclog/caicfeedtest` serves them over HTTP in tests.
 - `avalanchelog/firestorelog`: the store. `avalanchelog/memorylog`: the same in memory, for the `summarize` command and tests. Both pass the contract in `avalanchelogtest`.
-- Readers: this route, and `avalanche.ReportsService` for `GET /avalanche/reports` and the AI summary, which takes only Avalanche Canada's reports.
-- `avalanchelog.Access` goes with every read down to the store's query. Its zero value leaves CAIC out. Only this route sets it, from `isCAICReader` in `cmd/api/avalanchediscussion.go`.
+- Readers: the two routes above, and `avalanche.ReportsService` for `GET /avalanche/reports` and the AI summary, which takes only Avalanche Canada's reports.
+- `avalanchelog.Access` goes with every read down to the store's query. Its zero value leaves CAIC out. Only the two routes set it, from `isCAICReader` in `cmd/api/avalanchediscussion.go`.
 
 ## Collecting
 
@@ -121,7 +148,9 @@ An answer that is empty, or holds an item Medi can't read, marks nothing. Neithe
 | `sourceDay`, `cellDay`                | For queries: `avcan_2026-12-24`, and the whole degrees and day, `51_-118_2026-12-24`. CAIC's starts with `caic_`, so the query for another account can't match it |
 | `hash`, `collectedAt`, `removedAt`    | A hash of what the source said, when Medi last wrote it, and when the source was found to no longer have it                                                       |
 
-`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `lease` and `leaseUntil`. CAIC's has `backfillPage`, `backfillEmptyAt` (when that page was first empty), `backfillDoneAt`, `gapPage`, `gapSince`, `gapEmptyAt` (when a page of the gap was first empty) and `blockedAt` too. Neither collection expires.
+`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `indexedTo`, `indexVersion`, `writing` (true while reports and their lists are being written), `lease` and `leaseUntil`. CAIC's has `backfillPage`, `backfillEmptyAt` (when that page was first empty), `backfillDoneAt`, `gapPage`, `gapSince`, `gapEmptyAt` (when a page of the gap was first empty) and `blockedAt` too.
+
+`avalancheSeasons/{source}_{first year}`, such as `caic_2026` for October 2026 to September 2027, holds `data`, the season's list as compressed JSON, and `cut`, true when the list was too long and its oldest reports were left out. None of the three collections expires.
 
 ## Running it locally
 
@@ -138,6 +167,8 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:909
 They count as just collected, so the API doesn't ask the live site for 30 minutes. A later read does. With no internet, the made-up reports stay and are marked `stale`. With internet, the live reports come in and the made-up ones of the last 7 days are hidden as removed; run the command again to bring them back. The command also adds the made-up-data stack's test accounts.
 
 CAIC's made-up avalanches, near Berthoud Pass, are in the made-up-data stack only. Start it with `MEDI_CAIC_COLLECT=true` in the shell and ask as `owner@example.com`, at 39.80, -105.78.
+
+**For the map**, the made-up-data stack also has avalanches this season and last, from November 15 to April 30, up to 8 days ago: 4 a day from each source, in British Columbia and Alberta and in Colorado. Ask for all seasons to get groups, and for 30 days in winter to get single ones. CAIC's show for `owner@example.com` without any setting, marked `stale`.
 
 The [browser tests](browser-tests.md) use their own stand-in API and don't reach this store.
 
