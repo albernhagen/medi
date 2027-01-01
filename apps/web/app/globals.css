@@ -1835,6 +1835,27 @@ button:disabled {
   stroke-dasharray: none;
 }
 
+/* The stake's line, pole, dots and cards, and the season chart's marker, are drawn only while the
+   reader is on a time (MEDI-819). The reduced-motion rule at the top drops the fade. */
+.field-hours .stake-line,
+.field-hours .pole,
+.field-hours .dot,
+.field-hours .stake-card,
+.season-marker {
+  transition:
+    opacity 150ms,
+    visibility 150ms;
+}
+
+.field-hours[data-stake="hidden"] .stake-line,
+.field-hours[data-stake="hidden"] .pole,
+.field-hours[data-stake="hidden"] .dot,
+.field-hours[data-stake="hidden"] .stake-card,
+.season-marker.off {
+  visibility: hidden;
+  opacity: 0;
+}
+
 .plot .pole rect {
   stroke: var(--stake-ink);
   stroke-width: 1;

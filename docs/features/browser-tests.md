@@ -37,6 +37,8 @@ The check fails when a screen:
 
 `by-elevation.spec.ts` opens Charts for an area with two and with three elevations (MEDI-653), at both sizes: the elevations are side by side, nothing scrolls sideways, and the buttons are 44 px. It presses the switch and the table, makes another elevation the default and reloads, and checks the page when neither the save nor the other forecast works. Each test has a made-up session of its own, because the stand-in API keeps a session's default. It saves `by-elevation` and `by-elevation-dark` screenshots.
 
+`stake-overlay.spec.ts` opens Charts with a mouse at 1280 px and a finger at 390 px (MEDI-819). The [snow stake's](pin-chart-time.md) line, dots and cards must show and hide as the pointer, a pin, the keyboard, the slider and a day in the address say, and fade unless the reader prefers reduced motion. It also checks the season chart's marker. It saves `stake-shown` and `stake-hidden` screenshots, of the screen and not the whole page.
+
 `connect.spec.ts` connects Claude (MEDI-831). It presses Allow with and without JavaScript, for `claude.ai` and for an app on this computer, and the browser must go there with the code and the state and no content security policy error. It also presses Cancel, opens a request the API refuses, goes through sign-in with a long request, and calls `/mcp` as Claude does. Chromium is told that `claude.ai` is a closed port on this machine, because Playwright can't answer a redirect itself. The stand-in's answers for it are in `claude-answers.mjs`.
 
 `alerts-back.spec.ts` also changes an alert, opens a forecast and presses the browser's Back button: the Alerts page must show the saved change, and the next save must keep it.
