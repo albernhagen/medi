@@ -10,7 +10,7 @@ import {
   addPlaceAction,
   deleteAreaAction,
   lookupPlaceAction,
-  placesAroundAction,
+  officialNearAction,
   renameAreaAction,
   saveAreaAction,
   sharedPlacesAction,
@@ -378,7 +378,7 @@ describe("the Areas map (MEDI-323)", () => {
 describe("the add-place sheet's actions (MEDI-349)", () => {
   const at = { latitude: 39.1, longitude: -107.6 };
   const input = { name: "Mesa Lakes", ...at, placeId: null, elevations: null };
-  const trico = { name: "Trico Peak", latitude: 39.2, longitude: -107.6 };
+  const molas = { placeId: "molas-pass-co", name: "Molas Pass", latitude: 39.2, longitude: -107.6 };
 
   it("GivenThePlaceThenANearbyOne_WhenSaved_ThenBothAreAreasAndThePageIsLeftAsItIs", async () => {
     expect(await addPlaceAction(input)).toEqual({
@@ -387,14 +387,25 @@ describe("the add-place sheet's actions (MEDI-349)", () => {
       href: "/forecast?latitude=39.1&longitude=-107.6&area=a1",
       ...at,
     });
-    expect(await addNearbyAction(trico)).toEqual({ status: "added" });
-    // A second press, from another tab say, saves nothing more.
-    expect(await addNearbyAction(trico)).toEqual({ status: "already" });
+    expect(await addNearbyAction(molas)).toEqual({ status: "added" });
     // Any revalidatePath renders the page again, which takes the sheet away.
     expect(revalidated).toEqual([]);
     const text = plain(await open());
     expect(text).toContain("Mesa Lakes");
-    expect(text).toContain("Trico Peak");
+    expect(text).toContain("Molas Pass");
+  });
+
+  it("GivenAnOfficialPlaceNearTheSavedArea_ThenItIsOfferedUntilTheUserHasIt (MEDI-846)", async () => {
+    const pass = { ...molas, id: molas.placeId, kind: "pass", elevationFeet: 10_910 };
+    const near = { ...pass, alsoCalled: [], distanceMiles: 6.9 };
+    fetch = fakeApi({ official: () => reply({ places: [near] }) });
+    vi.stubGlobal("fetch", fetch);
+    await addPlaceAction(input);
+    const offered = async () =>
+      (await officialNearAction(at.latitude, at.longitude)).map((place) => place.name);
+    expect(await offered()).toEqual(["Molas Pass"]);
+    await addNearbyAction(molas);
+    expect(await offered()).toEqual([]);
   });
 
   it("GivenTheApiRefuses_WhenSaved_ThenSaysWhyAndLeavesThePageAsItIs", async () => {
@@ -406,17 +417,20 @@ describe("the add-place sheet's actions (MEDI-349)", () => {
   it("GivenOddInput_ThenCallsNoApi", async () => {
     fetch.mockClear();
     expect(await addPlaceAction({ ...input, latitude: 91 })).toMatchObject({ status: "failed" });
-    expect(await addNearbyAction({ ...trico, latitude: 91 })).toMatchObject({ status: "failed" });
+    expect(await addNearbyAction({ ...molas, latitude: 91 })).toMatchObject({ status: "failed" });
     expect(await sharedPlacesAction("39", null)).toEqual({ ok: false });
-    expect(await placesAroundAction(Number.NaN, -107)).toEqual({ ok: false });
+    expect(await addNearbyAction({ ...molas, placeId: "../me" })).toMatchObject({
+      status: "failed",
+    });
+    expect(await officialNearAction(Number.NaN, -107)).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it.each([
     ["the shared places", () => sharedPlacesAction(at.latitude, at.longitude)],
-    ["the places around", () => placesAroundAction(at.latitude, at.longitude)],
+    ["the official places near it", () => officialNearAction(at.latitude, at.longitude)],
     ["the save", () => addPlaceAction(input)],
-    ["a nearby place's Add", () => addNearbyAction({ ...trico, ...at })],
+    ["a nearby place's Add", () => addNearbyAction({ ...molas, ...at })],
   ])("GivenNoSession_WhenAskingFor %s_ThenGoesToSignInAndBackToTheForecast", async (_name, ask) => {
     session.token = null;
     const error = await ask().catch((e: unknown) => e);

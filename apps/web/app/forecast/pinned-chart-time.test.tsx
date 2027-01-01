@@ -17,7 +17,7 @@ import { buildForecastView } from "./view";
 
 vi.mock("../areas/actions", () => ({
   sharedPlacesAction: async () => ({ ok: true, places: [] }),
-  placesAroundAction: vi.fn(),
+  officialNearAction: vi.fn(),
   lookupPlaceAction: async () => ({ ok: false, failure: "unavailable" }),
   addPlaceAction: vi.fn(),
 }));

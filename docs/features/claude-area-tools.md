@@ -27,7 +27,7 @@ Saves a place under the person's own name for it, with up to 2 other elevations.
 
 - **By name alone**, it looks the name up as the search box does. It saves only when one place has exactly that name. When several do, or none does, it saves nothing and lists what it found with their points, so Claude can ask.
 - **By point**, with `latitude` and `longitude` from `find_place`, it saves that point.
-- **On an official place** when one of that name is within a mile, or any is closer than 0.1 mile, as [adding a place](add-a-place.md) does for a place picked by name. Any other point is the person's own place.
+- **On an official place** when one of that name is within a mile, or any is closer than 0.1 mile. Any other point is the person's own place. The site asks instead when an official place is near ([adding a place](add-a-place.md)).
 - **A point the person has already is refused**, also for a place of their own. The site allows that one, but Claude can send a call twice.
 - **It can't rename or delete** an area or change its alerts. A new area starts with the site's default alerts, such as the daily email.
 

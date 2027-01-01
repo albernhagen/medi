@@ -10,7 +10,7 @@ One in, one out: this removes the shared list, its Firestore code and the runboo
 
 Every route needs a valid sign-in token, and counts toward the per-user rate limit.
 
-`GET /places/nearby?latitude=37.9&longitude=-107.713` answers the official places within 1 mile of the point, nearest first, at most 5. It never answers a place a user made:
+`GET /places/nearby?latitude=37.9&longitude=-107.713` answers the official places within 1 mile of the point, nearest first, at most 5. It never answers a place a user made. The [Save screen](add-a-place.md) offers these beside the user's own point:
 
 ```json
 {

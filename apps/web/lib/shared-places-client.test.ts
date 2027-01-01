@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createMediApiClient, toSharedPlaces } from "./medi-api-client";
+import { createMediApiClient, OFFICIAL_PLACES_MAX, toSharedPlaces } from "./medi-api-client";
 
 const coords = { latitude: 37.8986, longitude: -107.7123 };
 
@@ -49,6 +49,32 @@ describe("getSharedPlaces (GET /places/nearby)", () => {
   });
 });
 
+describe("getOfficialPlacesNear (GET /places/official with a point, MEDI-846)", () => {
+  it("GivenMoreThanFivePlaces_ThenAsksForTheRadiusAndKeepsThemInOrder", async () => {
+    // The fields docs/features/official-places.md adds to a place are left out.
+    const places = Array.from({ length: 17 }, (_, i) => place({ distanceMiles: i }));
+    const more = { alsoCalled: [], region: "San Juans", state: "Colorado", country: "US" };
+    const { fetch, api } = client(() => json({ places: places.map((p) => ({ ...p, ...more })) }));
+    expect(await api.getOfficialPlacesNear(coords, 25)).toEqual({ ok: true, places });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "http://api:8080/places/official?latitude=37.8986&longitude=-107.7123&radiusMiles=25",
+    ]);
+  });
+
+  it.each([
+    ["none in range", () => json({ places: [] }), { ok: true, places: [] }],
+    ["503", () => json({}, 503), { ok: false }],
+    ["an odd place", () => json({ places: [place({ id: "../areas" })] }), { ok: false }],
+    [
+      "429",
+      () => json({ code: "rate_limited" }, 429, { "retry-after": "40" }),
+      { ok: false, failure: "rate_limited", retryAfterSeconds: 40 },
+    ],
+  ])("Given %s_ThenTheAnswerSaysSo", async (_name, respond, want) => {
+    expect(await client(respond).api.getOfficialPlacesNear(coords, 25)).toEqual(want);
+  });
+});
+
 describe("toSharedPlaces", () => {
   it("GivenAKindMediDoesntKnow_ThenOther", () => {
     expect(toSharedPlaces({ places: [place({ kind: "volcano" })] })).toEqual([
@@ -67,7 +93,9 @@ describe("toSharedPlaces", () => {
     expect(toSharedPlaces({ places: [place(), odd] })).toBeUndefined();
   });
 
-  it("GivenMoreThanFive_ThenUnreadable", () => {
-    expect(toSharedPlaces({ places: Array.from({ length: 6 }, () => place()) })).toBeUndefined();
+  it("GivenMoreThanTheRouteSends_ThenUnreadable", () => {
+    const many = (length: number) => ({ places: Array.from({ length }, () => place()) });
+    expect(toSharedPlaces(many(6))).toBeUndefined();
+    expect(toSharedPlaces(many(OFFICIAL_PLACES_MAX + 1), OFFICIAL_PLACES_MAX)).toBeUndefined();
   });
 });

@@ -241,8 +241,8 @@ const samePlaceMiles = 0.1
 func SameWholeName(a, b string) bool { return words(a) != "" && words(a) == words(b) }
 
 // ForArea returns the place to save an area on when the user gave its name and point: Named's, else the nearest
-// one closer than samePlaceMiles. False means the area is a place of the user's own. These are the web's rules
-// for a place picked by name (placeToSave in apps/web/app/areas/add-place.ts, MEDI-488).
+// one closer than samePlaceMiles. False means the area is a place of the user's own. The web asks the user
+// instead (placeToSave in apps/web/app/areas/add-place.ts, ADR-0387).
 func (l *List) ForArea(name string, latitude, longitude float64) (Place, bool) {
 	if p, ok := l.Named(name, latitude, longitude); ok {
 		return p, true

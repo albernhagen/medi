@@ -6,17 +6,18 @@
 // each action's Origin header against the host.
 import { revalidatePath } from "next/cache";
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
-import type { NearbyPlacesResult } from "../forecast/nearby";
 import { DASHBOARD_PATH, forecastPath } from "../sign-in/session";
 import {
   addNearby,
   addPlace,
+  nearbyOfficial,
   readAddPlace,
   readNearby,
   type AddNearbyAnswer,
   type AddPlaceAnswer,
   type AddPlaceInput,
   type NearbyInput,
+  type SharedPlace,
   type SharedPlacesResult,
 } from "./add-place";
 import {
@@ -117,7 +118,7 @@ function pointFrom(latitude: unknown, longitude: unknown): Coordinates | null {
 const forecastAt = ({ latitude, longitude }: Coordinates) =>
   forecastPath({ latitude: String(latitude), longitude: String(longitude) });
 
-/** The add-place sheet (MEDI-349): the shared places within 1 mile of the point. */
+/** The add-place sheet (MEDI-349): the official places within 1 mile of the point. */
 export async function sharedPlacesAction(
   latitude: unknown,
   longitude: unknown,
@@ -127,14 +128,14 @@ export async function sharedPlacesAction(
   return withAreas((api) => api.getSharedPlaces(point), forecastAt(point));
 }
 
-/** The ski areas, passes and peaks within 10 miles of the area just saved (MEDI-665). */
-export async function placesAroundAction(
+/** The official places near the area just saved that the user doesn't have (MEDI-846). */
+export async function officialNearAction(
   latitude: unknown,
   longitude: unknown,
-): Promise<NearbyPlacesResult> {
+): Promise<SharedPlace[]> {
   const point = pointFrom(latitude, longitude);
-  if (!point) return { ok: false };
-  return withAreas((api) => api.getNearbyPlaces(point), forecastAt(point));
+  if (!point) return [];
+  return withAreas((api) => nearbyOfficial(point, api), forecastAt(point));
 }
 
 /**

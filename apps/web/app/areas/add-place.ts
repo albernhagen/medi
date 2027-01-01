@@ -1,11 +1,10 @@
-// Adding a place on one screen (MEDI-349, MEDI-664): which shared place to use, the elevations to
-// offer, the save, then the nearby places to add as extras (MEDI-665). A shared place is an official
-// place, never one a user made (MEDI-842). Pure rules, the port for the shared places and the saves
-// themselves: no React, no Next.js, no fetch. The API's shapes are in docs/features/place-registry.md,
-// nearby-stations-and-places.md and area-elevations.md.
+// Adding a place on one screen (MEDI-349, MEDI-664): whether it is an official place or the user's own,
+// the elevations to offer, the save, then the official places nearby to add as extras (MEDI-665,
+// MEDI-846). A shared place is an official place, never one a user made (MEDI-842). Pure rules, the
+// port for the shared places and the saves themselves: no React, no Next.js, no fetch. The API's shapes
+// are in docs/features/place-registry.md, official-places.md and area-elevations.md.
 import type { Coordinates } from "../../lib/coordinates";
-import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
-import { PLACE_MILES, type NearbyPlace } from "../forecast/nearby";
+import type { RateLimited } from "../../lib/rate-limit";
 import type { PlaceKind } from "../search/places";
 import {
   AREA_ID,
@@ -27,6 +26,7 @@ import {
   suggestedFeet,
   type ElevationRow,
 } from "./elevations";
+import { officialAbout } from "./official-places";
 
 /** An official place, such as Wolf Creek Pass, that a new area can be on (MEDI-842). */
 export interface SharedPlace extends Coordinates {
@@ -37,76 +37,74 @@ export interface SharedPlace extends Coordinates {
   distanceMiles: number;
 }
 
-/** The shared places within 1 mile of a point, nearest first, or why they couldn't be read. */
+/** The official places near a point, nearest first, or why they couldn't be read. */
 export type SharedPlacesResult = { ok: true; places: SharedPlace[] } | { ok: false } | RateLimited;
 
-/** Port: the API's GET /places/nearby. lib/medi-api-client.ts is the adapter. */
+/** Port: the official places near a point. lib/medi-api-client.ts is the adapter. */
 export interface SharedPlacesSource {
+  /** Within 1 mile, at most 5: the API's GET /places/nearby. */
   getSharedPlaces(coordinates: Coordinates): Promise<SharedPlacesResult>;
+  /** Within `miles`: the API's GET /places/official with a point. */
+  getOfficialPlacesNear(coordinates: Coordinates, miles: number): Promise<SharedPlacesResult>;
 }
 
-/** The most nearby places offered. */
+/** The most official places offered once an area is saved, and how far from it they can be. */
 export const MAX_NEARBY = 8;
-
-/** A shared place closer than this is the same place, so it is reused without asking. */
-const SAME_PLACE_MILES = 0.1;
+export const NEARBY_MILES = 25;
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** The nearby places to offer: ski areas first, then passes and peaks, each nearest first. */
-export function nearbyChoices(places: readonly NearbyPlace[]): NearbyPlace[] {
-  const rank = (place: NearbyPlace) => (place.kind === "ski area" ? 0 : 1);
-  return places
-    .filter((place) => place.distanceMiles <= PLACE_MILES)
-    .sort((a, b) => rank(a) - rank(b) || a.distanceMiles - b.distanceMiles)
-    .slice(0, MAX_NEARBY);
-}
-
 /**
- * The shared place the area is saved on, or null for a new one, and whether to ask first.
+ * Whether the Save screen asks which place is meant, and the official place it starts on, or null for
+ * the user's own point. `places` are the official ones within 1 mile, nearest first.
  *
- * - For a place the user picked by name: the nearest shared place of that name, else one within 0.1
- *   mile. One of another name farther away isn't taken for it (MEDI-488). It never asks.
- * - For a point pressed on a map: the nearest shared place. From 0.1 mile on it can sit much higher
- *   or lower than the point, so the user chooses between the two.
+ * - At an official place's own point it is that place, and there is nothing to ask.
+ * - Near official places the user chooses between them and their own point. It starts on the nearest,
+ *   or for a place the user picked by name on the one of that name: one of another name isn't taken
+ *   for it (MEDI-488).
+ * - Anywhere else it is a place of the user's own.
  */
 export function placeToSave(
   places: readonly SharedPlace[],
+  point: Coordinates,
   pickedName: string | null,
 ): { place: SharedPlace | null; ask: boolean } {
-  const nearest = places[0] ?? null;
-  const same = nearest !== null && nearest.distanceMiles < SAME_PLACE_MILES;
-  if (pickedName === null) return { place: nearest, ask: nearest !== null && !same };
-  const named = places.find((p) => sameName(p.name, pickedName));
-  return { place: named ?? (same ? nearest : null), ask: false };
+  const here = savedAt(places, point);
+  if (here) return { place: here, ask: false };
+  const start =
+    pickedName === null ? places[0] : places.find((place) => sameName(place.name, pickedName));
+  return { place: start ?? null, ask: places.length > 0 };
 }
 
-/** The two "Forecast for" choices in words. The pin's elevation is left out until it is known. */
-export function forecastForChoices(place: SharedPlace, pinFeet: number | null) {
-  const kind = place.kind === "other" ? "place" : place.kind;
-  const miles = Math.round(place.distanceMiles * 10) / 10;
-  return {
-    place: {
-      title: `${shortPlaceName(place.name)}, ${feetText(place.elevationFeet)}`,
-      note: `${miles} mi from your pin. Best when you mean the ${kind} itself.`,
-    },
-    pin: {
-      title: pinFeet === null ? "Your pin" : `Your pin, ${feetText(pinFeet)}`,
-      note: `Best when the spot sits higher or lower than the ${kind}.`,
-    },
-  };
-}
+const milesText = (miles: number) =>
+  miles < 0.1 ? "less than 0.1 mi" : `${Math.round(miles * 10) / 10} mi`;
 
-/** "Peak, 12,493 ft, 0.9 mi away", without an elevation Medi doesn't know. */
-export function placeAbout(
-  place: Pick<NearbyPlace, "kind" | "elevationFeet" | "distanceMiles">,
-): string {
-  const miles = Math.round(place.distanceMiles * 10) / 10;
+/** The line under the name when there is nothing to choose. */
+export const OFFICIAL_LINE = "Official Medi place";
+export const CUSTOM_LINE = "Custom place. Only you see it.";
+
+/**
+ * The "Forecast for" choices in words: the official places, then the pin, whose id is null. The pin's
+ * elevation is left out until it is known.
+ */
+export function forecastForChoices(places: readonly SharedPlace[], pinFeet: number | null) {
   return [
-    place.kind.charAt(0).toUpperCase() + place.kind.slice(1),
-    ...(place.elevationFeet === null ? [] : [feetText(place.elevationFeet)]),
-    `${miles} mi away`,
-  ].join(", ");
+    ...places.map((place) => ({
+      id: place.id,
+      title: `${shortPlaceName(place.name)}, ${feetText(place.elevationFeet)}`,
+      note: `Official Medi place, ${milesText(place.distanceMiles)} from your pin.`,
+    })),
+    {
+      id: null,
+      title: pinFeet === null ? "Your pin" : `Your pin, ${feetText(pinFeet)}`,
+      note: "Custom place, only you see it.",
+    },
+  ];
+}
+
+/** "Peak, 12,493 ft, 0.9 mi away". */
+export function placeAbout(place: SharedPlace): string {
+  return `${officialAbout(place)}, ${milesText(place.distanceMiles)} away`;
 }
 
 /**
@@ -123,8 +121,8 @@ export function firstElevations(ownFeet: number, kind: PlaceKind): ElevationRow[
   ];
 }
 
-/** What a nearby place's Add sends. */
-export type NearbyInput = Coordinates & { name: string };
+/** What a nearby official place's Add sends. */
+export type NearbyInput = Coordinates & { name: string; placeId: string };
 
 /**
  * What Save area sends. With `placeId`, the point is that shared place's; the name is always the
@@ -150,8 +148,7 @@ export type AddPlaceAnswer =
 
 /** What came of a nearby place's Add. */
 export type AddNearbyAnswer =
-  // `savedAs` says which place it is when that is a shared place of another name.
-  | { status: "added"; savedAs?: string }
+  | { status: "added" }
   // The user already had it, so nothing was saved.
   | { status: "already" }
   | { status: "failed"; message: string }
@@ -163,7 +160,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** A name and a point in range, from the browser. */
-function readPlace(value: Record<string, unknown>): NearbyInput | null {
+function readPlace(value: Record<string, unknown>): (Coordinates & { name: string }) | null {
   const { name, latitude, longitude } = value;
   if (typeof name !== "string") return null;
   // A comparison with NaN is false, so it is refused too.
@@ -172,12 +169,15 @@ function readPlace(value: Record<string, unknown>): NearbyInput | null {
   return { name: name.slice(0, 200), latitude, longitude };
 }
 
+const isPlaceId = (value: unknown): value is string =>
+  typeof value === "string" && AREA_ID.test(value);
+
 /** The sheet's input, which comes from the browser and is untrusted, or null when it is odd. */
 export function readAddPlace(value: unknown): AddPlaceInput | null {
   const place = isRecord(value) ? readPlace(value) : null;
   if (!isRecord(value) || !place) return null;
   const { placeId, elevations } = value;
-  if (placeId !== null && (typeof placeId !== "string" || !AREA_ID.test(placeId))) return null;
+  if (placeId !== null && !isPlaceId(placeId)) return null;
   let checked: AddPlaceInput["elevations"] = null;
   if (elevations !== null) {
     const rows = isRecord(elevations) ? readRows(elevations.rows) : null;
@@ -190,7 +190,9 @@ export function readAddPlace(value: unknown): AddPlaceInput | null {
 
 /** A nearby place's Add, which comes from the browser and is untrusted, or null when it is odd. */
 export function readNearby(value: unknown): NearbyInput | null {
-  return isRecord(value) ? readPlace(value) : null;
+  const place = isRecord(value) ? readPlace(value) : null;
+  if (!isRecord(value) || !place || !isPlaceId(value.placeId)) return null;
+  return { ...place, placeId: value.placeId };
 }
 
 /** The user's area on this shared place or at its point, or undefined. */
@@ -243,50 +245,25 @@ export async function addPlace(input: AddPlaceInput, source: AreasSource): Promi
 }
 
 /**
- * Saves a nearby place as an area of its own. It becomes the nearest shared place within 1 mile that
- * the user doesn't have yet, or an area at its own point when there is none or the shared places can't
- * be read. When that shared place has another name, the answer says which it is; at the very same
- * point the area keeps the name the row shows. A place the user already has isn't saved again: an area
- * at its point, on a shared place within 0.1 mile, or of its name on one within 1 mile. Without their
- * list of areas nothing is saved: Medi can't tell, and this place is an extra.
+ * The official places to offer once an area is saved: near it, nearest first, without the ones the user
+ * has. None when either list can't be read: they are extras, and one the user has isn't offered.
  */
-export async function addNearby(
-  place: NearbyInput,
+export async function nearbyOfficial(
+  point: Coordinates,
   source: AreasSource & SharedPlacesSource,
-): Promise<AddNearbyAnswer> {
-  const [list, near] = await Promise.all([source.listAreas(), source.getSharedPlaces(place)]);
-  if (!list.ok) {
-    const limited = "failure" in list;
-    return {
-      status: "failed",
-      message: limited ? tooManyRequestsText(list.retryAfterSeconds) : NEARBY_NOT_CHECKED,
-    };
-  }
-  const shared = near.ok ? near.places : [];
-  // The user's area can have another name than its shared place, so either name counts.
-  const isPlace = (s: SharedPlace) =>
-    list.areas.some(
-      (area) =>
-        savedOn([area], s) !== undefined &&
-        (s.distanceMiles < SAME_PLACE_MILES ||
-          sameName(s.name, place.name) ||
-          sameName(area.name, place.name)),
-    );
-  if (savedAt(list.areas, place) || shared.some(isPlace)) return { status: "already" };
-  const closest = shared.find((s) => !savedOn(list.areas, s));
-  const reuse = closest && !savedAt([closest], place) ? closest : undefined;
-  const at = reuse ?? place;
-  const result = await source.createArea({
-    name: placeAreaName(at.name, at),
-    latitude: at.latitude,
-    longitude: at.longitude,
-    placeId: closest?.id,
-  });
-  if (result.ok) {
-    return reuse && !sameName(reuse.name, place.name)
-      ? { status: "added", savedAs: savedAsText(reuse, place.name) }
-      : { status: "added" };
-  }
+): Promise<SharedPlace[]> {
+  const [list, near] = await Promise.all([
+    source.listAreas(),
+    source.getOfficialPlacesNear(point, NEARBY_MILES),
+  ]);
+  if (!list.ok || !near.ok) return [];
+  return near.places.filter((place) => !savedOn(list.areas, place)).slice(0, MAX_NEARBY);
+}
+
+/** Saves a nearby official place as an area. The API refuses one the user already has. */
+export async function addNearby(place: NearbyInput, source: AreasSource): Promise<AddNearbyAnswer> {
+  const result = await source.createArea({ ...place, name: placeAreaName(place.name, place) });
+  if (result.ok) return { status: "added" };
   if (result.failure === "unavailable") return { status: "unconfirmed" };
   if (result.failure === "place_already_saved") return { status: "already" };
   return {
@@ -295,23 +272,12 @@ export async function addNearby(
   };
 }
 
-/** "Saved as US 550, 11,018 ft, 0.8 mi from Trico Peak." */
-function savedAsText(shared: SharedPlace, name: string): string {
-  const miles =
-    shared.distanceMiles < SAME_PLACE_MILES
-      ? "less than 0.1"
-      : Math.round(shared.distanceMiles * 10) / 10;
-  return `Saved as ${shared.name}, ${feetText(shared.elevationFeet)}, ${miles} mi from ${name}.`;
-}
-
 function alreadySavedText(name: string): string {
   return `You already saved this area as ${name}. Open it from your Areas page.`;
 }
 
-export const NEARBY_NOT_CHECKED =
-  "Medi couldn't check your saved areas, so this place wasn't added. Press Add again in a minute.";
-/** The shared place it would have used was removed meanwhile; the next press picks again. */
-const NEARBY_GONE = "Medi couldn't add this place just now. Press Add again.";
+/** It went from the official list since the sheet read it. CREATE_MESSAGES names Cancel, which isn't here. */
+const NEARBY_GONE = "This place is no longer on Medi's list, so it wasn't added.";
 /** As CREATE_MESSAGES.unavailable: it doesn't say that the place wasn't saved. */
 export const NEARBY_UNCONFIRMED =
   "Medi couldn't confirm that this place was added. Look for it on your Areas page before you save it again.";

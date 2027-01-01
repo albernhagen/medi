@@ -14,12 +14,13 @@ import {
   addNearbyAction,
   addPlaceAction,
   lookupPlaceAction,
-  placesAroundAction,
+  officialNearAction,
   renameAreaAction,
   saveAreaAction,
   setDefaultElevationAction,
   sharedPlacesAction,
 } from "./actions";
+import { MAX_NEARBY } from "./add-place";
 import { SAVE_IDLE } from "./areas";
 import { GET as avalanchesRoute } from "./avalanches/route";
 import AreasPage from "./page";
@@ -294,28 +295,29 @@ describe("API requests per page and action (MEDI-487)", () => {
     ]);
   });
 
-  it("GivenASaveThenFiveNearbyPlacesAdded_ThenTwentyRequests (MEDI-665)", async () => {
+  it("GivenASaveThenTheMostNearbyPlacesAdded_ThenFourteenRequests (MEDI-846)", async () => {
     const at = { latitude: 39.11539, longitude: -107.6584 };
     const before = api.calls.length;
     await sharedPlacesAction(at.latitude, at.longitude);
     await lookupPlaceAction(at.latitude, at.longitude);
     await addPlaceAction({ name: "Mesa Lakes", ...at, placeId: null, elevations: null });
     // The sheet asks for these once the save is done.
-    await placesAroundAction(at.latitude, at.longitude);
+    await officialNearAction(at.latitude, at.longitude);
     expect(api.calls.slice(before)).toEqual([
       "GET /places/nearby",
       "GET /location/forecast-point",
       "GET /areas",
       "POST /areas",
-      "GET /places/around",
+      "GET /areas",
+      "GET /places/official",
     ]);
-    for (const i of [1, 2, 3, 4, 5]) {
+    for (let i = 1; i <= MAX_NEARBY; i++) {
       const start = api.calls.length;
-      const place = { name: `Peak ${i}`, latitude: 39 + i / 10 };
+      const place = { placeId: `p${i}`, name: `Pass ${i}`, latitude: 39 + i / 10 };
       expect(await addNearbyAction({ ...place, longitude: -107 })).toEqual({ status: "added" });
-      expect(api.calls.slice(start)).toEqual(["GET /areas", "GET /places/nearby", "POST /areas"]);
+      expect(api.calls.slice(start)).toEqual(["POST /areas"]);
     }
-    expect(api.calls.slice(before)).toHaveLength(20);
+    expect(api.calls.slice(before)).toHaveLength(14);
     expect(revalidated).toEqual([]);
   });
 
