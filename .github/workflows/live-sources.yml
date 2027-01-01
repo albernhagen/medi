@@ -180,11 +180,40 @@ jobs:
           if [ "$RECORD_FAILED" = true ]; then
             missing=" Some sources failed, so their samples are unchanged: the run's log names them."
           fi
-          body="The live sources' answers, recorded for the unit tests by run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}.${missing} No app code changes.
+          # The release-note check wants these lines and headings (.github/pull_request_template.md).
+          # A double quote, backtick or dollar sign in this text needs a backslash.
+          body="Ticket: MEDI-893
 
-          Draft, because tests that name a value from an old sample fail until they are updated. What to do: docs/runbooks/live-source-checks.md.
+          What changed: Nothing users see. Refreshes the recorded answers from weather, avalanche and place services that the unit tests read.
+          How it works: The Live sources workflow asks each service again and saves its answer over the old sample. Only samples that changed are in this PR.
 
-          A PR opened with the workflow's token does not start CI on its own: close and reopen it, or push to it, to run the checks."
+          ## Summary
+
+          The live sources' answers, recorded again for the unit tests.${missing} No app code changes.
+
+          ## Why
+
+          MEDI-893: Check the live sources weekly from GitHub and refresh recorded samples by pull request.
+
+          ## Risks
+
+          None for users: the app never reads these files. Tests that name a value from an old sample fail until they are updated, so this PR is a draft. What to do: docs/runbooks/live-source-checks.md.
+
+          ## How verified
+
+          The answers were recorded in run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. The unit tests have not run on them yet. A PR opened with the workflow's token does not start CI on its own: close and reopen it, or push to it, to run the checks.
+
+          ## Security
+
+          None. Public answers only, and no secret is used to record them.
+
+          ## Docs
+
+          - [x] README.md: n/a
+          - [x] Architecture doc or ADR: n/a
+          - [x] Runbook: n/a
+          - [x] Security docs: n/a
+          - [x] AGENTS.md: n/a"
           if gh auth setup-git && git push origin "$branch" \
             && url="$(gh pr create --draft --base main --head "$branch" --title "$title" --body "$body")"; then
             echo "opened=true" >> "$GITHUB_OUTPUT"

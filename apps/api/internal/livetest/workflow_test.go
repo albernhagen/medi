@@ -3,8 +3,10 @@ package livetest
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,7 +17,11 @@ const apiRoot = "../.."
 
 type workflow struct {
 	Jobs map[string]struct {
-		Env map[string]string `yaml:"env"`
+		Env   map[string]string `yaml:"env"`
+		Steps []struct {
+			ID  string `yaml:"id"`
+			Run string `yaml:"run"`
+		} `yaml:"steps"`
 	} `yaml:"jobs"`
 }
 
@@ -152,5 +158,103 @@ func TestWorkflow_CapsLeaveRoomForARetry(t *testing.T) {
 		if limit < 2*most[host] {
 			t.Errorf("%s: cap %d, want at least %d for two attempts", host, limit, 2*most[host])
 		}
+	}
+}
+
+// fakeCommands replaces the commands the PR step runs, so nothing is committed, pushed or sent. gh saves the
+// description it is given.
+const fakeCommands = `
+git() { :; }
+gh() {
+  [ "$1 $2" = "pr create" ] || return 0
+  while [ "$#" -gt 1 ]; do
+    if [ "$1" = --body ]; then printf '%s' "$2" > body.md; fi
+    shift
+  done
+  echo https://github.com/example/medi/pull/1
+}
+`
+
+// samplesPRDescription runs the refresh job's own PR script and returns the description it gives gh.
+func samplesPRDescription(t *testing.T, recordFailed string) string {
+	t.Helper()
+	script := ""
+	for _, step := range readWorkflow(t).Jobs["refresh"].Steps {
+		if step.ID == "pr" {
+			script = step.Run
+		}
+	}
+	if script == "" {
+		t.Fatal("the refresh job has no step with the id pr")
+	}
+	if strings.Contains(script, "${{") {
+		t.Fatal("the PR script has a workflow expression in it; pass the value as an env var")
+	}
+	dir := t.TempDir()
+	cmd := exec.Command("bash", "-c", fakeCommands+script)
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "RECORD_FAILED=" + recordFailed,
+		"GITHUB_SERVER_URL=https://github.com", "GITHUB_REPOSITORY=example/medi", "GITHUB_RUN_ID=123",
+		"GITHUB_RUN_ATTEMPT=1", "GITHUB_OUTPUT=output", "GITHUB_STEP_SUMMARY=summary"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the PR script failed: %v\n%s", err, out)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "body.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+// TestWorkflow_SamplesPRPassesTheReleaseNoteCheck holds the rules .github/pull_request_template.md states: the
+// required `release-note` check fails a PR whose description breaks them, and its code is in another repo.
+// scripts/data-pr-description.test.mjs does the same for the two data workflows.
+func TestWorkflow_SamplesPRPassesTheReleaseNoteCheck(t *testing.T) {
+	template, err := os.ReadFile(apiRoot + "/../../.github/pull_request_template.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	heading := regexp.MustCompile(`(?m)^## .+$`)
+	wantHeadings := heading.FindAllString(string(template), -1)
+	for _, h := range []string{"## Summary", "## Risks", "## How verified"} {
+		if !slices.Contains(wantHeadings, h) {
+			t.Fatalf("the PR template has no %q: %q", h, wantHeadings)
+		}
+	}
+
+	const failedNote = "Some sources failed, so their samples are unchanged"
+	for _, recordFailed := range []string{"false", "true"} {
+		t.Run("a source failed: "+recordFailed, func(t *testing.T) {
+			body := samplesPRDescription(t, recordFailed)
+			if first, _, _ := strings.Cut(body, "\n"); first != "Ticket: MEDI-893" {
+				t.Errorf("first line = %q, want the ticket", first)
+			}
+			for field, limit := range map[string]int{"What changed": 25, "How it works": 45} {
+				lines := regexp.MustCompile(`(?m)^`+field+`:(.*)$`).FindAllStringSubmatch(body, -1)
+				if len(lines) != 1 {
+					t.Errorf("%d %q lines, want 1", len(lines), field)
+					continue
+				}
+				if n := len(strings.Fields(lines[0][1])); n == 0 || n > limit {
+					t.Errorf("%q has %d words, want 1 to %d", field, n, limit)
+				}
+			}
+			if got := heading.FindAllString(body, -1); !slices.Equal(got, wantHeadings) {
+				t.Errorf("headings = %q, want the template's %q", got, wantHeadings)
+			}
+			for i, section := range heading.Split(body, -1) {
+				if strings.TrimSpace(section) == "" {
+					t.Errorf("section %d has no text", i)
+				}
+			}
+			for _, want := range []string{"https://github.com/example/medi/actions/runs/123", "docs/runbooks/live-source-checks.md"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("the description doesn't name %s", want)
+				}
+			}
+			if got := strings.Contains(body, failedNote); got != (recordFailed == "true") {
+				t.Errorf("says a source failed = %t with RECORD_FAILED=%s", got, recordFailed)
+			}
+		})
 	}
 }
