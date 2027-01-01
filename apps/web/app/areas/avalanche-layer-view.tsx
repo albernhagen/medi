@@ -51,9 +51,10 @@ export const STILL_MS = 400;
 
 const FILTERS_ID = `${MAP_ID}-avalanche-filters`;
 
-/** An answer, with the view and the range it is for. */
+/** An answer, with the view, the range and the page's data it is for. */
 interface Answer {
   key: string;
+  loadedAt: string | undefined;
   area: AreaInView;
   when: string;
   result: AvalancheMapResult;
@@ -400,6 +401,7 @@ export function useAvalanches({
   filters = NO_FILTERS,
   signInTo,
   ringed = false,
+  loadedAt,
 }: {
   on: boolean;
   range: AvalancheRange;
@@ -408,6 +410,8 @@ export function useAvalanches({
   signInTo: string;
   /** Each dot has a ring round it, for a map with other colours under it. */
   ringed?: boolean;
+  /** When the page's data was loaded: a new one asks again where the map stands (MEDI-647). */
+  loadedAt?: string;
 }) {
   /** What the map shows since it stopped; null while it moves and before it has drawn. */
   const [area, setArea] = useState<AreaInView | null>(null);
@@ -430,7 +434,7 @@ export function useAvalanches({
     on && area && !tooWide
       ? queryParams({ ...area, ...rangeDays(range, utcDay(new Date())), ...filters }).toString()
       : null;
-  const answered = key !== null && answer?.key === key;
+  const answered = key !== null && answer?.key === key && answer.loadedAt === loadedAt;
   useEffect(() => {
     if (!key || !area || answered) return;
     const stop = new AbortController();
@@ -440,10 +444,10 @@ export function useAvalanches({
         window.location.assign(signInPath(signInTo));
         return;
       }
-      setAnswer({ key, area, when: rangeWords(range), result });
+      setAnswer({ key, loadedAt, area, when: rangeWords(range), result });
     });
     return () => stop.abort();
-  }, [key, answered]);
+  }, [key, answered, loadedAt]);
 
   const shown = on && !tooWide && answer?.result.ok ? answer.result.map : null;
   const chosen = shown?.avalanches.find((avalanche) => avalanche.id === chosenId);

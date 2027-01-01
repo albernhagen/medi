@@ -415,6 +415,38 @@ describe("the reported avalanches (MEDI-812)", () => {
     expect(sent().map(({ west }) => west)).toEqual(["-108", "-109"]);
   });
 
+  it("GivenThePagesDataIsLoadedAgain_WhenTheMapHasNotMoved_ThenTheAvalanchesAreAskedAgain", async () => {
+    answers.avalanches = () => reported([]);
+    await show();
+    await stops();
+    expect(text()).toContain(NONE_REPORTED);
+    answers.avalanches = () => reported([avalanche()]);
+    await act(async () => page.root.render(view("", { loadedAt: "2" })));
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]).toEqual(sent()[0]);
+    expect(marks()).toMatchObject({ avalanches: [{ id: "r1.1" }] });
+    expect(text()).toContain("1 avalanche reported in this view in the last 30 days.");
+    // The same data again asks nothing.
+    await act(async () => page.root.render(view("", { loadedAt: "2" })));
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("GivenTheDataIsLoadedAgain_WhenAnAnswerIsStillOnItsWay_ThenTheNewOneIsTheOneShown", async () => {
+    await show();
+    const fetched = globalThis.fetch;
+    const waiting: (() => void)[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const answer = await fetched(url);
+      if (url.startsWith("/areas/avalanches")) await new Promise<void>((go) => waiting.push(go));
+      return answer;
+    });
+    await stops();
+    await act(async () => page.root.render(view("", { loadedAt: "2" })));
+    expect(sent()).toHaveLength(2);
+    await act(async () => waiting.forEach((go) => go()));
+    expect(text()).toContain("1 avalanche reported in this view in the last 30 days.");
+  });
+
   it("GivenARange_ThenTheMapAndTheAddressChange", async () => {
     await show();
     await stops();

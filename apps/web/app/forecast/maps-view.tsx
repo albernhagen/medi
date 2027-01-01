@@ -4,7 +4,7 @@
 // cards and where it all comes from. It asks Medi's own routes for NOAA's snow at the area's point and for
 // the stations once each time the page's data loads, and for NOAA's snow at each place pressed. The reported
 // avalanches (MEDI-812) are the Areas map's layer (areas/avalanche-layer-view.tsx), which asks where the map
-// stops. The rules and sentences are in maps.ts.
+// stops, and again there when the page's data loads. The rules and sentences are in maps.ts.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useUnits } from "../../components/account-units";
 import { Cell, Measure } from "../../components/measure";
@@ -345,6 +345,7 @@ export function MapsView({
     }),
     // The dots stand on the snow's colours.
     ringed: true,
+    loadedAt,
   });
   const here = usePointAnswer<SnowPointResult>(askSnow, point, `${loadedAt} ${tries}`);
   const around = usePointAnswer<MapStationsResult>(askStations, point, `${loadedAt} ${tries}`);

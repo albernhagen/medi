@@ -32,7 +32,7 @@ The [Areas map's Avalanches layer](areas-map.md#product) on this map (MEDI-812),
 - **None:** "No avalanches reported here in this range. Few people report in some places, so this does not mean none happened."
 - **Which records** show is the API's choice: an account that may not read CAIC's records gets none.
 - **"See on the map"** in the Avalanche view's [recent reports](avalanche-activity.md) opens this tab with the switch on.
-- **Requests:** one each time the map stops somewhere new while the switch is on, and none while it is off.
+- **Requests:** one each time the map stops somewhere new while the switch is on, one more when the page's data is loaded again, and none while it is off.
 
 To check it: `docker compose up --build`, sign in, open Red Mountain Pass and press Maps. Press a square, a place, a dot, Snow water and Danger, turn Avalanches off, reload, and scroll past the map with one finger at 390 px.
 
