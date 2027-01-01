@@ -103,6 +103,9 @@ func (app *App) requireMCPToken(c *gin.Context) {
 	case errors.Is(err, mcpauth.ErrInvalidToken):
 		c.Header("WWW-Authenticate", challenge+`, error="invalid_token"`)
 		c.AbortWithStatusJSON(http.StatusUnauthorized, ErrorResponse{Error: "connect to Medi first", Code: "unauthenticated"})
+	case errors.Is(err, mcpauth.ErrTokenBusy):
+		c.Header("Retry-After", retryAfterSeconds)
+		c.AbortWithStatusJSON(http.StatusTooManyRequests, ErrorResponse{Error: "too many requests, try again shortly", Code: "rate_limited"})
 	case errors.Is(err, auth.ErrNotInvited):
 		c.AbortWithStatusJSON(http.StatusForbidden, ErrorResponse{Error: "this email is not invited", Code: "not_invited"})
 	default:

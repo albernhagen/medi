@@ -14,7 +14,7 @@ Medi stores the avalanches and field reports people post, in one form for every 
 - **The match:** "4 of 6 match today's persistent slab problem." An avalanche matches when one of its aspects and bands is among the problem's. Only the problem with the most matches is named. The words follow the day the forecast is for ("tomorrow's", or "the forecast's" when it can't be told). There is no match line for an expired forecast, or when none matches.
 - **The newest 5,** each with its size, trigger, aspect, elevation, day, distance and link. "Show all" opens the rest, at most 200. An Avalanche Canada report has no address of its own, so its link says "Source's reports page".
 - **7 or 30 days:** a press loads this block alone. The page opens on 7. A range that loaded is kept until the page's data is loaded again; one that failed is asked for again on the next press.
-- **See on the map** opens the [Areas map](areas-map.md) centred on the point. The avalanches are not on that map yet; its Avalanches layer will read `GET /avalanche/map`.
+- **See on the map** opens the [Areas map](areas-map.md) centred on the point with its Avalanches layer on, which reads `GET /avalanche/map` (MEDI-695).
 - **Credits** link each source. A `stale` source adds "Some reports may be missing" and when it was last read.
 - **Nothing reported:** "No avalanches reported nearby in the last 7 days. Few people report here, so this does not mean none happened." A failure, and the rate limit, show the [standard states](loading-empty-error-states.md). So does an empty answer when no source was ever read.
 - No reporter's title, region or text shows here, nor do signs of instability and weak layers: the API has them, and no page shows them yet. Distances are in miles, or kilometres once Medi has a units setting ([units](length-units.md)).
@@ -206,7 +206,7 @@ CAIC's made-up avalanches and field reports, near Berthoud Pass, are in the made
 
 In both, the Avalanche view at 51.30, -117.52 shows "2 avalanches reported within 31 miles in the last 7 days", and 30 days adds the older ones. The made-up-data stack's check in CI looks for that line.
 
-**For the map**, the made-up-data stack also has avalanches this season and last, from November 15 to April 30, up to 8 days ago: 4 a day from each source, in British Columbia and Alberta and in Colorado. Ask for all seasons to get groups, and for 30 days in winter to get single ones. CAIC's show for `owner@example.com` without any setting, marked `stale`.
+**For the map**, the made-up-data stack also has avalanches this season and last, from November 15 to April 30, up to 8 days ago: 4 a day from each source, in British Columbia and Alberta and in Colorado. To see them, sign in, open Areas and turn on Avalanches: all seasons gives numbered circles, and 30 days in winter gives single dots. CAIC's show for `owner@example.com` without any setting, marked `stale`.
 
 The [browser tests](browser-tests.md) use their own stand-in API and don't reach this store.
 

@@ -1,0 +1,313 @@
+/* The Areas map's Avalanches layer (MEDI-695, design.md: Avalanches on the Areas map). On a wide screen
+   everything stands over or under the map. On a phone, 700 px and narrower, the filters are a sheet at the
+   foot of the screen and an avalanche's card takes its place. The dots in the key use the --map-* tokens,
+   because the base map under the real ones is light in both themes. */
+
+.avalanche-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 44px;
+}
+
+.avalanche-switch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.avalanche-switch input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  margin: 0;
+  accent-color: var(--link);
+}
+
+.avalanche-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+.avalanche-controls .avalanche-select {
+  flex: 0 1 auto;
+  width: auto;
+}
+
+.avalanche-controls .button-quiet {
+  flex: none;
+  padding-inline: var(--space-3);
+}
+
+.avalanche-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+
+.avalanche-panel > * {
+  min-width: 0;
+}
+
+.avalanche-panel h3 {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+.avalanche-panel h4 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 700;
+}
+
+.avalanche-panel p {
+  margin: 0;
+}
+
+.avalanche-status {
+  font-weight: 600;
+}
+
+.avalanche-key {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.avalanche-key li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.avalanche-swatch {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 20px;
+  height: 32px;
+  padding-inline: 3px;
+  border-radius: var(--radius);
+  background: var(--map-ground);
+}
+
+/* The map's dots with their 2 px outline round them (avalancheLayers). */
+.avalanche-dot {
+  border-radius: 50%;
+  outline: 2px solid var(--map-ink);
+  background: var(--map-ground);
+}
+
+.avalanche-dot-person {
+  background: var(--map-link);
+}
+
+.avalanche-dot-explosive {
+  outline-color: var(--map-link);
+}
+
+.avalanche-dot-unknown {
+  outline-color: var(--map-ground);
+  background: var(--map-quiet);
+}
+
+.avalanche-filters {
+  justify-self: stretch;
+}
+
+.avalanche-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+
+.avalanche-sheet-head h3 {
+  flex: 1;
+  margin: 0;
+}
+
+/* It takes the focus when the sheet opens, so a screen reader reads it; it is not a control. */
+.avalanche-sheet-head h3:focus-visible {
+  outline: none;
+}
+
+.avalanche-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.avalanche-filter-fields label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+/* One row a month: its name, its bar and its count. */
+.avalanche-months {
+  display: grid;
+  justify-self: stretch;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.avalanche-months li {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr) 4em;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.avalanche-month-track {
+  height: 12px;
+  border-radius: 2px;
+  background: var(--rule);
+}
+
+.avalanche-month-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--link);
+}
+
+.avalanche-month-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.avalanche-list {
+  justify-self: stretch;
+}
+
+.avalanche-list summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.avalanche-list ul {
+  max-height: 320px;
+  margin: var(--space-2) 0 0;
+  padding: 2px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.avalanche-list button {
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: 0;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: var(--link);
+  text-align: left;
+}
+
+.avalanche-list button .quiet {
+  font-weight: 400;
+}
+
+.avalanche-card dl {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.avalanche-card dl > div {
+  display: grid;
+  grid-template-columns: 9.5em minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.avalanche-card dt {
+  color: var(--quiet);
+}
+
+.avalanche-card dd {
+  margin: 0;
+}
+
+/* The reporter's own line breaks. */
+.avalanche-text {
+  max-height: 12em;
+  overflow-y: auto;
+  white-space: pre-line;
+}
+
+@media (min-width: 701px) {
+  .avalanche-controls .avalanche-filters-button,
+  .avalanche-sheet-close {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .avalanche-controls .avalanche-select {
+    flex: 1 1 0;
+  }
+
+  .avalanche-filters:not([data-open="true"]) {
+    display: none;
+  }
+
+  /* At the foot of the screen, over the page and above the navigation, so the map stays in reach. */
+  .avalanche-sheet {
+    position: fixed;
+    right: 0;
+    bottom: calc(65px + env(safe-area-inset-bottom));
+    left: 0;
+    z-index: 9;
+    max-width: none;
+    max-height: 50dvh;
+    padding: var(--space-2) calc(var(--space-4) + env(safe-area-inset-right)) var(--space-4)
+      calc(var(--space-4) + env(safe-area-inset-left));
+    border: 0;
+    border-top: 1px solid var(--rule);
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: var(--raised);
+    overflow-y: auto;
+  }
+
+  /* In view however long the report is. */
+  .avalanche-card .map-card-actions {
+    position: sticky;
+    bottom: calc(-1 * var(--space-4));
+    padding-block: var(--space-2);
+    background: var(--raised);
+  }
+
+  /* Room for the sheet, so the page's end and a control that takes focus can be scrolled clear of it. */
+  body:has(.avalanche-filters[data-open="true"], .avalanche-card) {
+    padding-bottom: calc(65px + 50dvh + env(safe-area-inset-bottom));
+  }
+
+  html:has(.avalanche-filters[data-open="true"], .avalanche-card) {
+    scroll-padding-bottom: calc(65px + 50dvh + env(safe-area-inset-bottom));
+  }
+}

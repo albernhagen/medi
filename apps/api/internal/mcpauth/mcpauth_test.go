@@ -301,7 +301,8 @@ func TestRedirect_GivenTheDocumentsList_ThenExactButForALoopbackPort(t *testing.
 	}
 	f := newFixture()
 	f.docs.bodies = map[string]string{mcpauthtest.ClientID: doc("https://claude.ai/cb", "https://claude.ai:8443/port", "http://localhost/callback",
-		"http://127.0.0.1:1234/callback", "http://plain.example/cb", "javascript:alert(1)", "claude://cb")}
+		"http://127.0.0.1:1234/callback", "http://plain.example/cb", "javascript:alert(1)", "claude://cb", "http://localhost:/listed",
+		"https://claude.ai:/cb")}
 	for uri, host := range map[string]string{
 		"https://claude.ai/cb":            "claude.ai",
 		"https://claude.ai:8443/port":     "claude.ai:8443",
@@ -314,6 +315,8 @@ func TestRedirect_GivenTheDocumentsList_ThenExactButForALoopbackPort(t *testing.
 		"https://claude.ai:1/port": "", "https://localhost/callback": "", "http://localhost:1/other": "", "http://localhost:1/callback?x=1": "",
 		"http://localhost:1@evil.example/callback": "", "http://localhost.evil.example/callback": "", "http://u@localhost/callback": "",
 		"http://plain.example/cb": "", "javascript:alert(1)": "", "claude://cb": "", "/cb": "",
+		// An empty port, even when the document lists the address.
+		"http://localhost:/callback": "", "http://127.0.0.1:/callback": "", "http://localhost:/listed": "", "https://claude.ai:/cb": "",
 	} {
 		req := goodRequest()
 		req.RedirectURI = uri
@@ -574,6 +577,72 @@ func TestUser_GivenManyMadeUpTokens_ThenAtMost120LookupsAMinute(t *testing.T) {
 	f.now = f.now.Add(time.Minute)
 	if _, err := f.User(ctx, challenge("x")); !errors.Is(err, mcpauth.ErrInvalidToken) {
 		t.Errorf("a minute later: %v", err)
+	}
+}
+
+func TestUser_GivenOneTokenSentTooOften_ThenOtherTokensAreStillLookedUp(t *testing.T) {
+	f := newFixture()
+	first, second := f.connect(t), f.connect(t)
+	reads := f.store.Reads()
+	for n := range 200 {
+		_, err := f.User(ctx, first.Access)
+		if n < 60 && err != nil || n >= 60 && !errors.Is(err, mcpauth.ErrBusy) {
+			t.Fatalf("call %d: %v", n+1, err)
+		}
+	}
+	if n := f.store.Reads() - reads; n != 60 {
+		t.Errorf("%d reads, want 60: a refused call must not be looked up", n)
+	}
+	if _, err := f.User(ctx, second.Access); err != nil {
+		t.Errorf("another token: %v", err)
+	}
+	f.now = f.now.Add(time.Minute)
+	if _, err := f.User(ctx, first.Access); err != nil {
+		t.Errorf("a minute later: %v", err)
+	}
+}
+
+func TestUser_GivenOneStringSentAsEveryKind_ThenItStillGetsOneShare(t *testing.T) {
+	f := newFixture()
+	other := f.connect(t)
+	reads := f.store.Reads()
+	token := challenge("made up")
+	for range 60 {
+		_, _ = f.User(ctx, token)
+	}
+	for name, req := range map[string]mcpauth.TokenRequest{"refresh": refreshRequest(token), "code": codeRequest(token)} {
+		for range 60 {
+			if _, err := f.Exchange(ctx, req); !errors.Is(err, mcpauth.ErrTokenBusy) {
+				t.Fatalf("as a %s: %v, want ErrTokenBusy", name, err)
+			}
+		}
+	}
+	if n := f.store.Reads() - reads; n != 60 {
+		t.Errorf("%d reads, want 60", n)
+	}
+	if _, err := f.User(ctx, other.Access); err != nil {
+		t.Errorf("another token: %v", err)
+	}
+}
+
+// Were each token's minute its own, one token could spend the end of one and the start of the next inside one
+// minute of all the lookups, and use them all up.
+func TestUser_GivenATokensCallsAroundTheEndOfAMinute_ThenItNeverTakesEveryLookup(t *testing.T) {
+	f := newFixture()
+	first, second := f.connect(t), f.connect(t)
+	use := func(after time.Duration, token string, times int) {
+		f.now = f.now.Add(after)
+		for range times {
+			_, _ = f.User(ctx, token)
+		}
+	}
+	use(time.Minute, second.Access, 1)   // a minute of all the lookups starts
+	use(30*time.Second, first.Access, 1) // the first token's first call, halfway through it
+	use(30*time.Second, second.Access, 1)
+	use(29*time.Second, first.Access, 100)
+	use(2*time.Second, first.Access, 100) // over a minute after the first token's first call
+	if _, err := f.User(ctx, second.Access); err != nil {
+		t.Errorf("another token: %v", err)
 	}
 }
 

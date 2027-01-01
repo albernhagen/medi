@@ -27,6 +27,7 @@ vi.mock("../areas/base-map", () => ({
     attach: () => {},
     setAreas: () => {},
     setPicked: () => {},
+    setAvalanches: () => {},
     centre: () => {},
     zoom: () => false,
     detach: () => {},

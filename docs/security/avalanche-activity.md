@@ -18,7 +18,8 @@ Every report is written by a stranger. Its title, region and text can hold HTML,
 ## Mitigations in place
 
 - **The poster.** The username, user ID and photos have no field in the Go types, so they are dropped while decoding. Tests check the records, the answer and the logs. A name a poster types into the text is kept, as on Avalanche Canada's own page.
-- **On the page.** The web server drops a report's title, region and text as it reads the answer, so the block sends none of them to the browser. Its links must be https.
+- **On the Areas map** (MEDI-695) a report's text does reach the browser, for the card. It is shown as plain text ([areas map](areas-map.md)).
+- **On the area page.** The web server drops a report's title, region and text as it reads the answer, so the block sends none of them to the browser. Its links must be https.
 - **Log lines** hold counts and dates, never a report's text.
 - **Document IDs.** A report's ID must be letters, digits and hyphens before it goes into one.
 - **Sizes.** Titles are cut at 1,000 bytes and texts at 20,000. A report keeps at most 20 avalanches and 20 codes in a list, and 100 bytes of each avalanche's original codes of one kind. The largest report is then about 250 KB of JSON. When a page of reports is over the 1 MB cap on a Firestore answer, the store asks for half as many, so large reports can't make the routes fail.
