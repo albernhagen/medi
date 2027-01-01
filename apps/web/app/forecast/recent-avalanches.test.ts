@@ -171,6 +171,39 @@ describe("recentShown", () => {
   });
 });
 
+describe("an avalanche without a field report (MEDI-937)", () => {
+  const noWords = { title: "", region: "", text: "" };
+  // The API's entry for a CAIC avalanche whose field report isn't stored: the avalanche record itself.
+  const bare = reportBody(1, [avalancheBody()], { ...noWords, id: "9000001" });
+  const withBare = (...reports: ReturnType<typeof reportBody>[]) => {
+    const got = shown(activityBody([bare, ...reports]));
+    expect(got.listed.map((a) => a.key)).toContain("caic-9000001-0");
+    expect(got.fieldCount).toBe(reports.length);
+    return got.fieldReports.map((r) => r.id);
+  };
+
+  it("GivenNothingElse_ThenItIsInTheAvalancheListOnly", () => {
+    expect(withBare()).toEqual([]);
+  });
+
+  it("GivenTheMadeUpData_ThenThreeFieldReports", () => {
+    const skier = reportBody(2, [avalancheBody()], { id: "report-invented-report-skier" });
+    const cracking = reportBody(3, [], { id: "report-invented-report-cracking" });
+    const quiet = reportBody(4, [], { id: "report-9100001" });
+    expect(withBare(skier, cracking, quiet)).toEqual([skier.id, cracking.id, quiet.id]);
+  });
+
+  it.each([
+    ["ACaicFieldReportWithNoWords", { id: "report-1", ...noWords }],
+    ["AnAvalancheCanadaReportWithNoWords", { source: "avcan", ...noWords }],
+    ["AnEntryWithText", { id: "9000002" }],
+    ["AnEntryWithASign", { ...noWords, instability: [{ sign: "none", strength: "" }] }],
+  ])("Given%s_ThenItIsAFieldReport", (_, change) => {
+    const report = reportBody(2, [], change);
+    expect(withBare(report)).toEqual([report.id]);
+  });
+});
+
 describe("patternWords", () => {
   const at = (aspects: number[], ...bands: Place["bands"]): Place => ({ aspects, bands });
 
