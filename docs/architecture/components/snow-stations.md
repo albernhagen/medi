@@ -32,4 +32,4 @@ The Areas page's glance can't wait for a cold start, so `SummaryKeeper` in `inte
 
 ## Claude's tools
 
-Three tools on Claude's endpoint, `/mcp`, read the services above: percent of normal for up to 10 places, one season, and the stations round a place. They add no source, cache or stored data ([feature](../../features/claude-snowpack-tools.md)).
+Three tools on Claude's endpoint, `/mcp`, read the services above: percent of normal for up to 10 places, one season, and the stations round a place. A fourth gives NOAA's estimate at up to 10 places from the [snow map's](../../features/snow-map.md) service. They add no source, cache or stored data ([feature](../../features/claude-snowpack-tools.md)).

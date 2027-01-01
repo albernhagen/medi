@@ -121,21 +121,21 @@ func init() {
 			Name:  "get_area_summary",
 			Title: "Summary of one of my areas",
 			Description: "Returns what Medi has stored in words for one of the person's saved areas: its AI summary of the conditions, and what Chris Tomer's newest video says for the area. " +
-				"It only reads what is stored and never makes a new one. When a part's status is none, say that none is stored." + avalancheToolRules,
+				"Use it when the person asks for Medi's summary or for Chris Tomer; compare_areas has the numbers. It only reads what is stored and never makes a new one. When a part's status is none, say that none is stored." + avalancheToolRules,
 			Annotations: readOnly,
 		}, app.mcpGetAreaSummary)
 		mcp.AddTool(server, &mcp.Tool{
 			Name:  "get_area_history",
 			Title: "Past days at a place",
 			Description: "Returns what Medi stored for each past day at one of the person's areas or at a point: the avalanche forecast issued for the day, the weather the models forecast that morning, and what the nearest snow station measured. " +
-				"At most 31 days a call: when more is there, it says how to ask for the next days." + avalancheToolRules,
+				"Use it for days that are over, such as what a storm did; get_forecast has the days ahead. At most 31 days a call: when more is there, it says how to ask for the next days." + avalancheToolRules,
 			Annotations: readOnly,
 		}, app.mcpGetAreaHistory)
 		mcp.AddTool(server, &mcp.Tool{
 			Name:  "get_forecast_scores",
 			Title: "How close the models have been",
 			Description: "Returns how close each weather model's water forecasts, made 1 to 3 days ahead, came to what the nearest snow station measured over the last 60 days: at one of the person's areas, or at Medi's benchmark sites without an area. " +
-				"The scores are for water (rain and melted snow), not snow depth. Name the station and the sources.",
+				"Use it when the person asks which model to trust. The scores are for water (rain and melted snow), not snow depth. Name the station and the sources.",
 			Annotations: readOnly,
 		}, app.mcpGetForecastScores)
 	})

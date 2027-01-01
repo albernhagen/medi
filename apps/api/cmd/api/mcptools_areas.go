@@ -214,8 +214,8 @@ func init() {
 			Name:  "compare_areas",
 			Title: "Compare my areas",
 			Description: "Returns the numbers of Medi's Areas table for all or some of the person's saved areas: snow forecast for 24 hours, 3 days and 7 days, and for three days the temperature, sky, wind and freezing level, " +
-				"with avalanche danger, measured new snow and snowpack. Use it to rank their areas in one call. A missing value is null or left out, never 0. " +
-				"get_forecast has more days, and get_avalanche_forecast the danger by elevation." + avalancheToolRules,
+				"with avalanche danger, measured new snow and snowpack. Use it to rank or sum up their own areas in one call; for other places ask get_forecast. A missing value is null or left out, never 0. " +
+				"get_forecast has more days too, and get_avalanche_forecast the danger by elevation." + avalancheToolRules,
 			Annotations: readOnly,
 		}, app.mcpCompareAreas)
 		mcp.AddTool(server, &mcp.Tool{

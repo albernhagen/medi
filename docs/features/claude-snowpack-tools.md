@@ -1,6 +1,6 @@
 # Claude's snowpack tools
 
-Claude can answer "percent of normal for these ten passes" in one call, for places in the US and Canada, show a season against normal, and list the snow stations round a place (MEDI-833). The three tools are on Medi's [MCP endpoint](mcp-connection.md), the address Claude connects to. They use the same stations and numbers as the site and never call Open-Meteo. Security: [claude-snowpack-tools.md](../security/claude-snowpack-tools.md).
+Claude can answer "percent of normal for these ten passes" in one call, for places in the US and Canada, show a season against normal, list the snow stations round a place (MEDI-833), and give an estimate of the snow where no station is near (MEDI-837). The four tools are on Medi's [MCP endpoint](mcp-connection.md), the address Claude connects to. They use the same sources and numbers as the site and never call Open-Meteo. Security: [claude-snowpack-tools.md](../security/claude-snowpack-tools.md).
 
 One in, one out: nothing goes. The tools answer from services the site already has, and Claude had no snow data before.
 
@@ -34,18 +34,26 @@ Takes one place and `maxMiles`, up to 50 and 50 when left out. It lists the stat
 
 `unavailable` names stations whose readings could not be fetched. A source marked `failed` means some of its stations or readings are missing this time.
 
+### `get_estimated_snow`
+
+Takes `places` as `get_snowpack` does. For each it gives the snow depth and the water in it from NOAA's daily analysis, the numbers of [`GET /snow/map/point`](snow-map.md), with the time each is for. It is an estimate for a cell of about 1 km, not a reading, and the description tells Claude to say so.
+
+- **`status`** is `ok`, `no_data` or `failed`. `no_data` is a place outside the lower 48 states and southern Canada, or at sea. 0 means no snow.
+- **`reason`** says in words why a number is `null`.
+
 ### Long answers
 
 An answer is at most 60,000 characters of JSON. `leftOut` says in words what is missing.
 
 - A season loses its past seasons' daily water, oldest first. Their peaks stay. Every day of a whole season is at most about 53,000 characters without them.
 - A station list loses its furthest stations. 60 stations are about 23,000 characters, so this is only a guard.
-- 10 places are under 15,000 characters and can't reach the limit.
+- 10 places of `get_snowpack` are under 15,000 characters, and of `get_estimated_snow` under 8,000, so neither can reach the limit.
 
 ## Architecture
 
 - `apps/api/cmd/api/mcptools_snowpack.go` adds the tools, reads their input, writes the reasons and shortens long answers. A lookup of `get_snowpack` runs on its own goroutine, where a panic would stop the API, so `snowToolBefore` catches it.
+- `mcptools_snowmap.go` has `get_estimated_snow`, over the snow map's service and its memory.
 - `internal/snowpack/seasonrows.go` picks the weekly or daily days and lines the past seasons up by calendar date, as the web's `seasonChart` does.
 - `internal/snowpack/stationsaround.go` joins the station table's and the map's stations, and has `GetStationReadings`, the latest readings of one station. The depth comes from it, so it is always the depth at the station the percent is from.
 - Caches and daily caps are the services' own: nothing is asked twice for Claude and the site.
-- Tests: `cmd/api/mcptools_snowpack_test.go` calls the tools through `/mcp` and compares British Columbia's and Alberta's stations with `GET /snow/season`'s. The rules are tested in `seasonrows_test.go` and `stationsaround_test.go`.
+- Tests: `cmd/api/mcptools_snowpack_test.go` calls the tools through `/mcp` and compares British Columbia's and Alberta's stations with `GET /snow/season`'s. `mcptools_snowmap_test.go` compares `get_estimated_snow` with its route. The rules are tested in `seasonrows_test.go` and `stationsaround_test.go`.

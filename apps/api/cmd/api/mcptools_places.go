@@ -63,7 +63,7 @@ func init() {
 			Name:  "find_place",
 			Title: "Find a place",
 			Description: "Finds places in the US and Canada by name (peaks, passes, ski areas, towns, trailheads and lakes), or says what is at a point: its elevation, county and time zone, and the named places round it. " +
-				"Medi's other tools take the latitude and longitude it returns. When several places match the name, ask which one is meant unless the region makes it clear.",
+				"Use it first when you have only a name: Medi's other tools take the latitude and longitude it returns. When several places match the name, ask which one is meant unless the region makes it clear.",
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(bool)},
 		}, app.mcpFindPlace)
 	})
