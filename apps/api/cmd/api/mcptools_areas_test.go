@@ -382,6 +382,10 @@ func TestCompareAreas_GivenTwoAreas_ThenTheAreasTablesNumbersFromClaudesShare(t 
 		snow("24 hours", area.Next24h, site.Weather.Next24h)
 		snow("3 days", area.Next3d, site.Weather.Next3d)
 		snow("7 days", area.Next7d, site.Weather.Next7d)
+		snow("14 days", area.Next14d, site.Weather.Next14d)
+		if area.Next14d == nil || area.Next14d.Models != site.Weather.Next14d.Models || area.Next7d.Models != 0 {
+			t.Fatalf("14 days = %+v and 7 days = %+v, want the model count on 14 days only", area.Next14d, area.Next7d)
+		}
 		if site.Weather.Next7d == nil || len(area.Days) != 3 || len(site.Weather.Days) != 3 {
 			t.Fatalf("%d days, 7-day snow %v", len(area.Days), site.Weather.Next7d)
 		}
@@ -412,6 +416,10 @@ func TestCompareAreas_GivenTwoAreas_ThenTheAreasTablesNumbersFromClaudesShare(t 
 			t.Errorf("%d other elevations, the table has %d", others, len(site.Elevations)-1)
 		} else if others == 1 {
 			snow("the ridge's 7 days", area.Others[0].Next7d, site.Elevations[1].Next7d)
+			snow("the ridge's 14 days", area.Others[0].Next14d, site.Elevations[1].Next14d)
+			if area.Others[0].Next14d == nil || area.Others[0].Next14d.Models != site.Elevations[1].Next14d.Models {
+				t.Errorf("the ridge's 14 days = %+v, want %+v", area.Others[0].Next14d, site.Elevations[1].Next14d)
+			}
 		}
 	}
 	if host.count() != asked {
@@ -437,6 +445,9 @@ func TestCompareAreas_GivenClaudesShareIsUsedUp_ThenTheReasonAndTheRestOfTheRowA
 	got, _ := at.friend.call(t, "compare_areas", `{}`)
 	area := got["areas"].([]any)[0].(map[string]any)
 	wantFields(t, area, map[string]any{"weatherStatus": "daily_limit", "snowNext7Days": nil})
+	if period, ok := area["snowNext14Days"]; ok {
+		t.Errorf("14 days = %v, want it left out when there is none", period)
+	}
 	if reason := area["weatherReason"].(string); !strings.Contains(reason, "daily limit") || area["avalanche"].(map[string]any)["status"] != "rated" {
 		t.Errorf("area = %v", area)
 	}
@@ -494,6 +505,12 @@ func TestCompareAreas_Given25AreasWithEverythingThereIs_ThenAShortAnswerThatName
 	}
 	n := len(got["areas"].([]any))
 	leftOut, _ := got["leftOut"].(string)
+	// The other elevations' 14 days go before any area does, and the answer says so.
+	first := got["areas"].([]any)[0].(map[string]any)
+	other := first["otherElevations"].([]any)[0].(map[string]any)
+	if _, ok := other["snowNext14Days"]; ok || first["snowNext14Days"] == nil || !strings.Contains(leftOut, "snowNext14Days at otherElevations") {
+		t.Errorf("14 days = %v, at the other elevation %v, left out %q", first["snowNext14Days"], other["snowNext14Days"], leftOut)
+	}
 	if n < 20 || n == areas.MaxAreas || n+strings.Count(leftOut, "A mountain pass") != areas.MaxAreas {
 		t.Errorf("%d areas, left out %q", n, leftOut)
 	}

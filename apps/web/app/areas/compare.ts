@@ -34,6 +34,7 @@ export const SORT_KEYS = [
   "next24h",
   "next3d",
   "next7d",
+  "next14d",
   "highToday",
   "highTomorrow",
   "highDayAfter",
@@ -78,11 +79,12 @@ export const COLUMNS: readonly Column[] = [
   { key: "area", label: "Area", group: "area", first: "ascending" },
   { key: "danger", label: "Danger today, tomorrow", group: "safety", first: "descending" },
   { key: "last24h", label: "Last 24 h", group: "snow", first: "descending" },
-  // Its own group on a phone, so the Snow group doesn't get a fifth column (MEDI-475).
+  // Its own group on a phone, so the Snow group doesn't get a sixth column (MEDI-475).
   { key: "snowpack", label: "Snowpack", group: "snowpack", first: "descending" },
   { key: "next24h", label: "Next 24 h", group: "snow", first: "descending" },
   { key: "next3d", label: "3 days", group: "snow", first: "descending" },
   { key: "next7d", label: "7 days", group: "snow", first: "descending" },
+  { key: "next14d", label: "14 days", group: "snow", first: "descending" },
   { key: "highToday", label: "Today", group: "weather", first: "descending", day: 0 },
   { key: "highTomorrow", label: "Tomorrow", group: "weather", first: "descending", day: 1 },
   { key: "highDayAfter", label: DAY_AFTER, group: "weather", first: "descending", day: 2 },
@@ -141,7 +143,7 @@ export function highestDanger(day: ApiBandDangers | null): number | null {
   return levels.length > 0 ? Math.max(...levels) : null;
 }
 
-const SNOW_WINDOWS = ["next24h", "next3d", "next7d"] as const;
+const SNOW_WINDOWS = ["next24h", "next3d", "next7d", "next14d"] as const;
 export type SnowWindow = (typeof SNOW_WINDOWS)[number];
 
 const isSnowWindow = (key: SortKey): key is SnowWindow =>
@@ -149,7 +151,7 @@ const isSnowWindow = (key: SortKey): key is SnowWindow =>
 
 /** The window's snow at the area's default elevation, only when the weather answered. */
 export function windowOf(glance: ApiGlance, key: SnowWindow): ApiSnowRange | null {
-  return glance.weather.status === "ok" ? glance.weather[key] : null;
+  return (glance.weather.status === "ok" && glance.weather[key]) || null;
 }
 
 /** The day a weather or wind column is for, only when the weather answered. */
@@ -182,6 +184,7 @@ export function sortValue(row: CompareRow, key: SortKey): number | string | null
     case "next24h":
     case "next3d":
     case "next7d":
+    case "next14d":
       return windowOf(glance, key)?.average ?? null;
     default: {
       const column = columnOf(key);
@@ -358,15 +361,18 @@ export interface SnowCell {
   /** The 25% to 75% range, "4–8″", or null when the API's was missing. */
   likely: string | null;
   modelsSplit: boolean;
+  /** "3 models", only on the 14-day cell, which rests on fewer than the others. */
+  models?: string;
 }
 
 /** One window's cell at one elevation: its average and likely range, or a dash, never 0, for none. */
-export function snowCell(range: ApiSnowRange | null): SnowCell | string {
+export function snowCell(range: ApiSnowRange | null | undefined): SnowCell | string {
   if (!range) return "–";
   return {
     average: length(range.average),
     likely: range.likely && lengthRange(range.likely.low, range.likely.high),
     modelsSplit: range.modelsSplit,
+    ...(range.models === undefined ? {} : { models: `${range.models} models` }),
   };
 }
 

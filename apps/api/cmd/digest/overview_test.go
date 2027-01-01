@@ -140,6 +140,40 @@ func TestForecastsForGivenGoodSnowThenTheRoutesReasonAndDanger(t *testing.T) {
 	}
 }
 
+// metricFor is digest.Units with one person in metric.
+type metricFor string
+
+func (m metricFor) Metric(_ context.Context, ids []string, _ []digest.Area) (bool, error) {
+	return ids[0] == string(m), nil
+}
+
+// internal/digest writes the metric good-snow sentence itself, so this holds its words to the ones
+// weather.GoodSnowReason writes in inches. Both people save one area, whose forecast is read once.
+func TestDigestGivenGoodSnowThenTheMetricSentenceHasTheSameWords(t *testing.T) {
+	f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return redMountainBundle(), nil }, nil)
+	f.now = func() time.Time { return time.Date(2026, 12, 26, 13, 0, 0, 0, time.UTC) }
+	f.avalanche = func(float64, float64) (*avalanche.AvalancheForecast, error) { return goodSnowForecast(2, 3), nil }
+	f.glance = func(types.ForecastPoint) (*weather.Today, error) {
+		return &weather.Today{Date: "2026-12-26", TimeZone: "America/Denver", GoodSnow: &weather.GoodSnowInputs{
+			AverageInches: 9.2, SnowRatio: 14, PeakGustMph: 18, FreezingLevelFt: 7000, ElevationFt: 10318, LastDay: time.Friday}}, nil
+	}
+	box := &mailbox{areas: map[string][]digest.Area{"inches@example.com": {redMountainArea}, "metric@example.com": {redMountainArea}}}
+	_, err := digest.NewService(boxInvites{box}, box, boxAreas{box}, f, boxClaims{}, box, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		digest.Options{Now: f.now, Units: metricFor("metric@example.com")}).Run(context.Background())
+	if err != nil || len(box.sent) != 2 {
+		t.Fatalf("%d emails, %v; want 2", len(box.sent), err)
+	}
+	sentence := map[string]string{}
+	for _, m := range box.sent {
+		_, after, _ := strings.Cut(m.Body, "Good snow: ")
+		sentence[m.To], _, _ = strings.Cut(after, "\n")
+	}
+	inches, metric := sentence["inches@example.com"], sentence["metric@example.com"]
+	if inches != `9" of dry snow by Friday, light wind.` || metric != strings.Replace(inches, `9"`, "23 cm", 1) {
+		t.Errorf("inches %q, metric %q; want the same words", inches, metric)
+	}
+}
+
 // A forecast published at 07:00 on December 25, still valid when the next morning's email goes out: its
 // "tomorrow" is today, and nothing rates tomorrow. The area's block gives the same danger as the table.
 func TestForecastsForGivenYesterdaysUndatedForecastThenItsTomorrowIsTodayAndADashFollows(t *testing.T) {

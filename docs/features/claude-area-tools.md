@@ -14,9 +14,10 @@ The person's [saved areas](saved-areas.md), oldest first, with the elevations th
 
 ### `compare_areas`
 
-The [Areas table](areas-dashboard.md) for every area, or for the `areaIds` given: snow over 24 hours, 3 days and 7 days, three days of temperature, sky, wind and freezing level, the avalanche danger, measured new snow and snowpack.
+The [Areas table](areas-dashboard.md) for every area, or for the `areaIds` given: snow over 24 hours, 3 days, 7 days and 14 days, three days of temperature, sky, wind and freezing level, the avalanche danger, measured new snow and snowpack.
 
 - **The numbers are the table's**, rounded as the table rounds them: whole inches from 1 inch up, tenths below, whole degrees and mph, and freezing levels to 100 ft.
+- **14 days** (`snowNext14Days`) has `models`, how many models it rests on, and is left out with fewer than 2. It uses fewer models than 7 days, so it can be the lower of the two.
 - **Snow at the other elevations** the person follows is in `otherElevations`.
 - **Good snow** is there under the table's rule: never with High danger or an avalanche warning.
 - **One part failing** never hides the others. `weatherReason` says why there is no weather. An area that isn't in after 50 seconds has `failed` with the reason.
@@ -55,7 +56,7 @@ New Open-Meteo calls spend from Claude's share of the daily cap ([call budget](o
 
 ### Long answers
 
-An answer is at most 60,000 characters of JSON. 25 areas with three elevations each are about that long. Past it, the last areas are left out and `leftOut` names them. A month of history has its texts cut first. If that isn't enough, its last days go and `more` starts from there.
+An answer is at most 60,000 characters of JSON. 25 areas with three elevations each are about that long. Past it, `compare_areas` first leaves out the 14 days at the other elevations, then the last areas, and `leftOut` says so and names them. A month of history has its texts cut first. If that isn't enough, its last days go and `more` starts from there.
 
 ## Architecture
 

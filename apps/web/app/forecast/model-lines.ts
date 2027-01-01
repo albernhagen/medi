@@ -1,7 +1,7 @@
 // Pure rules for the model key (MEDI-294, MEDI-422, design.md: Model key): what each model is, the
-// key's order, what a checkbox, a name or Show all does, where a model's line ends, which line names
-// each chart prints, and which lines the reader switched off, kept with their account (MEDI-428) and on
-// the device. No React, so all of it is unit tested.
+// order models are listed in, what a checkbox, a name or Show all does, where a model's line ends,
+// which line names each chart prints, and which lines the reader switched off, kept with their
+// account (MEDI-428) and on the device. No React, so all of it is unit tested.
 
 import type { ModelKind, Value } from "./forecast";
 
@@ -96,27 +96,17 @@ export const KIND_LABELS: Readonly<Record<ModelKind, string>> = {
   ai: "AI",
 };
 
-const KINDS: readonly ModelKind[] = ["blend", "conventional", "ai"];
-
 /** The card's first line: "Blend, 2.5 km grid, 11 days." Just the kind for a model Medi doesn't know. */
 export function guideFacts(kind: ModelKind, guide: ModelGuide | undefined): string {
   return guide ? `${KIND_LABELS[kind]}, ${guide.grid}, ${guide.range}.` : `${KIND_LABELS[kind]}.`;
 }
 
-/** The key's models in one row: Blend, then Conventional, then AI, each kind in the API's order. */
-export function keyOrder<M extends { kind: ModelKind }>(models: M[]): M[] {
-  return keyGroups(models).flatMap((g) => g.models);
-}
-
-/** The key's groups in order, Blend, Conventional, AI, each with its models in the API's order. */
-export function keyGroups<M extends { kind: ModelKind }>(
-  models: M[],
-): { kind: ModelKind; label: string; models: M[] }[] {
-  return KINDS.map((kind) => ({
-    kind,
-    label: KIND_LABELS[kind],
-    models: models.filter((m) => m.kind === kind),
-  })).filter((g) => g.models.length > 0);
+/**
+ * The one order every list of models is shown in (MEDI-868): by shown name, A to Z, case ignored.
+ * It never depends on the values, so a model's row stays put while the stake moves.
+ */
+export function byName<M extends { name: string }>(models: readonly M[]): M[] {
+  return [...models].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 }
 
 /**

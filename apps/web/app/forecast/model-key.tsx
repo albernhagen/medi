@@ -7,7 +7,7 @@
 
 import { useId, useRef, type KeyboardEvent } from "react";
 import type { ModelKey, ModelSeries } from "./forecast";
-import { MODEL_GUIDES, allOn, closesCard, guideFacts, keyOrder, nameAction } from "./model-lines";
+import { MODEL_GUIDES, allOn, byName, closesCard, guideFacts, nameAction } from "./model-lines";
 
 /** A short stretch of the model's line, in its colour, width and dash. */
 export function LineSample({ modelKey }: { modelKey: ModelKey }) {
@@ -63,7 +63,7 @@ export function ModelKey({
   return (
     <div className="model-key" role="group" aria-label="Models" onKeyDown={onKeyDown}>
       <ul className="key-row">
-        {keyOrder(models).map((model) => {
+        {byName(models).map((model) => {
           const shown = !hidden.includes(model.id);
           const only = nameAction(hidden, ids, model.id) === "only";
           return (

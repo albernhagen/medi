@@ -4,7 +4,7 @@ Each row on `/areas` shows the area's snow, wind and avalanche danger, so a user
 
 One in, one out: nothing is replaced. The rows gain one line, and the API gains one route.
 
-The glance also carries the numbers the Areas page's comparison table and the email's overview table will show (MEDI-293, `docs/product/redesign.md`, "Areas page"): the area's elevation, snow ranges for the next 24 hours, 3 days and 7 days, the freezing level, danger by band for today and tomorrow with the forecast's problems, the nearest SNOTEL station, and the snowpack against normal (MEDI-475). The daily email's overview table shows each snow period's average and likely range, the danger for both days, the rain or thaw note and the good-snow label (MEDI-638, [daily digest](daily-digest.md)), from the same Go code, not through this route. The Areas page's table shows them (MEDI-318), with three days of weather and wind (MEDI-641). It never carries chances of snow: they cost about five times a forecast. MEDI-293 replaces the glance's small Open-Meteo request with the saved full forecast ([ADR-0132](../architecture/adr/0132-area-glance-reads-the-saved-forecast.md)).
+The glance also carries the numbers the Areas page's comparison table and the email's overview table will show (MEDI-293, `docs/product/redesign.md`, "Areas page"): the area's elevation, snow ranges for the next 24 hours, 3, 7 and 14 days, the freezing level, danger by band for today and tomorrow with the forecast's problems, the nearest SNOTEL station, and the snowpack against normal (MEDI-475). The daily email's overview table shows each snow period's average and likely range, the danger for both days, the rain or thaw note and the good-snow label (MEDI-638, [daily digest](daily-digest.md)), from the same Go code, not through this route. The Areas page's table shows them (MEDI-318), with three days of weather and wind (MEDI-641). It never carries chances of snow: they cost about five times a forecast. MEDI-293 replaces the glance's small Open-Meteo request with the saved full forecast ([ADR-0132](../architecture/adr/0132-area-glance-reads-the-saved-forecast.md)).
 
 ## Product
 
@@ -20,7 +20,7 @@ The Areas page's table ([areas-dashboard.md](areas-dashboard.md)) shows the glan
   - No station within 50 miles has a recent reading and a normal: it says "No station within 50 miles".
 - **Snow, danger and notes** (MEDI-636, MEDI-637): the table shows each snow period's average and likely range at every elevation, "Models split", the good-snow flag with its reason, the rain or thaw note and the row's danger. How each is worked out is under "API" below. The daily email's table shows the average, likely range, danger, note and good-snow label too (MEDI-638), from the same Go code and not through this route.
 - **Weather and wind for three days** (MEDI-640): the API sends today's, tomorrow's and the day after's temperature, sky, gust, wind and freezing level, each as the models' average and likely range. The table's Weather and Wind groups show them, with today's freezing level only (MEDI-641, [areas dashboard](areas-dashboard.md)). They replace the glance's old `peakGust`, `highF` and `lowF`.
-- **A field is missing or malformed:** a snow window, or a day's weather or wind value, with no usable average is a dash; a likely range, tag, note or danger band is left out. The rest of the row still shows.
+- **A field is missing or malformed:** a snow window, or a day's weather or wind value, with no usable average is a dash; a likely range, tag, note or danger band is left out. The 14-day period is a dash too when its count of models is missing or malformed. The rest of the row still shows.
 
 To check it: `docker compose up --build`, sign in, add two areas, open `/areas`. Each row fills in; open one area's forecast and back, and the dashboard reuses that forecast.
 
@@ -75,6 +75,15 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
       "likelyLow": 8,
       "likelyHigh": 11.5,
       "modelsSplit": true
+    },
+    "next14d": {
+      "low": 9.0,
+      "high": 21.0,
+      "models": 3,
+      "average": 14.5,
+      "likelyLow": 9,
+      "likelyHigh": 21,
+      "modelsSplit": false
     },
     "freezingToday": { "lowFt": 8200, "highFt": 10400, "models": 6 },
     "freezingTomorrow": { "lowFt": 6900, "highFt": 8100, "models": 6 },
@@ -137,7 +146,8 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
       "default": true,
       "next24h": { "low": 1, "high": 3, "models": 7 },
       "next3d": { "low": 4, "high": 9, "models": 7 },
-      "next7d": { "low": 6, "high": 14, "models": 5 }
+      "next7d": { "low": 6, "high": 14, "models": 5 },
+      "next14d": { "low": 9, "high": 21, "models": 3 }
     },
     {
       "label": "Ridge",
@@ -145,7 +155,8 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
       "default": false,
       "next24h": { "low": 2, "high": 4, "models": 7 },
       "next3d": { "low": 5, "high": 11, "models": 7 },
-      "next7d": { "low": 8, "high": 17, "models": 5 }
+      "next7d": { "low": 8, "high": 17, "models": 5 },
+      "next14d": { "low": 12, "high": 26, "models": 3 }
     }
   ],
   "snowpack": {
@@ -182,11 +193,12 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 - `snowpack` (MEDI-475) is the summary of `GET /snow/season` ([snowpack against normal](snowpack-normals.md)) at the same station that route would pick: the nearest SNOTEL, British Columbia or Alberta station within 50 miles with a recent water reading and a normal. It comes from the summary call only (the recent-water call, cached 1 hour), never the station's full record. `percentOfNormal` is `null` with `percentReason` `too_early` when the normal is under 1 inch; `percentOfPeak` is `null` when the station has no usual peak. `source` credits the station's network, with the licence's statement in `attribution` for British Columbia and Alberta (empty for SNOTEL). It runs beside the other parts and never changes them.
 - **When the snowpack is late or fails** (MEDI-816, [ADR-0311](../architecture/adr/0311-save-the-last-snowpack-summary.md)): the glance waits for it at most 4 seconds from the start of the request. Then it answers with the summary last saved for the area's point, while that reading is at most 3 days old by the station's calendar; `date` is the saved reading's own day. A late answer still fills the cache and is saved. Each new summary is saved in Firestore, so a newly started API has it.
 - `snowpackStatus` says why `snowpack` is `null`: `no_station` when no station within 50 miles qualifies, `failed` when the source failed or was late and nothing recent enough is saved. It is `ok` with a snowpack, saved or live. The web shows a dash only when an older API sends neither.
-- `average`, `likelyLow`, `likelyHigh` and `modelsSplit` (MEDI-636) are on every snow period: today (`weather.snow`, where `average` equals `middle`), the next 24 hours, 3 days and 7 days, and the same three windows in `elevations` (left out of the example there). The web no longer reads `low`, `high`, `models`, `freezingToday` or `freezingTomorrow` (MEDI-637); the API still sends them.
+- `average`, `likelyLow`, `likelyHigh` and `modelsSplit` (MEDI-636) are on every snow period: today (`weather.snow`, where `average` equals `middle`), the next 24 hours, 3, 7 and 14 days, and the same four windows in `elevations` (left out of the example there). The web no longer reads `low`, `high`, `freezingToday` or `freezingTomorrow`, and reads `models` only on `next14d` (MEDI-637, MEDI-766); the API still sends them.
+- `next14d` (MEDI-766) is left out, not null, when fewer than 2 models reach day 14, in `weather` and in each of `elevations`.
 - `weather.days` (MEDI-640) is today, tomorrow and the day after, in that order (the example shows one), at the area's default elevation. Temperatures are in °F, `gust` and `wind` in mph, `freezing` in feet above sea level. A value no model has is left out of its day, not null and never 0. `gust.peaksAt` is the start of the hour, local with its UTC offset; `gust.windFromDeg` is where the wind comes from, left out when no model has a direction or they cancel out. The whole list is left out unless `status` is `ok`.
 - **Default elevation** (MEDI-652, [area elevations](area-elevations.md)): `weather`'s snow, the days' temperatures and sky, `goodSnow` and `thawNote` are for the area's default elevation, and exactly one entry of `elevations` has `default: true` to say which. It is the place's own when no default is set or the default is out of range for the point. Wind, gusts and freezing levels are the same at every elevation. `elevationFeet` stays the point's own.
 - `goodSnow`, `thawNote` and `rowDanger` (MEDI-636) are left out, not null, when they don't apply. The example shows all three only to show their shape: an area with a thaw note never has `goodSnow`.
-- `elevations` (MEDI-350, [forecast elevations](forecast-elevations.md)) has the three snow windows at each elevation the area follows, the place's own first; the one marked `default` has the same numbers as `weather`. The others are worked out from the same full forecast with the forecast route's derived columns ([ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)), in the same request and with no Open-Meteo call. It is `[]` when the weather part has no numbers. An area whose own elevation is not known yet has one entry, the point's own.
+- `elevations` (MEDI-350, [forecast elevations](forecast-elevations.md)) has the four snow windows at each elevation the area follows, the place's own first; the one marked `default` has the same numbers as `weather`. The others are worked out from the same full forecast with the forecast route's derived columns ([ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)), in the same request and with no Open-Meteo call. It is `[]` when the weather part has no numbers. An area whose own elevation is not known yet has one entry, the point's own.
 
 ### How today's snow and wind are worked out
 
@@ -195,6 +207,10 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 - **Snow depth:** each model's hourly snowfall is worked out from its water with the same hourly snow ratio as the forecast page ([ADR-0109](../architecture/adr/0109-snow-depth-from-model-water-and-snow-ratio.md)), so the line and the page give the same snow for today. It is the same full forecast the page reads.
 - **Across models:** only models in consensus count (AIGFS is out, ADR-0123). Today's snow is the lowest, the average (the `middle` field) and the highest of the models with the whole day (MEDI-334); the average, not the median, because precipitation is skewed. `gustMph` is the middle of those models' strongest gusts. AIFS has no gusts (its column is all nulls, unit `"undefined"`), and NBM has no values outside its area: both are normal and leave the model out, never 0.
 - **Windows:** the next 24 hours, 3 days and 7 days start at the current hour in the area's time zone. A model counts in a window only when it has snowfall for every hour of it, so a model that stops after 4 days is in the 3-day range and out of the 7-day one. `models` is how many counted. A window the forecast doesn't reach at all is null.
+- **14 days** (`next14d`, MEDI-766): from the current hour to the end of the saved forecast's 14th day, counting the day it starts on. That is 13 days and the rest of today, not 14 times 24 hours: the forecast is 14 calendar days long, and asking for a 15th would cost more Open-Meteo calls.
+  - Only models with snowfall for every hour through day 14 count: today ECMWF, AIFS and GFS. The others stop between day 3.5 and day 11, and would drag the total down.
+  - `models` is how many counted. With fewer than 2 the period is left out.
+  - After midnight a forecast saved the evening before is still used, normally for up to 3 hours. The period then ends with that forecast's last day, one day sooner, instead of going missing.
 - **Freezing level:** `freezingToday` and `freezingTomorrow` are for the whole calendar day in the area's time zone. Each model with a freezing level for every hour of the day gives its lowest and its highest; `lowFt` and `highFt` are the middle of those, in feet above sea level, and `models` is how many counted. Null when no model has the whole day, or the forecast doesn't reach the end of tomorrow. A day counts only when the answer's hours for it run to 23:00 and number 24 (MEDI-557). Open-Meteo gives a whole answer one UTC offset, so it sends 24 hours for the days the clocks change too; an answer with a local clock's 23 or 25 hours would also count. The forecast page's daily chances of snow use the same rule ([ADR-0249](../architecture/adr/0249-clock-change-days-count-with-24-hours.md)). The Areas table shows today's daytime level from `days` instead (MEDI-641). The daily email's gusts, in its weather lines, come from the summary bundle, not from this route.
 - **Likely range** (MEDI-636): one model far from the rest made the lowest-to-highest range too wide to use. `average` is the mean of the models' totals. `likelyLow` and `likelyHigh` are their 25th and 75th percentile, straight-line between the two closest models; with fewer than 4 models they are the lowest and highest. `modelsSplit` is true when the highest model is at least twice the lowest and 4 inches or more above it. The limits are constants in `today.go`.
 - **The three days** (MEDI-640, [ADR-0269](../architecture/adr/0269-glance-day-ranges.md)), in `glance_days.go`. Each value is worked out for each model in consensus, then given as `average`, `likelyLow` and `likelyHigh` by the likely range rule above. A model that lacks an hour a value needs is left out of that value only. With one model far from the rest, the average can fall just outside the likely range. Daytime is 06:00 to 18:00.

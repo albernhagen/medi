@@ -4,7 +4,8 @@ On the forecast page's snow field, the model key is one row of checkboxes, one p
 
 ## Product
 
-- The row lists Blend (NBM), then Conventional (ECMWF, GFS, GEM, ICON, RRFS), then AI (AIFS, AIGFS), from each model's `kind` in the API's answer (MEDI-275). A model missing from the answer has no box.
+- The row lists the models alphabetically by name: AIFS, AIGFS, ECMWF, GEM, GFS, ICON, NBM, RRFS (MEDI-868). A model missing from the answer has no box.
+- The readings beside each chart, the stake card and the snow by model table (its Average row last) use the same order. It never follows the values, so one model's number stays in one place while the stake moves; a model with no value at that hour keeps its row with a dash.
 - Each model has a checkbox with a sample of its line (colour and dash, as drawn), its name, and an "About <name>" button. Unchecking a box hides that line on every chart; checking it shows it again.
 - Pressing a model's name leaves only that model on. Pressing it again while it is the only one on turns every model back on. "Show all" at the row's end turns every model on; it is disabled while every model is already on.
 - The About button opens a card over the charts: kind, grid, range and one or two sentences, from the data check on 2026-12-29. Escape or Close shuts it.
@@ -42,7 +43,7 @@ Security notes: [chart-models.md](../security/chart-models.md).
 - `apps/api/internal/chartmodels`: the rules for a choice and the `Store` port. `firestorechartmodels` keeps it in the field `hiddenModels` on `users/{uid}`, with a write that names only that field ([ADR-0950](../architecture/adr/0950-chart-models-on-the-account.md)). Routes: `apps/api/cmd/api/chartmodels.go`.
 - `apps/web/app/forecast/load.ts`: `loadSavedModels` reads the choice, started together with the forecast and only for Charts. `page.tsx` waits for it, at most 5 seconds. `chart-models-action.ts` is the server action that saves one.
 - `apps/web/app/forecast/model-lines-session.ts`: the choices made in one browser tab. It sends one save at a time, and keeps the last choice over any answer the web server asked for before that save ended, such as a page Back shows again. An answer for another account drops the tab's choices.
-- `apps/web/app/forecast/model-lines.ts`: the card text (`MODEL_GUIDES`), the key's order (`keyOrder`), what a name press does (`pressName`, `nameAction`, `allOn`, `onlyOn`), where an early line ends and its label's place (`endLabels`), which names each chart prints and where (`lineNames`), and reading and writing the hidden list (`hiddenAfterLoad`, `toggleAndKeep`, `keep`). No React; tested in `model-lines.test.ts` with a fake store.
+- `apps/web/app/forecast/model-lines.ts`: the card text (`MODEL_GUIDES`), the one order every list of models uses (`byName`), what a name press does (`pressName`, `nameAction`, `allOn`, `onlyOn`), where an early line ends and its label's place (`endLabels`), which names each chart prints and where (`lineNames`), and reading and writing the hidden list (`hiddenAfterLoad`, `toggleAndKeep`, `keep`). No React; tested in `model-lines.test.ts` with a fake store.
 - `apps/web/app/forecast/forecast.ts`: `showOnly` drops the hidden models and works out the shading again from the ones left.
 - `apps/web/app/forecast/model-key.tsx`: the checkbox row, Show all and the card.
 - `apps/web/app/forecast/charts.tsx`: `SnowField` holds which models are off and which card is open, starts from the account's choice or else reads the browser's after the first render, puts the key in the sticky block (`field-sticky`) with the stake row, and draws every chart from `showOnly`'s answer. `LineLabels` draws each chart's line names.
