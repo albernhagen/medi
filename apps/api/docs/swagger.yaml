@@ -338,8 +338,9 @@ definitions:
         example: "2026-12-26"
         type: string
       day:
-        description: Day is today, tomorrow or later for the rated day. Avalanche
-          Canada's evening forecast starts tomorrow.
+        description: |-
+          Day is today, tomorrow or later for the rated day. An evening forecast starts tomorrow; today is then the
+          rating of the one it replaced, when Medi saved it (endedToday).
         example: today
         type: string
       dayName:
@@ -347,6 +348,13 @@ definitions:
           it gives one.
         example: Saturday
         type: string
+      endedToday:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceEndedToday'
+        description: |-
+          EndedToday is there only when today, and the level with it, are from the center's earlier forecast: this
+          one starts tomorrow. Say beside the rating that its forecast has ended. Without it, a null today beside a
+          rated tomorrow means Medi saved no rating for today.
       expiresAt:
         description: ExpiresAt is when the center says the forecast stops being valid;
           left out when unknown.
@@ -469,6 +477,19 @@ definitions:
         $ref: '#/definitions/main.AreaGlanceSnowRange'
       next24h:
         $ref: '#/definitions/main.AreaGlanceSnowRange'
+    type: object
+  main.AreaGlanceEndedToday:
+    properties:
+      endedAt:
+        description: 'EndedAt is when the forecast ended: its own end, or when the
+          center published the newer one.'
+        example: "2026-12-31T16:30:00-07:00"
+        type: string
+      until:
+        description: Until is midnight at the end of today, when the rating no longer
+          holds.
+        example: "2027-01-01T00:00:00-07:00"
+        type: string
     type: object
   main.AreaGlanceFreezing:
     properties:
@@ -1153,9 +1174,10 @@ definitions:
         example: "2026-12-26"
         type: string
       day:
-        description: Day is "today" or "tomorrow" for avalanche.org's days. For a
-          dated day it is "today", "tomorrow" or "later" against the forecast's own
-          time zone.
+        description: 'Day is "today" or "tomorrow" for avalanche.org''s days, counted
+          from the day the forecast is for: an evening forecast''s "today" is the
+          next day. For a dated day it is "today", "tomorrow" or "later" against the
+          forecast''s own time zone.'
         example: today
         type: string
       label:
@@ -1188,6 +1210,24 @@ definitions:
         example: link_only
         type: string
     type: object
+  main.AvalancheEndedTodayResponse:
+    properties:
+      danger:
+        allOf:
+        - $ref: '#/definitions/main.AvalancheDangerDayResponse'
+        description: Danger is the day's rating; its day is "today" and its date is
+          always given.
+      endedAt:
+        description: 'EndedAt is when that forecast ended: its own end, or when the
+          center published the newer one. Say so beside the rating.'
+        example: "2026-12-31T23:30:00Z"
+        type: string
+      until:
+        description: Until is midnight at the end of that day in the point's time
+          zone.
+        example: "2027-01-01T07:00:00Z"
+        type: string
+    type: object
   main.AvalancheForecastResponse:
     properties:
       author:
@@ -1217,6 +1257,12 @@ definitions:
         description: Discussion is the full hazard discussion, as HTML with only basic
           formatting tags and http(s) links.
         type: string
+      endedToday:
+        allOf:
+        - $ref: '#/definitions/main.AvalancheEndedTodayResponse'
+        description: EndedToday is today's danger from the forecast this one replaced,
+          given when this one starts tomorrow and Medi saved the earlier one; null
+          otherwise. It holds until midnight in the point's time zone.
       expired:
         description: Expired is true once ExpiresAt has passed, or when there is no
           expiry time. An expired forecast has an empty danger list.

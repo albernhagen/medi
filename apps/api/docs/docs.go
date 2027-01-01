@@ -3857,7 +3857,7 @@ const docTemplate = `{
                     "example": "2026-12-26"
                 },
                 "day": {
-                    "description": "Day is today, tomorrow or later for the rated day. Avalanche Canada's evening forecast starts tomorrow.",
+                    "description": "Day is today, tomorrow or later for the rated day. An evening forecast starts tomorrow; today is then the\nrating of the one it replaced, when Medi saved it (endedToday).",
                     "type": "string",
                     "example": "today"
                 },
@@ -3865,6 +3865,14 @@ const docTemplate = `{
                     "description": "DayName is the center's name for the day, such as Saturday, when it gives one.",
                     "type": "string",
                     "example": "Saturday"
+                },
+                "endedToday": {
+                    "description": "EndedToday is there only when today, and the level with it, are from the center's earlier forecast: this\none starts tomorrow. Say beside the rating that its forecast has ended. Without it, a null today beside a\nrated tomorrow means Medi saved no rating for today.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceEndedToday"
+                        }
+                    ]
                 },
                 "expiresAt": {
                     "description": "ExpiresAt is when the center says the forecast stops being valid; left out when unknown.",
@@ -4021,6 +4029,21 @@ const docTemplate = `{
                 },
                 "next7d": {
                     "$ref": "#/definitions/main.AreaGlanceSnowRange"
+                }
+            }
+        },
+        "main.AreaGlanceEndedToday": {
+            "type": "object",
+            "properties": {
+                "endedAt": {
+                    "description": "EndedAt is when the forecast ended: its own end, or when the center published the newer one.",
+                    "type": "string",
+                    "example": "2026-12-31T16:30:00-07:00"
+                },
+                "until": {
+                    "description": "Until is midnight at the end of today, when the rating no longer holds.",
+                    "type": "string",
+                    "example": "2027-01-01T00:00:00-07:00"
                 }
             }
         },
@@ -4856,7 +4879,7 @@ const docTemplate = `{
                     "example": "2026-12-26"
                 },
                 "day": {
-                    "description": "Day is \"today\" or \"tomorrow\" for avalanche.org's days. For a dated day it is \"today\", \"tomorrow\" or \"later\" against the forecast's own time zone.",
+                    "description": "Day is \"today\" or \"tomorrow\" for avalanche.org's days, counted from the day the forecast is for: an evening forecast's \"today\" is the next day. For a dated day it is \"today\", \"tomorrow\" or \"later\" against the forecast's own time zone.",
                     "type": "string",
                     "example": "today"
                 },
@@ -4902,6 +4925,29 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AvalancheEndedTodayResponse": {
+            "type": "object",
+            "properties": {
+                "danger": {
+                    "description": "Danger is the day's rating; its day is \"today\" and its date is always given.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheDangerDayResponse"
+                        }
+                    ]
+                },
+                "endedAt": {
+                    "description": "EndedAt is when that forecast ended: its own end, or when the center published the newer one. Say so beside the rating.",
+                    "type": "string",
+                    "example": "2026-12-31T23:30:00Z"
+                },
+                "until": {
+                    "description": "Until is midnight at the end of that day in the point's time zone.",
+                    "type": "string",
+                    "example": "2027-01-01T07:00:00Z"
+                }
+            }
+        },
         "main.AvalancheForecastResponse": {
             "type": "object",
             "properties": {
@@ -4937,6 +4983,14 @@ const docTemplate = `{
                 "discussion": {
                     "description": "Discussion is the full hazard discussion, as HTML with only basic formatting tags and http(s) links.",
                     "type": "string"
+                },
+                "endedToday": {
+                    "description": "EndedToday is today's danger from the forecast this one replaced, given when this one starts tomorrow and Medi saved the earlier one; null otherwise. It holds until midnight in the point's time zone.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheEndedTodayResponse"
+                        }
+                    ]
                 },
                 "expired": {
                     "description": "Expired is true once ExpiresAt has passed, or when there is no expiry time. An expired forecast has an empty danger list.",

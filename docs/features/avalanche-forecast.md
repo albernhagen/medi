@@ -15,6 +15,8 @@
 - A point whose zone has no forecast at all (a 404 below) shows no warning, even when one is in effect.
 - Text fields (`bottomLine`, `discussion`, each problem's `discussion`) are HTML with only basic formatting tags (`p`, `br`, `strong`, `em`, lists, headings, tables, `blockquote`) and links with an `http` or `https` address. Scripts and styles are removed with their content; event handlers, other attributes and other tags are removed and their words kept. No word or rating is changed: avalanche.org's terms forbid changing a forecast's intent.
 
+- `endedToday` is today's danger once the center has published a forecast that starts tomorrow, as Colorado does at 4:30 PM (MEDI-885): `danger` (one day, always dated), `endedAt` (when the forecast it is from ended) and `until` (midnight in the point's time zone). Null otherwise, and when Medi saved none. Every other field is the new forecast's; its `danger` days for avalanche.org still count from the day the forecast is for. [How it is found](area-glance.md).
+
 ## Answers
 
 A client can tell three cases apart:

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/nac"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -76,6 +77,9 @@ type ZoneOutline struct {
 	// Canada's three bands. DangerNone when the center is off-season, gave no rating, or the
 	// rating has expired or has no expiry time.
 	Danger DangerLevel
+	// LaterDate is the day Danger is for, YYYY-MM-DD, when that is after today in the zone's own time zone, as
+	// with a forecast published in the afternoon. Empty when Danger is today's, or there is none.
+	LaterDate string
 	// Link is the center's forecast page; empty when the source gave no http(s) link.
 	Link string
 	// ValidUntil is when the rating expires; zero when the source gave no usable time.
@@ -104,9 +108,11 @@ type zoneRecord struct {
 	outline   ZoneOutline
 	level     DangerLevel
 	offSeason bool
+	// firstDate is the day a US zone's rating is for, YYYY-MM-DD; empty when its times don't say.
+	firstDate string
 	// days are a Canadian zone's rated days, oldest first; nil for a US zone, which has one rating.
 	days []zoneDay
-	// loc is the time zone a Canadian zone's days are read in.
+	// loc is the time zone the zone's days are read in; nil when a US zone names none.
 	loc *time.Location
 }
 
@@ -204,7 +210,7 @@ func (s *zonesService) GetZones() (*ZoneMap, error) {
 		for _, r := range c.records {
 			// Outlines are shared, never changed.
 			zone := r.outline
-			zone.Danger = r.dangerAt(now)
+			zone.Danger, zone.LaterDate = r.dangerAt(now), r.laterDate(now)
 			zone.Expired = !r.offSeason && !zone.ValidUntil.IsZero() && !now.Before(zone.ValidUntil)
 			m.Zones = append(m.Zones, zone)
 		}
@@ -293,6 +299,21 @@ func (r zoneRecord) dangerAt(now time.Time) DangerLevel {
 	return DangerNone
 }
 
+// laterDate is the day dangerAt's rating is for when that is after today, else "" (ZoneOutline.LaterDate).
+func (r zoneRecord) laterDate(now time.Time) string {
+	if r.loc == nil || !r.dangerAt(now).Rated() {
+		return ""
+	}
+	today, date := now.In(r.loc).Format(time.DateOnly), r.firstDate
+	if i := slices.IndexFunc(r.days, func(d zoneDay) bool { return d.date >= today }); i >= 0 {
+		date = r.days[i].date
+	}
+	if date <= today {
+		return ""
+	}
+	return date
+}
+
 // buildCanadaZoneRecords joins each forecast to its area's outline by area id, in the areas'
 // order. An area with no forecast, or with no outline left after simplifying, is skipped.
 func buildCanadaZoneRecords(areas *avcan.AreasResponse, products []avcan.PointForecastResponse) []zoneRecord {
@@ -374,6 +395,12 @@ func buildZoneRecords(layer *nac.MapLayerResponse) []zoneRecord {
 			continue
 		}
 		p := f.Properties
+		until := parseLocalTime(p.EndDate, p.Timezone)
+		firstDate := ""
+		var loc *time.Location
+		if first, ok := undatedCurrentDay(parseLocalTime(p.StartDate, p.Timezone), until, p.Timezone); ok {
+			firstDate, loc = first.Format(time.DateOnly), first.Location()
+		}
 		records = append(records, zoneRecord{
 			outline: ZoneOutline{
 				ID:         strconv.Itoa(f.Id),
@@ -383,10 +410,12 @@ func buildZoneRecords(layer *nac.MapLayerResponse) []zoneRecord {
 				Zone:       p.Name,
 				State:      p.State,
 				Link:       HTTPURL(p.Link),
-				ValidUntil: parseLocalTime(p.EndDate, p.Timezone),
+				ValidUntil: until,
 				Polygons:   polygons,
 			},
 			level:     normalizeDangerLevel(p.DangerLevel),
+			firstDate: firstDate,
+			loc:       loc,
 			offSeason: p.OffSeason,
 		})
 	}
