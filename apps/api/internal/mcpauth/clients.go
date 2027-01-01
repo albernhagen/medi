@@ -132,7 +132,8 @@ func (c client) redirect(uri string) (*url.URL, bool) {
 		return nil, false
 	}
 	u, err := url.Parse(uri)
-	if err != nil || u.Host == "" || u.User != nil {
+	// url.Parse allows an empty port, as in "localhost:", which the consent page would not know as this computer.
+	if err != nil || u.Host == "" || strings.HasSuffix(u.Host, ":") || u.User != nil {
 		return nil, false
 	}
 	loopback := isLoopback(u)
