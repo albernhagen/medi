@@ -464,7 +464,8 @@ export default async function ForecastPage({
             range={range}
             input={input}
             zone={zone}
-            place={`${headingName(state.forecast.point, givenName)}, ${elevationWords(state.forecast.point)}`}
+            // The history is the zone's, so a switched forecast elevation doesn't belong here.
+            place={`${headingName(state.forecast.point, givenName)}, ${elevationWords({ ...state.forecast.point, elevation: ownElevation })}`}
           />
         ) : null
       }

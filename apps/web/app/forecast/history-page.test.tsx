@@ -28,10 +28,13 @@ const reply = (body: unknown, status = 200) =>
 let asked: URL[] = [];
 let history: (url: URL) => Promise<Response>;
 let countryCode = "us";
+// The elevation of a forecast worked out away from the place's own (MEDI-348), else null.
+let switchedFeet: number | null = null;
 
 beforeEach(() => {
   asked = [];
   countryCode = "us";
+  switchedFeet = null;
   history = (url) => {
     const [from, to] = [url.searchParams.get("from")!, url.searchParams.get("to")!];
     return reply(sampleHistoryBody({ from, to }, countryCode === "us" ? "us" : "ca"));
@@ -50,7 +53,14 @@ beforeEach(() => {
     if (url.pathname === "/weather/forecast") {
       const forecast = sampleForecast();
       const elevationSource = countryCode === "us" ? "usgs" : "open-meteo";
-      return reply({ ...forecast, point: { ...forecast.point, countryCode, elevationSource } });
+      const own = { ...forecast.point, countryCode, elevationSource };
+      if (switchedFeet === null) return reply({ ...forecast, point: own });
+      return reply({
+        ...forecast,
+        point: { ...own, elevation: switchedFeet },
+        derived: true,
+        derivedFromElevation: own.elevation,
+      });
     }
     return reply({ code: "source_failed" }, 502);
   });
@@ -86,6 +96,13 @@ describe("the History section", () => {
     expect(cell(html, "Thu, Dec 24, Alpine: 3 Considerable")).toBe("history-cell danger-swatch-3");
     expect(plain(html)).toContain("from Colorado Avalanche Information Center");
     expect(html).toContain('href="https://avalanche.state.co.us/"');
+  });
+
+  it("GivenTheForecastSwitchedToAnotherElevation_ThenTheHeadKeepsTheAreasOwn", async () => {
+    switchedFeet = 12000;
+    const html = await open({ elevation: "12000" });
+    expect(plain(html)).toContain("Grand Mesa, 10,536 ft");
+    expect(plain(html)).not.toContain("Grand Mesa, 12,000 ft");
   });
 
   it("GivenTheTable_ThenAHiddenBoxHoldsIt_NotAHiddenTable", async () => {
