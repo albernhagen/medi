@@ -7,7 +7,7 @@ import { usePlotPointer } from "./plot-pointer";
  * The hook's handlers, every x they moved the marker to, and with `clicks` every x they sent on as
  * a click.
  */
-function handlers(clicks = false) {
+function handlers(clicks = false, fingerDrags = true) {
   const moved: number[] = [];
   const clicked: number[] = [];
   const left: string[] = [];
@@ -19,6 +19,7 @@ function handlers(clicks = false) {
       clicks ? (e) => clicked.push(e.clientX) : undefined,
       () => left.push("left"),
       (e) => entered.push(e.clientX),
+      fingerDrags,
     );
     return null;
   }
@@ -65,6 +66,20 @@ describe("usePlotPointer", () => {
     on.onPointerMove(at(42, 30));
     on.onPointerCancel();
     expect(moved).toEqual([]);
+  });
+
+  it("GivenChartsThatScroll_WhenAFingerDragsSideways_ThenNothingMovesAndATapStillCounts", () => {
+    const { on, moved, clicked } = handlers(true, false);
+    on.onPointerDown(at(40));
+    on.onPointerMove(at(60));
+    on.onPointerUp(at(60));
+    expect([moved, clicked]).toEqual([[], []]);
+    on.onPointerDown(at(40));
+    on.onPointerUp(at(41));
+    expect([moved, clicked]).toEqual([[], [41]]);
+    on.onPointerDown(at(40, 0, "mouse"));
+    on.onPointerMove(at(60, 0, "mouse"));
+    expect(moved).toEqual([40, 60]);
   });
 
   it("GivenAPointer_WhenItLeavesTheChart_ThenOnlyAMouseCounts", () => {

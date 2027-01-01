@@ -468,7 +468,7 @@ test.describe("a press on a tab with a slow API, at 390 px", () => {
     context,
     baseURL,
   }) => {
-    // A day past the first range, so the charts open on a longer one than the reader then picks.
+    // A day past the three on a phone's screen, so the charts open scrolled to it (MEDI-916).
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver" }).format(
       Date.now() + 9 * 86_400_000,
     );
@@ -476,12 +476,14 @@ test.describe("a press on a tab with a slow API, at 390 px", () => {
       { page, context, baseURL: baseURL! },
       `${AREA}&view=charts&day=${day}`,
     );
-    const threeDays = page.getByRole("radio", { name: "3 days" });
+    const sevenDays = page.getByRole("radio", { name: "7 days" });
     const stake = page.locator('.snow-field input[type="range"]');
-    await expect(threeDays).not.toBeChecked();
-    await page.getByText("3 days", { exact: true }).tap();
-    await expect(threeDays).toBeChecked();
-    await stake.fill("50");
+    await expect(sevenDays).not.toBeChecked();
+    await page.getByText("7 days", { exact: true }).tap();
+    await expect(sevenDays).toBeChecked();
+    await stake.fill("200");
+    const first = (await stake.getAttribute("min"))!;
+    expect(Number(first)).toBeGreaterThan(0);
     await expect(page).not.toHaveURL(new RegExp(`day=${day}`));
     const address = page.url();
 
@@ -491,8 +493,9 @@ test.describe("a press on a tab with a slow API, at 390 px", () => {
     await expect(stake).toBeHidden();
     await tab(page, "charts").tap();
     await expect(shapes(page)).toHaveCount(0, SOON);
-    await expect(stake).toHaveValue("50");
-    await expect(threeDays).toBeChecked();
+    await expect(stake).toHaveValue("200");
+    await expect(stake).toHaveAttribute("min", first);
+    await expect(sevenDays).toBeChecked();
     expect(page.url()).toBe(address);
   });
 
