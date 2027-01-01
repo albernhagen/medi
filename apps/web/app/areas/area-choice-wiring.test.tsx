@@ -8,6 +8,7 @@ import { AreasMap } from "./areas-map-view";
 import { AreasView } from "./areas-view";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
 import { BASE_MAP_UNAVAILABLE } from "./map-style";
+import type { OfficialPlace } from "./official-places";
 import { MAP_TAB_ID, PHONE_QUERY, VIEW_STORAGE_KEY } from "./phone-view";
 
 // Runs the effects and presses that tie the map's pins to the table's rows (MEDI-322). The
@@ -56,7 +57,12 @@ const MESA = { latitude: 39.05, longitude: -108.06 };
 const ROGERS = { latitude: 51.3, longitude: -117.5 };
 const areas = [area("a1", "Mesa Lakes", MESA), area("a2", "Rogers Pass", ROGERS)];
 
-const page = (saved: readonly ApiArea[], around?: Coordinates): ReactNode => (
+const asked = vi.fn(async () => ({ ok: false, failure: "unavailable" }) as const);
+const page = (
+  saved: readonly ApiArea[],
+  around?: Coordinates,
+  official: readonly OfficialPlace[] = [],
+): ReactNode => (
   <AreasView
     result={{ ok: true, areas: [...saved] }}
     glances={{}}
@@ -64,9 +70,10 @@ const page = (saved: readonly ApiArea[], around?: Coordinates): ReactNode => (
     map={
       <AreasMap
         pins={saved.map(({ id, name, latitude, longitude }) => ({ id, name, latitude, longitude }))}
+        official={official}
         zones={{ ok: false }}
         around={around}
-        lookup={async () => ({ ok: false, failure: "unavailable" })}
+        lookup={asked}
         save={async (state: SaveAreaState) => state}
       />
     }
@@ -103,6 +110,59 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
+});
+
+describe("the official places on the Areas map (MEDI-847)", () => {
+  const PASS: OfficialPlace = {
+    id: "red-mountain-pass-co",
+    name: "Red Mountain Pass",
+    alsoCalled: [],
+    kind: "pass",
+    latitude: 37.898,
+    longitude: -107.713,
+    elevationFeet: 11_018,
+    region: "San Juans",
+    state: "Colorado",
+  };
+  const ABOUT = "Red Mountain Pass, Pass, 11,018 ft: see this place";
+  const dot = () => find("the open dot", (n) => n.attributes.get("aria-label") === ABOUT);
+  const card = () =>
+    find("the card", (n) => n.attributes.get("aria-label") === "Selected place").textContent;
+  beforeEach(async () => {
+    asked.mockClear();
+    await act(async () => root.render(page(areas, undefined, [PASS])));
+  });
+
+  it("GivenAPlaceThatIsntSaved_ThenAnOpenDotWithNoNameThatTabPassesBy_AndTheViewIsTheAreas", () => {
+    const [circle] = dot().all((n) => n.nodeName === "circle");
+    expect(circle!.attributes.get("class")).toBe("map-pin map-pin-place map-pin-official");
+    expect(dot().all((n) => n.nodeName === "text")).toEqual([]);
+    expect(dot().attributes.get("tabindex")).toBe("-1");
+    expect(shownView()).toBe(viewBox(initialView(areas)));
+    expect(container.textContent).toContain(
+      "Small open dots are official places you haven't saved.",
+    );
+  });
+
+  it.each([
+    ["the plain map", async () => press(dot())],
+    ["the base map", async () => act(async () => base.onPin(PASS.id))],
+  ])("GivenADotOn %s_WhenPressed_ThenItsCardOpensWithNoLookup", async (_map, pressDot) => {
+    await pressDot();
+    expect(card()).toContain("Red Mountain Pass");
+    expect(card()).toContain("11,018 ft");
+    expect(card()).toContain("Open forecast");
+    expect(card()).toContain("Save");
+    const link = find("the link", (n) => n.attributes.get("class") === "map-open");
+    expect(link.attributes.get("href")).toBe("/forecast?latitude=37.898&longitude=-107.713");
+    expect(asked).not.toHaveBeenCalled();
+    expect(marked()).toEqual({ rows: [], pins: [] });
+  });
+
+  it("GivenNoPlaces_ThenTheHelpSaysNothingOfDots", async () => {
+    await act(async () => root.render(page(areas)));
+    expect(container.textContent).not.toContain("open dots");
+  });
 });
 
 describe("the Areas map and table together (MEDI-322)", () => {

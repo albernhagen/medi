@@ -31,6 +31,7 @@ import {
   buildMapStyle,
   canDrawWebGl,
   initialBounds,
+  isOfficial,
   isMapStyle,
   pinsGeoJson,
   zonesGeoJson,
@@ -135,7 +136,7 @@ export async function startBaseMap({
   container: HTMLElement;
   zones: readonly MapZone[];
   pins: readonly StylePin[];
-  /** The first view, exactly; without it, every pin with room round them. */
+  /** The first view, exactly; without it, every pin but the official places, with room round them. */
   bounds?: readonly [LonLat, LonLat] | undefined;
   onPick: (point: Coordinates) => void;
   onPin: (id: string) => void;
@@ -161,7 +162,9 @@ export async function startBaseMap({
     container,
     // Medi's own types name only the fields it writes; the shape is MapLibre's style, version 8.
     style: style as unknown as NonNullable<import("maplibre-gl").MapOptions["style"]>,
-    bounds: bounds ? [[...bounds[0]], [...bounds[1]]] : initialBounds(pins),
+    bounds: bounds
+      ? [[...bounds[0]], [...bounds[1]]]
+      : initialBounds(pins.filter((pin) => !isOfficial(pin))),
     fitBoundsOptions: { padding: bounds ? 0 : FIT_PADDING },
     attributionControl: { compact: true },
     // North stays up and the map stays flat: nothing to get lost in.
@@ -224,9 +227,12 @@ export async function startBaseMap({
         const { x, y } = map.project([longitude, latitude]);
         return { press: () => press(id), x, y };
       };
+    const pressPin = onScreen(onPin);
     return touchedPin(
       [
-        ...shownPins.filter((pin) => pin.does).map(onScreen(onPin)),
+        ...shownPins
+          .filter((pin) => pin.does)
+          .map((pin) => ({ ...pressPin(pin), mark: pin.mark ?? "area" })),
         ...(marks ? [...marks.avalanches, ...marks.circles].map(onScreen(pressMark)) : []),
       ],
       at,

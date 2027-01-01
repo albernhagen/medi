@@ -13,6 +13,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { CustomTag } from "../areas/custom-tag";
 import { RefreshButton, ReloadNote, useReload } from "../reload/data-age";
 import { formIsOpen } from "../reload/open-forms";
 import type { Dated } from "./freshness";
@@ -20,6 +21,7 @@ import { FreshnessLine } from "./freshness-line";
 
 export function AreaHead({
   name,
+  custom = false,
   facts,
   address,
   loadedAt,
@@ -29,6 +31,8 @@ export function AreaHead({
   children,
 }: {
   name: string;
+  /** A saved area on a place of the user's own, so the name has a tag (MEDI-847). */
+  custom?: boolean | undefined;
   /** The elevation, then the county and state or province. */
   facts: readonly string[];
   /** The place in full, inside Manage. */
@@ -75,7 +79,10 @@ export function AreaHead({
   return (
     <header className="forecast-head">
       <div className="area-head-top">
-        <h1>{name}</h1>
+        <div className="area-head-name">
+          <h1>{name}</h1>
+          {custom ? <CustomTag /> : null}
+        </div>
         {manage ? (
           <button
             ref={button}

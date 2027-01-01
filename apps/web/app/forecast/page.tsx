@@ -4,7 +4,7 @@ import { parseCoordinates } from "../../lib/coordinates";
 import { UNIT_SYSTEM } from "../../lib/units";
 import { accountUnits } from "../admin/load";
 import { setDefaultElevationAction } from "../areas/actions";
-import { areaCoordinates, savedAt, shownArea } from "../areas/areas";
+import { areaCoordinates, isCustom, savedAt, shownArea } from "../areas/areas";
 import {
   chosenElevation,
   elevationNote,
@@ -364,6 +364,7 @@ export default async function ForecastPage({
         )
       }
       manage={area && ready ? <ManageArea area={area} units={units} /> : null}
+      custom={area !== undefined && isCustom(area)}
       saveArea={
         areas?.ok && !area && parsed.ok && ready ? (
           <SaveArea

@@ -4,7 +4,7 @@
 // tokens, and hands both to buildMapStyle. The shapes follow the MapLibre style specification
 // (version 8), so the result can be passed to MapLibre as it is.
 import type { Coordinates } from "../../lib/coordinates";
-import type { DangerLevel, LonLat, MapZone, PlaceFacts } from "./areas-map";
+import type { DangerLevel, LonLat, MapZone, PinMark, PlaceFacts } from "./areas-map";
 
 /** OpenFreeMap's light vector style: towns, roads, water, borders, peaks and parks. No key. */
 export const BASE_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
@@ -123,13 +123,7 @@ export function readMapColours(token: (name: string) => string): MapColours {
   };
 }
 
-/**
- * What a pin marks, and so its shape: a saved area (or the page's own point) is a dot, a snow
- * station a square, and a nearby place an open dot, smaller.
- */
-export type PinMark = "area" | "station" | "place";
-
-/** A saved area, snow station or nearby place on the map. Its name is drawn in the browser and never sent anywhere. */
+/** A saved area, snow station or other place on the map. Its name is drawn in the browser and never sent anywhere. */
 export interface StylePin extends Coordinates {
   id: string;
   name: string;
@@ -143,11 +137,14 @@ export interface StylePin extends Coordinates {
   does?: string;
 }
 
+/** Whether a pin is an official place the user hasn't saved (MEDI-847): no name, and no say in the first view. */
+export const isOfficial = (pin: StylePin): boolean => pin.mark === "official";
+
 /** A pin as zone-map.tsx shows it: its drawing, its words, and what a press on it does. */
 export interface ZoneMapPin extends StylePin {
   /** What the pin is, for its tooltip and a screen reader. */
   about: string;
-  /** The page has a button for it too, so the Tab key passes the pin by. */
+  /** The Tab key passes the pin by: the page has a button for it too, or there are hundreds of them. */
   listed?: boolean;
   /** The place's facts: pressing the pin opens its card with them, and no lookup is made. */
   facts?: PlaceFacts;
@@ -303,6 +300,8 @@ const isSymbol = (layer: StyleLayer) => layer.type === "symbol";
 const isWater = (layer: StyleLayer) => layer["source-layer"] === "water";
 
 const isMark = (mark: PinMark) => ["==", ["get", "mark"], mark];
+/** The marks drawn as a smaller open dot. */
+const isOpenDot = ["any", isMark("place"), isMark("official")];
 
 /** The station square's side and its light edge, in pixels, drawn at twice the size for sharp screens. */
 const SQUARE = { side: 14, edge: 2, scale: 2 } as const;
@@ -390,17 +389,26 @@ export function buildMapStyle(
       source: PINS_SOURCE,
       filter: ["!", isMark("station")],
       paint: {
-        "circle-radius": ["case", ["get", "chosen"], 8, isMark("place"), 4, 6],
-        "circle-color": ["case", isMark("place"), colours.halo, colours.pin],
+        "circle-radius": [
+          "case",
+          ["get", "chosen"],
+          8,
+          isMark("place"),
+          4,
+          isMark("official"),
+          3,
+          6,
+        ],
+        "circle-color": ["case", isOpenDot, colours.halo, colours.pin],
         "circle-stroke-color": [
           "case",
           ["get", "chosen"],
           colours.picked,
-          isMark("place"),
+          isOpenDot,
           colours.pin,
           colours.halo,
         ],
-        "circle-stroke-width": ["case", ["get", "chosen"], 4, 2],
+        "circle-stroke-width": ["case", ["get", "chosen"], 4, isMark("official"), 1.5, 2],
       },
     },
     {
@@ -409,6 +417,7 @@ export function buildMapStyle(
       id: LAYER.pinLabels,
       type: "symbol",
       source: PINS_SOURCE,
+      filter: ["!", isMark("official")],
       layout: {
         "text-field": ["get", "label"],
         "text-font": baseFont(base),

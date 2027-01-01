@@ -5,7 +5,7 @@
 // which uses the same action; this page has no coordinate form, and Rename and Delete are on each
 // area's forecast page (MEDI-317). A map beside the table (above it at 1000 px and narrower) shades
 // each avalanche zone by today's danger, labels each area's pin with its snow range (MEDI-322) and
-// saves a clicked place (MEDI-323). With no areas, the official places to pick from take the place of
+// saves a clicked place (MEDI-323) or an official one, shown as an open dot (MEDI-847). With no areas, the official places to pick from take the place of
 // both (MEDI-845); `?place=custom`, or a list that can't be read, shows a place search above the map
 // instead (MEDI-666). Everything on it is in the account's units (MEDI-899). Without JavaScript,
 // loading.tsx sends the browser on to /areas-table.
@@ -33,16 +33,18 @@ export default async function AreasPage({
 }: { searchParams?: Promise<SearchParams> } = {}) {
   const params = (await searchParams) ?? {};
   const point = parseCoordinates(pointInput(params));
-  // One zones request per page load, asked for alongside the list; it never rejects.
+  // One request each per page load for the zones and the official places (MEDI-847), asked for alongside
+  // the list; neither rejects.
   const zones = avalancheZones();
+  const places = officialPlaces();
   // The units come with who is signed in, which the navigation asks too: one request for both.
   const units = accountUnits();
   const result = await withAreas((api) => api.listAreas());
-  // Only a user with no areas is asked where they ride, so only then is the official list read. An
-  // address with a point opens the map on it, as it does with areas.
+  // Only a user with no areas is asked where they ride. An address with a point opens the map on it, as
+  // it does with areas.
   const none = result.ok && result.areas.length === 0;
   const custom = point.ok || wantsCustomPlace(params.place);
-  const official = none && !custom ? await officialPlaces() : null;
+  const official = none && !custom ? await places : null;
   const fetchedAt = new Date().toISOString();
   // Every area's glance is asked for at once; each row streams in on its own (MEDI-135). The
   // promises go to the table as they are, so the browser never calls the API (ADR-0032).
@@ -73,6 +75,7 @@ export default async function AreasPage({
             <AreasMapSlot
               result={result}
               zones={zones}
+              official={places}
               glances={byArea}
               around={point.ok ? point.coordinates : undefined}
             />

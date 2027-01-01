@@ -6,6 +6,7 @@ import {
   matchingPlaces,
   matchText,
   officialAbout,
+  unsavedPlaces,
   wantsCustomPlace,
   type OfficialPlace,
 } from "./official-places";
@@ -23,6 +24,32 @@ const place = (name: string, more: Partial<OfficialPlace> = {}): OfficialPlace =
   ...more,
 });
 const names = (places: readonly OfficialPlace[]) => places.map(({ name }) => name);
+
+describe("unsavedPlaces (MEDI-847)", () => {
+  const list = { ok: true as const, places: [place("Red Mountain Pass"), place("Molas Pass")] };
+  const area = (id: string, placeId?: string) => ({
+    id,
+    name: "Mine",
+    latitude: 37.9,
+    longitude: -107.7,
+    placeName: "",
+    createdAt: "2026-12-26T09:00:00Z",
+    ...(placeId ? { placeId } : {}),
+  });
+
+  it("GivenAnAreaOnAPlaceAndACustomOneAtAnothersPoint_ThenOnlyTheFirstPlaceIsTaken", () => {
+    const areas = [area("a1", "red-mountain-pass"), area("a2")];
+    expect(names(unsavedPlaces(list, { ok: true, areas }))).toEqual(["Molas Pass"]);
+    expect(names(unsavedPlaces(list, { ok: true, areas: [] }))).toHaveLength(2);
+  });
+
+  it("GivenEitherListCouldntBeRead_ThenNone", () => {
+    const limited = { ok: false, failure: "rate_limited", retryAfterSeconds: 40 } as const;
+    expect(unsavedPlaces({ ok: false }, { ok: true, areas: [] })).toEqual([]);
+    expect(unsavedPlaces(limited, { ok: true, areas: [] })).toEqual([]);
+    expect(unsavedPlaces(list, { ok: false })).toEqual([]);
+  });
+});
 
 describe("groupPlaces", () => {
   it("GivenPlacesInAnyOrder_ThenByStateThenRangeThenName_EachAToZ", () => {

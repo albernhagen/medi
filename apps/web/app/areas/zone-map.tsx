@@ -64,6 +64,7 @@ import { SaveButton, type SaveAction } from "./save-button";
 import {
   BASE_MAP_UNAVAILABLE,
   TERRAIN_ATTRIBUTION_URL,
+  isOfficial,
   type SnowPictures,
   type ZoneMapPin,
 } from "./map-style";
@@ -74,6 +75,7 @@ export type Lookup = (latitude: number, longitude: number) => Promise<PlaceLooku
 const PIN_RADIUS = 6;
 const CHOSEN_RADIUS = 8;
 const PLACE_RADIUS = 4;
+const OFFICIAL_RADIUS = 3;
 /** A station's square, from its middle to its side. */
 const STATION_HALF = 6;
 /** How near the screen the frame gets before a `lazy` map loads its script. */
@@ -245,8 +247,12 @@ function PlainPin({
       }
     : { role: "img", "aria-label": spokenLengths(pin.about) };
   const half = STATION_HALF * scale;
-  const radius =
-    pin.mark === "place" ? PLACE_RADIUS : pin.chosen === true ? CHOSEN_RADIUS : PIN_RADIUS;
+  const drawn =
+    pin.mark === "place"
+      ? { radius: PLACE_RADIUS, look: "map-pin map-pin-place" }
+      : isOfficial(pin)
+        ? { radius: OFFICIAL_RADIUS, look: "map-pin map-pin-place map-pin-official" }
+        : { radius: pin.chosen === true ? CHOSEN_RADIUS : PIN_RADIUS, look: "map-pin" };
   return (
     <g className={pin.chosen ? "map-area map-area-chosen" : "map-area"} {...press}>
       <title>{pin.about}</title>
@@ -260,10 +266,10 @@ function PlainPin({
         />
       ) : (
         <circle
-          className={pin.mark === "place" ? "map-pin map-pin-place" : "map-pin"}
+          className={drawn.look}
           cx={at3(at.x)}
           cy={at3(at.y)}
-          r={at3(radius * scale)}
+          r={at3(drawn.radius * scale)}
         />
       )}
       {labelTop !== undefined ? (
@@ -360,7 +366,7 @@ export function ZoneMap({
   status?: string | null;
   pins: readonly ZoneMapPin[];
   zones: ZonesResult;
-  /** The first view; without it, every pin with room round them. */
+  /** The first view; without it, every pin but the official places, with room round them. */
   first?: MapView | undefined;
   /** Moves the map to put a point in the middle, at the same zoom: once for each new object. */
   centreOn?: Coordinates | null;
@@ -392,7 +398,9 @@ export function ZoneMap({
   save?: SaveAction;
   layer?: MapLayer;
 }) {
-  const [view, setView] = useState<MapView>(() => first ?? initialView(pins));
+  const [view, setView] = useState<MapView>(
+    () => first ?? initialView(pins.filter((pin) => !isOfficial(pin))),
+  );
   const [picked, setPicked] = useState<{ point: Coordinates; seq: number } | null>(null);
   const [lookedUp, setCard] = useState<CardLookup>({ status: "loading" });
   const drag = useRef<Drag | null>(null);
@@ -554,7 +562,9 @@ export function ZoneMap({
     const units = unitsPerPixel(view, box);
     const inPixels = ({ x, y }: MapPoint) => ({ x: x / units, y: y / units });
     return touchedPin(
-      pins.filter((pin) => pin.does).map((pin) => ({ pin, ...inPixels(project(pin)) })),
+      pins
+        .filter((pin) => pin.does)
+        .map((pin) => ({ pin, mark: pin.mark ?? "area", ...inPixels(project(pin)) })),
       inPixels(pointAt(view, box, { x: event.clientX, y: event.clientY })),
     )?.pin;
   }
@@ -645,9 +655,10 @@ export function ZoneMap({
 
   const scale = unitsPerPixel(view, frame);
   const here = picked ? project(picked.point) : null;
-  // The chosen area's label is placed first and always shows.
+  // The chosen area's label is placed first and always shows. Official places have none.
+  const named = pins.filter((pin) => pin !== chosen && !isOfficial(pin));
   const labelTops = placeLabels(
-    (chosen ? [chosen, ...pins.filter((pin) => pin !== chosen)] : pins).map((pin) => {
+    (chosen ? [chosen, ...named] : named).map((pin) => {
       const at = project(pin);
       return {
         id: pin.id,

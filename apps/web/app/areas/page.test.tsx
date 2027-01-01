@@ -165,7 +165,7 @@ describe("AreasPage", () => {
     it.each([
       ["Somewhere else", { place: "custom" }],
       ["See on the map, with its point", { latitude: "37.9", longitude: "-107.7" }],
-    ])("Given %s_ThenTheSearchAndTheMap_AndTheListIsntAskedFor", async (_from, params) => {
+    ])("Given %s_ThenTheSearchAndTheMap_AndNoList", async (_from, params) => {
       withList();
       const html = await openAt(params);
       expect(plain(html)).toContain("Find a place");
@@ -174,10 +174,11 @@ describe("AreasPage", () => {
         '<a class="button-quiet" href="/areas">Back to Medi&#x27;s list of places</a>',
       );
       expect(plain(html)).not.toContain("Filter by name");
-      expect(asked("/places/official")).toBe(0);
+      // For the map's open dots (MEDI-847).
+      expect(asked("/places/official")).toBe(1);
     });
 
-    it("GivenAnArea_WhenOpened_ThenTheListIsntAskedFor", async () => {
+    it("GivenAnArea_WhenOpened_ThenNoList", async () => {
       withList();
       await saveAreaAction(
         SAVE_IDLE,
@@ -185,8 +186,7 @@ describe("AreasPage", () => {
       );
       const html = await openAt({ place: "custom" });
       expect(plain(html)).toContain("Mesa Lakes");
-      expect(plain(html)).not.toMatch(/Where do you ride|Back to Medi/);
-      expect(asked("/places/official")).toBe(0);
+      expect(plain(html)).not.toMatch(/Where do you ride|Back to Medi|Filter by name/);
     });
   });
 
@@ -345,6 +345,49 @@ describe("the Areas map (MEDI-323)", () => {
     expect(plain(html).replaceAll("&#x27;", "'")).toContain(
       "Avalanche danger isn't available right now",
     );
+  });
+
+  describe("the official places (MEDI-847)", () => {
+    const official = (id: string, name: string, latitude: number) => ({
+      ...{ id, name, latitude, longitude: -107.7, alsoCalled: [], kind: "pass" },
+      ...{ elevationFeet: 11018, region: "San Juans", state: "Colorado", country: "US" },
+    });
+    const list = () =>
+      reply({
+        places: [official("red-co", "Red Pass", 37.9), official("molas-co", "Molas", 37.7)],
+      });
+    const area = {
+      ...{ id: "a1", name: "My pass", latitude: 37.9, longitude: -107.7, placeName: "" },
+      ...{ createdAt: "2026-12-26T09:00:00Z", official: true, placeId: "red-co" },
+    };
+    const areas = () => reply({ areas: [area] });
+    const dots = (html: string) =>
+      [...html.matchAll(/aria-label="([^"]+): see this place"/g)].map(([, about]) => about);
+
+    it("GivenAnAreaOnOne_WhenAreasOpens_ThenTheOthersAreOpenDots", async () => {
+      vi.stubGlobal("fetch", fakeApi({ list: areas, official: list }));
+      const html = await streamedText();
+      expect(html).toContain('aria-label="My pass: mark its row"');
+      expect(dots(html)).toEqual(["Molas, Pass, 11,018 ft"]);
+    });
+
+    it.each([
+      ["fails", () => reply({}, 502)],
+      ["can't be reached", () => Promise.reject(new Error("no answer"))],
+      ["is held back by the rate limit", () => reply({ code: "rate_limited" }, 429)],
+      ["is odd", () => reply({ places: [{ id: "x" }] })],
+    ])("GivenAListThat %s_ThenTheUsersAreasAndNoError", async (_how, answer) => {
+      vi.stubGlobal("fetch", fakeApi({ list: areas, official: answer }));
+      const html = await streamedText();
+      expect(html).toContain('aria-label="My pass: mark its row"');
+      expect(dots(html)).toEqual([]);
+      expect(plain(html)).not.toMatch(/list of places|too many requests|open dots/i);
+    });
+
+    it("GivenTheAreasDidntLoad_ThenNoDots: a saved place would show as new", async () => {
+      vi.stubGlobal("fetch", fakeApi({ list: () => reply({}, 503), official: list }));
+      expect(dots(await streamedText())).toEqual([]);
+    });
   });
 
   it("GivenAClickedPlace_WhenSaved_ThenTheAddAreaActionSavesItAndTheMapShowsItsPin", async () => {

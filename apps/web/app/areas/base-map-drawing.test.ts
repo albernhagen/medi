@@ -271,6 +271,28 @@ describe("startBaseMap round one point (MEDI-306)", () => {
   });
 });
 
+describe("startBaseMap with official places (MEDI-847)", () => {
+  const place = { ...pin("place"), mark: "official" as const, does: "see this place" };
+
+  it("GivenPlacesFarAway_ThenTheMapStillOpensFittedToTheSavedAreas", async () => {
+    const { map } = await start([{ ...place, latitude: 61, longitude: -149 }, pin("a")]);
+    expect(map.options.bounds).toEqual(initialBounds([pin("a")]));
+  });
+
+  it("GivenAFingerNearerAPlace_ThenASavedAreaInReachWins_ElseThePlace", async () => {
+    const chosen: string[] = [];
+    // The saved area is at 30, 10 px and the place at 45, 10 px.
+    const saved = { ...pin("a"), does: "mark its row" };
+    const { starting, map } = await start([{ ...place, longitude: -107.55 }, saved], chosen);
+    map.fire("load");
+    await starting;
+    map.press({ pointerType: "touch" });
+    map.fire("click", { point: { x: 45, y: 10 } });
+    map.fire("click", { point: { x: 55, y: 10 } });
+    expect(chosen).toEqual(["a", "place"]);
+  });
+});
+
 describe("startBaseMap with the table (MEDI-322)", () => {
   it("GivenSavedAreas_ThenTheMapOpensFittedToThemWithTheCreditShown", async () => {
     const pins = [pin("a"), { ...pin("b"), latitude: 51.3, longitude: -117.5 }];

@@ -197,8 +197,11 @@ describe("shownArea and savedNameFor", () => {
 
 describe("SavedAreas", () => {
   it("GivenAreas_WhenRendered_ThenEachRowShowsItsNameAndLinksToItsForecast", () => {
-    const bare = { ...mesa, id: "a2", name: "Skyway", placeName: "", latitude: 39.05 };
-    const html = renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [mesa, bare] }} />);
+    const official = { ...mesa, placeId: "mesa-lakes-co" };
+    const bare = { ...official, id: "a2", name: "Skyway", placeName: "", latitude: 39.05 };
+    const html = renderToStaticMarkup(
+      <SavedAreas result={{ ok: true, areas: [official, bare] }} />,
+    );
     // Each row's name links to its forecast, carrying the area's id.
     expect(html).toContain(
       '<a class="area-name" href="/forecast?latitude=39.11539&amp;longitude=-107.6584&amp;area=a1">Mesa Lakes</a>',
@@ -207,6 +210,18 @@ describe("SavedAreas", () => {
       '<a class="area-name" href="/forecast?latitude=39.05&amp;longitude=-107.6584&amp;area=a2">Skyway</a>',
     );
     expect(html).not.toContain("Where do you ride?");
+  });
+
+  it("GivenACustomAndAnOfficialArea_WhenRendered_ThenOnlyTheCustomOneHasATag (MEDI-847)", () => {
+    const pass = { ...mesa, id: "a2", name: "Red Mountain Pass", placeId: "red-mountain-pass-co" };
+    const html = renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [mesa, pass] }} />);
+    const names = [...html.matchAll(/<a class="area-name"[^>]*>(.*?)<\/a>/g)].map(
+      ([, name]) => name,
+    );
+    expect(names).toEqual([
+      '<span class="tagged-name">Mesa Lakes</span> <span class="custom-tag" title="Only you see this place">Custom</span>',
+      "Red Mountain Pass",
+    ]);
   });
 
   it("GivenAnyResult_WhenRendered_ThenTheStatusLineIsThereToAnnounceADelete", () => {
