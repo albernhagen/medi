@@ -285,7 +285,8 @@ function PlainPin({
 
 /**
  * What a caller draws on the map and stands round it: the Areas map's Avalanches layer (MEDI-695,
- * avalanche-layer-view.tsx), or the Maps view's snow and stations (MEDI-811, forecast/maps-view.tsx).
+ * avalanche-layer-view.tsx), or the Maps view's snow, stations and avalanches (MEDI-811, MEDI-812,
+ * forecast/maps-view.tsx).
  */
 export interface MapLayer {
   /** Its switch and what stands beside it, over the map. */

@@ -19,8 +19,10 @@ Covers the area page's Maps view and its three web routes (MEDI-811, [feature](.
 - Answers are `private`. Pictures are the same for every account and stay in the browser for an hour; the rest is `no-store`.
 - No new outside host is added to the content security policy, and no page of another site is embedded.
 - The map's tile hosts see the map area viewed, as on the [Areas map](areas-map.md). NOAA sees only Medi's server.
-- The [per-user rate limit](rate-limit.md) counts every call. One opening makes at most 12 of the 140 a minute.
+- The [per-user rate limit](rate-limit.md) counts every call. One opening makes at most 13 of the 140 a minute.
+- Reported avalanches (MEDI-812): no new route. The view asks the Areas map's `GET /areas/avalanches`, with the same checks, and each report's words are a stranger's, drawn as plain text ([Areas map](areas-map.md)). It is asked once each time the map stops somewhere new, only while the switch is on. Which records come back is the API's choice by account; the page never filters by account.
+- `range` and `avalanches` in the address are compared with fixed words, like the other choices. The link to the center's own list is `https` or Medi's fixed avalanche.org address.
 
 ## Open risks
 
-None new. Moving the map asks for more pictures, which [R-MEDI-809](risks/R-MEDI-809.md) (one person can use up the day's calls to NOAA) already covers.
+None new. Moving the map asks for more pictures, which [R-MEDI-809](risks/R-MEDI-809.md) (one person can use up the day's calls to NOAA) already covers. It also asks for the avalanches again, on by default here, and the API finishes a read the browser has dropped: [R-MEDI-692](risks/R-MEDI-692.md).

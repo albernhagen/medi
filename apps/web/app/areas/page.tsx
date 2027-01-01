@@ -27,7 +27,7 @@ import { listUnavailableText, wantsCustomPlace } from "./official-places";
 
 export const metadata: Metadata = { title: "Areas | Medi" };
 
-/** An address with a point, from a forecast's "See on the map" (MEDI-693), opens the map centred on it. */
+/** An address with a point, from "All seasons and filters" (MEDI-812), opens the map centred on it. */
 export default async function AreasPage({
   searchParams,
 }: { searchParams?: Promise<SearchParams> } = {}) {

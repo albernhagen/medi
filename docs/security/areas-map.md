@@ -1,6 +1,6 @@
 # Security: Areas map
 
-Covers the Areas page map (MEDI-323), its base map style (MEDI-516), and its pin labels and `/areas-table`, the page without JavaScript (MEDI-322): `apps/web/app/areas/areas-map.ts`, `map-style.ts`, `zone-map.tsx`, `areas-map-view.tsx`, `areas-map-slot.tsx`, the official places a first area is picked from (`official-*.ts*`, MEDI-845), `lookupPlaceAction` in `actions.ts`, and `getAvalancheZones`, `lookupPlace` and `getAvalancheMap` in `apps/web/lib/medi-api-client.ts`. Also the Avalanches layer (MEDI-695): `avalanche-layer*` and `avalanches/route.ts` in `apps/web/app/areas`, and `apps/web/lib/avalanche-map-client.ts`.
+Covers the Areas page map (MEDI-323), its base map style (MEDI-516), and its pin labels and `/areas-table`, the page without JavaScript (MEDI-322): `apps/web/app/areas/areas-map.ts`, `map-style.ts`, `zone-map.tsx`, `areas-map-view.tsx`, `areas-map-slot.tsx`, the official places a first area is picked from (`official-*.ts*`, MEDI-845), `lookupPlaceAction` in `actions.ts`, and `getAvalancheZones`, `lookupPlace` and `getAvalancheMap` in `apps/web/lib/medi-api-client.ts`. Also the Avalanches layer (MEDI-695, also on the [Maps view](area-maps.md), MEDI-812): `avalanche-layer*` and `avalanches/route.ts` in `apps/web/app/areas`, and `apps/web/lib/avalanche-map-client.ts`.
 
 ## Entry points
 

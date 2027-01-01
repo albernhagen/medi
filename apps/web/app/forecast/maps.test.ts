@@ -18,6 +18,7 @@ import {
   noSnowDataText,
   otherMaps,
   readTile,
+  reportsList,
   stationFacts,
   stationOfPin,
   stationsNote,
@@ -62,15 +63,26 @@ describe("readTile", () => {
 });
 
 describe("the choices in the address", () => {
-  it("GivenNone_ThenSnowDepthWithStationsAndNoPlaces", () => {
-    const first = choicesFrom("latitude=1&map=nope&stations=maybe");
-    expect(first).toEqual({ background: "depth", shown: { stations: true, places: false } });
+  it("GivenNone_ThenSnowDepthWithStationsNoPlacesAndThe30DaysAvalanches", () => {
+    const first = choicesFrom("latitude=1&map=nope&stations=maybe&range=all");
+    expect(first).toEqual({
+      background: "depth",
+      shown: { stations: true, places: false, avalanches: true },
+      range: "30",
+    });
   });
 
   it("GivenChoices_ThenASharedLinkOpensTheSameMap", () => {
     for (const background of ["depth", "water", "danger"] as const) {
-      for (const on of [true, false]) {
-        const choices = { background, shown: { stations: on, places: !on } };
+      for (const [on, range] of [
+        [true, "7"],
+        [false, "season"],
+      ] as const) {
+        const choices = {
+          background,
+          shown: { stations: on, places: !on, avalanches: on },
+          range,
+        };
         const params = new URLSearchParams();
         for (const [name, value] of Object.entries(choiceParams(choices))) {
           if (value !== null) params.set(name, value);
@@ -79,7 +91,57 @@ describe("the choices in the address", () => {
       }
     }
     // What is as the view first opens stays out of the address.
-    expect(choiceParams(choicesFrom(""))).toEqual({ map: "depth", stations: null, places: null });
+    expect(choiceParams(choicesFrom(""))).toEqual({
+      map: "depth",
+      range: null,
+      stations: null,
+      places: null,
+      avalanches: null,
+    });
+  });
+});
+
+describe("where else the avalanches are listed", () => {
+  const failed = {
+    status: "failed",
+    failure: "unavailable",
+    input: { latitude: "1", longitude: "2" },
+  } as const;
+  const center = (id: string, url: string) => {
+    const forecast = toApiAvalancheForecast(sampleAvalancheBody())!;
+    return {
+      ok: true,
+      forecast: { ...forecast, center: { id, name: `${id} name`, url } },
+    } as const;
+  };
+
+  it("GivenACentersList_ThenItElseItsSite_ElseAvalancheOrg", () => {
+    expect(reportsList(failed, center("CAIC", "https://avalanche.state.co.us/"))).toEqual({
+      text: "CAIC name field reports",
+      url: "https://avalanche.state.co.us/observations/view-field-reports",
+    });
+    expect(reportsList(failed, center("UAC", "https://utahavalanchecenter.org/"))).toEqual({
+      text: "UAC name",
+      url: "https://utahavalanchecenter.org/",
+    });
+    for (const none of [null, center("UAC", "javascript:alert(1)"), center("UAC", "")]) {
+      expect(reportsList(failed, none)).toEqual({
+        text: "avalanche.org",
+        url: "https://avalanche.org/",
+      });
+    }
+  });
+
+  it("GivenACanadianPoint_ThenAvalancheCanadasPublicReports", () => {
+    const forecast = sampleForecast();
+    const state = {
+      status: "ready",
+      forecast: { ...forecast, point: { ...forecast.point, countryCode: "CA" } },
+    } as never;
+    expect(reportsList(state, null)).toEqual({
+      text: "Avalanche Canada Mountain Information Network",
+      url: "https://avalanche.ca/min",
+    });
   });
 });
 
