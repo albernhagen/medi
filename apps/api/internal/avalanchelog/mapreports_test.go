@@ -1,8 +1,10 @@
 package avalanchelog_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avalanchelogtest"
+	"medi/internal/avalanchelog/memorylog"
 )
 
 // field is a field report of a source, as the source's adapter stores it.
@@ -213,5 +216,79 @@ func TestMap_GivenCAICsFieldReportsWereNeverRead_ThenItsCreditIsStale(t *testing
 	})
 	if got := status(including(avalanchelog.OnlyReports)); got != avalanchelog.StatusOK {
 		t.Errorf("once they are read: %s", got)
+	}
+}
+
+// Grouped avalanches have no cards, so their field reports can only be among the field reports.
+func TestMap_GivenGroupedAvalanches_ThenTheirFieldReportsAreStillCounted(t *testing.T) {
+	linked := field(avalanchelog.CAIC, "report-1", "2026-12-20", 39.5, -106)
+	linked.Signs = []avalanchelog.Sign{{Code: avalanchelog.SignCollapsing}}
+	own := slide("avcan", "own", "2026-12-20", 51.3, -117.5, nil)
+	own.Instability = []string{"cracking"}
+	reports := []avalanchelog.Report{linked, own}
+	for i := range 500 {
+		reports = append(reports, of("report-1", slide(avalanchelog.CAIC, fmt.Sprint(i), "2026-12-20", 39.5, -106, nil)))
+	}
+	s, _, _ := mapLog(t, reports...)
+	got := askMap(t, s, including(avalanchelog.IncludeReports), reader)
+	if !got.Grouped || len(got.Features) != 0 || got.Reports.Count != 2 || listedIDs(got) != "own report-1" {
+		t.Fatalf("grouped %v, %d features, reports %+v", got.Grouped, len(got.Features), got.Reports)
+	}
+	if signs := got.Reports.Listed[1].Signs; len(signs) != 1 || signs[0].Code != avalanchelog.SignCollapsing {
+		t.Errorf("the linked report's signs = %+v", signs)
+	}
+}
+
+// oldLists returns lists as indexVersion 1 made them: without a report's ID and signs.
+type oldLists struct{ *memorylog.Store }
+
+func (o oldLists) Season(ctx context.Context, source string, season int, access avalanchelog.Access) ([]avalanchelog.SeasonEntry, bool, error) {
+	entries, whole, err := o.Store.Season(ctx, source, season, access)
+	for i := range entries {
+		entries[i].ReportID, entries[i].Instability, entries[i].Signs = "", nil, nil
+	}
+	return entries, whole, err
+}
+
+// An old list would give a report that noted collapsing as one that noted nothing.
+func TestMap_GivenASeasonsListIsNotMadeAnew_ThenItGivesNoFieldReports(t *testing.T) {
+	collapsing := slide("avcan", "slid", "2026-12-20", 51.3, -117.5, nil)
+	collapsing.Instability = []string{"whumpfing"}
+	last := field("avcan", "last-season", "2026-02-01", 51.3, -117.5)
+	q := including(avalanchelog.IncludeReports)
+	q.From = "2025-10-01"
+	for name, tc := range map[string]struct {
+		state           avalanchelog.State
+		listed, onSlide string
+	}{
+		"an older version":        {avalanchelog.State{IndexVersion: "1", IndexedTo: avalanchelog.FirstSeason}, "", ""},
+		"lists in doubt":          {avalanchelog.State{IndexedTo: avalanchelog.FirstSeason}, "", ""},
+		"only this season is new": {avalanchelog.State{IndexVersion: "2", IndexedTo: 2026}, "", "slid"},
+		"every season is new":     {avalanchelog.State{IndexVersion: "2", IndexedTo: avalanchelog.FirstSeason}, "last-season", "slid"},
+	} {
+		store := memorylog.New()
+		_ = store.Save(t.Context(), []avalanchelog.Report{collapsing, last})
+		clock := &clock{t: avalanchelogtest.At}
+		_ = store.UpdateState(t.Context(), "avcan", func(avalanchelog.State) (avalanchelog.State, bool) {
+			state := tc.state
+			state.CollectedAt, state.BackfilledTo, state.BackfillVersion = clock.t, avalanchelog.BackfillUntil, "2"
+			return state, true
+		})
+		var lists avalanchelog.Store = store
+		if tc.state.IndexVersion == "1" {
+			lists = oldLists{store}
+		}
+		s := avalanchelog.NewService(lists, []avalanchelog.Source{&fakeSource{}}, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler)})
+		got := askMap(t, s, q, avalanchelog.Access{})
+		onSlide := ""
+		if len(got.Features) == 1 && got.Features[0].Report != nil {
+			onSlide = got.Features[0].Report.ReportID
+		}
+		if len(got.Features) != 1 || onSlide != tc.onSlide || listedIDs(got) != tc.listed {
+			t.Errorf("%s: %d avalanches, report %q on it, listed %q", name, len(got.Features), onSlide, listedIDs(got))
+		}
+		if status := got.Credits[0].Status; (status == avalanchelog.StatusOK) != (name == "every season is new") {
+			t.Errorf("%s: status %s", name, status)
+		}
 	}
 }

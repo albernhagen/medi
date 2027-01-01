@@ -249,7 +249,7 @@ func (s *Service) NearWithin(ctx context.Context, latitude, longitude float64, d
 	from := day(s.opts.Now().UTC().AddDate(0, 0, -days))
 	point := Box{MinLatitude: latitude, MaxLatitude: latitude, MinLongitude: longitude, MaxLongitude: longitude}
 	var err error
-	found.Credits, access, err = s.current(ctx, point, access, func(state State) string { return s.status(state, from) })
+	found.Credits, access, err = s.current(ctx, point, access, func(_ string, state State) string { return s.status(state, from) })
 	if err != nil {
 		return Found{}, err
 	}
@@ -306,7 +306,7 @@ func (s *Service) withFieldReports(ctx context.Context, credits []Credit, from s
 // current collects the sources of a box whose last collection is too old, whoever asks, and returns the
 // credits of those that access allows, with the status each one's state gives. The access it returns is the
 // one to read the store with: it leaves out a source that isn't credited here.
-func (s *Service) current(ctx context.Context, box Box, access Access, status func(State) string) ([]Credit, Access, error) {
+func (s *Service) current(ctx context.Context, box Box, access Access, status func(source string, state State) string) ([]Credit, Access, error) {
 	sources := make([]named, 0, len(s.sources)+1)
 	for _, source := range s.sources {
 		sources = append(sources, source)
@@ -330,7 +330,7 @@ func (s *Service) current(ctx context.Context, box Box, access Access, status fu
 		if errs[i] != nil {
 			return nil, Access{}, fmt.Errorf("avalanche log state: %w", errs[i])
 		}
-		credits = append(credits, Credit{Info: info, Status: status(states[i]), CollectedAt: states[i].CollectedAt})
+		credits = append(credits, Credit{Info: info, Status: status(info.ID, states[i]), CollectedAt: states[i].CollectedAt})
 	}
 	return credits, access, nil
 }

@@ -95,7 +95,8 @@ The same request gets the same answer for 5 minutes. A map read starts a collect
 
 **Field reports** ([what counts as one](#what-counts-as-a-field-report)) are in `fieldReports`, which is there only with `include`. It has `count`, and up to 500 `reports`, newest first: `id`, `source`, `url`, `date`, `latitude`, `longitude`, `approximateLocation`, `cracking`, `collapsing`, `noSigns` (the observer looked for both and saw neither), `sawAvalanche`, and `text`, cut at 500 bytes. More than 500 are `grouped` into `groups` on the same grid: `count`, `unstable` (how many noted cracking or collapsing) and the average position.
 
-- A report with an avalanche in the answer is given once: as `fieldReport` on that avalanche, and not in `fieldReports` or its count. With `onlyReports` there are no avalanches, so every report is in `fieldReports`.
+- A report with an avalanche listed one by one is given once: as `fieldReport` on that avalanche, and not in `fieldReports` or its count. Grouped avalanches (more than 500) have no cards, so every report is then in `fieldReports`, as it is with `onlyReports`.
+- No field report comes from a season whose list isn't made with the latest version yet: an older list lacks the signs. That season's avalanches are still there, and its source is `stale`.
 - Of the filters, only `month` applies to field reports. An avalanche that a filter leaves out isn't in the answer, so its report is listed.
 - CAIC's credit then speaks for both of its feeds, as in the activity route.
 

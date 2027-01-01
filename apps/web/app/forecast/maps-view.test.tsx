@@ -554,6 +554,14 @@ describe("the reported avalanches (MEDI-812) and field reports (MEDI-813)", () =
     expect(sent().at(-1)!.include).toBeUndefined();
   });
 
+  it("GivenGroupedAvalanches_ThenNothingSaysAReportIsOnAnAvalanchesCard", async () => {
+    answers.avalanches = () => reported([], { grouped: true, fieldReports: fieldReports() });
+    await show("reports=on");
+    await stops();
+    expect(text()).toContain("1 field report in this view in the last 30 days.");
+    expect(text()).not.toContain("avalanche's card");
+  });
+
   it("GivenOnlyFieldReports_ThenThoseAloneAreAskedFor_WithTheRangeTheSourcesAndTheCentersList", async () => {
     answers.avalanches = () => reported([], { fieldReports: fieldReports() });
     await show("avalanches=off&reports=on");

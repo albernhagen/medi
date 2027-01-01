@@ -18,7 +18,8 @@ One event can be in the store twice. CAIC publishes the avalanches of a field re
 
 - **Same lists.** A season's list now holds each field report, also without an avalanche: its ID, day, point, `reportId` and signs of instability. `indexVersion` goes from 1 to 2, so every list is made again from the stored reports. Texts stay out, as before.
 - **Same route.** `GET /avalanche/map?include=reports` adds `fieldReports` to the answer. They have their own limit of 500 and the same 16 by 16 grid. Without `include` the answer is what it was.
-- **Once.** A field report with an avalanche in the answer isn't among the field reports. It is that avalanche's `fieldReport`, also when the report's own point is outside the box. The two are matched by `reportId`. An avalanche stored without one is matched by the address the two share, which works only when both are listed one by one.
+- **Once.** A field report with an avalanche listed one by one isn't among the field reports. It is that avalanche's `fieldReport`, also when the report's own point is outside the box. Grouped avalanches have no card, so then every field report is among the field reports. The two are matched by `reportId`. An avalanche stored without one is matched by the address the two share, which works only when both are listed one by one.
+- **Only from new lists.** A season's field reports are given only once its list is made with the latest `indexVersion`. An older list lacks Avalanche Canada's signs, and a report that noted collapsing would read as one that noted nothing.
 - **`include=onlyReports`** gives every field report and no avalanche, for a map with its avalanches switched off. Otherwise a report with an avalanche would be on neither.
 - **CAIC's rule is unchanged.** The lists and texts go through the same `Access`, and the key of a kept answer holds `include` and whether the account reads CAIC.
 
@@ -35,11 +36,11 @@ Measured by `TestMap_GivenFieldReports_ThenItsReadsAreBounded`, counted as in AD
 
 ## Consequences
 
-- After the deploy each stored report is read once to make the lists again, about 5,000 a collection for each source. Until a season is done, the answer for it says `stale` and its field reports are missing. Its avalanches are still there.
+- After the deploy each stored report is read once to make the lists again, about 5,000 a collection for each source. Until a season is done, the answer for it says `stale` and its field reports are missing. Its avalanches are still there. The same happens while lists are made again after a failed write.
 - A list grows by 32 to 36 bytes for each field report (9,000 made-up ones: 289,000 bytes for Avalanche Canada, 327,000 for CAIC). One list still holds about 19,000 reports.
 - A request without `include` reads as many documents as before, but larger ones.
 - A kept answer can be about 2 MB, twice as large as before, and 50 are kept.
-- In a grouped answer, a field report whose avalanche was stored without a `reportId` is counted beside it. The [runbook](../../runbooks/caic-readers.md#link-avalanches-stored-before-field-reports) gives those avalanches their `reportId`.
+- When the field reports are grouped and the avalanches are listed, a field report whose avalanche was stored without a `reportId` is counted beside it. The [runbook](../../runbooks/caic-readers.md#link-avalanches-stored-before-field-reports) gives those avalanches their `reportId`.
 
 ## Options not taken
 

@@ -10,8 +10,8 @@ import (
 
 // What MapQuery.Include asks for.
 const (
-	// IncludeReports adds the field reports. One that has an avalanche in the answer is given with that avalanche
-	// and not as a field report.
+	// IncludeReports adds the field reports. One that has an avalanche listed one by one is given with that
+	// avalanche and not as a field report.
 	IncludeReports = "reports"
 	// OnlyReports gives every field report and no avalanche, for a map that draws none.
 	OnlyReports = "onlyReports"
@@ -132,7 +132,7 @@ func (s *Service) withReports(features []Feature, found matched, details map[rep
 		m := byRecord[reportKey{f.Source, f.ReportID}]
 		if entry, ok := found.linked[m.report()]; ok {
 			features[i].Report = s.mapReport(m.source, entry, details)
-		} else if m.isFieldReport() {
+		} else if m.anew && m.isFieldReport() {
 			features[i].Report = s.mapReport(m.source, m.entry, details)
 		}
 	}

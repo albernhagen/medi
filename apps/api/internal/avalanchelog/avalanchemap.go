@@ -235,6 +235,9 @@ type match struct {
 	source string
 	entry  SeasonEntry
 	number int
+	// anew is whether its season's list was made with this indexVersion. An older list may lack a report's ID
+	// and signs, and would say that nothing was noted, so no field report comes from one.
+	anew bool
 }
 
 func (m match) avalanche() Avalanche { return m.entry.Avalanches[m.number-1] }
@@ -264,7 +267,9 @@ func (s *Service) Map(ctx context.Context, q MapQuery, access Access) (MapAnswer
 
 func (s *Service) readMap(ctx context.Context, q MapQuery, access Access) (MapAnswer, error) {
 	first := max(SeasonOf(q.From), FirstSeason)
-	credits, access, err := s.current(ctx, q.Box, access, func(state State) string {
+	states := map[string]State{}
+	credits, access, err := s.current(ctx, q.Box, access, func(source string, state State) string {
+		states[source] = state
 		if status := s.status(state, q.From); status != StatusOK || indexed(state, first) {
 			return status
 		}
@@ -286,11 +291,10 @@ func (s *Service) readMap(ctx context.Context, q MapQuery, access Access) (MapAn
 	}
 	// A report may be dated a day ahead.
 	last := min(SeasonOf(q.To), SeasonOf(day(s.opts.Now().AddDate(0, 0, 1))))
-	found, err := s.matches(ctx, q, first, last, credits, access)
+	found, err := s.matches(ctx, q, first, last, credits, states, access)
 	if err != nil {
 		return MapAnswer{}, fmt.Errorf("avalanche map seasons: %w", err)
 	}
-	found.reports = notOnAvalanches(found.reports, found.avalanches)
 	answer := MapAnswer{Grouped: len(found.avalanches) > MaxFeatures, Credits: credits, Months: countMonths(found.avalanches),
 		Summary: summarise(func(yield func(Avalanche) bool) {
 			for _, m := range found.avalanches {
@@ -305,6 +309,10 @@ func (s *Service) readMap(ctx context.Context, q MapQuery, access Access) (MapAn
 		answer.Cells = group(q.Box, found.avalanches, func(c *Cell, m match) { c.LargestSize = larger(c.LargestSize, m.avalanche().DestructiveSize) })
 		listed.avalanches = nil
 	}
+	// Only an avalanche listed one by one has a card for its field report. Grouped, every report stands for
+	// itself.
+	found.reports = notOnAvalanches(found.reports, listed.avalanches)
+	listed.reports = found.reports
 	if len(found.reports) > MaxFeatures {
 		listed.reports = nil
 	}
@@ -323,8 +331,8 @@ func (s *Service) readMap(ctx context.Context, q MapQuery, access Access) (MapAn
 }
 
 // matches reads every credited source's seasons and returns what matches. A source with a season that is not
-// whole becomes stale in credits.
-func (s *Service) matches(ctx context.Context, q MapQuery, first, last int, credits []Credit, access Access) (matched, error) {
+// whole becomes stale in credits. states are the sources' states, by ID.
+func (s *Service) matches(ctx context.Context, q MapQuery, first, last int, credits []Credit, states map[string]State, access Access) (matched, error) {
 	out := matched{linked: map[reportKey]SeasonEntry{}}
 	var failed error
 	var mu sync.Mutex
@@ -342,9 +350,10 @@ func (s *Service) matches(ctx context.Context, q MapQuery, first, last int, cred
 				if err == nil && !whole && credits[i].Status == StatusOK {
 					credits[i].Status = StatusStale
 				}
+				anew := indexed(states[credit.ID], season)
 				for _, e := range entries {
-					report := match{source: credit.ID, entry: e}
-					wanted := q.Include != "" && report.isFieldReport()
+					report := match{source: credit.ID, entry: e, anew: anew}
+					wanted := q.Include != "" && anew && report.isFieldReport()
 					if wanted && e.ReportID == e.SourceID {
 						out.linked[report.report()] = e
 					}
@@ -359,7 +368,7 @@ func (s *Service) matches(ctx context.Context, q MapQuery, first, last int, cred
 					}
 					for n, a := range e.Avalanches {
 						if q.wants(a) {
-							out.avalanches = append(out.avalanches, match{source: credit.ID, entry: e, number: n + 1})
+							out.avalanches = append(out.avalanches, match{source: credit.ID, entry: e, number: n + 1, anew: anew})
 						}
 					}
 				}

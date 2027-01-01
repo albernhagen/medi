@@ -650,7 +650,8 @@ export function useAvalanches({
         {/* One button asks for both: the avalanches' while they are on. */}
         {!on && (failure || reportsUnread) ? tryAgain : null}
         {found?.grouped ? <p className="map-note">{REPORT_GROUPS}</p> : null}
-        {found && on ? <p className="map-note">{ON_THE_AVALANCHE}</p> : null}
+        {/* Grouped avalanches have no cards, so every report is then counted here. */}
+        {found && on && !shown!.grouped ? <p className="map-note">{ON_THE_AVALANCHE}</p> : null}
         <ReportKey />
       </>
     ),

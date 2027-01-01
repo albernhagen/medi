@@ -5595,9 +5595,11 @@ paths:
         degrees from south to north and 120 from west to east, and can''t cross the
         180th meridian. With include=reports the answer also has fieldReports: what
         people saw in the box and the days, under the same limit of 500 and the same
-        grid. A field report with an avalanche in the answer is not among them: it
-        is that avalanche''s fieldReport. include=onlyReports gives every field report
-        and no avalanche. Of the filters, only month applies to field reports. The
+        grid. A field report with an avalanche listed one by one is not among them:
+        it is that avalanche''s fieldReport. When the avalanches are grouped, every
+        field report is among them. A season whose list is still being made gives
+        no field reports, and its source is marked stale. include=onlyReports gives
+        every field report and no avalanche. Of the filters, only month applies to field reports. The
         same request gets the same answer for 5 minutes. Only the accounts that may
         read CAIC''s Regional Discussion get CAIC''s records: for any other account
         they are not in the avalanches, the field reports, the groups, the counts
