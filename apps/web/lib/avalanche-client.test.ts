@@ -127,6 +127,25 @@ describe("toApiAvalancheForecast", () => {
     expect(toApiAvalancheForecast({ ...body(), kind: "other" })).toBeUndefined();
   });
 
+  it("GivenTodaysDangerFromAForecastThatEnded_WhenRead_ThenItIsKeptWithItsDateOrTheAnswerIsUnreadable", () => {
+    const danger = { ...sampleAvalancheBody().danger[0]!, day: "today", date: "2026-02-19" };
+    const ended = { danger, endedAt: "2026-02-19T23:30:00Z", until: "2026-02-20T07:00:00Z" };
+    expect(toApiAvalancheForecast({ ...body(), endedToday: ended })!.endedToday).toMatchObject({
+      danger: { date: "2026-02-19", upper: { level: 4 } },
+      endedAt: "2026-02-19T23:30:00Z",
+    });
+    expect(toApiAvalancheForecast({ ...body(), endedToday: null })!.endedToday).toBeNull();
+    expect(toApiAvalancheForecast(body())!.endedToday).toBeNull();
+    for (const odd of [
+      { ...ended, danger: { ...danger, date: null } },
+      { ...ended, until: "soon" },
+      { ...ended, endedAt: undefined },
+      "today",
+    ]) {
+      expect(toApiAvalancheForecast({ ...body(), endedToday: odd })).toBeUndefined();
+    }
+  });
+
   it("GivenTooManyProblemsOrTooLongAText_WhenRead_ThenItIsUnreadable", () => {
     const b = sampleAvalancheBody();
     const many = Array.from({ length: 11 }, () => b.problems[0]!);

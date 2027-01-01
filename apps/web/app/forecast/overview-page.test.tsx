@@ -461,6 +461,38 @@ describe("which day the avalanche forecast is for (MEDI-781)", () => {
     }
   });
 
+  it("GivenTheEvening_ThenBothViewsKeepTodaysDangerOrSayNoneIsSaved (MEDI-885)", async () => {
+    vi.setSystemTime(new Date("2026-02-20T01:15:00Z")); // 6:15 PM on Thu Feb 19
+    const band = { level: 2, rating: "moderate" };
+    const until = "2026-02-20T07:00:00Z";
+    const endedToday = {
+      danger: { day: "today", date: "2026-02-19", upper: band, middle: band, lower: band },
+      endedAt: "2026-02-19T23:30:00Z",
+      until,
+    };
+    for (const view of BOTH) {
+      const kept = await danger(view, { endedToday });
+      const today = kept.slice(kept.indexOf("Today, Thu Feb 19"), kept.indexOf("Tomorrow, Fri"));
+      expect(today).toMatch(/From the forecast that ended at 4:30 PM\./);
+      expect(today).toContain("2 Moderate");
+      expect(today).not.toContain("4 High");
+      expect(kept).toContain("Avalanche forecast for tomorrow, issued");
+      const none = await danger(view, {});
+      expect(none).toContain(
+        "Medi has no saved rating for today. This forecast starts Fri Feb 20.",
+      );
+      expect(none).not.toContain("Today, ");
+    }
+    // A kept page drops today's rating, in the tab too, at midnight.
+    const html = await open("avalanche", {
+      "/avalanche/forecast": () => reply({ ...sampleAvalancheBody(), endedToday }),
+    });
+    expect(html).toContain(
+      `class="danger-day" data-valid-until="${until}" data-after-expiry="Today&#x27;s rating ended at midnight."`,
+    );
+    expect(html).toContain(`class="area-nav-danger" data-valid-until="${until}"`);
+  });
+
   it("GivenNoPublishTime_ThenTheLineIsLeftOutAndTheDangerStays", async () => {
     for (const view of BOTH) {
       const words = await danger(view, { issuedAt: "0001-01-01T00:00:00Z" });

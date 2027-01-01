@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/avalanche"
 	"medi/internal/digest"
 	"medi/internal/summary"
 	"medi/internal/summary/summarytest"
@@ -115,6 +116,49 @@ func TestForecastFromGivesTheTimesOfEveryForecastInForceAndNoOther(t *testing.T)
 		if c.want && !got.Equal(published) || !c.want && !got.IsZero() {
 			t.Errorf("%s: published at %v, want it: %v", name, got, c.want)
 		}
+	}
+}
+
+// At the hour the daily email goes out, a Colorado forecast published at 16:30 the day before and a Wyoming one
+// published that morning both rate today, as on the Areas page. In the evening Colorado's rates only the next
+// days, and the email says so in words, never with tomorrow's rating.
+func TestForecastsForGivenColoradosAndWyomingsForecastsThenTodaysDangerIsTodays(t *testing.T) {
+	colorado := [2]time.Time{time.Date(2026, 12, 30, 23, 30, 0, 0, time.UTC), time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC)}
+	wyoming := [2]time.Time{time.Date(2026, 12, 31, 13, 51, 0, 0, time.UTC), time.Date(2027, 1, 1, 7, 0, 0, 0, time.UTC)}
+	nextColorado := [2]time.Time{colorado[0].AddDate(0, 0, 1), colorado[1].AddDate(0, 0, 1)}
+	for name, c := range map[string]struct {
+		times           [2]time.Time
+		now             time.Time
+		today, tomorrow int
+		note            string
+	}{
+		"Colorado in the morning": {colorado, time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC), 3, 2, ""},
+		"Wyoming in the morning":  {wyoming, time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC), 3, 2, ""},
+		"Colorado in the evening": {nextColorado, time.Date(2027, 1, 1, 1, 15, 0, 0, time.UTC), 0, 3, "No avalanche danger rating for today."},
+		"Wyoming in the evening":  {wyoming, time.Date(2027, 1, 1, 1, 15, 0, 0, time.UTC), 3, 2, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := redMountainBundle()
+			b.Avalanche.PublishedAt, b.Avalanche.ExpiresAt = &c.times[0], &c.times[1]
+			rated := func(validDay string, level int) summary.DangerDay {
+				band := summary.Band{Level: level, State: "rated"}
+				return summary.DangerDay{ValidDay: validDay, Upper: band, Middle: band, Lower: band}
+			}
+			b.Avalanche.DangerRatings = []summary.DangerDay{rated("current", 3), rated("tomorrow", 2)}
+			f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return b, nil }, nil)
+			f.now = func() time.Time { return c.now }
+			f.avalanche = func(float64, float64) (*avalanche.AvalancheForecast, error) {
+				return &avalanche.AvalancheForecast{Kind: avalanche.KindForecast, PublishedTime: c.times[0], ExpiresTime: c.times[1],
+					DangerRatings: []avalanche.DangerRating{{ValidDay: "current", Upper: 3, Middle: 3, Lower: 3}, {ValidDay: "tomorrow", Upper: 2, Middle: 2, Lower: 2}}}, nil
+			}
+			fc, err := f.For(context.Background(), redMountainArea)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fc.DangerToday != c.today || fc.DangerTomorrow != c.tomorrow || fc.Avalanche.Note != c.note || (len(fc.Avalanche.Bands) > 0) != (c.today > 0) {
+				t.Errorf("danger %d and %d, note %q, bands %v; want %d and %d, %q", fc.DangerToday, fc.DangerTomorrow, fc.Avalanche.Note, fc.Avalanche.Bands, c.today, c.tomorrow, c.note)
+			}
+		})
 	}
 }
 

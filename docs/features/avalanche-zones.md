@@ -9,7 +9,8 @@
   - `center`: the avalanche center's name, such as "Bridgeport Avalanche Center". `centerId`: its short id, such as `BAC`.
   - `zone`: the zone's name.
   - `source`: `avalanche-org` or `avalanche-canada`, the source the zone came from.
-  - `danger`: today's single rating for the zone, 1 (Low) to 5 (Extreme). For a US zone it is avalanche.org's map rating. For a Canadian zone it is the highest of the alpine, treeline and below-treeline ratings. It is `null` when the center is off-season, gave no rating, or the rating has expired or has no expiry time. No rating is never 0.
+  - `danger`: the zone's single rating, 1 (Low) to 5 (Extreme), for today unless `ratingDate` is there. For a US zone it is avalanche.org's map rating. For a Canadian zone it is the highest of the alpine, treeline and below-treeline ratings. It is `null` when the center is off-season, gave no rating, or the rating has expired or has no expiry time. No rating is never 0.
+  - `ratingDate`: only when `danger` is for a later day than today in the zone's time zone, as from a forecast published in the afternoon (MEDI-885): that day, `YYYY-MM-DD`.
   - `link`: the center's forecast page (only an `http` or `https` address; empty when avalanche.org gave none).
   - `validUntil`: when the rating expires, or `null` when avalanche.org gave no usable time.
 - Three extra members sit beside `features`: `stale` (true when a source failed and its zones are an older copy), `fetchedAt` (when the oldest copy among the sources that gave zones was fetched) and `sources`.

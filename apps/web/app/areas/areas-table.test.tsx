@@ -231,7 +231,7 @@ describe("AreasTable", () => {
     );
   });
 
-  it("GivenOnlyTomorrowIsRated_WhenRendered_ThenBothDaysShowAndTodaySaysNoRating", async () => {
+  it("GivenOnlyTomorrowIsRated_WhenRendered_ThenBothDaysShowAndTodaySaysNoneIsSaved", async () => {
     const avalanche = { ...glance.avalanche, today: null };
     const text = plain(
       await streamed(
@@ -241,7 +241,7 @@ describe("AreasTable", () => {
         />,
       ),
     );
-    expect(text).toContain("Today No ratingTomorrow 3 Considerable");
+    expect(text).toContain("Today No saved ratingTomorrow 3 Considerable");
   });
 
   it("GivenGoodSnowOrAThaw_WhenRendered_ThenTheTagWithItsReasonOrTheNoteAndElseNothing", async () => {
@@ -290,7 +290,7 @@ describe("AreasTable", () => {
     expect(plain(html)).toContain("Today 3 Considerable");
   });
 
-  it("GivenAnEveningForecastThatStartsTomorrow_WhenRendered_ThenNoRatingTodayTomorrowsDangerAndTheProblems", async () => {
+  it("GivenAnEveningForecastAndNoneSavedForToday_WhenRendered_ThenTodaySaysSoBesideTomorrowsDanger", async () => {
     const avalanche = {
       ...glance.avalanche,
       level: 4,
@@ -305,7 +305,35 @@ describe("AreasTable", () => {
       />,
     );
     const cell = plain(/<td role="cell" class="col-safety">(.*?)<\/td>/.exec(html)?.[1] ?? "");
-    expect(cell).toBe("Today No ratingTomorrow 4 HighPersistent Slab, Wind Slab");
+    expect(cell).toBe("Today No saved ratingTomorrow 4 HighPersistent Slab, Wind Slab");
+  });
+
+  it("GivenTodaysDangerFromTheForecastThatEnded_WhenRendered_ThenItStaysAndSaysSoUntilMidnight", async () => {
+    // Colorado at 18:15: the forecast for tomorrow came out at 16:30.
+    const until = "2027-01-01T00:00:00-07:00";
+    const avalanche = {
+      ...glance.avalanche,
+      today: { above: 4, near: 3, below: 2 },
+      tomorrow: { above: 2, near: 2, below: 1 },
+      expiresAt: "2027-01-01T23:30:00Z",
+      endedToday: { endedAt: "2026-12-31T16:30:00-07:00", until },
+    };
+    const html = await streamed(
+      <AreasTable
+        areas={[area("a1", "Mesa Lakes")]}
+        glances={{ a1: ok({ ...glance, avalanche, rowDanger: 4 }) }}
+      />,
+    );
+    const cell = /<td role="cell" class="col-safety">(.*?)<\/td>/.exec(html)?.[1] ?? "";
+    expect(plain(cell)).toBe(
+      "Today 4 HighFrom the forecast that ended at 4:30 PMTomorrow 2 ModeratePersistent Slab, Wind Slab",
+    );
+    // A kept page drops today's rating, and the row's band with it, at midnight; tomorrow's stays.
+    const [, kept = ""] = cell.split(`data-valid-until="${until}"`);
+    expect(kept).toContain("danger-swatch-4");
+    expect(html).toMatch(
+      new RegExp(`row-danger-band danger-swatch-4" aria-hidden="true" data-valid-until="${until}"`),
+    );
   });
 
   it("GivenThePage_WhenRendered_ThenOneLineUnderTheHeadingHasTheTimeTheCountAndRefresh", async () => {

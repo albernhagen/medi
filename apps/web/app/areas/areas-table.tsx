@@ -13,6 +13,7 @@ import { Fragment, Suspense, use, useEffect, useRef, useState, type ReactNode } 
 import { flushSync } from "react-dom";
 import { Measure } from "../../components/measure";
 import { expiryMarks, UntilExpiry } from "../../components/until-expiry";
+import { ENDED_RATING_OVER, endedForecastNote } from "../../lib/ended-forecast";
 import { noNewSince } from "../../lib/no-new-forecast";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { useAreaChoice } from "./area-choice";
@@ -65,6 +66,7 @@ import {
 import {
   dangerLine,
   DANGER_WORDS,
+  endedAtText,
   type ApiBandDangers,
   type ApiGlance,
   type ApiSnowRange,
@@ -106,13 +108,22 @@ function Quiet({ children }: { children: ReactNode }) {
   return <span className="muted">{children}</span>;
 }
 
-function DangerDay({ label, day }: { label: string; day: ApiBandDangers | null }) {
+function DangerDay({
+  label,
+  day,
+  none = "No rating",
+}: {
+  label: string;
+  day: ApiBandDangers | null;
+  /** What it says for a day with no rated band. */
+  none?: string;
+}) {
   const level = highestDanger(day);
   return (
     <span className="danger-line">
       <span className="danger-when muted">{label}</span>{" "}
       {level === null ? (
-        <Quiet>No rating</Quiet>
+        <Quiet>{none}</Quiet>
       ) : (
         <strong>
           <span className={`danger-chip danger-swatch-${level}`}>{level}</span>{" "}
@@ -124,8 +135,31 @@ function DangerDay({ label, day }: { label: string; day: ApiBandDangers | null }
 }
 
 /**
- * Today's and tomorrow's danger with the problems when either day is rated (an evening forecast
- * starts tomorrow), or the center's answer in words.
+ * Today's danger. Once the center's forecast starts tomorrow it is the earlier one's, until midnight,
+ * and says so; with none saved it says that, since the center may have rated today (MEDI-885).
+ */
+function TodaysDanger({ avalanche }: { avalanche: ApiGlance["avalanche"] }) {
+  const { today, tomorrow, endedToday } = avalanche;
+  if (!endedToday) {
+    return (
+      <DangerDay
+        label="Today"
+        day={today}
+        none={today === null && tomorrow !== null ? "No saved rating" : "No rating"}
+      />
+    );
+  }
+  return (
+    <UntilExpiry until={endedToday.until} after={ENDED_RATING_OVER}>
+      <DangerDay label="Today" day={today} />
+      <Quiet>{endedForecastNote(endedAtText(endedToday.endedAt))}</Quiet>
+    </UntilExpiry>
+  );
+}
+
+/**
+ * Today's and tomorrow's danger with the problems when either day is rated, or the center's answer in
+ * words.
  */
 function DangerLines({ avalanche }: { avalanche: ApiGlance["avalanche"] }) {
   const words = <DangerWords avalanche={avalanche} />;
@@ -146,7 +180,7 @@ function DangerWords({ avalanche }: { avalanche: ApiGlance["avalanche"] }) {
   if (hasRatedDay(avalanche)) {
     return (
       <>
-        <DangerDay label="Today" day={avalanche.today} />
+        <TodaysDanger avalanche={avalanche} />
         <DangerDay label="Tomorrow" day={avalanche.tomorrow} />
         {avalanche.problems.length > 0 ? <Quiet>{avalanche.problems.join(", ")}</Quiet> : null}
       </>
@@ -341,7 +375,7 @@ function AreaCell({
         <span
           className={`row-danger-band danger-swatch-${band}`}
           aria-hidden="true"
-          {...expiryMarks(glance?.avalanche.expiresAt)}
+          {...expiryMarks(glance?.avalanche.endedToday?.until ?? glance?.avalanche.expiresAt)}
         />
       ) : null}
       <Lines>
