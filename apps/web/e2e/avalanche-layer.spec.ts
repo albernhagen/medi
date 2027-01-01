@@ -12,7 +12,8 @@ const SEE_ON_THE_MAP = `/areas?latitude=${POINT.latitude}&longitude=${POINT.long
 const SCREENSHOTS = join(import.meta.dirname, "..", "e2e-screenshots");
 
 const frame = (page: Page) => page.locator(".map-frame:visible");
-const status = (page: Page) => page.locator(".avalanche-status");
+// Visible: React keeps a hidden copy of a part that streams in until it is in its place.
+const status = (page: Page) => page.locator(".avalanche-status:visible");
 const pattern = (page: Page) => page.getByRole("region", { name: "Avalanche pattern" });
 const card = (page: Page) => page.getByRole("region", { name: "Selected avalanche" });
 const sheet = (page: Page) => page.getByRole("region", { name: "Filter avalanches" });
