@@ -63,7 +63,7 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 - **Benchmark site forecasts**: `go run ./cmd/benchmark -project demo-medi` (with `MEDI_APP_ENVIRONMENT=local` and `FIRESTORE_EMULATOR_HOST`) stores every model's and ensemble's days 0 to 14 for the sites in `config.yaml` in `forecastRecords`, with at most three Open-Meteo calls a site from its own daily total of 450 (ADR-0237).
 - **Water factor report**: `go run ./cmd/waterreport -project demo-medi` (with `FIRESTORE_EMULATOR_HOST`) compares raw and adjusted water on held-out days, through `waterfactor.CompareHeldOut`. It reads only Firestore, writes nothing and must never call Open-Meteo (ADR-0207).
 - **Official places**: `go run ./cmd/officialplaces check -offline` checks `internal/officialplaces/places.yaml`; without `-offline` it also compares entries with the live lookups. Never change or reuse an entry's `id` (ADR-0336, `docs/runbooks/official-places.md`).
-- **Timezone lookup uses tzf library**: `timezone.NewService()` is a singleton that loads ~50MB of timezone polygon data via `sync.Once`.
+- **Timezone lookup uses tzf library**: `timezone.NewService()` is a singleton that loads ~50MB of timezone polygon data via `sync.Once`. Held at v1.0.2: newer data puts Rogers Pass on the wrong time (ADR-0946).
 
 ### Testing Patterns
 

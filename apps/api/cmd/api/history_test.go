@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -234,6 +235,52 @@ func TestGetHistory_GivenWhatTheJobsStored_ThenEachDaysPartsWithoutCallingASourc
 	if part(t, season, "dangerDays")["considerable"] != 1.0 || part(t, season, "dangerDays")["low"] != 0.0 || len(season["problems"].([]any)) != 3 ||
 		season["lastAboveFreezing"] != "2026-12-29" || part(t, season, "drySpell")["days"] != 1.0 || len(season["highDays"].([]any)) != 0 {
 		t.Errorf("season = %v", season)
+	}
+}
+
+// Stored days are dated on the calendar of the zone they were stored under. A time zone data update must not
+// move a point near Rogers Pass off that calendar, and a range over them holds each day once (ADR-0946).
+func TestGetHistory_GivenDaysStoredNearRogersPass_ThenEachComesBackOnce(t *testing.T) {
+	ctx, logger := context.Background(), slog.New(slog.DiscardHandler)
+	client, _ := firestoreInMemory(t)
+	const lat, lon = 51.3015, -117.516
+	tz, err := timezone.NewService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := func() time.Time { return time.Date(2027, 1, 1, 12, 30, 0, 0, time.UTC) }
+	records := firestorerecords.New(client, now)
+	stored := map[string]float64{"2026-12-30": 0.1, "2026-12-31": 0.2, "2027-01-01": 0.3}
+	for date, water := range stored {
+		if err := records.Put(ctx, forecastcheck.Record{Point: openmeteo.RoundPoint(lat, lon), IssueDate: date, TimeZone: "America/Vancouver",
+			Models: map[string]forecastcheck.ModelDays{weather.ModelGfsSeamless: {Water: map[int]float64{0: water}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	app := newMeTestApp(t, authtest.Keys{})
+	app.historyService = history.NewService(firestorehistory.New(client, now), records, firestoresummaries.New(client),
+		stubStationHistory{}, tz, logger, now)
+	w, body := getHistory(t, app, fmt.Sprintf("?latitude=%v&longitude=%v&from=2026-12-29&to=2027-01-01", lat, lon))
+	if w.Code != http.StatusOK || body["timeZone"] != "America/Vancouver" {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	var dates []string
+	for _, d := range body["days"].([]any) {
+		day := d.(map[string]any)
+		date := day["date"].(string)
+		dates = append(dates, date)
+		water, has := stored[date]
+		if !has {
+			if day["weather"] != nil {
+				t.Errorf("%s has weather %v, want none", date, day["weather"])
+			}
+		} else if got := part(t, part(t, day, "weather"), "waterInches")["mean"]; got != water {
+			t.Errorf("%s water = %v, want %v", date, got, water)
+		}
+	}
+	if want := []string{"2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"}; !slices.Equal(dates, want) {
+		t.Errorf("days = %v, want %v", dates, want)
 	}
 }
 
