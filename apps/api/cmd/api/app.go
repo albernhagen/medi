@@ -56,6 +56,8 @@ import (
 	"medi/internal/summary/firestorecalls"
 	"medi/internal/summary/firestoresummaries"
 	"medi/internal/timezone"
+	"medi/internal/units"
+	"medi/internal/units/firestoreunits"
 	"medi/internal/videoforecast/firestorevideos"
 	"medi/internal/videosummary"
 	"medi/internal/videosummary/firestorevideosummaries"
@@ -141,6 +143,9 @@ type App struct {
 	// meService checks every signed-in route: a verified Firebase ID token for an email on the
 	// Firestore invite list (ADR-0059, ADR-0066).
 	meService MeService
+	// unitsService keeps each account's choice of inches or metric, for GET /me and PUT /me/units (MEDI-897,
+	// ADR-0385).
+	unitsService UnitsService
 	// areasService serves the saved areas routes over Firestore (MEDI-96, ADR-0067).
 	areasService AreasService
 	// officialPlaces serves GET /places/official and /places/nearby from the list built into the binary
@@ -445,6 +450,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 
 	app := &App{
 		meService:             meSvc,
+		unitsService:          units.NewService(firestoreunits.New(fsClient), areaZones{store: firestoreareas.New(fsClient), timezones: tzSvc}),
 		areasService:          areasSvc,
 		officialPlaces:        officialPlaces,
 		router:                router,

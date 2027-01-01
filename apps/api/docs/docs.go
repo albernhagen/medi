@@ -1841,7 +1841,7 @@ const docTemplate = `{
         },
         "/me": {
             "get": {
-                "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list. Every route but /health, /ping, /mcp and the open OAuth ones makes the same check and gives the same 401, 403 and 503 answers.",
+                "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list, and the units the account reads Medi in. Every route but /health, /ping, /mcp and the open OAuth ones makes the same check and gives the same 401, 403 and 503 answers.",
                 "produces": [
                     "application/json"
                 ],
@@ -1879,6 +1879,71 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Google's signing keys or the invite list could not be read",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/me/units": {
+            "put": {
+                "description": "Saves inches (imperial) or metric on the signed-in user's own account. GET /me then returns it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Choose the units to read Medi in",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "The choice",
+                        "name": "units",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.UnitsBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.UnitsBody"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_request or invalid_units; nothing saved",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_invited, or invalid_user",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "units_unavailable: the choice could not be saved",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -4069,6 +4134,24 @@ const docTemplate = `{
         "main.AreaGlanceGoodSnow": {
             "type": "object",
             "properties": {
+                "averageInches": {
+                    "description": "AverageInches and LastDay are the sentence's snow, before rounding, and its day, so a client can write it\nin its own units (MEDI-897).",
+                    "type": "number",
+                    "example": 9.2
+                },
+                "lastDay": {
+                    "type": "string",
+                    "enum": [
+                        "Sunday",
+                        "Monday",
+                        "Tuesday",
+                        "Wednesday",
+                        "Thursday",
+                        "Friday",
+                        "Saturday"
+                    ],
+                    "example": "Friday"
+                },
                 "reason": {
                     "description": "Reason is one short plain sentence.",
                     "type": "string",
@@ -6783,6 +6866,15 @@ const docTemplate = `{
                 "uid": {
                     "type": "string",
                     "example": "Hk3x9"
+                },
+                "units": {
+                    "description": "Units are what this account reads Medi in: its saved choice; else metric when it has saved areas and all\nare in Canada; else imperial, also when Medi could not find out within 2 seconds.",
+                    "type": "string",
+                    "enum": [
+                        "imperial",
+                        "metric"
+                    ],
+                    "example": "imperial"
                 }
             }
         },
@@ -8298,6 +8390,19 @@ const docTemplate = `{
                 "url": {
                     "type": "string",
                     "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538"
+                }
+            }
+        },
+        "main.UnitsBody": {
+            "type": "object",
+            "properties": {
+                "units": {
+                    "type": "string",
+                    "enum": [
+                        "imperial",
+                        "metric"
+                    ],
+                    "example": "metric"
                 }
             }
         },

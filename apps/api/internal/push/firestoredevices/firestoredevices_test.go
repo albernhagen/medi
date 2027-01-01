@@ -196,12 +196,12 @@ var phone = push.Device{ID: push.DeviceID("https://fcm.googleapis.com/fcm/send/s
 
 func TestSave_GivenAPersonWithAreas_ThenTheirDocumentKeepsItsOtherFields(t *testing.T) {
 	f, store := newFake(t)
-	f.docs[root+"users/uid-1"] = fieldMap{"areasChangedAt": json.RawMessage(`{"timestampValue":"2026-12-26T09:00:00Z"}`)}
+	f.docs[root+"users/uid-1"] = fieldMap{"areasChangedAt": json.RawMessage(`{"timestampValue":"2026-12-26T09:00:00Z"}`), "units": json.RawMessage(`{"stringValue":"metric"}`)}
 	if _, err := store.Save(context.Background(), "uid-1", phone, 10); err != nil {
 		t.Fatal(err)
 	}
 	user := f.docs[root+"users/uid-1"]
-	if user["areasChangedAt"] == nil || user["devicesChangedAt"] == nil {
+	if user["areasChangedAt"] == nil || user["devicesChangedAt"] == nil || string(user["units"]) != `{"stringValue":"metric"}` {
 		t.Errorf("user document = %v", user)
 	}
 	if f.docs[root+"users/uid-1/devices/"+phone.ID] == nil {
