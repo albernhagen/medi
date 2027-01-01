@@ -23,6 +23,7 @@ One in, one out: this adds no screen, link, setting, data store or endpoint, and
 | Alberta          | Not read                      | Past years to July 2025, and the days Medi saved |
 
 - **Unavailable values are named.** For each value a source doesn't publish, the answer lists the days of the range it is missing for, such as depth from September 1 to September 30 in British Columbia. The list ends today: later days are in the answer with every value missing, and are never listed. Anything else missing had no reading, or, for Alberta's snow water after July 2025, was never saved.
+- **A station the province's depth file leaves out,** such as Mount Revelstoke (2A06P), has depth and new snow listed as unavailable for the whole range: the province's file has no depth for this station. Its snow water and temperatures still come back (read from the live files on 2027-01-01).
 - Days run midnight to midnight in the station's fixed time zone (UTC-8 in British Columbia, UTC-7 in Alberta). A British Columbia low and high need at least 18 hourly temperatures that day. Its snow water before this season is the province's daily value, read around 16:00 UTC.
 - Today is often not reported yet, so its values are often missing.
 

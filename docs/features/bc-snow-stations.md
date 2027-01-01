@@ -12,6 +12,7 @@ Data: Province of British Columbia, Automated Snow Weather Stations, [dataset](h
 - A British Columbia station has the same fields as a SNOTEL one. `network` is `"BC snow station"` (SNOTEL stations now carry `"SNOTEL"`). `id` is the province's station id, such as `2B08P`; `url` is the dataset page, as the province has no page per station; elevation is converted from metres.
 - Only stations the province marks Active are used.
 - Each value is the station's newest non-empty reading within the last 48 hours: depth, snow water and air temperature, converted to inches and °F. A value with no reading in that time is `null`, never 0. A station with no reading of any kind in 48 hours is left out.
+- Some stations have water and temperature but no column in the province's depth file, such as Mount Revelstoke (2A06P) on 2027-01-01. Their depth and new snow are `null`: the province's file has no depth for this station.
 - `newSnow24hInches`, `newSnow3dInches` and `newSnow7dInches` are the rise in depth from 24, 72 and 168 hours before the newest depth (a reading up to an hour older counts), never below 0; `null` when either depth is missing. The source has no new-snow field.
 - `date` is the day of the newest depth reading, or else the newest reading, in UTC-8 (Pacific Standard Time). `readingAt` is that reading's time, in UTC.
 - `fetchedAt` is when the oldest of the files behind the readings was fetched.
