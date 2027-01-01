@@ -16,6 +16,7 @@ const area = (id: string, name: string): ApiArea => ({
   longitude: -107.6,
   placeName: "",
   createdAt: "2026-12-26T09:00:00Z",
+  placeId: `${id}-co`,
 });
 
 const snow = (average: number): ApiSnowRange => ({
