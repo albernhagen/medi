@@ -602,6 +602,29 @@ func TestUser_GivenOneTokenSentTooOften_ThenOtherTokensAreStillLookedUp(t *testi
 	}
 }
 
+func TestUser_GivenOneStringSentAsEveryKind_ThenItStillGetsOneShare(t *testing.T) {
+	f := newFixture()
+	other := f.connect(t)
+	reads := f.store.Reads()
+	token := challenge("made up")
+	for range 60 {
+		_, _ = f.User(ctx, token)
+	}
+	for name, req := range map[string]mcpauth.TokenRequest{"refresh": refreshRequest(token), "code": codeRequest(token)} {
+		for range 60 {
+			if _, err := f.Exchange(ctx, req); !errors.Is(err, mcpauth.ErrTokenBusy) {
+				t.Fatalf("as a %s: %v, want ErrTokenBusy", name, err)
+			}
+		}
+	}
+	if n := f.store.Reads() - reads; n != 60 {
+		t.Errorf("%d reads, want 60", n)
+	}
+	if _, err := f.User(ctx, other.Access); err != nil {
+		t.Errorf("another token: %v", err)
+	}
+}
+
 // Were each token's minute its own, one token could spend the end of one and the start of the next inside one
 // minute of all the lookups, and use them all up.
 func TestUser_GivenATokensCallsAroundTheEndOfAMinute_ThenItNeverTakesEveryLookup(t *testing.T) {

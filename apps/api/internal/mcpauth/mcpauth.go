@@ -463,11 +463,10 @@ func (s *Service) find(ctx context.Context, kind Kind, token string, read func(c
 	if !isTokenShaped(token) {
 		return Grant{}, ErrNotFound
 	}
-	id := GrantID(kind, token)
-	if err := s.lookups.take(id); err != nil {
+	if err := s.lookups.take(sha256.Sum256([]byte(token))); err != nil {
 		return Grant{}, err
 	}
-	grant, err := read(ctx, id)
+	grant, err := read(ctx, GrantID(kind, token))
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return Grant{}, ErrNotFound

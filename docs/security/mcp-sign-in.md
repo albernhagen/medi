@@ -45,7 +45,7 @@ Made by the API with `crypto/rand`, 256 bits each. Only their SHA-256 is stored,
 - **Removing an invite ends access** within 60 seconds. `/mcp` refuses the call, and `POST /oauth/token` makes no token and deletes the refresh token it was sent. An unreadable invite list lets nobody in and deletes nothing.
 - **Nothing secret in logs or errors.** A test runs each step and each failure and searches the log for the code, both tokens, the email and the user ID. The Firestore client's errors never hold a document's address.
 - **Answers with a token are `no-store`**, and a code or token in the address of `POST /oauth/token` is ignored, because addresses end up in request logs.
-- **Caps:** 120 grant lookups a minute per process, whoever asks, of which one token gets at most 60. A token over its 60 is refused before the lookup (429 on `/mcp`, 503 on `/oauth/token`). Text that can't be a token is refused without one. One process makes at most 30 codes and tokens an hour for one person, so a stolen refresh token can't fill Firestore. A batch (many calls in one body) is refused, so it can't get around the 60 calls a minute.
+- **Caps:** 120 grant lookups a minute per process, whoever asks, of which one token gets at most 60, whether it is sent as an access token, a refresh token or a code. A token over its 60 is refused before the lookup (429 on `/mcp`, 503 on `/oauth/token`). Text that can't be a token is refused without one. One process makes at most 30 codes and tokens an hour for one person, so a stolen refresh token can't fill Firestore. A batch (many calls in one body) is refused, so it can't get around the 60 calls a minute.
 
 In the web server:
 

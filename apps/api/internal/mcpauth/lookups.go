@@ -1,6 +1,7 @@
 package mcpauth
 
 import (
+	"crypto/sha256"
 	"sync"
 	"time"
 )
@@ -14,24 +15,25 @@ type lookupLimit struct {
 	mu      sync.Mutex
 	resetAt time.Time
 	total   int
-	// byToken is keyed by GrantID: a token's kind and hash, never the token.
-	byToken map[string]int
+	// byToken is keyed by a token's hash, never the token. Not by GrantID: its kind would give one string a share
+	// as an access token, another as a refresh token and a third as a code.
+	byToken map[[sha256.Size]byte]int
 }
 
-// take counts one lookup of the grant, or returns ErrTokenBusy or ErrBusy when it may not be made.
-func (l *lookupLimit) take(id string) error {
+// take counts one lookup of the token with this hash, or returns ErrTokenBusy or ErrBusy when it may not be made.
+func (l *lookupLimit) take(hash [sha256.Size]byte) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if now := l.now(); !now.Before(l.resetAt) {
-		l.resetAt, l.total, l.byToken = now.Add(time.Minute), 0, map[string]int{}
+		l.resetAt, l.total, l.byToken = now.Add(time.Minute), 0, map[[sha256.Size]byte]int{}
 	}
 	switch {
-	case l.byToken[id] >= MaxLookupsPerTokenPerMinute:
+	case l.byToken[hash] >= MaxLookupsPerTokenPerMinute:
 		return ErrTokenBusy
 	case l.total >= MaxLookupsPerMinute:
 		return ErrBusy
 	}
 	l.total++
-	l.byToken[id]++
+	l.byToken[hash]++
 	return nil
 }
