@@ -162,7 +162,10 @@ export function stationRows(stations: readonly NearbyStation[], zone: string): S
     latitude: s.latitude,
     longitude: s.longitude,
     url: s.url,
-    readAt: s.readingAt === null ? null : dated("station", s.readingAt, zone),
+    readAt:
+      s.readingAt === null
+        ? null
+        : dated(s.network === "SNOTEL" ? "snotelStation" : "bcStation", s.readingAt, zone),
     day: dayText(s.date),
     cells: [
       inches(s.depthInches),
