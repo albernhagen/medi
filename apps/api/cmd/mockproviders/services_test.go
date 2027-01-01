@@ -246,8 +246,7 @@ func TestTheAreasMapReportsSearchAndDiscussionAnswer(t *testing.T) {
 	if err != nil || len(zones.Zones) < 100 {
 		t.Fatalf("%v zones, %v", zones, err)
 	}
-	stored := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(avcan.NewClient(quiet, userAgent), time.Now)},
-		avalanchelog.Options{Now: time.Now, Logger: quiet, RecentOnly: true})
+	stored := filledLog(t, avalanchelog.CollectorOptions{Sources: []avalanchelog.Source{avcanlog.New(avcan.NewClient(quiet, userAgent), time.Now)}})
 	reports, err := avalanche.NewReportsService(quiet, stored, timezones(t), time.Now).GetPublicReports(51.3009, -117.5195)
 	if err != nil || len(reports.Reports) != 2 {
 		t.Errorf("public reports %+v, %v", reports, err)
@@ -276,12 +275,20 @@ func (noSavedDiscussions) Get(context.Context, string, string) (avalanche.SavedD
 	return avalanche.SavedDiscussion{}, false, nil
 }
 
-// The API's own client, decoder and backfill run against both of the made-up answer's shapes.
+// filledLog is the avalanche log after one collection.
+func filledLog(t *testing.T, from avalanchelog.CollectorOptions) *avalanchelog.Service {
+	t.Helper()
+	store := memorylog.New()
+	from.Now, from.Logger, from.Sleep = time.Now, quiet, func(context.Context, time.Duration) error { return nil }
+	avalanchelog.NewCollector(store, from).CollectNow(t.Context())
+	return avalanchelog.NewService(store, []avalanchelog.Publisher{avcanlog.Publisher(), caiclog.Publisher()}, avalanchelog.Options{Now: time.Now, Logger: quiet})
+}
+
+// The alerts job's own client, decoder and backfill run against both of the made-up answer's shapes.
 func TestTheAvalancheLogFillsFromTheStandInInBothShapes(t *testing.T) {
 	mustNotMissAny(t)
 	client := avcan.NewClient(quiet, userAgent)
-	stored := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(client, time.Now)},
-		avalanchelog.Options{Now: time.Now, Logger: quiet})
+	stored := filledLog(t, avalanchelog.CollectorOptions{Sources: []avalanchelog.Source{avcanlog.New(client, time.Now)}})
 	found, err := stored.Near(t.Context(), 51.3009, -117.5195, 30, avalanchelog.Access{})
 	if err != nil || len(found.Reports) != 4 || avalanchelog.Summarise(found.Reports).Avalanches != 3 || found.Credits[0].Status != avalanchelog.StatusOK {
 		t.Fatalf("%+v, %v", found, err)
@@ -488,12 +495,10 @@ func TestGivenNoUsableVideo_ThenTheBlockIsLeftOut(t *testing.T) {
 
 func TestTheAvalancheLogFillsFromTheStandInForCAIC(t *testing.T) {
 	mustNotMissAny(t)
-	stored := avalanchelog.NewService(memorylog.New(), nil, avalanchelog.Options{Now: time.Now, Logger: quiet,
-		Paged: caiclog.New(caic.NewAPIClient(quiet, userAgent), userAgent, time.Now),
-		Sleep: func(context.Context, time.Duration) error { return nil }})
+	stored := filledLog(t, avalanchelog.CollectorOptions{Paged: caiclog.New(caic.NewAPIClient(quiet, userAgent), userAgent, time.Now)})
 	found, err := stored.Near(t.Context(), 39.7982, -105.7770, 7, avalanchelog.Access{CAIC: true})
 	if err != nil || len(found.Reports) != 4 || !found.Reports[0].Incident || avalanchelog.Summarise(found.Reports).Avalanches != 2 ||
-		avalanchelog.WithSign(found.Reports, avalanchelog.SignCracking) != 1 || found.Credits[0].Status == avalanchelog.StatusFailed {
+		avalanchelog.WithSign(found.Reports, avalanchelog.SignCracking) != 1 || found.Credits[1].Status == avalanchelog.StatusFailed {
 		t.Errorf("%+v, %v", found, err)
 	}
 }

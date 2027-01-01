@@ -45,6 +45,7 @@ At the cutoff, an area whose forecast is missing says `avalanche forecast not ou
 - Every send asks the invite list first. Someone taken off it gets nothing.
 - Each point's avalanche forecast is read once a check, however many people saved it, through the avalanche service's own cache (one entry for each US zone).
 - No Open-Meteo or Claude call. A test runs the whole check over fakes of its sources and fails on a request to any host but Firestore, Resend and the push servers.
+- Once its alerts are sent, the `alerts` command collects the [reported avalanches](avalanche-activity.md#collecting) that are due: once a day, for at most 2 of its 4 minutes. That never changes its exit code.
 - A check stops after 4 minutes, or 1 minute inside the digest. In prod Cloud Run stops the job at 4 minutes 45 seconds.
 
 ## Run it
@@ -56,7 +57,7 @@ MEDI_APP_USERAGENT=https://example.org/contact FIRESTORE_EMULATOR_HOST=127.0.0.1
   FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/alerts -project demo-medi
 ```
 
-It reads the live avalanche forecasts and weather warnings and sends email to Mailpit (http://localhost:8025). For notifications also set `MEDI_PUSH_PRIVATEKEY` and an https `MEDI_PUBLIC_URL`, the same as the API's ([how](phone-notifications.md#try-it-locally)). It prints, for example, `Alerts in project demo-medi: 1 emails, 2 notifications, 0 stopped by a daily cap, 0 failed.` To send again, delete the `alertSent` collection in the emulator UI.
+It reads the live avalanche forecasts and weather warnings, and once a day Avalanche Canada's public reports, and sends email to Mailpit (http://localhost:8025). For notifications also set `MEDI_PUSH_PRIVATEKEY` and an https `MEDI_PUBLIC_URL`, the same as the API's ([how](phone-notifications.md#try-it-locally)). It prints, for example, `Alerts in project demo-medi: 1 emails, 2 notifications, 0 stopped by a daily cap, 0 failed.` To send again, delete the `alertSent` collection in the emulator UI.
 
 Any other project is the real one: `/app/alerts -project <id>` in the API image, with the digest's settings ([daily-digest.md](daily-digest.md#in-prod)) and `MEDI_PUSH_PRIVATEKEY`. In prod the Cloud Run job `medi-alerts` runs it (`infra/prod/alertcheck.tf`); [what to do when it fails](../runbooks/alerts.md#avalanche-alerts). Never run it by hand on your machine. Exit codes: 0 when nothing failed, 1 when a read or send failed or it stopped early, 2 for a bad setting, which it names without its value.
 

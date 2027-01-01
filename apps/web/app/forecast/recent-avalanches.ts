@@ -26,8 +26,7 @@ import {
   type ReportsShown,
 } from "./avalanche-reports";
 import type { ForecastState } from "./forecast";
-import type { Dated } from "./freshness";
-import { formatTime } from "./time-text";
+import { dated, type Dated } from "./freshness";
 
 /** The ranges the route takes. The page opens on the first. */
 export const ACTIVITY_DAYS = [7, 30] as const;
@@ -335,9 +334,24 @@ export type RecentShown =
       /** Newest first. */
       fieldReports: FieldReport[];
       credits: { name: string; url: string }[];
-      /** Sources whose reports may be missing, and when each was last read; null when never. */
-      late: { name: string; readAt: Dated | null }[];
+      read: SourceRead[];
     };
+
+/** When Medi last read a source: once a day when all is well. */
+export interface SourceRead {
+  name: string;
+  /** Null when it never did. */
+  readAt: Dated | null;
+  /** Some of its reports may be missing. */
+  late: boolean;
+}
+
+export const sourcesRead = (sources: readonly ApiActivitySource[], zone: string): SourceRead[] =>
+  sources.map(({ name, status, collectedAt }) => ({
+    name,
+    readAt: collectedAt ? dated("reports", collectedAt, zone) : null,
+    late: status !== "ok",
+  }));
 
 const TRIGGERS: Readonly<Record<string, string>> = {
   natural: "natural",
@@ -563,14 +577,7 @@ export function recentShown(
       original: !pages.has(report.url),
     })),
     credits: sources.map(({ name, url }) => ({ name, url })),
-    late: sources
-      .filter((s) => s.status !== "ok")
-      .map(({ name, collectedAt }) => ({
-        name,
-        readAt: collectedAt
-          ? { iso: collectedAt, text: formatTime(collectedAt, zone), oldAt: null, expires: null }
-          : null,
-      })),
+    read: sourcesRead(sources, zone),
   };
 }
 

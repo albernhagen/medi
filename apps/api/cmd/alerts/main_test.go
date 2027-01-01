@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,7 @@ import (
 
 	"medi/internal/alerts/alertcheck"
 	"medi/internal/auth/firestoreinvites/invitestest"
+	"medi/internal/avalanchelog/memorylog"
 )
 
 type fakeChecker struct {
@@ -23,6 +26,24 @@ type fakeChecker struct {
 }
 
 func (f fakeChecker) Run(context.Context) (alertcheck.Report, error) { return f.report, f.err }
+
+// fakeCollector notes what it was asked, and how long it had.
+type fakeCollector struct {
+	asked  []string
+	left   time.Duration
+	panics bool
+}
+
+func (f *fakeCollector) Collect(ctx context.Context) {
+	f.asked = append(f.asked, "due")
+	until, _ := ctx.Deadline()
+	f.left = time.Until(until)
+	if f.panics {
+		panic("odd answer")
+	}
+}
+
+func (f *fakeCollector) CollectNow(context.Context) { f.asked = append(f.asked, "now") }
 
 // demoEnv and realEnv are every setting a project needs, with changes on top.
 func demoEnv(change map[string]string) func(string) string {
@@ -62,6 +83,7 @@ func TestRun_GivenABadSetting_ThenNothingRunsAndTheSettingIsNamedWithoutItsValue
 		"demo, bad address":       {demo, demoEnv(map[string]string{"MEDI_PUBLIC_URL": "medi.example"}), "MEDI_PUBLIC_URL", "medi.example"},
 		"real on the emulator":    {prod, realEnv(map[string]string{"FIRESTORE_EMULATOR_HOST": "10.0.0.9:1"}), "FIRESTORE_EMULATOR_HOST", "10.0.0.9"},
 		"real with -smtp":         {append(prod, "-smtp", "127.0.0.1:1025"), realEnv(nil), "-smtp", ""},
+		"real, collect now":       {append(prod, "-collect-reports"), realEnv(nil), "-collect-reports is for a demo- project", ""},
 		"real, other project":     {prod, realEnv(map[string]string{"MEDI_AUTH_PROJECTID": "medi-other"}), "MEDI_AUTH_PROJECTID", "medi-other"},
 		"real, no Resend key":     {prod, realEnv(map[string]string{"MEDI_RESEND_APIKEY": ""}), "MEDI_RESEND_APIKEY", ""},
 		"real, bad sender":        {prod, realEnv(map[string]string{"MEDI_DIGEST_FROM": "nobody"}), "MEDI_DIGEST_FROM", "nobody"},
@@ -71,7 +93,7 @@ func TestRun_GivenABadSetting_ThenNothingRunsAndTheSettingIsNamedWithoutItsValue
 	} {
 		var out bytes.Buffer
 		opened := false
-		code := run(c.args, c.getenv, &out, &out, func(settings) (checker, error) { opened = true; return fakeChecker{}, nil })
+		code := run(c.args, c.getenv, &out, &out, func(settings) (checker, collector, error) { opened = true; return fakeChecker{}, &fakeCollector{}, nil })
 		if code != 2 || opened || !strings.Contains(out.String(), c.want) {
 			t.Errorf("%s: code %d, opened %v, output %q", name, code, opened, out.String())
 		}
@@ -95,7 +117,7 @@ func TestRun_GivenHowTheCheckWent_ThenItsExitCodeAndLine(t *testing.T) {
 		var out bytes.Buffer
 		var got settings
 		code := run([]string{"-project", "medi-prod"}, realEnv(map[string]string{"MEDI_DIGEST_SCHEDULE_END": "08:15"}), &out, io.Discard,
-			func(s settings) (checker, error) { got = s; return c.checker, nil })
+			func(s settings) (checker, collector, error) { got = s; return c.checker, &fakeCollector{}, nil })
 		if code != c.code || !strings.Contains(out.String(), c.line) {
 			t.Errorf("%s: code %d, output %q", name, code, out.String())
 		}
@@ -104,9 +126,111 @@ func TestRun_GivenHowTheCheckWent_ThenItsExitCodeAndLine(t *testing.T) {
 		}
 	}
 	code := run([]string{"-project", "demo-medi", "-smtp", "smtp.gmail.com:587"}, demoEnv(nil), io.Discard, io.Discard,
-		func(s settings) (checker, error) { return open(s, endpoints{}) })
+		func(s settings) (checker, collector, error) { return open(s, endpoints{}) })
 	if code != 2 {
 		t.Errorf("a mail server that is not local: code %d, want 2", code)
+	}
+}
+
+// orderedChecker fails the test when the collection came first.
+type orderedChecker struct {
+	fakeChecker
+	t       *testing.T
+	reports *fakeCollector
+}
+
+func (c orderedChecker) Run(ctx context.Context) (alertcheck.Report, error) {
+	if len(c.reports.asked) > 0 {
+		c.t.Error("the reports were collected before the alerts were sent")
+	}
+	return c.fakeChecker.Run(ctx)
+}
+
+func TestRun_CollectsReportsAfterTheAlertsAndNeverChangesTheResult(t *testing.T) {
+	for _, panics := range []bool{false, true} {
+		for failed, want := range []int{0, 1} {
+			var out bytes.Buffer
+			reports := &fakeCollector{panics: panics}
+			check := orderedChecker{fakeChecker{report: alertcheck.Report{Emails: 1, Failed: failed}}, t, reports}
+			code := run([]string{"-project", "medi-prod"}, realEnv(nil), &out, io.Discard,
+				func(settings) (checker, collector, error) { return check, reports, nil })
+			if code != want || !strings.Contains(out.String(), "1 emails") || !slices.Equal(reports.asked, []string{"due"}) {
+				t.Errorf("panics %v: code %d, output %q, asked %v", panics, code, out.String(), reports.asked)
+			}
+			if reports.left <= 0 || reports.left > collectTimeout {
+				t.Errorf("the collection had %v, want at most %v", reports.left, collectTimeout)
+			}
+		}
+	}
+}
+
+func TestCollectReports_GivenTheAlertsTookAllTheTime_ThenNothingIsAsked(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	reports := &fakeCollector{}
+	collectReports(ctx, reports, slog.New(slog.DiscardHandler))
+	if len(reports.asked) != 0 {
+		t.Errorf("asked %v", reports.asked)
+	}
+}
+
+func TestRun_GivenCollectReportsOnADemoProject_ThenOneCollectionAndNoAlert(t *testing.T) {
+	var out bytes.Buffer
+	reports := &fakeCollector{}
+	code := run([]string{"-project", "demo-medi", "-collect-reports"}, demoEnv(nil), &out, io.Discard, func(settings) (checker, collector, error) {
+		return fakeChecker{err: errors.New("the alerts ran")}, reports, nil
+	})
+	if code != 0 || !slices.Equal(reports.asked, []string{"now"}) || !strings.Contains(out.String(), "one collection is over") {
+		t.Errorf("code %d, asked %v, output %q", code, reports.asked, out.String())
+	}
+}
+
+// The setting isn't among the job's settings in infra/, so a real project collects without it.
+func TestRun_GivenTheCAICSetting_ThenItIsOnForARealProjectUnlessTurnedOff(t *testing.T) {
+	for _, c := range []struct {
+		real  bool
+		value string
+		want  bool
+	}{{true, "", true}, {true, "true", true}, {true, "false", false}, {true, "off", false}, {false, "", false}, {false, "true", true}} {
+		args, getenv := []string{"-project", "demo-medi"}, demoEnv(map[string]string{"MEDI_CAIC_COLLECT": c.value})
+		if c.real {
+			args, getenv = []string{"-project", "medi-prod"}, realEnv(map[string]string{"MEDI_CAIC_COLLECT": c.value})
+		}
+		var got settings
+		code := run(args, getenv, io.Discard, io.Discard, func(s settings) (checker, collector, error) {
+			got = s
+			return fakeChecker{}, &fakeCollector{}, nil
+		})
+		if code != 0 || got.collectCAIC != c.want {
+			t.Errorf("real %v, %q: code %d, collects CAIC %v, want %v", c.real, c.value, code, got.collectCAIC, c.want)
+		}
+	}
+}
+
+// The real wiring with every host refusing: what each run of a day asks.
+func TestNewCollector_AsksBothSourcesOnTheirScheduleAndCAICOnlyWhenOn(t *testing.T) {
+	const caicHost, canadaHost = "api.avalanche.state.co.us", "api.avalanche.ca"
+	outside := &refusing{next: http.DefaultTransport, seen: map[string]bool{}}
+	http.DefaultTransport = outside
+	t.Cleanup(func() { http.DefaultTransport = outside.next })
+	for _, on := range []bool{false, true} {
+		now := time.Date(2026, 12, 30, 11, 40, 0, 0, time.UTC) // 4:40 in Colorado
+		reports := newCollector(settings{userAgent: "medi-test", collectCAIC: on, now: func() time.Time { return now }, logger: slog.New(slog.DiscardHandler)}, memorylog.New())
+		var asked []string
+		for range 6 {
+			clear(outside.seen)
+			reports.Collect(t.Context())
+			if outside.seen[caicHost] != (on && outside.seen[canadaHost]) {
+				t.Errorf("CAIC on %v: asked %v", on, outside.seen)
+			}
+			if outside.seen[canadaHost] {
+				asked = append(asked, now.Format("15:04"))
+			}
+			now = now.Add(30 * time.Minute)
+		}
+		if want := []string{"12:10", "12:40", "13:10"}; !slices.Equal(asked, want) {
+			t.Errorf("CAIC on %v: asked at %v UTC, want %v", on, asked, want)
+		}
 	}
 }
 
@@ -144,6 +268,8 @@ func TestOpen_GivenARealProject_ThenItAsksOnlyTheAvalancheCentersAndTheWeatherSe
 				_, _ = io.WriteString(w, `{"documents":[{"name":"x/users/uid-1/areas/A1","fields":{"name":{"stringValue":"Red Mountain Pass"},
 					"latitude":{"doubleValue":37.9},"longitude":{"doubleValue":-107.7},"createdAt":{"timestampValue":"2026-12-01T00:00:00Z"},
 					"alertChoices":{"mapValue":{"fields":{"weatherWarning":{"mapValue":{"fields":{"email":{"booleanValue":true}}}}}}}}}]}`)
+			case docs + ":beginTransaction":
+				w.WriteHeader(http.StatusServiceUnavailable) // no collection of avalanche reports starts
 			default:
 				t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 				w.WriteHeader(http.StatusNotFound)
@@ -155,7 +281,7 @@ func TestOpen_GivenARealProject_ThenItAsksOnlyTheAvalancheCentersAndTheWeatherSe
 
 	var out, log bytes.Buffer
 	url := "http://" + host
-	code := run([]string{"-project", "medi-prod"}, realEnv(nil), &out, &log, func(s settings) (checker, error) {
+	code := run([]string{"-project", "medi-prod"}, realEnv(nil), &out, &log, func(s settings) (checker, collector, error) {
 		s.now = func() time.Time { return time.Date(2026, 12, 30, 16, 0, 0, 0, time.UTC) } // 09:00 in Colorado
 		return open(s, endpoints{metadata: url + "/token", firestore: url + "/v1/", identity: url, resend: url + "/emails",
 			invites: []option.ClientOption{invitestest.Client(t, host)}})

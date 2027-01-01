@@ -11,7 +11,6 @@ import (
 
 	"medi/internal/avalanche"
 	"medi/internal/avalanchelog"
-	"medi/internal/avalanchelog/caiclog/caicfeedtest"
 	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/invites"
 )
@@ -487,7 +486,7 @@ func TestListNearbyAvalanches_GivenAnyOtherAccount_ThenNoneOfCAICsAndItSaysSomeA
 	}
 	// The same answer as from a log that never heard of CAIC, so it doesn't tell whether there are records.
 	with := tools.answerText("list_nearby_avalanches", berthoudPass)
-	tools.app.avalancheLog = newTestAvalancheLog(noCanada{}, tools.app.logger)
+	tools.app.avalancheLog = newTestAvalancheLog(t, noCanada{}, tools.app.logger)
 	if without := tools.answerText("list_nearby_avalanches", berthoudPass); with != without {
 		t.Errorf("got %s, want %s", with, without)
 	}
@@ -571,7 +570,8 @@ func TestListNearbyAvalanches_GivenAFieldReportOutsideTheLimits_ThenItsAvalanche
 			return avalanchelog.State{CollectedAt: activityNow(), BackfillPage: 1, BackfilledTo: "2020-01-01"}, true
 		})
 	}
-	tools.app.avalancheLog = newAvalancheLog(avalancheFeeds{canada: noCanada{}, colorado: caicfeedtest.New(t).Client()}, caicfeedtest.UserAgent, tools.app.logger, store, activityNow)
+	collectCanada(t, store, noCanada{}, tools.app.logger)
+	tools.app.avalancheLog = newAvalancheLog(tools.app.logger, store, activityNow)
 
 	got, failed := tools.call(t, "list_nearby_avalanches", `{"latitude":39.8,"longitude":-105.78,"maxMiles":5,"to":"2026-12-25"}`)
 	if failed != "" {

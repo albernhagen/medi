@@ -20,22 +20,21 @@ const (
 	// slidesADay is each source's avalanches on a day from November 15 to April 30. A whole season then has more
 	// than avalanchelog.MaxFeatures from each source, and a month fewer.
 	slidesADay = 4
-	// restingDays are the last days without any: the API would hide Avalanche Canada's as removed, because the
+	// restingDays are the last days without any: a collection would hide Avalanche Canada's as removed, because the
 	// stand-in for its site doesn't have them.
 	restingDays = 8
 )
 
-// SeedMap stores this season's and last season's made-up avalanches for GET /avalanche/map, with a store that
-// CAIC's readers find just too old. A later run adds the days since.
+// SeedMap stores this season's and last season's made-up avalanches for GET /avalanche/map. CAIC's readers see
+// CAIC's as stale: no collection has read them. A later run adds the days since.
 func SeedMap(ctx context.Context, store avalanchelog.Store, now time.Time) error {
 	if err := store.Save(ctx, slides(now)); err != nil {
 		return err
 	}
 	return store.UpdateState(ctx, avalanchelog.CAIC, func(state avalanchelog.State) (avalanchelog.State, bool) {
-		// Collecting starts with the first read when MEDI_CAIC_COLLECT is on. When it is off, the avalanches
-		// are shown as stale and not as a source that was never read.
+		// Too old to be ok, and not a source that was never read.
 		first := state.CollectedAt.IsZero()
-		state.CollectedAt = now.Add(-31 * time.Minute)
+		state.CollectedAt = now.Add(-avalanchelog.FreshFor - time.Hour)
 		return state, first
 	})
 }

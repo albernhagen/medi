@@ -97,7 +97,6 @@ import (
 	"medi/internal/measuredwater"
 	"medi/internal/measuredwater/firestorewater"
 	"medi/internal/providers/absnow"
-	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
@@ -498,9 +497,8 @@ func openForecasts(s settings, client *firestorerest.Client, bc *bcsnow.Client, 
 		return nil, nil, err
 	}
 	avalancheSvc := avalanche.NewAvalancheService(s.logger, cfg.App.UserAgent, tzSvc)
-	// The same stored reports the API reads.
-	reports := avcanlog.New(avcan.NewClient(s.logger, cfg.App.UserAgent), time.Now)
-	avalancheLog := avalanchelog.NewService(firestorelog.New(client), []avalanchelog.Source{reports},
+	// The same stored reports the API reads, without CAIC's.
+	avalancheLog := avalanchelog.NewService(firestorelog.New(client), []avalanchelog.Publisher{avcanlog.Publisher()},
 		avalanchelog.Options{Now: time.Now, Logger: s.logger})
 	ask := openSummaries(cfg, s.logger, summary.CallShare{
 		Own: firestorecalls.NewIn(client, digestClaudeCalls), Shared: firestorecalls.New(client), Max: digestClaudeCap,

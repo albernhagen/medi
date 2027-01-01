@@ -41,7 +41,7 @@ services:
       context: apps/api
       dockerfile: cmd/mockproviders/Dockerfile
     entrypoint: ["/app/mockseed"]
-    command: ["-project", "demo-medi"]
+    command: ["-project", "demo-medi", "-avalanche-reports"]
     environment:
       FIRESTORE_EMULATOR_HOST: firebase-emulators:8081
       FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
@@ -60,8 +60,6 @@ services:
       # One test opens many pages as one person.
       MEDI_RATELIMIT_PERMINUTE: "6000"
       MEDI_CAIC_OWNEREMAIL: ${MEDI_CAIC_OWNEREMAIL:-owner@example.com}
-      # true collects the stand-in's made-up CAIC avalanches (MEDI-691).
-      MEDI_CAIC_COLLECT: ${MEDI_CAIC_COLLECT:-false}
     volumes:
       - mock-ca:/ca:ro
     depends_on:

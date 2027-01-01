@@ -32,9 +32,7 @@ import (
 	"medi/internal/places"
 	"medi/internal/providers/absnow"
 	"medi/internal/providers/anthropic"
-	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
-	"medi/internal/providers/caic"
 	"medi/internal/providers/nohrsc"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
@@ -91,8 +89,8 @@ type App struct {
 	// map, refreshed at most every 30 minutes (MEDI-284).
 	avalancheZonesService avalanche.ZonesService
 	// avalancheLog serves GET /avalanche/activity and GET /avalanche/map from the stored reports of every
-	// source (MEDI-690, ADR-0287; MEDI-692, ADR-0338). A read collects a source again when its last collection
-	// is more than 30 minutes old.
+	// source (MEDI-690, ADR-0287; MEDI-692, ADR-0338). The alerts job fills them once a day; a read never asks a
+	// source (MEDI-913, ADR-0939).
 	avalancheLog AvalancheLog
 	// reportsService serves GET /avalanche/reports from Avalanche Canada's reports in avalancheLog (MEDI-77).
 	reportsService avalanche.ReportsService
@@ -296,20 +294,11 @@ func newPushService(cfg *config.Config, logger *slog.Logger, store push.Store, i
 	}), nil
 }
 
-// avalancheFeeds are the outside sources of the stored avalanche reports.
-type avalancheFeeds struct {
-	canada   avcanlog.Client
-	colorado caiclog.Client
-	// collectColorado is MEDI_CAIC_COLLECT. When it is off, what is stored is still served to CAIC's readers.
-	collectColorado bool
-}
-
-// newAvalancheLog is the stored avalanche reports, filled from Avalanche Canada and CAIC. Collecting knows
-// nothing about who may read CAIC's: the route decides that when it serves them (ADR-0327).
-func newAvalancheLog(feeds avalancheFeeds, userAgent string, logger *slog.Logger, store avalanchelog.Store, now func() time.Time) *avalanchelog.Service {
-	return avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(feeds.canada, now)}, avalanchelog.Options{
-		Now: now, Logger: logger, Paged: caiclog.New(feeds.colorado, userAgent, now), PagedOff: !feeds.collectColorado,
-	})
+// newAvalancheLog serves the stored avalanche reports of Avalanche Canada and CAIC. It has no client for either.
+// The route decides who may read CAIC's (ADR-0327).
+func newAvalancheLog(logger *slog.Logger, store avalanchelog.Store, now func() time.Time) *avalanchelog.Service {
+	return avalanchelog.NewService(store, []avalanchelog.Publisher{avcanlog.Publisher(), caiclog.Publisher()},
+		avalanchelog.Options{Now: now, Logger: logger})
 }
 
 // NewApp creates a new application with injected dependencies
@@ -388,9 +377,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	locationSvc, claudeLocations := location.NewLocationServicesWithShare(logger, cfg.App.UserAgent, tzSvc, budget, claudeShare)
 	areasSvc := newAreasService(fsClient, officialPlaces, areaLocator{locations: locationSvc})
 	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
-	avalancheLog := newAvalancheLog(avalancheFeeds{
-		canada: avcan.NewClient(logger, cfg.App.UserAgent), colorado: caic.NewAPIClient(logger, cfg.App.UserAgent), collectColorado: cfg.CAIC.Collect,
-	}, cfg.App.UserAgent, logger, firestorelog.New(fsClient), time.Now)
+	avalancheLog := newAvalancheLog(logger, firestorelog.New(fsClient), time.Now)
 	reportsSvc := avalanche.NewReportsService(logger, avalancheLog, tzSvc, time.Now)
 
 	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast

@@ -1,6 +1,6 @@
 ---
 title: CAIC's field reports are collected with its avalanches, under the same lease and stop, and hold them when served
-status: proposed
+status: proposed; amended by ADR-0939: a job collects once a day, and a failure of either feed is tried again that day
 date: 2027-01-01
 ---
 

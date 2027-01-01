@@ -306,7 +306,7 @@ func (p *proxy) coloradoRobots(w http.ResponseWriter, _ *http.Request) {
 }
 
 // coloradoFeed is one page of made-up avalanches or field reports near Berthoud Pass, and nothing after it. The
-// API asks for them only with MEDI_CAIC_COLLECT on.
+// alerts command asks for them only with MEDI_CAIC_COLLECT on.
 func (p *proxy) coloradoFeed(first func(now time.Time) ([]byte, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("page") != "1" {

@@ -1,6 +1,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toAvalancheMap } from "../../lib/medi-api-client";
+import { formatTime } from "../forecast/time-text";
 import { AreasMap } from "./areas-map-view";
 import {
   LAYER_UNAVAILABLE,
@@ -54,6 +55,12 @@ let calls: Call[] = [];
 let page: FakePage;
 
 const text = () => page.container.textContent;
+/** "… reports read Thu, Dec 31, 10:50 AM MST", in this browser's time zone. */
+const lastRead = (i: number) => {
+  const { name, collectedAt } = MAP_SOURCES[i]!;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return `${name} reports read ${formatTime(collectedAt, zone)}`;
+};
 const byTag = (tag: string, test: (node: FakeNode) => boolean = () => true) =>
   page.container.all((n) => n.nodeName === tag && test(n));
 const button = (name: string) => byTag("button", (n) => n.textContent.startsWith(name))[0]!;
@@ -313,7 +320,14 @@ describe("what the layer shows", () => {
     await last().answer(
       found(mapBody([avalanche()], { sources: [{ ...MAP_SOURCES[0], status: "stale" }] })),
     );
-    expect(text()).toContain(`Some reports to ${MAP_SOURCES[0]!.name} may be missing.`);
+    expect(text()).toContain(`Some reports may be missing. ${lastRead(0)}`);
+  });
+
+  it("GivenSourcesReadToday_ThenItSaysWhenEachWas", async () => {
+    await openWith(mapBody());
+    expect(text()).toContain(lastRead(0));
+    expect(text()).toContain(lastRead(1));
+    expect(text()).not.toContain("may be missing");
   });
 
   it("GivenAFailureOrTheLimit_ThenItSaysSoWithNoDots_AndTriesAgainOnAPress", async () => {

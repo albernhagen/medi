@@ -19,6 +19,8 @@ export const OLD_AFTER_HOURS = {
   /** British Columbia's snow stations. */
   bcStation: 6,
   aiSummary: 24,
+  /** Reported avalanches are read once a day, and the API's own status counts 26 hours too (MEDI-913). */
+  reports: 26,
   video: 36,
 } as const;
 

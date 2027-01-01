@@ -30,25 +30,21 @@ type fakePages struct {
 	dropped map[string]bool
 	asked   []int
 	robots  error
+	// allowed counts the reads of robots.txt.
+	allowed int
 	// fail is the answer to a page instead of its reports, until it is cleared.
 	fail map[int]error
 	// empty are the pages answered with no reports, whatever the feed holds.
 	empty         map[int]bool
 	beforeHistory int
-	outside       bool
-	gate          chan struct{}
 }
 
 func (f *fakePages) Info() avalanchelog.Info {
 	return avalanchelog.Info{ID: avalanchelog.CAIC, Name: "CAIC", URL: "https://example.invalid"}
 }
 
-func (f *fakePages) Covers(avalanchelog.Box) bool { return !f.outside }
-
 func (f *fakePages) Allowed(context.Context) error {
-	if f.gate != nil {
-		<-f.gate
-	}
+	f.allowed++
 	return f.robots
 }
 
@@ -101,8 +97,8 @@ type pagedSetup struct {
 	feed    *fakePages
 	store   *memorylog.Store
 	clock   *clock
-	opts    avalanchelog.Options
-	service *avalanchelog.Service
+	opts    avalanchelog.CollectorOptions
+	service *testLog
 	pauses  []time.Duration
 }
 
@@ -110,7 +106,7 @@ type pagedSetup struct {
 func pagedLog(n int) *pagedSetup {
 	p := &pagedSetup{feed: &fakePages{fail: map[int]error{}, dropped: map[string]bool{}}, store: memorylog.New(), clock: &clock{t: avalanchelogtest.At}}
 	p.feed.post(n, "2026-11-01")
-	p.opts = avalanchelog.Options{Now: p.clock.now, Logger: slog.New(slog.DiscardHandler), Paged: p.feed,
+	p.opts = avalanchelog.CollectorOptions{Now: p.clock.now, Logger: slog.New(slog.DiscardHandler), Paged: p.feed,
 		Sleep: func(ctx context.Context, d time.Duration) error {
 			p.pauses = append(p.pauses, d)
 			return ctx.Err()
@@ -119,7 +115,7 @@ func pagedLog(n int) *pagedSetup {
 	return p
 }
 
-func (p *pagedSetup) restart() { p.service = avalanchelog.NewService(p.store, nil, p.opts) }
+func (p *pagedSetup) restart() { p.service = newLog(p.store, p.opts) }
 
 var reader = avalanchelog.Access{CAIC: true}
 
@@ -132,11 +128,11 @@ func (p *pagedSetup) read(t *testing.T, days int, access avalanchelog.Access) av
 	return found
 }
 
-// collect makes a read that finds the last collection too old, and returns the pages it asked for.
+// collect makes one collection, half an hour after the last, and returns the pages it asked for.
 func (p *pagedSetup) collect(t *testing.T) string {
 	t.Helper()
 	p.clock.add(31 * time.Minute)
-	p.read(t, 7, avalanchelog.Access{})
+	p.service.collector.CollectNow(t.Context())
 	return p.feed.requests()
 }
 
@@ -174,16 +170,6 @@ func TestPages_ReadsFiveRecentAndFiveOlderPagesTwoSecondsApartAndResumes(t *test
 	}
 	if state := p.state(); state.BackfillPage != 14 || state.GapPage != 0 || p.missing(t) != 1_600 {
 		t.Errorf("state = %+v, %d not stored", state, p.missing(t))
-	}
-}
-
-func TestPages_GivenAFreshStore_ThenNoRequest(t *testing.T) {
-	p := pagedLog(50)
-	p.collect(t)
-	p.clock.add(30 * time.Minute)
-	p.read(t, 7, reader)
-	if got := p.feed.requests(); got != "" {
-		t.Errorf("read %s within 30 minutes", got)
 	}
 }
 
@@ -268,7 +254,7 @@ func TestPages_GivenFailuresAndNewReports_ThenEveryReportIsStoredInTheEnd(t *tes
 	for broken := range 16 { // which of the store's operations fails in every third collection
 		p := pagedLog(600)
 		store := &flakyStore{Store: p.store}
-		p.service = avalanchelog.NewService(store, nil, p.opts)
+		p.service = newLog(store, p.opts)
 		for i := range 15 {
 			store.left = 0
 			if i%3 == 2 {
@@ -435,48 +421,16 @@ func TestPages_GivenARefusal_ThenNothingIsAskedUntilAPersonClearsIt(t *testing.T
 	}
 }
 
-// CAIC's terms prohibit robots, so a fault there must not make Medi ask more often.
-func TestPages_GivenACollectionThatFailedOrDied_ThenTheNextStartsAfterHalfAnHour(t *testing.T) {
-	for name, breakIt := range map[string]func(*pagedSetup){
-		"robots.txt fails":     func(p *pagedSetup) { p.feed.robots = errors.New("CAIC answered HTTP 503") },
-		"the first page fails": func(p *pagedSetup) { p.feed.fail[1] = errors.New("CAIC answered HTTP 500") },
-		"nothing is usable":    func(p *pagedSetup) { p.feed.dropped["r00000"] = true },
-		"the process dies": func(p *pagedSetup) {
-			p.opts.Sleep = func(context.Context, time.Duration) error { panic("gone") }
-			p.restart()
-		},
-	} {
-		p := pagedLog(1)
-		sleep := p.opts.Sleep
-		breakIt(p)
-		p.collect(t)
-		p.feed.robots, p.feed.fail, p.feed.dropped, p.opts.Sleep = nil, nil, nil, sleep
-		p.restart()
-		for range 29 {
-			p.clock.add(time.Minute)
-			p.read(t, 7, reader)
-		}
-		if got := p.feed.requests(); got != "" || !p.state().CollectedAt.IsZero() {
-			t.Errorf("%s: read %s within 29 minutes", name, got)
-		}
-		p.clock.add(time.Minute)
-		p.read(t, 7, reader)
-		if got := p.feed.requests(); got != "1 2" {
-			t.Errorf("%s: after 30 minutes read %q", name, got)
-		}
-	}
-}
-
 func TestPages_GivenItIsOff_ThenNothingIsAskedAndTheStoredReportsAreStillServed(t *testing.T) {
 	p := pagedLog(1)
 	p.collect(t)
 	p.opts.PagedOff = true
 	p.restart()
-	p.clock.add(time.Hour)
-	found := p.read(t, 30, reader)
-	if got := p.feed.requests(); got != "" {
+	p.clock.add(26 * time.Hour)
+	if got := p.collect(t); got != "" {
 		t.Errorf("read %s", got)
 	}
+	found := p.read(t, 30, reader)
 	if len(found.Credits) != 1 || found.Credits[0].Status != avalanchelog.StatusStale {
 		t.Errorf("credits = %+v", found.Credits)
 	}
@@ -486,14 +440,15 @@ func TestNear_GivenNoAccess_ThenTheAnswerIsAsIfThereWereNoSuchSource(t *testing.
 	p := pagedLog(0)
 	p.feed.post(3, "2026-12-25")
 	public := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24")}}
-	p.service = avalanchelog.NewService(p.store, []avalanchelog.Source{public}, p.opts)
-	// Whoever asks starts the collection.
-	got := p.read(t, 7, avalanchelog.Access{})
-	if p.feed.requests() == "" || p.missing(t) != 0 {
+	p.opts.Sources = []avalanchelog.Source{public}
+	p.restart()
+	p.service.collector.CollectNow(t.Context())
+	if p.missing(t) != 0 {
 		t.Fatal("nothing was collected")
 	}
+	got := p.read(t, 7, avalanchelog.Access{})
 	alone, _, _, _ := setup(public, true)
-	if want := near(t, alone, 7); !reflect.DeepEqual(got, want) {
+	if want := collected(t, alone, 7); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 	if found := p.read(t, 7, reader); len(found.Reports) != 4 || len(found.Credits) != 2 || found.Credits[1].ID != avalanchelog.CAIC {
@@ -501,14 +456,16 @@ func TestNear_GivenNoAccess_ThenTheAnswerIsAsIfThereWereNoSuchSource(t *testing.
 	}
 }
 
-func TestNear_GivenAPointTheSourceDoesNotCover_ThenNoRequestCreditOrReport(t *testing.T) {
+// outsideOnly is fakePages's publisher at a point it doesn't cover.
+var outsideOnly = avalanchelog.Publisher{Info: publishers[1].Info, TwoLists: true, Covers: func(avalanchelog.Box) bool { return false }}
+
+func TestNear_GivenAPointTheSourceDoesNotCover_ThenNoCreditOrReport(t *testing.T) {
 	p := pagedLog(0)
 	p.feed.post(1, "2026-12-25")
 	p.collect(t)
-	p.feed.outside = true
-	p.clock.add(time.Hour)
-	if found := p.read(t, 7, reader); len(found.Reports)+len(found.Credits) != 0 || p.feed.requests() != "" {
-		t.Errorf("found %+v", found)
+	outside := avalanchelog.NewService(p.store, []avalanchelog.Publisher{outsideOnly}, avalanchelog.Options{Now: p.clock.now, Logger: p.opts.Logger})
+	if found, err := outside.Near(t.Context(), lat, lon, 7, reader); err != nil || len(found.Reports)+len(found.Credits) != 0 {
+		t.Errorf("found %+v, %v", found, err)
 	}
 }
 
@@ -555,19 +512,6 @@ func TestNear_GivenPagesNotReadYet_ThenOnlyTheLongerAnswerIsStale(t *testing.T) 
 	}
 }
 
-func TestNear_GivenTwoSlowSources_ThenOneWait(t *testing.T) {
-	p := pagedLog(1)
-	gate := make(chan struct{})
-	defer close(gate)
-	p.feed.gate, p.opts.Wait = gate, 500*time.Millisecond
-	p.service = avalanchelog.NewService(p.store, []avalanchelog.Source{&fakeSource{gate: gate}}, p.opts)
-	started := time.Now()
-	p.read(t, 7, reader)
-	if took := time.Since(started); took < 500*time.Millisecond || took > 950*time.Millisecond {
-		t.Errorf("waited %v, want one wait of 500 ms", took)
-	}
-}
-
 // brokenFor fails for one source's state.
 type brokenFor struct {
 	*memorylog.Store
@@ -583,7 +527,7 @@ func (b brokenFor) State(ctx context.Context, source string) (avalanchelog.State
 
 func TestNear_GivenCAICsStateCannotBeRead_ThenOnlyAReaderNotices(t *testing.T) {
 	p := pagedLog(1)
-	service := avalanchelog.NewService(brokenFor{p.store, avalanchelog.CAIC}, []avalanchelog.Source{&fakeSource{}}, p.opts)
+	service := avalanchelog.NewService(brokenFor{p.store, avalanchelog.CAIC}, publishers, avalanchelog.Options{Now: p.clock.now, Logger: p.opts.Logger})
 	if found, err := service.Near(context.Background(), lat, lon, 7, avalanchelog.Access{}); err != nil || len(found.Credits) != 1 {
 		t.Errorf("without access: %+v, %v", found, err)
 	}

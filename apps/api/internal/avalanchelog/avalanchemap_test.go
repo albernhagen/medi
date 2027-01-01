@@ -78,8 +78,7 @@ func mapLog(t *testing.T, reports ...avalanchelog.Report) (*avalanchelog.Service
 				BackfillDoneAt: clock.t, IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
 		})
 	}
-	return avalanchelog.NewService(store, []avalanchelog.Source{&fakeSource{}},
-		avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler), Paged: &fakePages{}, PagedOff: true}), store, clock
+	return avalanchelog.NewService(store, publishers, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler)}), store, clock
 }
 
 func askMap(t *testing.T, s *avalanchelog.Service, q avalanchelog.MapQuery, access avalanchelog.Access) avalanchelog.MapAnswer {
@@ -224,8 +223,8 @@ func TestMap_GivenNoAccess_ThenTheAnswerIsTheSameAsWithoutCAIC(t *testing.T) {
 
 func TestMap_GivenABoxAwayFromColorado_ThenNoCAICCreditForAReader(t *testing.T) {
 	store := memorylog.New()
-	s := avalanchelog.NewService(store, []avalanchelog.Source{&fakeSource{}},
-		avalanchelog.Options{Now: (&clock{t: avalanchelogtest.At}).now, Logger: slog.New(slog.DiscardHandler), Paged: &fakePages{outside: true}})
+	s := avalanchelog.NewService(store, []avalanchelog.Publisher{publishers[0], outsideOnly},
+		avalanchelog.Options{Now: (&clock{t: avalanchelogtest.At}).now, Logger: slog.New(slog.DiscardHandler)})
 	if got := askMap(t, s, west, reader); len(got.Credits) != 1 || got.Credits[0].ID != "avcan" {
 		t.Errorf("credits = %+v", got.Credits)
 	}
@@ -239,9 +238,9 @@ func TestMap_GivenTheSameRequestWithin5Minutes_ThenNoReadOfTheStore(t *testing.T
 		askMap(t, s, q, access)
 		return store.reads.Load() - before
 	}
-	// Two states and one season, and the reports' details.
-	if n := reads(west, avalanchelog.Access{}); n != 4 {
-		t.Errorf("the first request read %d times, want 4", n)
+	// One state and one season, and the reports' details.
+	if n := reads(west, avalanchelog.Access{}); n != 3 {
+		t.Errorf("the first request read %d times, want 3", n)
 	}
 	clock.add(5*time.Minute - time.Second)
 	if n := reads(west, avalanchelog.Access{}); n != 0 {
@@ -289,7 +288,7 @@ func TestMap_ReadsNoSeasonThatCannotHoldAnything(t *testing.T) {
 		q.From, q.To = tc.from, tc.to
 		before := store.reads.Load()
 		got := askMap(t, s, q, avalanchelog.Access{})
-		if n := store.reads.Load() - before - 2; n != tc.seasons || got.Credits[0].Status != avalanchelog.StatusOK {
+		if n := store.reads.Load() - before - 1; n != tc.seasons || got.Credits[0].Status != avalanchelog.StatusOK {
 			t.Errorf("%s to %s: %d seasons, credits %+v; want %d and ok", tc.from, tc.to, n, got.Credits, tc.seasons)
 		}
 	}
@@ -347,13 +346,14 @@ func (i *indexStore) IndexSeason(_ context.Context, _ string, season int) (int, 
 
 func TestCollect_MakesTheListsOfReportsStoredBeforeASeasonsWorthAtATime(t *testing.T) {
 	store, clock := &indexStore{Store: memorylog.New(), reports: 2_500, failAt: 2023}, &clock{t: avalanchelogtest.At}
-	s := avalanchelog.NewService(store, []avalanchelog.Source{&fakeSource{}}, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler)})
+	s := newLog(store, avalanchelog.CollectorOptions{Now: clock.now, Sources: []avalanchelog.Source{&fakeSource{}}})
 	status := func(from string) string {
 		t.Helper()
 		clock.add(31 * time.Minute)
+		s.collector.CollectNow(t.Context())
 		q := west
 		q.From = from
-		return askMap(t, s, q, avalanchelog.Access{}).Credits[0].Status
+		return askMap(t, s.Service, q, avalanchelog.Access{}).Credits[0].Status
 	}
 	if got := status("2026-12-20"); got != avalanchelog.StatusOK || !slices.Equal(store.made, []int{2026, 2025}) {
 		t.Errorf("made %v, status %s", store.made, got)
@@ -385,27 +385,22 @@ func TestSeasonOf(t *testing.T) {
 	}
 }
 
-func TestMakeLists_GivenItFails_ThenTheNextRunStartsHalfAnHourLater(t *testing.T) {
+// The lists need only the store, so a run makes them whether or not the source is due.
+func TestMakeLists_GivenItFails_ThenTheNextRunGoesOn(t *testing.T) {
 	store, clock := &indexStore{Store: memorylog.New(), failAt: 2026}, &clock{t: avalanchelogtest.At}
-	_ = store.UpdateState(t.Context(), avalanchelog.CAIC, func(state avalanchelog.State) (avalanchelog.State, bool) {
-		state.BlockedAt = clock.t
-		return state, true
-	})
-	s := avalanchelog.NewService(store, nil, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler), Paged: &fakePages{}})
-	askAt := func(after time.Duration) []int {
-		clock.add(after)
-		if _, err := s.Near(t.Context(), lat, lon, 7, reader); err != nil {
-			t.Fatal(err)
-		}
-		return store.made
-	}
-	askAt(0)
+	feed := &fakePages{}
+	s := newLog(store, avalanchelog.CollectorOptions{Now: clock.now, Paged: feed}) // no schedule: never due
+	s.collector.Collect(t.Context())
 	store.failAt = 2025
-	if made := askAt(29 * time.Minute); len(made) != 0 {
-		t.Errorf("within half an hour: made %v", made)
+	s.collector.Collect(t.Context())
+	if !slices.Equal(store.made, []int{2026}) {
+		t.Errorf("made %v", store.made)
 	}
-	if made := askAt(time.Minute); !slices.Equal(made, []int{2026}) {
-		t.Errorf("after half an hour: made %v", made)
+	store.failAt = 0
+	s.collector.Collect(t.Context())
+	s.collector.Collect(t.Context())
+	if len(store.made) != 17 || feed.requests() != "" {
+		t.Errorf("made %v, want each of 17 seasons once and no request", store.made)
 	}
 }
 
@@ -446,17 +441,17 @@ func TestCollect_GivenACollectionStoppedInAWrite_ThenEveryListIsMadeAgainOnce(t 
 		_ = store.UpdateState(t.Context(), "avcan", func(avalanchelog.State) (avalanchelog.State, bool) {
 			return avalanchelog.State{BackfilledTo: avalanchelog.BackfillUntil, BackfillVersion: "2", IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
 		})
-		s := avalanchelog.NewService(store, []avalanchelog.Source{source}, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler)})
-		near(t, s, 7)
+		s := newLog(store, avalanchelog.CollectorOptions{Now: clock.now, Sources: []avalanchelog.Source{source}})
+		collected(t, s, 7)
 		clock.add(31 * time.Minute)
 		source.reports, store.stops = second, true
-		near(t, s, 7)
+		collected(t, s, 7)
 		if store.stops || len(store.made) != 0 {
 			t.Fatalf("%s: stopped %v, made %v; want a stop and no list", name, !store.stops, store.made)
 		}
 		for range 2 {
 			clock.add(31 * time.Minute)
-			near(t, s, 7)
+			collected(t, s, 7)
 		}
 		if len(store.made) != 17 {
 			t.Errorf("%s: made %v, want each of 17 seasons once", name, store.made)
@@ -470,9 +465,9 @@ func TestMakeLists_GivenABlockedSourceStoppedInAWrite_ThenEveryListIsMadeAgainOn
 	_ = store.UpdateState(t.Context(), avalanchelog.CAIC, func(avalanchelog.State) (avalanchelog.State, bool) {
 		return avalanchelog.State{BlockedAt: clock.t, Writing: true, IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
 	})
-	s := avalanchelog.NewService(store, nil, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler), Paged: &fakePages{}})
+	s := newLog(store, avalanchelog.CollectorOptions{Now: clock.now, Paged: &fakePages{}})
 	for range 2 {
-		near(t, s, 7)
+		collected(t, s, 7)
 		clock.add(31 * time.Minute)
 	}
 	if len(store.made) != 17 {
@@ -485,7 +480,7 @@ func TestCollect_GivenEveryCollectionStopsBetweenTwoPages_ThenTheOldestSeasonIsS
 	store, clock := &indexStore{Store: memorylog.New(), reports: 5_000}, &clock{t: avalanchelogtest.At}
 	feed, pauses := &fakePages{}, 0
 	feed.post(1_000, "2026-11-01")
-	s := avalanchelog.NewService(store, nil, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler), Paged: feed,
+	s := newLog(store, avalanchelog.CollectorOptions{Now: clock.now, Paged: feed,
 		Sleep: func(context.Context, time.Duration) error {
 			if pauses++; pauses%2 == 0 {
 				panic("the process stopped")
@@ -494,9 +489,7 @@ func TestCollect_GivenEveryCollectionStopsBetweenTwoPages_ThenTheOldestSeasonIsS
 		}})
 	for i := range 17 {
 		feed.post(1, "2026-12-24")
-		if _, err := s.Near(t.Context(), lat, lon, 7, reader); err != nil {
-			t.Fatal(err)
-		}
+		s.collector.CollectNow(t.Context())
 		state, _ := store.State(t.Context(), avalanchelog.CAIC)
 		if state.LeaseUntil.IsZero() || pauses != 2*(i+1) {
 			t.Fatalf("collection %d wasn't stopped: %d pauses, state %+v", i+1, pauses, state)

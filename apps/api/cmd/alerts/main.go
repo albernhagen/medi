@@ -22,6 +22,11 @@
 // It reads avalanche.org, Avalanche Canada, the National Weather Service and Environment Canada, and never
 // calls Open-Meteo or Claude: its snow comes from saved forecasts. Exit codes: 0 when nothing failed; 1 when a read or send failed or the run stopped early; 2 for a bad setting, which it names
 // without its value.
+//
+// Once the alerts are sent, it stores the avalanches and field reports people posted to CAIC and Avalanche Canada,
+// when internal/readschedule says a source is due: once a day (MEDI-913, ADR-0939). That never changes the exit
+// code. MEDI_CAIC_COLLECT=false turns CAIC off; it is on for a real project and off for a demo- one unless set.
+// With -collect-reports a demo- project does only this, now, whatever the schedule says.
 package main
 
 import (
@@ -35,6 +40,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -45,17 +51,28 @@ import (
 	"medi/internal/alerts/alertjob"
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/caiclog"
+	"medi/internal/avalanchelog/firestorelog"
 	"medi/internal/digest"
 	"medi/internal/digest/authaccounts"
 	"medi/internal/digest/smtpmail"
 	"medi/internal/firestorerest"
+	"medi/internal/providers/avcan"
+	"medi/internal/providers/caic"
+	"medi/internal/readschedule"
 	"medi/internal/timezone"
 )
 
-// timeout bounds one check, every call included.
-const timeout = 4 * time.Minute
+const (
+	// timeout bounds one run, every call included.
+	timeout = 4 * time.Minute
+	// collectTimeout bounds the collection of avalanche reports, in what is left of timeout.
+	collectTimeout = 2 * time.Minute
+)
 
-const usage = `usage: alerts -project demo-<id> [-smtp 127.0.0.1:1025] [-from "Medi <digest@medi.local>"]
+const usage = `usage: alerts -project demo-<id> [-smtp 127.0.0.1:1025] [-from "Medi <digest@medi.local>"] [-collect-reports]
        alerts -project <real project id>`
 
 // projectID is the form of a Google Cloud project ID.
@@ -74,8 +91,11 @@ type settings struct {
 	portal    string
 	userAgent string
 	cutoff    time.Duration
-	now       func() time.Time
-	logger    *slog.Logger
+	// collectOnly is -collect-reports, and collectCAIC is MEDI_CAIC_COLLECT.
+	collectOnly bool
+	collectCAIC bool
+	now         func() time.Time
+	logger      *slog.Logger
 }
 
 // checker is what the command needs from alertcheck.Service.
@@ -83,17 +103,24 @@ type checker interface {
 	Run(ctx context.Context) (alertcheck.Report, error)
 }
 
+// collector is what the command needs from avalanchelog.Collector. What goes wrong is in its log.
+type collector interface {
+	Collect(ctx context.Context)
+	CollectNow(ctx context.Context)
+}
+
 func main() {
-	os.Exit(run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr, func(s settings) (checker, error) { return open(s, endpoints{}) }))
+	os.Exit(run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr, func(s settings) (checker, collector, error) { return open(s, endpoints{}) }))
 }
 
 // run is the whole command; it returns the exit code. It checks every setting before it builds anything.
-func run(args []string, getenv func(string) string, stdout, stderr io.Writer, open func(settings) (checker, error)) int {
+func run(args []string, getenv func(string) string, stdout, stderr io.Writer, open func(settings) (checker, collector, error)) int {
 	flags := flag.NewFlagSet("alerts", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	project := flags.String("project", "", "the Firebase project: demo-<id> on the emulators, or the real one (required)")
 	smtpAddr := flags.String("smtp", "127.0.0.1:1025", "Mailpit's SMTP address, demo- projects only; only a local one is allowed")
 	from := flags.String("from", "Medi <digest@medi.local>", "the sender address, demo- projects only (a real project reads MEDI_DIGEST_FROM)")
+	collectOnly := flags.Bool("collect-reports", false, "only collect the avalanche reports once, now; demo- projects only")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -108,9 +135,10 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		project: strings.TrimSpace(*project), firestore: get("FIRESTORE_EMULATOR_HOST"), auth: get("FIREBASE_AUTH_EMULATOR_HOST"),
 		smtp: strings.TrimSpace(*smtpAddr), from: strings.TrimSpace(*from), resendKey: get("MEDI_RESEND_APIKEY"),
 		pushKey: get("MEDI_PUSH_PRIVATEKEY"), portal: strings.TrimSuffix(get("MEDI_PUBLIC_URL"), "/"), userAgent: get("MEDI_APP_USERAGENT"),
-		now: time.Now, logger: slog.New(slog.NewTextHandler(stderr, nil)),
+		collectOnly: *collectOnly, now: time.Now, logger: slog.New(slog.NewTextHandler(stderr, nil)),
 	}
 	s.real = !strings.HasPrefix(s.project, "demo-")
+	s.collectCAIC = collectsCAIC(get("MEDI_CAIC_COLLECT"), s.real, s.logger)
 	if s.real {
 		s.from = get("MEDI_DIGEST_FROM")
 	} else if s.portal == "" {
@@ -127,7 +155,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		fmt.Fprintf(stderr, "alerts: %s. Nothing was sent.\n%s\n", problem, usage)
 		return 2
 	}
-	service, err := open(s)
+	service, reports, err := open(s)
 	if err != nil {
 		fmt.Fprintf(stderr, "alerts: %v. Nothing was sent.\n", err)
 		return 2
@@ -137,16 +165,52 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	defer stop()
 	ctx, cancel := context.WithTimeout(signals, timeout)
 	defer cancel()
+	if s.collectOnly {
+		reports.CollectNow(ctx)
+		fmt.Fprintf(stdout, "Avalanche reports in project %s: one collection is over. The log says how each source went.\n", s.project)
+		return 0
+	}
 	report, err := service.Run(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "alerts: %v\n", err)
 	}
 	fmt.Fprintf(stdout, "Alerts in project %s: %d emails, %d notifications, %d stopped by a daily cap, %d failed.\n",
 		s.project, report.Emails, report.Notifications, report.Capped, report.Failed)
+	collectReports(ctx, reports, s.logger)
 	if err != nil || report.Failed > 0 {
 		return 1
 	}
 	return 0
+}
+
+// collectsCAIC reads MEDI_CAIC_COLLECT. A value that isn't yes or no turns the collection off and not the alerts:
+// whoever set it most likely wanted CAIC left alone.
+func collectsCAIC(given string, real bool, logger *slog.Logger) bool {
+	if given == "" {
+		return real
+	}
+	on, err := strconv.ParseBool(given)
+	if err != nil {
+		logger.Error("MEDI_CAIC_COLLECT is not true or false, so CAIC's reports are not collected")
+	}
+	return on
+}
+
+// collectReports collects what is due once the alerts are out, in the time that is left. Nothing it does, a panic
+// included, reaches the exit code.
+func collectReports(ctx context.Context, reports collector, logger *slog.Logger) {
+	defer func() {
+		if p := recover(); p != nil {
+			logger.Error("the avalanche report collection panicked", "panic", fmt.Sprint(p))
+		}
+	}()
+	if ctx.Err() != nil {
+		logger.Warn("no time left to collect avalanche reports; the next run tries again")
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, collectTimeout)
+	defer cancel()
+	reports.Collect(ctx)
 }
 
 // settingsProblem says what is wrong with the settings, naming one but never its value, or "". A demo-
@@ -171,6 +235,8 @@ func settingsProblem(s settings, given map[string]bool, authProject string) stri
 		return "-project is neither a demo- project nor a Google Cloud project ID"
 	case s.firestore != "" || s.auth != "":
 		return "FIRESTORE_EMULATOR_HOST or FIREBASE_AUTH_EMULATOR_HOST is set, but the project is a real one: unset it, or use a demo- project"
+	case s.collectOnly:
+		return "-collect-reports is for a demo- project; a real one is read once a day, on its schedule"
 	case given["smtp"] || given["from"]:
 		return "-smtp and -from are for a demo- project; a real one sends through Resend from MEDI_DIGEST_FROM"
 	case authProject != s.project:
@@ -199,15 +265,15 @@ type endpoints struct {
 	resend    string                // Resend's send URL
 }
 
-// open builds the check over the emulators and Mailpit, or over Google and Resend with the job's service
-// account.
-func open(s settings, e endpoints) (checker, error) {
+// open builds the check and the collection over the emulators and Mailpit, or over Google and Resend with the job's
+// service account.
+func open(s settings, e endpoints) (checker, collector, error) {
 	var mailer digest.Mailer
 	var err error
 	if !s.real {
 		// First: it refuses a mail server that is not local before anything is read.
 		if mailer, err = smtpmail.New(s.smtp, s.from, s.now); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	client := firestorerest.Options{ProjectID: s.project, EmulatorHost: s.firestore, BaseURL: e.firestore}
@@ -218,32 +284,47 @@ func open(s settings, e endpoints) (checker, error) {
 	}
 	store, err := firestorerest.New(client)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	auth, err := authaccounts.New(accounts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: s.project, EmulatorHost: s.firestore, ClientOptions: e.invites})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if s.real {
 		if mailer, err = alertjob.NewMailer(store, s.resendKey, s.from, s.now, s.logger, e.resend); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	phone, err := alertjob.NewPhone(alertjob.PhoneOptions{Client: store, Invites: invites, PrivateKey: s.pushKey, Portal: s.portal,
 		UserAgent: s.userAgent, Now: s.now, Logger: s.logger})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	zones, err := timezone.NewService()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return alertjob.New(alertjob.Options{Client: store, Invites: invites, Accounts: auth,
 		Avalanche: avalanche.NewAvalancheService(s.logger, s.userAgent, zones).GetForecast, Zones: zones,
 		Weather: alertjob.NewWeather(s.userAgent, zones, s.now, s.logger),
-		Mailer:  mailer, Phone: phone, Portal: s.portal, Cutoff: s.cutoff, Now: s.now, Logger: s.logger}), nil
+		Mailer:  mailer, Phone: phone, Portal: s.portal, Cutoff: s.cutoff, Now: s.now, Logger: s.logger}), newCollector(s, firestorelog.New(store)), nil
+}
+
+// newCollector reads Avalanche Canada's reports and CAIC's into the store the API and the digest serve them from.
+// It knows nothing about who may read CAIC's: the API checks that when it serves them (ADR-0327).
+func newCollector(s settings, store avalanchelog.Store) *avalanchelog.Collector {
+	return avalanchelog.NewCollector(store, avalanchelog.CollectorOptions{
+		Now: s.now, Logger: s.logger,
+		Sources:  []avalanchelog.Source{avcanlog.New(avcan.NewClient(s.logger, s.userAgent), s.now)},
+		Paged:    caiclog.New(caic.NewAPIClient(s.logger, s.userAgent), s.userAgent, s.now),
+		PagedOff: !s.collectCAIC,
+		Schedule: map[string]readschedule.Entry{
+			avalanchelog.CAIC:            readschedule.Of(readschedule.CAICReports),
+			avalanchelog.AvalancheCanada: readschedule.Of(readschedule.AvalancheCanadaReports),
+		},
+	})
 }

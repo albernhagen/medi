@@ -44,15 +44,20 @@ When CAIC answers 401, 403 or 429, or its robots.txt disallows a feed, Medi stop
 1. Find out why first. Open https://api.avalanche.state.co.us/robots.txt. If it disallows `/api/`, or if CAIC wrote to Andy, don't go on: [stop and delete](#stop-and-delete-the-avalanches) instead. After a 429, wait at least a day.
 2. Open [Firestore](https://console.cloud.google.com/firestore), pick Medi's project, then the `(default)` database, the `avalancheSources` collection and the `caic` document.
 3. Delete the field `blockedAt`. Change nothing else. The document `caic_reports` beside it has no such field: this one covers both.
-4. Check: open the Avalanche view of a point in Colorado, then reload the document. Turning on Avalanches on the Areas map with Colorado in view, or asking Claude for avalanches near a Colorado pass, starts the same collection. `collectedAt` is then the time you did that. If it didn't move and the document has a `leaseUntil`, Medi was still making the map's lists: open the view again 30 minutes after that time. If `blockedAt` is back, CAIC refused again: leave it.
+4. Check after the next run of the `medi-alerts` job, which starts at 10 and 40 minutes past each hour. Opening a page no longer starts a collection. Reload the document:
+   - Between 5:10 AM and midnight in Denver, when `tries` is under 3 or `triedAt` is from an earlier day, and CAIC hasn't been read today, `collectedAt` is the time of that run.
+   - Otherwise Medi reads CAIC at 5:10 AM the next morning. Check then.
+   - If `blockedAt` is back, CAIC refused again: leave it.
+
+To see what a collection did, open [Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-alerts`, and the logs of a run. `avalanche collection done` or `avalanche collection failed` names the source and the try. `avalanche backfill` gives the page of the history it reached.
 
 ## Link avalanches stored before field reports
 
 Do this once, after the release that added field reports. Avalanches that Medi stored before it have no `reportId`. They join their field report only when both carry the same address of the original report. Otherwise Medi lists one event twice.
 
-1. Open Avalanches on the Areas map with Colorado in view. In Firestore, check that `avalancheSources/caic_reports` has a `collectedAt`.
+1. Wait for the first collection after that release, at 5:10 AM in Denver. In Firestore, check that `avalancheSources/caic_reports` has a `collectedAt`.
 2. In `avalancheReports`, filter by `source` equal to `caic`. Look at avalanches from 1 October of this season or later that have no `reportId`. Compare each one's `url` with the `url` of its field report (ID starting `caic_report-`, about the same day and place). If the addresses are the same, stop here. If they differ, or are `https://avalanche.state.co.us/`, go on.
-3. In the `avalancheSources/caic` document, note whether there is a `backfillDoneAt`. Then delete the fields `backfillPage`, `backfillEmptyAt` and `backfillDoneAt`. Change nothing else. Medi reads CAIC's avalanches again, newest first, 5 older pages a collection.
+3. In the `avalancheSources/caic` document, note whether there is a `backfillDoneAt`. Then delete the fields `backfillPage`, `backfillEmptyAt` and `backfillDoneAt`. Change nothing else. Medi reads CAIC's avalanches again, newest first, 5 older pages a day.
 4. Only if there was a `backfillDoneAt` in step 3: field reports go back only to 1 October, so nothing older is needed. The log line `avalanche backfill` with `source` `caic` gives each page's `oldest` day. Once that is before 1 October, add `backfillDoneAt` again, with the type **timestamp** and the time now. Without it, Medi reads CAIC's whole history again. If there was none, leave it: Medi was still reading the history and goes on by itself.
 
 ## Stop and delete the avalanches
@@ -60,11 +65,11 @@ Do this once, after the release that added field reports. Avalanches that Medi s
 Use this if CAIC objects to Medi keeping its records. The delete can't be undone.
 
 1. **Stop at once.** In the same `caic` document, add the field `blockedAt` with the type **timestamp** and the time now. Another type doesn't work. Wait 2 minutes, for a collection that is already running. Medi asks CAIC nothing from now on, but may still make the map's lists from what it has stored; step 3 deletes them.
-2. **Stop for good.** Open a PR that changes `MEDI_CAIC_COLLECT` to `"false"` in two files: the setting in `infra/prod/services.tf`, and the check of it in `infra/prod/tests/services.tftest.hcl`. With only the first, the Terraform test fails and the PR can't merge. Approve its plan, merge it and approve the apply, as in [Deploys](deploys.md). The deploy starts after that. Step 1 keeps the collection stopped until then.
+2. **Stop for good.** Open a PR that adds `MEDI_CAIC_COLLECT = "false"` to the `env` of `alert_check_settings` in `infra/prod/alertcheck.tf`. The `medi-alerts` job does the collecting, and collects when the setting isn't there. The setting of the same name in `infra/prod/services.tf` is the API's and no longer does anything. Approve its plan, merge it and approve the apply, as in [Deploys](deploys.md). The deploy starts after that. Step 1 keeps the collection stopped until then.
 3. **Delete.** In Firestore, delete the whole `avalancheReports` collection from the menu next to its name. Check the name first. It also holds Avalanche Canada's reports, which Medi reads again by itself after the next step. **Wait 2 minutes** after the delete has finished, so that a list being made from those reports is done. Then delete the whole `avalancheSeasons` collection the same way: it holds the days, places and sizes of the same avalanches, for the map.
 4. Delete the document `avalancheSources/avcan`, so that Avalanche Canada's history is read again from today back. Keep the `caic` document: it holds the stop.
-5. Check: `avalancheReports` comes back when someone opens a place in Canada. Filter it by `source` equal to `caic`. There must be none, and no document in `avalancheSeasons` whose name starts with `caic_`.
+5. Check: `avalancheReports` comes back with the next run of `medi-alerts` after 5:10 AM in Denver, at 10 or 40 minutes past the hour. Filter it by `source` equal to `caic`. There must be none, and no document in `avalancheSeasons` whose name starts with `caic_`.
 
 The daily database backups still hold the records for 7 days. If you [restore one](alerts.md) from before, delete both collections again.
 
-To collect again later, set `MEDI_CAIC_COLLECT` back in both files and delete the documents `caic` and `caic_reports`. Medi then reads the whole history of avalanches, and this season's field reports, again.
+To collect again later, take the setting out of `infra/prod/alertcheck.tf` and delete the documents `caic` and `caic_reports`. Medi then reads the whole history of avalanches, and this season's field reports, again.

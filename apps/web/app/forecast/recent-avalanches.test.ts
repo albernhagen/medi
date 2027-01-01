@@ -96,7 +96,7 @@ describe("recentShown", () => {
       "Avalanche Canada Mountain Information Network",
       "Colorado Avalanche Information Center",
     ]);
-    expect(got.late).toEqual([]);
+    expect(got.read.map((source) => source.late)).toEqual([false, false]);
   });
 
   it("GivenStrangersWords_ThenOnlyTheFieldReportsHaveThem", () => {
@@ -142,22 +142,23 @@ describe("recentShown", () => {
     expect(got.listed).toHaveLength(AVALANCHES_LISTED_MAX);
   });
 
-  it("GivenAStaleSource_ThenItsLastReadIsGivenInThePointsZone", () => {
+  it("GivenEachStatus_ThenTheLastReadIsGivenInThePointsZoneAndWhetherReportsMayBeMissing", () => {
     const sources = [
+      sourceBody(),
       sourceBody({ status: "stale" }),
       sourceBody({ id: "b", name: "B", status: "failed", collectedAt: null }),
     ];
-    expect(shown(activityBody([], { sources })).late).toEqual([
-      {
-        name: "Avalanche Canada Mountain Information Network",
-        readAt: {
-          iso: "2026-02-20T17:50:00Z",
-          text: "Fri, Feb 20, 10:50 AM MST",
-          oldAt: null,
-          expires: null,
-        },
-      },
-      { name: "B", readAt: null },
+    const name = "Avalanche Canada Mountain Information Network";
+    const readAt = {
+      iso: "2026-02-20T17:50:00Z",
+      text: "Fri, Feb 20, 10:50 AM MST",
+      oldAt: Date.parse("2026-02-21T19:50:00Z"), // 26 hours later
+      expires: null,
+    };
+    expect(shown(activityBody([], { sources })).read).toEqual([
+      { name, readAt, late: false },
+      { name, readAt, late: true },
+      { name: "B", readAt: null, late: true },
     ]);
   });
 

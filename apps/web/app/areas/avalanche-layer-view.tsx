@@ -6,8 +6,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { avalanchesFromBrowser } from "../../lib/avalanche-map-client";
 import { AspectRose } from "../forecast/aspect-rose";
-import { avalancheFacts, roseOf } from "../forecast/recent-avalanches";
-import { Credits } from "../forecast/recent-avalanches-view";
+import { avalancheFacts, roseOf, sourcesRead } from "../forecast/recent-avalanches";
+import { Credits, SourcesRead } from "../forecast/recent-avalanches-view";
 import { DASHBOARD_PATH, signInPath } from "../sign-in/session";
 import { MAP_ID } from "./areas-map";
 import {
@@ -284,6 +284,9 @@ const AvalancheList = memo(function AvalancheList({
   );
 });
 
+/** The browser's time zone: a map has no one zone of its own. Nothing here is drawn on the server. */
+const viewersZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 /** The pattern of everything in view, the avalanches as a list, and who they were reported to. */
 function Found({ map, onOpen }: { map: AvalancheMap; onOpen: (id: string) => void }) {
   const count = map.summary.avalanches;
@@ -302,15 +305,7 @@ function Found({ map, onOpen }: { map: AvalancheMap; onOpen: (id: string) => voi
       {map.avalanches.length > 0 ? (
         <AvalancheList avalanches={map.avalanches} onOpen={onOpen} />
       ) : null}
-      {map.sources
-        .filter((source) => source.status !== "ok")
-        .map(({ id, name, status }) => (
-          <p key={id} className="map-note">
-            {status === "stale"
-              ? `Some reports to ${name} may be missing.`
-              : `Medi couldn't read ${name}, so its reports are missing.`}
-          </p>
-        ))}
+      <SourcesRead read={sourcesRead(map.sources, viewersZone())} className="map-note" />
       <Credits credits={map.sources} />
     </section>
   );

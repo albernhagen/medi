@@ -11,7 +11,6 @@ import (
 
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avcanlog/avcanlogtest"
-	"medi/internal/avalanchelog/caiclog/caicfeedtest"
 	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/invites"
 )
@@ -42,8 +41,8 @@ func newMapTestApp(t *testing.T, caics int) *App {
 	_ = store.UpdateState(t.Context(), avalanchelog.CAIC, func(avalanchelog.State) (avalanchelog.State, bool) {
 		return avalanchelog.State{CollectedAt: activityNow()}, true
 	})
-	app.avalancheLog = newAvalancheLog(avalancheFeeds{canada: avcanlogtest.Samples{Now: activityNow}, colorado: caicfeedtest.New(t).Client()},
-		caicfeedtest.UserAgent, app.logger, store, activityNow)
+	collectCanada(t, store, avcanlogtest.Samples{Now: activityNow}, app.logger)
+	app.avalancheLog = newAvalancheLog(app.logger, store, activityNow)
 	return app
 }
 
@@ -91,7 +90,7 @@ func TestHandleGetAvalancheMap_GivenAnyOtherAccount_ThenNothingShowsThatCAICHasR
 		}
 		got := callAs(app, "friend@example.com", http.MethodGet, westernMap, "")
 		// The same answer, byte for byte, as from a log that never heard of CAIC.
-		app.avalancheLog = newTestAvalancheLog(avcanlogtest.Samples{Now: activityNow}, app.logger)
+		app.avalancheLog = newTestAvalancheLog(t, avcanlogtest.Samples{Now: activityNow}, app.logger)
 		if want := callAs(app, "friend@example.com", http.MethodGet, westernMap, ""); got.Body.String() != want.Body.String() || len(mapBody(t, got).Avalanches) == 0 {
 			t.Errorf("got %s, want %s", got.Body, want.Body)
 		}

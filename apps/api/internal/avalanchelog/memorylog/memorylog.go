@@ -1,5 +1,4 @@
-// Package memorylog keeps the avalanche log in memory: for a command that has no Firestore, and as the
-// fake in tests. It passes the same contract as firestorelog.
+// Package memorylog keeps the avalanche log in memory, as the fake in tests. It passes the same contract as firestorelog.
 package memorylog
 
 import (

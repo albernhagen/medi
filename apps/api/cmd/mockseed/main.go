@@ -5,8 +5,8 @@
 //
 //	FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 mockseed -project demo-medi
 //
-// With -avalanche-reports it also stores made-up avalanche reports (MEDI-690), for a stack without the stand-ins
-// for the outside services. compose.mock.yaml leaves it off: there the API collects them from its stand-in.
+// With -avalanche-reports it also stores made-up avalanche reports (MEDI-690), as if Avalanche Canada had just
+// been read. compose.mock.yaml has it on: nothing in a local stack collects by itself (MEDI-913).
 //
 // It refuses a project that is not demo- and an emulator address that is not local, before it calls anything.
 // It is not in the production image.
@@ -193,7 +193,7 @@ func seed(ctx context.Context, s stores, now time.Time) error {
 }
 
 // seedAvalanches stores the made-up reports of the last 30 days and returns how many. The source then counts as
-// just collected and read 30 days back, so the API asks nobody for the next 30 minutes. BackfillVersion stays
+// just collected and read 30 days back. BackfillVersion stays
 // empty, so the first real collection reads the whole history from today.
 func seedAvalanches(ctx context.Context, store avalanchelog.Store, now time.Time) (int, error) {
 	clock := func() time.Time { return now }

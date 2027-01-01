@@ -100,6 +100,7 @@ echo "smoke: the snow map has its tiles and the snow at Red Mountain Pass"
 "${compose[@]}" stop digest-cron
 job() { "${compose[@]}" run --rm -T --no-deps --entrypoint "/app/$1" digest-cron "${@:2}"; }
 job videoforecast -project demo-medi
+job alerts -project demo-medi -collect-reports
 page "$us&view=tomer" "What Chris Tomer says"
 
 digest=$(job digest -project demo-medi -smtp mailpit:1025 -avalanche-samples)

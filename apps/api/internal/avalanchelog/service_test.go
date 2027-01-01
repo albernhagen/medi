@@ -59,7 +59,7 @@ func (f *fakeSource) Info() avalanchelog.Info {
 	return avalanchelog.Info{ID: "avcan", Name: "Avalanche Canada", URL: "https://example.invalid"}
 }
 
-func (f *fakeSource) Signs(instability []string) []avalanchelog.Sign {
+func fakeSigns(instability []string) []avalanchelog.Sign {
 	if len(instability) == 0 {
 		return nil
 	}
@@ -106,21 +106,58 @@ func (f *fakeSource) set(change func()) {
 	change()
 }
 
-// setup has a store whose backfill is over unless backfill is true, so a test counts only what it is about.
-func setup(source *fakeSource, backfill bool) (*avalanchelog.Service, *memorylog.Store, *clock, avalanchelog.Options) {
-	c := &clock{t: avalanchelogtest.At}
-	store := memorylog.New()
-	opts := avalanchelog.Options{Now: c.now, Logger: slog.New(slog.DiscardHandler), RecentOnly: !backfill}
-	return avalanchelog.NewService(store, []avalanchelog.Source{source}, opts), store, c, opts
+// publishers are the fakes' side of a read: fakeSource's, and fakePages's.
+var publishers = []avalanchelog.Publisher{
+	{Info: (&fakeSource{}).Info(), Signs: fakeSigns},
+	{Info: (&fakePages{}).Info(), TwoLists: true},
 }
 
-func near(t *testing.T, s *avalanchelog.Service, days int) avalanchelog.Found {
+// testLog is a service and a collector over one store.
+type testLog struct {
+	*avalanchelog.Service
+	collector *avalanchelog.Collector
+}
+
+func newLog(store avalanchelog.Store, opts avalanchelog.CollectorOptions) *testLog {
+	if opts.Logger == nil {
+		opts.Logger = slog.New(slog.DiscardHandler)
+	}
+	of := publishers[:1]
+	if opts.Paged != nil {
+		of = publishers[1-len(opts.Sources):]
+	}
+	return &testLog{avalanchelog.NewService(store, of, avalanchelog.Options{Now: opts.Now, Logger: opts.Logger}),
+		avalanchelog.NewCollector(store, opts)}
+}
+
+// setup has a store whose backfill is over unless backfill is true, so a test counts only what it is about.
+func setup(source *fakeSource, backfill bool) (*testLog, *memorylog.Store, *clock, avalanchelog.CollectorOptions) {
+	c := &clock{t: avalanchelogtest.At}
+	store := memorylog.New()
+	if !backfill {
+		_ = store.UpdateState(context.Background(), "avcan", func(avalanchelog.State) (avalanchelog.State, bool) {
+			return avalanchelog.State{CollectedAt: avalanchelogtest.At.Add(-time.Hour), BackfilledTo: avalanchelog.BackfillUntil, BackfillVersion: "2"}, true
+		})
+	}
+	opts := avalanchelog.CollectorOptions{Now: c.now, Sources: []avalanchelog.Source{source}}
+	return newLog(store, opts), store, c, opts
+}
+
+// near only reads.
+func near(t *testing.T, s *testLog, days int) avalanchelog.Found {
 	t.Helper()
 	found, err := s.Near(context.Background(), lat, lon, days, avalanchelog.Access{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return found
+}
+
+// collected makes one collection and reads.
+func collected(t *testing.T, s *testLog, days int) avalanchelog.Found {
+	t.Helper()
+	s.collector.CollectNow(context.Background())
+	return near(t, s, days)
 }
 
 func shown(found avalanchelog.Found) string {
@@ -140,7 +177,7 @@ func TestNear_GivenReports_ThenThoseWithin50KmAndTheDaysNewestFirst(t *testing.T
 	posted.PostedAt = avalanchelogtest.At
 	source := &fakeSource{reports: []avalanchelog.Report{edge, far, report("older", "2026-12-24"), posted, report("month", "2026-12-01")}}
 	service, _, _, _ := setup(source, true)
-	if got := shown(near(t, service, 7)); got != "later-post older edge ok" {
+	if got := shown(collected(t, service, 7)); got != "later-post older edge ok" {
 		t.Errorf("7 days: %q", got)
 	}
 	found := near(t, service, 30)
@@ -152,115 +189,53 @@ func TestNear_GivenReports_ThenThoseWithin50KmAndTheDaysNewestFirst(t *testing.T
 	}
 }
 
-func TestNear_GivenAFreshStore_ThenNoOutsideRequest(t *testing.T) {
-	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24")}}
-	service, _, c, _ := setup(source, false)
-	near(t, service, 7)
-	c.add(30 * time.Minute)
-	near(t, service, 30)
-	if got := source.requests(); !reflect.DeepEqual(got, []string{"2026-12-19.."}) {
-		t.Fatalf("requests in 30 minutes = %v, want the last 7 days once", got)
-	}
-	c.add(time.Minute)
-	near(t, service, 7)
-	if n := len(source.requests()); n != 2 {
-		t.Errorf("%d requests after 31 minutes, want 2", n)
-	}
-}
-
-func TestNear_GivenARestart_ThenTheStoreIsStillFresh(t *testing.T) {
-	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24")}}
-	service, store, _, opts := setup(source, false)
-	near(t, service, 7)
-	restarted := avalanchelog.NewService(store, []avalanchelog.Source{source}, opts)
-	if got := shown(near(t, restarted, 7)); got != "a ok" || len(source.requests()) != 1 {
-		t.Errorf("got %q after %v", got, source.requests())
-	}
-}
-
 func TestNear_GivenTheSourceFails_ThenStoredReportsAreServedStale(t *testing.T) {
 	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24")}}
 	service, _, c, _ := setup(source, true)
-	near(t, service, 7)
+	collected(t, service, 7)
 	before := len(source.requests())
 	source.set(func() { source.err = errors.New("down") })
-	c.add(31 * time.Minute)
-	found := near(t, service, 7)
+	c.add(avalanchelog.FreshFor)
+	if got := shown(collected(t, service, 7)); got != "a ok" {
+		t.Errorf("26 hours after the last read: %q", got)
+	}
+	before++
+	c.add(time.Second)
+	found := collected(t, service, 7)
 	if got := shown(found); got != "a stale" || !found.Credits[0].CollectedAt.Equal(avalanchelogtest.At) {
 		t.Errorf("got %q collected at %v", got, found.Credits[0].CollectedAt)
 	}
-	// A failed collection tries no older month, and nothing is asked again for a minute.
-	near(t, service, 7)
+	// A failed collection tries no older month.
 	if n := len(source.requests()) - before; n != 1 {
 		t.Errorf("%d requests while the source is down, want 1", n)
 	}
 	source.set(func() { source.err = nil })
 	c.add(time.Minute)
-	if got := shown(near(t, service, 7)); got != "a ok" {
+	if got := shown(collected(t, service, 7)); got != "a ok" {
 		t.Errorf("a minute later: %q", got)
 	}
 }
 
 func TestNear_GivenTheSourceNeverAnswered_ThenItIsFailedAndThereIsNothing(t *testing.T) {
-	service, _, _, _ := setup(&fakeSource{err: errors.New("down")}, false)
-	if got := shown(near(t, service, 7)); got != " failed" {
+	service, _, _, _ := setup(&fakeSource{err: errors.New("down")}, true)
+	if got := shown(collected(t, service, 7)); got != " failed" {
 		t.Errorf("got %q", got)
-	}
-}
-
-func TestNear_GivenReadsAtOnce_ThenOneCollection(t *testing.T) {
-	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24")}, gate: make(chan struct{})}
-	service, store, _, opts := setup(source, false)
-	var wg sync.WaitGroup
-	for range 5 {
-		wg.Go(func() {
-			if got := shown(near(t, service, 7)); got != "a ok" {
-				t.Errorf("got %q", got)
-			}
-		})
-	}
-	for len(source.requests()) == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	// Another process finds the collection running: it answers with what is stored and asks nothing.
-	other := avalanchelog.NewService(store, []avalanchelog.Source{source}, opts)
-	if got := shown(near(t, other, 7)); got != " failed" {
-		t.Errorf("another process got %q", got)
-	}
-	close(source.gate)
-	wg.Wait()
-	if n := len(source.requests()); n != 1 {
-		t.Errorf("%d requests, want 1", n)
 	}
 }
 
 func TestNear_GivenACollectionThatDied_ThenAnotherStartsAfterTwoMinutes(t *testing.T) {
 	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24")}, panics: true}
 	service, _, c, _ := setup(source, false)
-	near(t, service, 7)
+	collected(t, service, 7)
 	source.set(func() { source.panics = false })
 	c.add(time.Minute)
-	near(t, service, 7)
+	collected(t, service, 7)
 	if n := len(source.requests()); n != 1 {
 		t.Fatalf("%d requests while the lease runs, want 1", n)
 	}
 	c.add(time.Minute)
-	if got := shown(near(t, service, 7)); got != "a ok" {
+	if got := shown(collected(t, service, 7)); got != "a ok" {
 		t.Errorf("after the lease: %q", got)
-	}
-}
-
-func TestNear_GivenASlowSource_ThenTheReadAnswersWithWhatIsStored(t *testing.T) {
-	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24")}}
-	_, store, c, opts := setup(source, false)
-	opts.Wait = 20 * time.Millisecond
-	service := avalanchelog.NewService(store, []avalanchelog.Source{source}, opts)
-	near(t, service, 7)
-	source.set(func() { source.gate = make(chan struct{}) })
-	defer close(source.gate)
-	c.add(31 * time.Minute)
-	if got := shown(near(t, service, 7)); got != "a stale" {
-		t.Errorf("got %q", got)
 	}
 }
 
@@ -269,10 +244,11 @@ func TestCollect_GivenAReportGoneFromTheSource_ThenItIsHiddenUntilItComesBack(t 
 	b.Avalanches = []avalanchelog.Avalanche{{Trigger: avalanchelog.TriggerPerson}}
 	source := &fakeSource{reports: []avalanchelog.Report{a, b}}
 	service, store, c, _ := setup(source, false)
-	near(t, service, 7)
+	collected(t, service, 7)
 
 	source.set(func() { source.reports = []avalanchelog.Report{a} })
 	c.add(31 * time.Minute)
+	service.collector.CollectNow(t.Context())
 	for _, days := range []int{7, 30} {
 		found := near(t, service, days)
 		if got := shown(found); got != "a ok" || avalanchelog.Summarise(found.Reports).Avalanches != 0 {
@@ -287,7 +263,7 @@ func TestCollect_GivenAReportGoneFromTheSource_ThenItIsHiddenUntilItComesBack(t 
 
 	source.set(func() { source.reports = []avalanchelog.Report{a, b} })
 	c.add(31 * time.Minute)
-	if got := shown(near(t, service, 7)); got != "a b ok" {
+	if got := shown(collected(t, service, 7)); got != "a b ok" {
 		t.Errorf("after it came back: %q", got)
 	}
 }
@@ -303,10 +279,10 @@ func TestCollect_GivenAnAnswerThatProvesNothing_ThenNothingIsHidden(t *testing.T
 	} {
 		source := &fakeSource{reports: []avalanchelog.Report{a, b}}
 		service, _, c, _ := setup(source, false)
-		near(t, service, 7)
+		collected(t, service, 7)
 		source.set(func() { change(source) })
 		c.add(31 * time.Minute)
-		if got := shown(near(t, service, 7)); !strings.HasPrefix(got, "a b ") {
+		if got := shown(collected(t, service, 7)); !strings.HasPrefix(got, "a b ") {
 			t.Errorf("%s: %q, want both kept", name, got)
 		}
 	}
@@ -315,10 +291,10 @@ func TestCollect_GivenAnAnswerThatProvesNothing_ThenNothingIsHidden(t *testing.T
 func TestCollect_GivenAnAnswerWithNothingReadable_ThenItCountsAsAFailure(t *testing.T) {
 	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24")}}
 	service, _, c, _ := setup(source, false)
-	near(t, service, 7)
+	collected(t, service, 7)
 	source.set(func() { source.reports, source.unreadable = nil, 170 })
-	c.add(31 * time.Minute)
-	if got := shown(near(t, service, 7)); got != "a stale" {
+	c.add(avalanchelog.FreshFor + time.Second)
+	if got := shown(collected(t, service, 7)); got != "a stale" {
 		t.Errorf("got %q", got)
 	}
 }
@@ -326,9 +302,9 @@ func TestCollect_GivenAnAnswerWithNothingReadable_ThenItCountsAsAFailure(t *test
 func TestCollect_GivenAReportOlderThanTheDaysRead_ThenItIsNotHidden(t *testing.T) {
 	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-26"), report("b", "2026-12-19")}}
 	service, _, c, _ := setup(source, false)
-	near(t, service, 7)
+	collected(t, service, 7)
 	c.add(24 * time.Hour)
-	if got := shown(near(t, service, 30)); got != "a b ok" {
+	if got := shown(collected(t, service, 30)); got != "a b ok" {
 		t.Errorf("got %q", got)
 	}
 }
@@ -336,9 +312,9 @@ func TestCollect_GivenAReportOlderThanTheDaysRead_ThenItIsNotHidden(t *testing.T
 func TestCollect_GivenASourceThatLeavesItsFirstDayOut_ThenThatDaysReportIsNotHidden(t *testing.T) {
 	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-25"), report("first", "2026-12-20")}, skipsFirstDay: true}
 	service, _, c, _ := setup(source, false)
-	near(t, service, 7)
+	collected(t, service, 7)
 	c.add(24 * time.Hour)
-	if got := shown(near(t, service, 30)); got != "a first ok" {
+	if got := shown(collected(t, service, 30)); got != "a first ok" {
 		t.Errorf("got %q", got)
 	}
 }
@@ -358,11 +334,11 @@ func TestCollect_WritesOnlyWhatChanged(t *testing.T) {
 	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24"), report("b", "2026-12-24")}}
 	_, memory, c, opts := setup(source, false)
 	store := &savesStore{Store: memory}
-	service := avalanchelog.NewService(store, []avalanchelog.Source{source}, opts)
-	near(t, service, 7)
+	service := newLog(store, opts)
+	collected(t, service, 7)
 	source.set(func() { source.reports[1].Title = "Edited" })
 	c.add(31 * time.Minute)
-	found := near(t, service, 7)
+	found := collected(t, service, 7)
 	if store.saved != 3 || found.Reports[1].Title != "Edited" {
 		t.Errorf("%d reports written, title %q; want 2 and then the edited one", store.saved, found.Reports[1].Title)
 	}
@@ -371,13 +347,13 @@ func TestCollect_WritesOnlyWhatChanged(t *testing.T) {
 func TestBackfill_ReadsTwoOlderMonthsACollectionAndKeepsItsPlace(t *testing.T) {
 	source := &fakeSource{}
 	service, store, c, opts := setup(source, true)
-	near(t, service, 7)
+	collected(t, service, 7)
 	if got, want := source.requests(), []string{"2026-12-19..", "2026-11-26..2026-12-26", "2026-10-27..2026-11-26"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("first collection asked %v, want %v", got, want)
 	}
 	c.add(31 * time.Minute)
-	restarted := avalanchelog.NewService(store, []avalanchelog.Source{source}, opts)
-	near(t, restarted, 7)
+	restarted := newLog(store, opts)
+	collected(t, restarted, 7)
 	if got, want := source.requests()[3:], []string{"2026-12-19..", "2026-09-27..2026-10-27", "2026-08-28..2026-09-27"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("after a restart asked %v, want %v", got, want)
 	}
@@ -387,7 +363,7 @@ func TestBackfill_EndsAtTheFirstDayOf2016AndNeverAsksForMoreThan31Days(t *testin
 	source := &fakeSource{}
 	service, store, c, _ := setup(source, true)
 	for range 80 {
-		near(t, service, 7)
+		collected(t, service, 7)
 		c.add(31 * time.Minute)
 	}
 	state, _ := store.State(context.Background(), "avcan")
@@ -410,7 +386,7 @@ func TestBackfill_EndsAtTheFirstDayOf2016AndNeverAsksForMoreThan31Days(t *testin
 	if oldest != avalanchelog.BackfillUntil {
 		t.Errorf("the oldest day asked is %s", oldest)
 	}
-	near(t, service, 7)
+	collected(t, service, 7)
 	if got := source.requests(); !strings.HasSuffix(got[len(got)-1], "..") {
 		t.Errorf("still asking for older months: %s", got[len(got)-1])
 	}
@@ -419,12 +395,12 @@ func TestBackfill_EndsAtTheFirstDayOf2016AndNeverAsksForMoreThan31Days(t *testin
 func TestBackfill_GivenAFailure_ThenTheNextCollectionAsksForTheSameMonth(t *testing.T) {
 	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24")}, backfillErr: errors.New("400")}
 	service, _, c, _ := setup(source, true)
-	if got := shown(near(t, service, 7)); got != "a ok" {
+	if got := shown(collected(t, service, 7)); got != "a ok" {
 		t.Errorf("a failed older month changed the answer: %q", got)
 	}
 	source.set(func() { source.backfillErr = nil })
 	c.add(31 * time.Minute)
-	near(t, service, 7)
+	collected(t, service, 7)
 	got := source.requests()
 	if len(got) != 5 || got[1] != "2026-11-26..2026-12-26" || got[3] != got[1] {
 		t.Errorf("asked %v", got)
@@ -434,10 +410,10 @@ func TestBackfill_GivenAFailure_ThenTheNextCollectionAsksForTheSameMonth(t *test
 func TestGap_GivenNoReadFor20Days_ThenTheMissedDaysAreReadWithTheLastSeven(t *testing.T) {
 	source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24")}}
 	service, store, c, _ := setup(source, true)
-	near(t, service, 7)
+	collected(t, service, 7)
 	source.set(func() { source.reports, source.asked = append(source.reports, report("missed", "2027-01-02")), nil })
 	c.add(20 * 24 * time.Hour) // 2027-01-15
-	if got := shown(near(t, service, 30)); got != "missed a ok" {
+	if got := shown(collected(t, service, 30)); got != "missed a ok" {
 		t.Errorf("got %q", got)
 	}
 	// The gap takes the place of one older month.
@@ -453,12 +429,12 @@ func TestGap_GivenNoReadFor20Days_ThenTheMissedDaysAreReadWithTheLastSeven(t *te
 func TestGap_GivenALongOne_ThenTwoMonthsACollectionAcrossRestarts(t *testing.T) {
 	source := &fakeSource{}
 	service, store, c, opts := setup(source, true)
-	near(t, service, 7)
+	collected(t, service, 7)
 	c.add(100 * 24 * time.Hour) // 2027-04-05
 	source.set(func() { source.asked = nil })
-	near(t, service, 7)
+	collected(t, service, 7)
 	c.add(31 * time.Minute)
-	near(t, avalanchelog.NewService(store, []avalanchelog.Source{source}, opts), 7)
+	collected(t, newLog(store, opts), 7)
 	want := []string{"2027-03-29..", "2027-02-27..2027-03-29", "2027-01-28..2027-02-27",
 		"2027-03-29..", "2026-12-29..2027-01-28", "2026-12-19..2026-12-29"}
 	if got := source.requests(); !reflect.DeepEqual(got, want) {
@@ -469,12 +445,12 @@ func TestGap_GivenALongOne_ThenTwoMonthsACollectionAcrossRestarts(t *testing.T) 
 func TestGap_GivenItCannotBeRead_ThenTheAnswerIsStaleAndASecondGapIsJoinedToIt(t *testing.T) {
 	source := &fakeSource{}
 	service, _, c, _ := setup(source, true)
-	near(t, service, 7)
+	collected(t, service, 7)
 	source.set(func() {
 		source.reports, source.backfillErr = []avalanchelog.Report{report("missed", "2027-01-02")}, errors.New("400")
 	})
 	c.add(20 * 24 * time.Hour) // 2027-01-15
-	if got := shown(near(t, service, 30)); got != " stale" {
+	if got := shown(collected(t, service, 30)); got != " stale" {
 		t.Errorf("30 days with a gap in them: %q", got)
 	}
 	if got := shown(near(t, service, 7)); got != " ok" {
@@ -482,7 +458,7 @@ func TestGap_GivenItCannotBeRead_ThenTheAnswerIsStaleAndASecondGapIsJoinedToIt(t
 	}
 	source.set(func() { source.backfillErr, source.asked = nil, nil })
 	c.add(10 * 24 * time.Hour) // 2027-01-25
-	if got := shown(near(t, service, 30)); got != "missed ok" {
+	if got := shown(collected(t, service, 30)); got != "missed ok" {
 		t.Errorf("after the gap was read: %q", got)
 	}
 	want := []string{"2027-01-18..", "2026-12-19..2027-01-18", "2026-09-27..2026-10-27"}
@@ -498,11 +474,11 @@ func TestBackfill_GivenAMonthWithNoUsableReport_ThenItStaysThere(t *testing.T) {
 	} {
 		source := &fakeSource{}
 		service, store, c, _ := setup(source, true)
-		near(t, service, 7) // back to 2026-10-27
+		collected(t, service, 7) // back to 2026-10-27
 		// A report in the last days keeps those readable.
 		source.set(func() { source.reports = []avalanchelog.Report{report("a", "2026-12-26")}; change(source, true) })
 		c.add(31 * time.Minute)
-		if got := shown(near(t, service, 7)); got != "a ok" {
+		if got := shown(collected(t, service, 7)); got != "a ok" {
 			t.Errorf("%s: %q", name, got)
 		}
 		if state, _ := store.State(context.Background(), "avcan"); state.BackfilledTo != "2026-10-27" {
@@ -510,7 +486,7 @@ func TestBackfill_GivenAMonthWithNoUsableReport_ThenItStaysThere(t *testing.T) {
 		}
 		source.set(func() { change(source, false) })
 		c.add(31 * time.Minute)
-		near(t, service, 7)
+		collected(t, service, 7)
 		if state, _ := store.State(context.Background(), "avcan"); state.BackfilledTo != "2026-08-28" {
 			t.Errorf("%s: backfilled to %s once the source could be read", name, state.BackfilledTo)
 		}
@@ -526,9 +502,9 @@ func TestBackfill_GivenAVersion1Backfill_ThenItStartsAgainFromTodayOnce(t *testi
 		state.CollectedAt, state.BackfilledTo, state.BackfillVersion = avalanchelogtest.At.Add(-time.Hour), avalanchelog.BackfillUntil, "1"
 		return state, true
 	})
-	near(t, service, 7)
+	collected(t, service, 7)
 	c.add(31 * time.Minute)
-	near(t, service, 7)
+	collected(t, service, 7)
 	want := []string{
 		"2026-12-19..", "2026-11-26..2026-12-26", "2026-10-27..2026-11-26",
 		"2026-12-19..", "2026-09-27..2026-10-27", "2026-08-28..2026-09-27",
@@ -540,7 +516,7 @@ func TestBackfill_GivenAVersion1Backfill_ThenItStartsAgainFromTodayOnce(t *testi
 
 func TestNear_GivenOlderDaysNotReadYet_ThenOnlyTheLongerAnswerIsStale(t *testing.T) {
 	service, _, _, _ := setup(&fakeSource{backfillErr: errors.New("400")}, true)
-	if week, month := shown(near(t, service, 7)), shown(near(t, service, 30)); week != " ok" || month != " stale" {
+	if week, month := shown(collected(t, service, 7)), shown(near(t, service, 30)); week != " ok" || month != " stale" {
 		t.Errorf("7 days %q, 30 days %q", week, month)
 	}
 }
@@ -550,7 +526,7 @@ func TestNear_GivenAPoleOrABrokenStore(t *testing.T) {
 	if found, err := service.Near(context.Background(), 90, 0, 7, avalanchelog.Access{}); err != nil || len(found.Reports) != 0 {
 		t.Errorf("the pole: %+v, %v", found, err)
 	}
-	broken := avalanchelog.NewService(brokenStore{memorylog.New()}, []avalanchelog.Source{&fakeSource{}}, opts)
+	broken := newLog(brokenStore{memorylog.New()}, opts)
 	if _, err := broken.Near(context.Background(), lat, lon, 7, avalanchelog.Access{}); err == nil {
 		t.Error("a store that can't be read: want an error")
 	}
@@ -568,12 +544,12 @@ func TestCollect_NeverLogsAReportsText(t *testing.T) {
 	r.Title, r.Text = "secret title", "secret text"
 	source := &fakeSource{reports: []avalanchelog.Report{r}, extraIDs: []string{"x"}}
 	_, store, c, opts := setup(source, true)
-	opts.Logger, opts.RecentOnly = slog.New(slog.NewTextHandler(&logs, nil)), false
-	service := avalanchelog.NewService(store, []avalanchelog.Source{source}, opts)
-	near(t, service, 7)
+	opts.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	service := newLog(store, opts)
+	collected(t, service, 7)
 	source.set(func() { source.reports = nil })
 	c.add(31 * time.Minute)
-	near(t, service, 7)
+	collected(t, service, 7)
 	if !strings.Contains(logs.String(), "count=1") || strings.Contains(logs.String(), "secret") {
 		t.Errorf("logs = %s", logs.String())
 	}

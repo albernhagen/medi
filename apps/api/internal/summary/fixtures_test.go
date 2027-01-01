@@ -184,8 +184,10 @@ func canadaSources(t *testing.T) (Sources, *nwsFixture) {
 		towns:  loadJSON[eccc.CityPageResponse](t, weatherTestdata+"eccc_citypages_response.json"),
 		alerts: loadJSON[eccc.AlertResponse](t, weatherTestdata+"eccc_alerts_response.json"),
 	}, zone, discard(), clock(townNow))
-	log := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(reportsFixture{list: loadSubmissions(t)}, clock(reportsNow))},
-		avalanchelog.Options{Now: clock(reportsNow), Logger: discard()})
+	store := memorylog.New()
+	avalanchelog.NewCollector(store, avalanchelog.CollectorOptions{Now: clock(reportsNow), Logger: discard(),
+		Sources: []avalanchelog.Source{avcanlog.New(reportsFixture{list: loadSubmissions(t)}, clock(reportsNow))}}).CollectNow(t.Context())
+	log := avalanchelog.NewService(store, []avalanchelog.Publisher{avcanlog.Publisher()}, avalanchelog.Options{Now: clock(reportsNow), Logger: discard()})
 	reports := avalanche.NewReportsService(discard(), log, zone, clock(reportsNow))
 	return Sources{Forecast: w, Discussion: w, Avalanche: av, TownForecast: town, Observations: reports}, nwsSource
 }
