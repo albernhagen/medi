@@ -37,6 +37,7 @@ import (
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/caic"
+	"medi/internal/providers/nohrsc"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/providers/photon"
@@ -46,6 +47,7 @@ import (
 	"medi/internal/push/firestoredevices"
 	"medi/internal/push/webpush"
 	"medi/internal/ratelimit"
+	"medi/internal/snowmap"
 	"medi/internal/snowpack"
 	"medi/internal/snowpack/firestorestationwater"
 	"medi/internal/snowpack/firestoresummary"
@@ -108,6 +110,9 @@ type App struct {
 	// ADR-0187; MEDI-495, ADR-0188), on snowDepthService's station list, the two provinces' clients and the
 	// Alberta days the digest saves in Firestore (MEDI-496, ADR-0204).
 	snowSeasonService snowpack.SeasonService
+	// snowMap serves GET /snow/map/{layer}/{z}/{x}/{y} and GET /snow/map/point from NOAA's daily snow analysis,
+	// kept in memory for everyone (MEDI-809, ADR-0348).
+	snowMap SnowMapService
 	// snowpackSummaries serves the snowpack part of GET /areas/{id}/glance: snowSeasonService's summary, or the
 	// last one saved in Firestore when that is late or failed (MEDI-816, ADR-0311). Nil in tests without one.
 	snowpackSummaries *snowpack.SummaryKeeper
@@ -454,6 +459,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		discussionHistory:         discussionHistory,
 		snowDepthService:          snowDepthSvc,
 		snowSeasonService:         snowSeasonSvc,
+		snowMap:                   snowmap.NewService(nohrsc.NewClient(logger, cfg.App.UserAgent), logger, time.Now),
 		snowpackSummaries:         snowpack.NewSummaryKeeper(snowSeasonSvc, firestoresummary.New(fsClient), logger, time.Now),
 		adminStatus:               newAdminStatus(cfg, fsClient, logger),
 		historyService: history.NewService(firestorehistory.New(fsClient, time.Now), firestorerecords.New(fsClient, time.Now),

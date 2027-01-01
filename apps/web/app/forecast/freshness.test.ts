@@ -15,7 +15,8 @@ describe("dated", () => {
   it.each([
     ["weather", 6],
     ["weatherOffice", 24],
-    ["station", 6],
+    ["snotelStation", 30],
+    ["bcStation", 6],
     ["aiSummary", 24],
     ["video", 36],
   ] as const)("GivenA %s time_ThenItIsOldOnlyPast%iHours", (source, hours) => {

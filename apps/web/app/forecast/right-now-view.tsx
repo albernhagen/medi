@@ -76,7 +76,11 @@ export async function LiveReadingsTime({ station, forecastAt, now, zone }: TimeP
   if (!reading || !read.readingAt) return <ForecastTime at={forecastAt} />;
   return (
     <p className="note quiet readings-time">
-      <FreshnessLine what={`${reading.label} from`} at={dated("station", read.readingAt, zone)} />
+      {/* The station is always a SNOTEL one: nearestReading passes over British Columbia's. */}
+      <FreshnessLine
+        what={`${reading.label} from`}
+        at={dated("snotelStation", read.readingAt, zone)}
+      />
     </p>
   );
 }

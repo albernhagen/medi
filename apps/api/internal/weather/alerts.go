@@ -19,6 +19,9 @@ const (
 	// MaxCachedAlertPoints bounds the NWS alert cache, one entry per point.
 	MaxCachedAlertPoints = 1000
 
+	// MaxAlertLevel is the highest WeatherAlert.Level: NWS's "extreme".
+	MaxAlertLevel = 4
+
 	ecccIssuer = "Environment Canada"
 	nwsIssuer  = "National Weather Service"
 )
@@ -41,6 +44,12 @@ type WeatherAlert struct {
 	// Severity is extreme, severe, moderate or minor; empty when the source gives none, as Environment
 	// Canada does.
 	Severity string
+	// RiskColour is Environment Canada's level for the alert: yellow, orange or red, worst last. Empty from
+	// NWS, and when Environment Canada gives none.
+	RiskColour string
+	// Event is the same for every message about one kind of alert, whatever its level, such as "snowfall
+	// warning". Only Environment Canada's alerts have it, since nothing links its messages; NWS's have Replaces.
+	Event string
 	// Areas are the names of the alert's areas: from Environment Canada only those that hold the point, from
 	// NWS every area the message covers.
 	Areas       []string
@@ -58,6 +67,15 @@ type WeatherAlert struct {
 	// Avalanche marks an avalanche warning or watch. The avalanche forecast shows the same one from the
 	// avalanche center, so a caller that shows both must drop this one.
 	Avalanche bool
+}
+
+// Level is how serious the source says the alert is: 0 when it doesn't say, up to MaxAlertLevel. Only levels
+// from the same source can be compared.
+func (a WeatherAlert) Level() int {
+	if a.RiskColour != "" {
+		return slices.Index(riskColours, a.RiskColour) + 1
+	}
+	return len(severities) - severityRank(a.Severity)
 }
 
 // AlertProvider is the National Weather Service's active alerts.
@@ -238,6 +256,9 @@ func nwsAlertText(p nws.AlertProperties) string {
 
 // severities are the known severities, worst first.
 var severities = []string{"extreme", "severe", "moderate", "minor"}
+
+// riskColours are Environment Canada's levels, mildest first.
+var riskColours = []string{"yellow", "orange", "red"}
 
 func nwsSeverity(s string) string {
 	if s = strings.ToLower(s); slices.Contains(severities, s) {

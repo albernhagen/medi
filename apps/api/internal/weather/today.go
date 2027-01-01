@@ -64,6 +64,9 @@ type SnowRange struct {
 	High float64
 	// Average is the mean of the models.
 	Average float64
+	// Median is the middle model, or the mean of the two middle ones. One high model alone doesn't move it far,
+	// so the snow alert goes by it (MEDI-589).
+	Median float64
 	// LikelyLow and LikelyHigh are the 25th and 75th percentile of the models, or the lowest and highest
 	// with fewer than 4 models.
 	LikelyLow  float64
@@ -82,7 +85,7 @@ func newSnowRange(totals []float64) *SnowRange {
 	likely := newLikelyRange(totals)
 	r := &SnowRange{
 		Low: minFloat(totals), High: maxFloat(totals), Models: len(totals),
-		Average: likely.Average, LikelyLow: likely.LikelyLow, LikelyHigh: likely.LikelyHigh,
+		Average: likely.Average, Median: median(totals), LikelyLow: likely.LikelyLow, LikelyHigh: likely.LikelyHigh,
 	}
 	r.Split = r.High >= r.Low*splitMinTimes && r.High-r.Low >= splitMinInches
 	return r

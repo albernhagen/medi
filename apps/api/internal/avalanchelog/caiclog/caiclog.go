@@ -74,7 +74,10 @@ func (s *Source) Info() avalanchelog.Info {
 }
 
 // Covers reports whether some of a box is in or near Colorado.
-func (s *Source) Covers(box avalanchelog.Box) bool {
+func (s *Source) Covers(box avalanchelog.Box) bool { return Covers(box) }
+
+// Covers reports whether some of a box is in or near Colorado, where an answer may leave out CAIC's reports.
+func Covers(box avalanchelog.Box) bool {
 	return box.MaxLatitude >= south && box.MinLatitude <= north && box.MaxLongitude >= west && box.MinLongitude <= east
 }
 

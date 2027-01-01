@@ -4,10 +4,10 @@ Covers `GET /weather/alerts` in the Go API and the National Weather Service (NWS
 
 ## Entry points
 
-| Entry point                                       | Who can reach it                 | Authn/authz                                        | Note                                                                                      |
-| ------------------------------------------------- | -------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `GET /weather/alerts`                             | Signed-in, invited users         | Firebase ID token (ADR-0062), per-user rate limit  | Two numbers in; at most one outbound call per new point, cached                           |
-| Outbound calls to `api.weather.gov/alerts/active` | The API, the digest, `summarize` | HTTPS, no credentials; the User-Agent NWS asks for | 30-second timeout; 2 MB body cap; at most 20,000 alert requests a UTC day in each process |
+| Entry point                                       | Who can reach it                           | Authn/authz                                        | Note                                                                                      |
+| ------------------------------------------------- | ------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `GET /weather/alerts`                             | Signed-in, invited users                   | Firebase ID token (ADR-0062), per-user rate limit  | Two numbers in; at most one outbound call per new point, cached                           |
+| Outbound calls to `api.weather.gov/alerts/active` | The API, the digest, `alerts`, `summarize` | HTTPS, no credentials; the User-Agent NWS asks for | 30-second timeout; 2 MB body cap; at most 20,000 alert requests a UTC day in each process |
 
 ## Mitigations in place
 
