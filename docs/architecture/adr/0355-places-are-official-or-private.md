@@ -29,7 +29,7 @@ Every point a user saved became a place that other users were offered, under the
 - If an official place's point or elevation is corrected later, the areas saved on it keep the old values.
 - A custom place has no kind (peak, pass and so on). `POST /areas` ignores the `kind` it used to take, because only the shared places used it.
 - Two users who save their own points near each other get two forecasts. Two who pick the official place share one.
-- Going back to the API before this change is not safe: custom places would be shared again. That code treats an area without `placeId` as unlinked. On the next read it makes a `places/{placeId}` document at the area's point, named by the location lookup, and `GET /places/nearby` offers it to every user. Roll forward instead. If it was rolled back, delete the `places` documents created while the old code ran.
+- Going back to the API before this change is not safe: custom places would be shared again. That code treats an area without `placeId` as unlinked. On the next read it makes a `places/{placeId}` document at the area's point, named by the location lookup, and `GET /places/nearby` offers it to every user. Roll forward instead. A deploy with many server errors in its first 10 minutes still goes back on its own. If the old code ran again, delete the `places` documents it made: [A bad release](../../runbooks/deploys.md#a-bad-release).
 
 ## Alternatives considered
 

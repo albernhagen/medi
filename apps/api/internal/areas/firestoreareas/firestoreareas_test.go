@@ -950,3 +950,30 @@ func TestListPoints_GivenABadAreaTooManyOrAnError(t *testing.T) {
 		t.Error("want an error when Firestore refuses")
 	}
 }
+
+// The API from before MEDI-842 shares every custom area again (ADR-0355), so the runbook must say not to go
+// back to it before it says how to go back, and how to delete what that API shared.
+func TestRunbook_WarnsBeforeGoingBackToTheAPIThatSharesPlaces(t *testing.T) {
+	raw, err := os.ReadFile("../../../../../docs/runbooks/deploys.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(raw), "\n## A bad release\n")
+	if !ok {
+		t.Fatal("the runbook has no section for a bad release")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	before, _, ok := strings.Cut(section, "**Go back now.**")
+	if !ok || !strings.Contains(before, "Don't put the API back to a version from before [#817]") ||
+		!strings.Contains(before, "don't revert that pull request") || !strings.Contains(before, "(#the-api-went-back-to-before-817)") {
+		t.Error("the runbook must warn about the API from before MEDI-842 before it says how to go back")
+	}
+	_, cleanup, ok := strings.Cut(section, "\n### The API went back to before #817\n")
+	if !ok || !strings.Contains(cleanup, "the `places` collection") || !strings.Contains(cleanup, "field `createdAt`") {
+		t.Error("the runbook must say which places documents to delete")
+	}
+	forward, remove := strings.Index(cleanup, "Get the API forward first"), strings.Index(cleanup, "Delete each document")
+	if forward < 0 || remove < forward {
+		t.Error("the runbook must get the API forward before it deletes the documents")
+	}
+}

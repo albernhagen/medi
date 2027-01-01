@@ -51,12 +51,26 @@ Don't change settings in the Google Cloud console: the next deploy overwrites th
 
 ## A bad release
 
-A release that doesn't start or answer never gets traffic. One that starts but answers with many server errors in its first 10 minutes goes back on its own, and the run turns red: go to step 2. For anything else:
+A release that doesn't start or answer never gets traffic. One that starts but answers with many server errors in its first 10 minutes goes back on its own, and the run turns red: go to step 2.
+
+**Don't put the API back to a version from before [#817](https://github.com/albernhagen/medi/pull/817), and don't revert that pull request.** It made the places people save private (MEDI-842). The API before it shares them: when it next reads such a place, it offers the point to every user. For a problem that #817 itself brought, merge a fix instead. If Medi can't stay up until then, take the site offline: the row "The site must go offline now" in [first-deploy.md](first-deploy.md#rollback). If the API did go back to before #817, by hand or on its own, follow [the steps below](#the-api-went-back-to-before-817).
+
+For anything else:
 
 1. **Go back now.** In [Cloud Run](https://console.cloud.google.com/run), open the service, then **Revisions**, **Manage traffic**, and give the previous revision 100%. That takes seconds. The deploy run's summary names it.
 2. **Then revert the commit on `main`.** The next deploy always ships `main`, so without the revert it brings the problem back.
 
 The five jobs have no revisions. The revert's deploy fixes them; to stop one sooner, pause its schedules in Cloud Scheduler.
+
+### The API went back to before #817
+
+The old API writes a shared place, a document in the database collection `places`, at the point of each private place it reads. Delete those documents. Nobody's saved areas are lost: each keeps its own name and point, and the new API never reads `places`.
+
+1. **Get the API forward first,** or the old one makes more. If a revision of `medi-api` from after #817 works well enough, give it 100% in **Manage traffic**. Otherwise merge a fix and wait until its deploy has succeeded. If that takes more than an hour, take the site offline as above until then.
+2. Open [Firestore](https://console.cloud.google.com/firestore), pick Medi's project, then the `(default)` database and the `places` collection.
+3. Filter the collection: field `createdAt`, condition greater than, type timestamp, value the time #817 was merged, which its page on GitHub shows. The new API never adds a document here, so the old one made everything the filter finds.
+4. Delete each document the filter finds. This can't be undone. Leave the older ones.
+5. Check: reload the filter. It must find nothing. If it finds a document, the old API still has traffic: go back to step 1.
 
 ## Connect GitHub (once)
 
