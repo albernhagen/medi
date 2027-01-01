@@ -88,7 +88,7 @@ func New(o Options) *alertcheck.Service {
 		Sent:      firestorealerts.New(o.Client, o.Now),
 		Emailed:   firestoresent.New(o.Client, o.Now),
 		Videos: storedVideos{videos: firestorevideos.New(o.Client), summaries: firestorevideosummaries.New(o.Client), place: o.Places,
-			kept: firestorealerts.NewPlaces(o.Client), logger: o.Logger},
+			kept: firestorealerts.NewPlaces(o.Client, o.Now), logger: o.Logger},
 		Mailer:         o.Mailer,
 		FollowUpMailer: o.FollowUpMailer,
 		Phone:          o.Phone,
@@ -191,7 +191,8 @@ const (
 
 // placeStore keeps each point's county between checks, so the lookups are not spent on the same points again.
 type placeStore interface {
-	// Place is what was kept for the point; found is false when it was never looked up.
+	// Place is what was kept for the point; found is false when it has to be looked up: it never was, or the
+	// answer had no state or country and is no longer fresh.
 	Place(ctx context.Context, latitude, longitude float64) (p videosummary.Place, found bool, err error)
 	// Keep stores what the lookup gave, also a point with no state or country.
 	Keep(ctx context.Context, latitude, longitude float64, p videosummary.Place) error
@@ -331,7 +332,10 @@ func (s storedVideos) placeOf(ctx context.Context, a alertcheck.Area, lookUp boo
 	if err != nil {
 		return videosummary.Place{}, err
 	}
-	place, _ = videosummary.PlaceOf(info)
+	place, ok := videosummary.PlaceOf(info)
+	if !ok {
+		s.logger.Warn("alerts: the lookup of an area's county named no state or country; a later check asks again")
+	}
 	// Also when the check's time for lookups ran out during this one: it is not to be asked again.
 	if err := s.kept.Keep(context.WithoutCancel(ctx), a.Latitude, a.Longitude, place); err != nil {
 		s.logger.Warn("alerts: could not keep an area's county; a later check looks it up again", "error", err)

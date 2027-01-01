@@ -109,7 +109,7 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		answer(map[string]any{"documents": list})
-	case r.Method == http.MethodPost && (path == "alertSent" || path == "alertPlaces" || path == firestoresent.Collection):
+	case r.Method == http.MethodPost && (path == "alertSent" || path == firestoresent.Collection):
 		id := path + "/" + r.URL.Query().Get("documentId")
 		if _, ok := b.docs[id]; ok {
 			w.WriteHeader(http.StatusConflict)
@@ -322,12 +322,12 @@ func TestNewMailers_GivenADaysEmails_ThenFollowUpsStopAtTwelveAndAllAlertsAtTwen
 	}
 }
 
-// More points than one check may look up: what it learns is kept, so the next check goes on from there.
-func TestFollowUps_GivenMorePointsThanOneCheckLooksUp_ThenTheNextCheckLooksUpTheRest(t *testing.T) {
+// videoCheck gives friend@example.com an area at each latitude and stores what a video of 08:45 in Denver says for
+// San Juan County. Each call of check is one check, a process of its own with its own count of lookups.
+func videoCheck(t *testing.T, latitudes []float64, lookup *counties, clock func() time.Time, logger *slog.Logger) (b *backend, check func() (alertcheck.Report, error)) {
+	t.Helper()
 	ctx := context.Background()
-	now := time.Date(2026, 12, 30, 16, 40, 0, 0, time.UTC)
-	clock := func() time.Time { return now }
-	b := &backend{t: t, docs: map[string]map[string]any{}}
+	b = &backend{t: t, docs: map[string]map[string]any{}}
 	host := invitestest.Start(t, &invitestest.Server{Invited: func() []string { return []string{"friend@example.com"} }}, b)
 	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: host})
 	if err != nil {
@@ -337,15 +337,8 @@ func TestFollowUps_GivenMorePointsThanOneCheckLooksUp_ThenTheNextCheckLooksUpThe
 	if err != nil {
 		t.Fatal(err)
 	}
-	lookup := &counties{byLatitude: map[float64]string{}}
 	created := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	for i := range maxLookups + 1 {
-		latitude := 37 + float64(i)/100
-		county := "Montrose County" // no summary
-		if i == maxLookups {
-			county = "San Juan County"
-		}
-		lookup.byLatitude[latitude] = county
+	for i, latitude := range latitudes {
 		b.docs[fmt.Sprintf("users/uid-1/areas/A%02d", i)] = map[string]any{"name": str(fmt.Sprintf("Area %d", i)),
 			"latitude": map[string]any{"doubleValue": latitude}, "longitude": map[string]any{"doubleValue": -107.7},
 			"createdAt": map[string]any{"timestampValue": created.Add(time.Duration(i) * time.Hour).Format(time.RFC3339)}}
@@ -355,19 +348,31 @@ func TestFollowUps_GivenMorePointsThanOneCheckLooksUp_ThenTheNextCheckLooksUpThe
 		"publishedAt": map[string]any{"timestampValue": "2026-12-30T15:45:00Z"}}
 	if err := firestorevideosummaries.New(client).Put(ctx, videosummary.Summary{VideoID: video,
 		Place: videosummary.Place{County: "San Juan County", State: "Colorado", Country: "US"}, Format: videosummary.CurrentFormat,
-		MadeAt: now.Add(-time.Hour), Content: videosummary.Content{Takeaway: "Next storm Jan 2."}}); err != nil {
+		MadeAt: clock().Add(-time.Hour), Content: videosummary.Content{Takeaway: "Next storm Jan 2."}}); err != nil {
 		t.Fatal(err)
 	}
-	mailer, followUps, err := NewMailers(client, "re_key", "Medi <digest@medi.example>", clock, slog.New(slog.DiscardHandler), "http://"+host+"/emails")
+	mailer, followUps, err := NewMailers(client, "re_key", "Medi <digest@medi.example>", clock, logger, "http://"+host+"/emails")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Each check is a process of its own, with its own count of lookups.
-	check := func() (alertcheck.Report, error) {
+	return b, func() (alertcheck.Report, error) {
 		return New(Options{Client: client, Invites: invites, Accounts: accounts{}, Zones: denver{}, Mailer: mailer, FollowUpMailer: followUps,
-			Weather: warnings, Places: placesFrom(lookup, 0), Portal: "https://medi.example", Now: clock, Logger: slog.New(slog.DiscardHandler),
+			Weather: warnings, Places: placesFrom(lookup, 0), Portal: "https://medi.example", Now: clock, Logger: logger,
 			Avalanche: func(float64, float64) (*avalanche.AvalancheForecast, error) { return nil, avalanche.ErrNoZone }}).Run(ctx)
 	}
+}
+
+// More points than one check may look up: what it learns is kept, so the next check goes on from there.
+func TestFollowUps_GivenMorePointsThanOneCheckLooksUp_ThenTheNextCheckLooksUpTheRest(t *testing.T) {
+	now := time.Date(2026, 12, 30, 16, 40, 0, 0, time.UTC)
+	lookup := &counties{byLatitude: map[float64]string{}}
+	latitudes := make([]float64, maxLookups+1)
+	for i := range latitudes {
+		latitudes[i] = 37 + float64(i)/100
+		lookup.byLatitude[latitudes[i]] = "Montrose County" // no summary
+	}
+	lookup.byLatitude[latitudes[maxLookups]] = "San Juan County"
+	b, check := videoCheck(t, latitudes, lookup, func() time.Time { return now }, slog.New(slog.DiscardHandler))
 	if report, err := check(); err != nil || report != (alertcheck.Report{}) || lookup.asked != maxLookups {
 		t.Fatalf("the first check: %+v, %v, %d lookups", report, err, lookup.asked)
 	}
@@ -376,6 +381,38 @@ func TestFollowUps_GivenMorePointsThanOneCheckLooksUp_ThenTheNextCheckLooksUpThe
 	}
 	if text, _ := b.emails[0]["text"].(string); !strings.Contains(text, "Next storm Jan 2.") {
 		t.Errorf("email:\n%s", text)
+	}
+}
+
+// OpenStreetMap can answer without a state or country. That answer stands for an hour, not for good.
+func TestFollowUps_GivenALookupWithoutACountry_ThenALaterCheckAsksAgainAndSends(t *testing.T) {
+	now := time.Date(2026, 12, 30, 16, 40, 0, 0, time.UTC)
+	lookup := &counties{byLatitude: map[float64]string{37.9: "San Juan County"}, incomplete: true}
+	var log bytes.Buffer
+	b, check := videoCheck(t, []float64{37.9}, lookup, func() time.Time { return now }, slog.New(slog.NewTextHandler(&log, nil)))
+	for _, step := range []struct {
+		name          string
+		after         time.Duration
+		incomplete    bool
+		asked, emails int
+	}{
+		{"the first answer names no country", 0, true, 1, 0},
+		{"half an hour later it still stands", 30 * time.Minute, false, 1, 0},
+		{"an hour later it is asked for again, still without one", 30 * time.Minute, true, 2, 0},
+		{"the next hour counts from that answer", 30 * time.Minute, false, 2, 0},
+		{"then the county is found", 30 * time.Minute, false, 3, 1},
+	} {
+		now, lookup.incomplete = now.Add(step.after), step.incomplete
+		report, err := check()
+		if err != nil || report.Failed != 0 || lookup.asked != step.asked || len(b.emails) != step.emails {
+			t.Fatalf("%s: %+v, %v, %d lookups, %d emails, log:\n%s", step.name, report, err, lookup.asked, len(b.emails), log.String())
+		}
+	}
+	if text, _ := b.emails[0]["text"].(string); !strings.Contains(text, "Next storm Jan 2.") {
+		t.Errorf("email:\n%s", text)
+	}
+	if strings.Count(log.String(), "named no state or country") != 2 || strings.Contains(log.String(), "107.7") {
+		t.Errorf("want a line for each such answer, without the point:\n%s", log.String())
 	}
 }
 
@@ -511,11 +548,16 @@ func TestNext24h_GivenNoFreshAnswer_ThenNoSnowAndNoError(t *testing.T) {
 // counties is a place lookup by latitude. An unknown one fails, with the point in its error.
 type counties struct {
 	byLatitude map[float64]string
+	// incomplete answers without an address, as Nominatim does with an error in a 200.
+	incomplete bool
 	asked      int
 }
 
 func (c *counties) Lookup(latitude, longitude float64) (*openstreetmap.LookupAPIResponse, error) {
 	c.asked++
+	if c.incomplete {
+		return &openstreetmap.LookupAPIResponse{}, nil
+	}
 	county, ok := c.byLatitude[latitude]
 	if !ok {
 		return nil, fmt.Errorf("Get https://nominatim.example/reverse?lat=%f&lon=%f: timeout", latitude, longitude)
@@ -650,7 +692,7 @@ func TestFollowUps_EndToEnd(t *testing.T) {
 	if len(watch.hosts) != 1 || watch.hosts[host] == 0 {
 		t.Errorf("hosts called: %v, want only the fake Firestore and Resend at %s", watch.hosts, host)
 	}
-	if strings.Contains(log.String(), "39.9") || strings.Contains(log.String(), "friend@") {
+	if strings.Contains(log.String(), "107.7") || strings.Contains(log.String(), "friend@") {
 		t.Errorf("the log holds a saved point or an address:\n%s", log.String())
 	}
 }
