@@ -110,7 +110,7 @@ type AreaGlanceSnowpack struct {
 // summary's cache and is saved.
 const glanceSnowpackWait = 4 * time.Second
 
-// AreaGlanceElevation is one followed elevation's snow ranges over the next 24 hours, 3 days and 7 days.
+// AreaGlanceElevation is one followed elevation's snow ranges over the next 24 hours, 3, 7 and 14 days.
 type AreaGlanceElevation struct {
 	Label string  `json:"label" example:"Ski line"`
 	Feet  float64 `json:"feet" example:"12500"`
@@ -120,6 +120,8 @@ type AreaGlanceElevation struct {
 	Next24h *AreaGlanceSnowRange `json:"next24h"`
 	Next3d  *AreaGlanceSnowRange `json:"next3d"`
 	Next7d  *AreaGlanceSnowRange `json:"next7d"`
+	// Next14d is as in weather.
+	Next14d *AreaGlanceSnowRange `json:"next14d,omitempty"`
 }
 
 // AreaGlanceStation is the nearest SNOTEL station's latest measured snow.
@@ -190,6 +192,9 @@ type AreaGlanceWeather struct {
 	Next24h *AreaGlanceSnowRange `json:"next24h"`
 	Next3d  *AreaGlanceSnowRange `json:"next3d"`
 	Next7d  *AreaGlanceSnowRange `json:"next7d"`
+	// Next14d is the snow from the current hour to the end of the saved forecast's 14th day, from the models
+	// with every hour of it. Left out with fewer than 2 such models.
+	Next14d *AreaGlanceSnowRange `json:"next14d,omitempty"`
 	// FreezingToday and FreezingTomorrow are each day's lowest and highest freezing level in feet above sea
 	// level, the middle of the models; null when no model has it for the whole day.
 	FreezingToday    *AreaGlanceFreezing `json:"freezingToday"`
@@ -301,7 +306,7 @@ type AreaGlanceAvalanche struct {
 
 // handleGetAreaGlance godoc
 // @Summary      Snow, wind, freezing level, avalanche danger and the nearest station for a saved area
-// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only, or the last one saved for the point, at most 3 days old, when the source failed or took over 4 seconds (null when there is none, with snowpackStatus saying why). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. Today, tomorrow and the day after each have, at the default elevation, the high and low temperature, the strongest gust with its hour and direction, the daytime wind and the daytime high freezing level, each as the models' average and likely range, and the most common daytime sky word with how many models agree. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null, or left out of a day. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
+// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the same from the current hour to the end of the saved forecast's 14th day, left out with fewer than 2 models that reach it; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only, or the last one saved for the point, at most 3 days old, when the source failed or took over 4 seconds (null when there is none, with snowpackStatus saying why). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. Today, tomorrow and the day after each have, at the default elevation, the high and low temperature, the strongest gust with its hour and direction, the daytime wind and the daytime high freezing level, each as the models' average and likely range, and the most common daytime sky word with how many models agree. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null, or left out of a day. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -495,6 +500,7 @@ func newAreaGlanceElevations(area areas.Area, own *weather.Today) ([]AreaGlanceE
 		out = append(out, AreaGlanceElevation{
 			Label: e.Label, Feet: e.Feet,
 			Next24h: newAreaGlanceSnowRange(at.Next24h), Next3d: newAreaGlanceSnowRange(at.Next3d), Next7d: newAreaGlanceSnowRange(at.Next7d),
+			Next14d: newAreaGlanceSnowRange(at.Next14d),
 		})
 	}
 	out[marked].Default = true
@@ -547,6 +553,7 @@ func newAreaGlanceWeather(t *weather.Today) AreaGlanceWeather {
 		Next24h:          newAreaGlanceSnowRange(t.Next24h),
 		Next3d:           newAreaGlanceSnowRange(t.Next3d),
 		Next7d:           newAreaGlanceSnowRange(t.Next7d),
+		Next14d:          newAreaGlanceSnowRange(t.Next14d),
 		FreezingToday:    newAreaGlanceFreezing(t.FreezingToday),
 		FreezingTomorrow: newAreaGlanceFreezing(t.FreezingTomorrow),
 	}

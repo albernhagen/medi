@@ -17,6 +17,8 @@ export interface ApiLikelyRange {
 export interface ApiSnowRange extends ApiLikelyRange {
   /** The models are far apart: the highest is at least twice the lowest and 4 inches above it. */
   modelsSplit: boolean;
+  /** How many models the number rests on: only on the 14-day period, which few models reach (MEDI-766). */
+  models?: number;
 }
 
 /** One day's danger by elevation band: 1 to 5, or null for a band with no rating. */
@@ -77,6 +79,11 @@ export interface ApiGlanceWeather {
   next24h: ApiSnowRange | null;
   next3d: ApiSnowRange | null;
   next7d: ApiSnowRange | null;
+  /**
+   * To the end of the forecast's 14th day (MEDI-766); null when fewer than 2 models reach it, and
+   * missing from an API before MEDI-766.
+   */
+  next14d?: ApiSnowRange | null;
   /** Today, tomorrow and the day after, in that order; empty when the API sends none. */
   days: ApiGlanceDay[];
 }
@@ -182,6 +189,7 @@ export interface ApiGlanceElevation {
   next24h: ApiSnowRange | null;
   next3d: ApiSnowRange | null;
   next7d: ApiSnowRange | null;
+  next14d?: ApiSnowRange | null;
 }
 
 /** The glance, or nothing when the API couldn't be read for this area. */

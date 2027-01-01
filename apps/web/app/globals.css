@@ -3893,6 +3893,11 @@ main.areas {
   padding-left: var(--space-3);
 }
 
+/* Five snow columns fit beside the map on a laptop only with tighter sides (MEDI-766). */
+.areas-table .col-snow {
+  padding-inline: var(--space-1);
+}
+
 .areas-table thead th {
   padding-block: 0;
   vertical-align: bottom;
@@ -4148,7 +4153,7 @@ main.areas {
     font-size: var(--text-sm);
   }
 
-  /* A quarter of a 360 px screen is too narrow for "likely 10–18″" or a sorted "Next 24 h" on one line. */
+  /* A fifth of a 360 px screen is too narrow for "likely 10–18″" or a sorted "Next 24 h" on one line. */
   .areas-table .sort-button,
   .areas-table td:is(.col-snow, .col-snowpack) {
     white-space: normal;
@@ -4163,7 +4168,7 @@ main.areas {
   .areas-table tr {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     padding-left: var(--space-2);
     border-bottom: 1px solid var(--rule);
   }

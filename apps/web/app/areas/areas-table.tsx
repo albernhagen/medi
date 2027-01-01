@@ -211,6 +211,7 @@ function SnowLines({ cell }: { cell: SnowCellWords | string }) {
           </span>
         </Quiet>
       ) : null}
+      {cell.models ? <Quiet>{cell.models}</Quiet> : null}
       {cell.modelsSplit ? <Quiet>Models split</Quiet> : null}
     </>
   );
@@ -495,6 +496,7 @@ function GlanceRow({ area, result, scale, elevations }: RowProps & { result: Gla
         {snow("next24h")}
         {snow("next3d")}
         {snow("next7d")}
+        {snow("next14d")}
         {DAY_COLUMNS.map((c) => (
           <td key={c.key} role="cell" className={groupClass(c)}>
             <Lines>

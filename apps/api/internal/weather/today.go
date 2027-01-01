@@ -24,7 +24,7 @@ type CachedForecastProvider interface {
 }
 
 // TodayService gives a saved area's weather for its glance on the Areas page (MEDI-135, MEDI-293): today's
-// snow and gust, the snow ranges for the next 24 hours, 3 days and 7 days, and three days of weather and wind
+// snow and gust, the snow ranges for the next 24 hours, 3, 7 and 14 days, and three days of weather and wind
 // (MEDI-640). ErrDailyLimit (errors.Is with openmeteo.ErrDailyLimit) means the glance's calls are used up and nothing recent is saved.
 // Each of elevationsFeet gets its own values in Today.AtElevations (MEDI-350, MEDI-652), worked out from the
 // same forecast at the point's own elevation, so they cost no Open-Meteo call.
@@ -41,6 +41,13 @@ const (
 	Next24Hours = 24
 	Next3Days   = 3 * 24
 	Next7Days   = 7 * 24
+)
+
+// The 14-day snow period (MEDI-766) ends with the saved forecast's 14th day. Few models reach that far, so it
+// needs two of them: one alone is not a range.
+const (
+	longRangeDays      = 14
+	longRangeMinModels = 2
 )
 
 // The rules for a likely range (MEDI-636, MEDI-640) and a snow period's split flag: starting values, easy to tune.
@@ -107,6 +114,9 @@ type Today struct {
 	Next24h *SnowRange
 	Next3d  *SnowRange
 	Next7d  *SnowRange
+	// Next14d is the snow from the current hour to the end of the forecast's 14th day, counting the day it
+	// starts on, from the models with every hour of it; nil with fewer than longRangeMinModels.
+	Next14d *SnowRange
 	// AtElevations are the values at the other elevations GetToday was asked for, in the order asked, worked
 	// out from the same forecast (ADR-0161). An elevation out of range is left out.
 	AtElevations []ElevationToday
@@ -357,6 +367,9 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, columns []modelColumns, now 
 	today.Next24h = snowRange(consensus, windowHours(starts, hourStart, Next24Hours))
 	today.Next3d = snowRange(consensus, next3d)
 	today.Next7d = snowRange(consensus, windowHours(starts, hourStart, Next7Days))
+	if r := snowRange(consensus, longRangeHours(starts, hourStart)); r != nil && r.Models >= longRangeMinModels {
+		today.Next14d = r
+	}
 	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
 	today.FreezingToday = freezingRange(consensus, resp.Hourly.Time, hours, midnight)
 	today.FreezingTomorrow = freezingRange(consensus, resp.Hourly.Time, tomorrowHours, midnight.AddDate(0, 0, 1))
@@ -424,6 +437,23 @@ func windowHours(starts map[int]time.Time, from time.Time, n int) []int {
 		return nil
 	}
 	sort.Ints(idx)
+	return idx
+}
+
+// longRangeHours returns the indexes of the hours from from to the end of the answer's 14th day, or nil when the
+// answer stops before that. The saved forecast is 14 calendar days from midnight, so a full 14 times 24 hours
+// from now is never in it, and asking for a 15th day would cost more Open-Meteo calls. The days are counted from
+// the answer's first, not from today, so a forecast saved before midnight still counts after it.
+func longRangeHours(starts map[int]time.Time, from time.Time) []int {
+	first, ok := starts[0]
+	if !ok {
+		return nil
+	}
+	end := time.Date(first.Year(), first.Month(), first.Day()+longRangeDays, 0, 0, 0, 0, first.Location())
+	idx := windowHours(starts, from, int(end.Sub(from)/time.Hour))
+	if len(idx) == 0 || starts[idx[len(idx)-1]].Before(end.Add(-time.Hour)) {
+		return nil
+	}
 	return idx
 }
 

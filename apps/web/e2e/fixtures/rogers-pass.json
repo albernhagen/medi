@@ -58,6 +58,13 @@
           "likelyHigh": 11.4,
           "modelsSplit": false
         },
+        "next14d": {
+          "models": 3,
+          "average": 14.2,
+          "likelyLow": 9.1,
+          "likelyHigh": 20.6,
+          "modelsSplit": false
+        },
         "days": [
           {
             "date": "2026-12-28",
@@ -203,6 +210,13 @@
             "average": 8.3,
             "likelyLow": 6,
             "likelyHigh": 11.4,
+            "modelsSplit": false
+          },
+          "next14d": {
+            "models": 3,
+            "average": 14.2,
+            "likelyLow": 9.1,
+            "likelyHigh": 20.6,
             "modelsSplit": false
           }
         }

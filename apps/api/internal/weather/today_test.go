@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/types"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -286,6 +287,128 @@ func TestGetToday_GivenTheAnswerEndsBeforeAWindow_ThenThatWindowIsNil(t *testing
 	}
 }
 
+// twoWeekAnswer is the saved forecast's 14 days in Denver from midnight on 2026-12-26, with no temperature (every
+// ratio 12) and, as live, models that stop early: ECMWF 0.05 in an hour of Open-Meteo snow, AIFS 0.1 and GFS 0.15
+// for all 14 days, GEM 0.02 for 10 days, ICON 0.01 for 174 hours, and AIGFS 1.0 (never in a range) for all 14.
+func twoWeekAnswer() *openmeteo.ForecastAPIResponse {
+	const n = 14 * 24
+	r := &openmeteo.ForecastAPIResponse{Timezone: "America/Denver", FetchedAt: time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC)}
+	start := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < n; i++ {
+		r.Hourly.Time = append(r.Hourly.Time, start.Add(time.Duration(i)*time.Hour).Format("2006-01-02T15:04"))
+	}
+	until := func(hour int, v float64) []*float64 { return append(hours(hour, v), make([]*float64, n-hour)...) }
+	h := &r.Hourly
+	h.SnowfallEcmwfIfs, h.SnowfallEcmwfAifs025Single, h.SnowfallGfsSeamless = hours(n, 0.05), hours(n, 0.1), hours(n, 0.15)
+	h.SnowfallGemSeamless, h.SnowfallIconSeamless = until(240, 0.02), until(174, 0.01)
+	h.SnowfallNcepAigfs025 = hours(n, 1.0)
+	return r
+}
+
+func TestGetToday_GivenModelsThatStopBeforeDay14_ThenThe14DaysCountOnlyTheModelsThatReachIt(t *testing.T) {
+	fetcher := &fakeFetcher{resp: twoWeekAnswer()}
+	today, err := newTestToday(&fakeForecastCache{}, fetcher).GetToday(todayPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// From 11:00 on the 26th to the end of January 8: 13 hours today and 13 whole days.
+	k := (13 + 13*24) * DefaultSnowRatio / OpenMeteoSnowRatio
+	r := today.Next14d
+	if r == nil || r.Models != 3 || !near(r.Average, 0.1*k) || !near(r.LikelyLow, 0.05*k) || !near(r.LikelyHigh, 0.15*k) {
+		t.Errorf("14 days = %+v, want %v, likely %v to %v from ECMWF, AIFS and GFS", r, 0.1*k, 0.05*k, 0.15*k)
+	}
+	if today.Next7d == nil || today.Next7d.Models != 4 {
+		t.Errorf("7 days = %+v, want GEM too, and no ICON", today.Next7d)
+	}
+	if fetcher.calls != 1 {
+		t.Errorf("calls = %d, want only the forecast the glance already asks for", fetcher.calls)
+	}
+}
+
+func TestGetToday_GivenModelsReachingDay14_ThenTwoAreNeededForThe14Days(t *testing.T) {
+	last := len(twoWeekAnswer().Hourly.Time) - 1
+	for _, tc := range []struct {
+		name   string
+		change func(*openmeteo.ForecastAPIResponse)
+		models int // 0 for no 14-day period
+	}{
+		{"one stops an hour early", func(r *openmeteo.ForecastAPIResponse) { r.Hourly.SnowfallGfsSeamless[last] = nil }, 2},
+		{"two stop an hour early", func(r *openmeteo.ForecastAPIResponse) {
+			r.Hourly.SnowfallGfsSeamless[last], r.Hourly.SnowfallEcmwfIfs[last] = nil, nil
+		}, 0},
+		{"an hour missing before now", func(r *openmeteo.ForecastAPIResponse) { r.Hourly.SnowfallGfsSeamless[3] = nil }, 3},
+		{"an hour missing on day 9", func(r *openmeteo.ForecastAPIResponse) { r.Hourly.SnowfallGfsSeamless[200] = nil }, 2},
+		{"the whole answer stops an hour early", func(r *openmeteo.ForecastAPIResponse) { r.Hourly.Time = r.Hourly.Time[:last] }, 0},
+		{"the answer runs to day 16", func(r *openmeteo.ForecastAPIResponse) {
+			for _, day := range []string{"2027-01-09", "2027-01-10"} {
+				r.Hourly.Time = append(r.Hourly.Time, dayTimes(day)...)
+			}
+		}, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := twoWeekAnswer()
+			tc.change(r)
+			today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: r}).GetToday(todayPoint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := today.Next14d; (got == nil) != (tc.models == 0) || (got != nil && got.Models != tc.models) {
+				t.Errorf("14 days = %+v, want %d models", got, tc.models)
+			}
+		})
+	}
+}
+
+// A forecast saved in the evening is still used after midnight, when its first day is yesterday.
+func TestGetToday_GivenAForecastSavedBeforeMidnight_ThenThe14DaysStillRunToItsLastDay(t *testing.T) {
+	now := time.Date(2026, 12, 27, 8, 0, 0, 0, time.UTC) // 01:00 on the 27th in Denver
+	today, err := TodayFromAnswer(twoWeekAnswer(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := (23 + 12*24) * DefaultSnowRatio / OpenMeteoSnowRatio
+	if r := today.Next14d; r == nil || r.Models != 3 || !near(r.Average, 0.1*k) {
+		t.Errorf("14 days = %+v, want %v from 3 models", r, 0.1*k)
+	}
+}
+
+// The clocks change inside the 14 days: Open-Meteo still sends 24 rows for the 25-hour and the 23-hour day.
+func TestGetToday_GivenAClockChangeInThe14Days_ThenThePeriodIsStillThere(t *testing.T) {
+	for _, first := range []time.Time{time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)} {
+		r := twoWeekAnswer()
+		r.Hourly.Time = nil
+		for d := 0; d < 14; d++ {
+			r.Hourly.Time = append(r.Hourly.Time, dayTimes(first.AddDate(0, 0, d).Format(time.DateOnly))...)
+		}
+		today, err := TodayFromAnswer(r, first.Add(18*time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if today.Next14d == nil || today.Next14d.Models != 3 {
+			t.Errorf("from %s: 14 days = %+v, want 3 models", first.Format(time.DateOnly), today.Next14d)
+		}
+	}
+}
+
+// The recorded answer is a real one of 16 days: ECMWF, AIFS and GFS reach day 14.
+func TestTodayFromAnswer_GivenTheRecordedForecast_ThenThreeModelsGiveThe14Days(t *testing.T) {
+	body, err := os.ReadFile("testdata/openmeteo_forecast_response.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r openmeteo.ForecastAPIResponse
+	if err := json.Unmarshal(body, &r); err != nil {
+		t.Fatal(err)
+	}
+	today, err := TodayFromAnswer(&r, time.Date(2026, 2, 19, 18, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if today.Next14d == nil || today.Next14d.Models != 3 {
+		t.Errorf("14 days = %+v, want 3 models", today.Next14d)
+	}
+}
+
 // pageFetcher stands in for Open-Meteo behind a real caching client, counting calls.
 type pageFetcher struct {
 	body          []byte
@@ -452,7 +575,7 @@ func rainAnswer(days int) *openmeteo.ForecastAPIResponse {
 func TestGetToday_GivenOtherElevations_ThenTheirSnowIsWorkedOutFromTheSameForecastWithNoMoreCalls(t *testing.T) {
 	point := todayPoint
 	point.Elevation = types.NewElevationFromFeet(10000)
-	fetcher := &fakeFetcher{resp: rainAnswer(8)}
+	fetcher := &fakeFetcher{resp: rainAnswer(14)}
 	today, err := newTestToday(&fakeForecastCache{}, fetcher).GetToday(point, 12000, 17000)
 	if err != nil {
 		t.Fatal(err)
@@ -472,6 +595,9 @@ func TestGetToday_GivenOtherElevations_ThenTheirSnowIsWorkedOutFromTheSameForeca
 		t.Errorf("12,000 ft = 24 h %+v, 7 days %+v: want the rain to fall as snow 2,000 ft up", up.Next24h, up.Next7d)
 	} else if r := up.Next7d; r.Average < r.Low || r.Average > r.High || r.LikelyLow < r.Low || r.LikelyHigh > r.High || r.LikelyHigh <= 0 {
 		t.Errorf("12,000 ft 7 days = %+v, want its own average and likely range", r)
+	}
+	if own, r := today.Next14d, up.Next14d; own == nil || own.High != 0 || r == nil || r.Models != 2 || r.Average <= up.Next7d.Average {
+		t.Errorf("14 days = %+v, at 12,000 ft %+v; want each elevation's own", own, r)
 	}
 	if *fetcher.resp.Hourly.Temperature2MGemSeamless[0] != 38 {
 		t.Error("the stored answer was changed")
