@@ -172,7 +172,7 @@ func TestTheForecastPagesSourcesAnswerForEverySeededArea(t *testing.T) {
 				if !errors.Is(err, weather.ErrNotCovered) {
 					t.Errorf("NWS covers a Canadian point: %v", err)
 				}
-			} else if err != nil || discussion.OfficeID != area.office || !strings.Contains(discussion.Text, "Made-up") {
+			} else if err != nil || discussion.OfficeID != area.office || discussion.OfficeName == "" || !strings.Contains(discussion.Text, "Made-up") {
 				t.Errorf("discussion %+v, %v", discussion, err)
 			}
 
@@ -401,7 +401,25 @@ func (m *memory) Newest(context.Context) (videoforecast.Transcript, bool, error)
 	return m.transcripts[len(m.transcripts)-1], true, nil
 }
 
+func (m *memory) Recent(_ context.Context, limit int) ([]videoforecast.Video, error) {
+	var out []videoforecast.Video
+	for _, t := range slices.Backward(m.transcripts) {
+		out = append(out, t.Video)
+	}
+	return out[:min(limit, len(out))], nil
+}
+
 type summaryStore struct{ *memory }
+
+func (s summaryStore) Find(_ context.Context, keys []string) (map[string]videosummary.Summary, error) {
+	out := map[string]videosummary.Summary{}
+	for _, key := range keys {
+		if got, ok := s.summaries[key]; ok {
+			out[key] = got
+		}
+	}
+	return out, nil
+}
 
 func (s summaryStore) Get(_ context.Context, key string) (videosummary.Summary, bool, error) {
 	got, ok := s.summaries[key]
@@ -424,8 +442,8 @@ func (summaryStore) Covered(context.Context, string) (string, error)   { return 
 func (summaryStore) MarkCovered(context.Context, string, string) error { return nil }
 
 // runVideoJob does what the video job does, then what the page and the email read: the block for an area, or
-// nil when it is left out.
-func runVideoJob(t *testing.T) (videoforecast.Result, *videosummary.Shown, error) {
+// only the newest video when there is no text for it.
+func runVideoJob(t *testing.T) (videoforecast.Result, videosummary.Shown, error) {
 	t.Helper()
 	store := &memory{summaries: map[string]videosummary.Summary{}}
 	transcriber, err := gemini.NewClient(quiet, gemini.Options{APIKey: "made-up-key", UserAgent: userAgent})
@@ -445,7 +463,7 @@ func runVideoJob(t *testing.T) (videoforecast.Result, *videosummary.Shown, error
 func TestGivenTheNewVideo_ThenEveryLineOfItsSummaryShows(t *testing.T) {
 	mustNotMissAny(t)
 	result, shown, err := runVideoJob(t)
-	if err != nil || result.Outcome != videoforecast.Stored || shown == nil {
+	if err != nil || result.Outcome != videoforecast.Stored || !shown.Found() {
 		t.Fatalf("%+v, %+v, %v", result, shown, err)
 	}
 	// A line that fails one of Medi's checks is dropped, so an empty one means the answer is wrong.
@@ -461,7 +479,7 @@ func TestGivenATakeawayWithAMadeUpAmount_ThenOnlyTheOtherLinesShow(t *testing.T)
 	mustNotMissAny(t)
 	setVideo(t, videoBad)
 	result, shown, err := runVideoJob(t)
-	if err != nil || result.Outcome != videoforecast.Stored || shown == nil {
+	if err != nil || result.Outcome != videoforecast.Stored || !shown.Found() {
 		t.Fatalf("%+v, %+v, %v", result, shown, err)
 	}
 	if shown.Takeaway != "" || len(shown.Storms) != 1 || shown.Amounts == "" || shown.DependsOn == "" || shown.Changed == "" || shown.WindAndTemperature == "" || shown.RestOfState == "" {
@@ -469,7 +487,7 @@ func TestGivenATakeawayWithAMadeUpAmount_ThenOnlyTheOtherLinesShow(t *testing.T)
 	}
 }
 
-func TestGivenNoUsableVideo_ThenTheBlockIsLeftOut(t *testing.T) {
+func TestGivenNoUsableVideo_ThenThereIsNoText(t *testing.T) {
 	for scenario, want := range map[string]videoforecast.Outcome{
 		videoNone: videoforecast.NoVideo,
 		videoOld:  videoforecast.Stored,
@@ -478,7 +496,7 @@ func TestGivenNoUsableVideo_ThenTheBlockIsLeftOut(t *testing.T) {
 			mustNotMissAny(t)
 			setVideo(t, scenario)
 			result, shown, err := runVideoJob(t)
-			if result.Outcome != want || shown != nil || err != nil {
+			if result.Outcome != want || shown.Found() || err != nil {
 				t.Errorf("outcome %q, shown %+v, error %v", result.Outcome, shown, err)
 			}
 			if scenario == videoOld && time.Since(result.Video.PublishedAt) <= videosummary.MaxAge {

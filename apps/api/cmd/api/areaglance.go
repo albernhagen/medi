@@ -74,6 +74,10 @@ type AreaGlanceResponse struct {
 type AreaGlanceGoodSnow struct {
 	// Reason is one short plain sentence.
 	Reason string `json:"reason" example:"9″ of dry snow by Friday, light wind"`
+	// AverageInches and LastDay are the sentence's snow, before rounding, and its day, so a client can write it
+	// in its own units (MEDI-897).
+	AverageInches float64 `json:"averageInches" example:"9.2"`
+	LastDay       string  `json:"lastDay" example:"Friday" enums:"Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday"`
 }
 
 // AreaGlanceThawNote is the first day the freezing level is above the area's default elevation.
@@ -270,7 +274,8 @@ type AreaGlanceAvalanche struct {
 	Level *int `json:"level" example:"3"`
 	// Rating is the level's word, such as considerable; empty with no level.
 	Rating string `json:"rating,omitempty" example:"considerable"`
-	// Day is today, tomorrow or later for the rated day. Avalanche Canada's evening forecast starts tomorrow.
+	// Day is today, tomorrow or later for the rated day. An evening forecast starts tomorrow; today is then the
+	// rating of the one it replaced, when Medi saved it (endedToday).
 	Day string `json:"day,omitempty" example:"today"`
 	// Date is the rated day, YYYY-MM-DD, when the source gives one.
 	Date string `json:"date,omitempty" example:"2026-12-26"`
@@ -284,6 +289,10 @@ type AreaGlanceAvalanche struct {
 	// ratings (expired, link_only, summary and every status without a forecast).
 	Today    *AreaGlanceBands `json:"today"`
 	Tomorrow *AreaGlanceBands `json:"tomorrow"`
+	// EndedToday is there only when today, and the level with it, are from the center's earlier forecast: this
+	// one starts tomorrow. Say beside the rating that its forecast has ended. Without it, a null today beside a
+	// rated tomorrow means Medi saved no rating for today.
+	EndedToday *AreaGlanceEndedToday `json:"endedToday,omitempty"`
 	// Problems are the forecast's avalanche problem names, primary first; empty when it has none, or covers neither today nor tomorrow.
 	Problems []string `json:"problems"`
 	// IssuedDate is the day the center published the forecast, YYYY-MM-DD in the area's time zone; left out
@@ -297,6 +306,14 @@ type AreaGlanceAvalanche struct {
 	Bulletin string `json:"bulletin,omitempty" example:"watch"`
 	// ForecastURL links to the center's forecast.
 	ForecastURL string `json:"forecastUrl,omitempty"`
+}
+
+// AreaGlanceEndedToday says when the forecast that rated today ended, both local with their UTC offset (RFC 3339).
+type AreaGlanceEndedToday struct {
+	// EndedAt is when the forecast ended: its own end, or when the center published the newer one.
+	EndedAt string `json:"endedAt" example:"2026-12-31T16:30:00-07:00"`
+	// Until is midnight at the end of today, when the rating no longer holds.
+	Until string `json:"until" example:"2027-01-01T00:00:00-07:00"`
 }
 
 // handleGetAreaGlance godoc
@@ -361,7 +378,7 @@ func (app *App) areaGlance(area areas.Area, from glanceSources) AreaGlanceRespon
 		}
 		zone := ""
 		if f != nil {
-			zone = app.forecastZone(f, area)
+			zone = app.forecastZone(f, area.Latitude, area.Longitude)
 		}
 		danger = avalanche.Glance(f.OnDay(app.clock(), zone), err)
 		resp.Avalanche = newAreaGlanceAvalanche(danger)
@@ -422,13 +439,13 @@ func newAreaGlanceSnowpack(sum *snowpack.SnowpackSummary) *AreaGlanceSnowpack {
 	return s
 }
 
-// forecastZone is the time zone to name a forecast's days in: the forecast's own, else the area's point's
+// forecastZone is the time zone to name a forecast's days in: the forecast's own, else its point's
 // (an offline lookup); "" when neither is known.
-func (app *App) forecastZone(f *avalanche.AvalancheForecast, area areas.Area) string {
+func (app *App) forecastZone(f *avalanche.AvalancheForecast, latitude, longitude float64) string {
 	if f.TimeZone != "" || app.timezones == nil {
 		return f.TimeZone
 	}
-	zone, err := app.timezones.GetTimezone(area.Latitude, area.Longitude)
+	zone, err := app.timezones.GetTimezone(latitude, longitude)
 	if err != nil {
 		return ""
 	}
@@ -613,7 +630,7 @@ func newAreaGlanceGoodSnow(t *weather.Today, g avalanche.DangerGlance) *AreaGlan
 	if reason == "" {
 		return nil
 	}
-	return &AreaGlanceGoodSnow{Reason: reason}
+	return &AreaGlanceGoodSnow{Reason: reason, AverageInches: t.GoodSnow.AverageInches, LastDay: t.GoodSnow.LastDay.String()}
 }
 
 func newAreaGlanceThawNote(t *weather.Today) *AreaGlanceThawNote {
@@ -656,6 +673,9 @@ func newAreaGlanceAvalanche(g avalanche.DangerGlance) AreaGlanceAvalanche {
 	}
 	if a.Problems == nil {
 		a.Problems = []string{}
+	}
+	if e := g.EndedToday; e != nil {
+		a.EndedToday = &AreaGlanceEndedToday{EndedAt: e.EndedAt.In(e.Until.Location()).Format(time.RFC3339), Until: e.Until.Format(time.RFC3339)}
 	}
 	if g.Level.Rated() {
 		a.Level = dangerLevelOrNil(g.Level)

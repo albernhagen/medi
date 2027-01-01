@@ -1,9 +1,16 @@
-// What Chris Tomer's newest "Mountain Weather Update" video says for a saved area: the API's
-// GET /areas/{id}/video-summary (MEDI-408, ADR-0189). A call of its own, because Claude can take
-// several seconds the first time a county is asked about.
-import type { Coordinates } from "../../lib/coordinates";
+// The newest summary Medi has of what Chris Tomer says for a saved area in a "Mountain Weather Update"
+// video: the API's GET /areas/{id}/video-summary (MEDI-408, ADR-0189, ADR-0952). A call of its own,
+// because Claude can take several seconds when nothing is stored for an area.
 import type { RateLimited } from "../../lib/rate-limit";
-import { savedAt, type AreasResult } from "../areas/areas";
+import { knownZone } from "./time-text";
+
+export type ApiVideo = {
+  title: string;
+  /** The video on YouTube, https. */
+  url: string;
+  /** ISO 8601, in UTC. */
+  publishedAt: string;
+};
 
 export type ApiVideoSummary = {
   /**
@@ -20,38 +27,24 @@ export type ApiVideoSummary = {
   /** What he says for the other parts of the state or province, and its name (MEDI-775). Both or neither. */
   restOfState: string;
   state: string;
-  video: {
-    title: string;
-    /** The video on YouTube, https. */
-    url: string;
-    /** ISO 8601, in UTC. */
-    publishedAt: string;
-  };
+  /** The video the text is from, which may be days old. */
+  video: ApiVideo;
 };
 
-/** The summary, null when the API has nothing to show, or a failure. */
-export type VideoSummaryResult =
-  { ok: true; video: ApiVideoSummary | null } | { ok: false } | RateLimited;
+/**
+ * `video` is null when Medi has no summary for the area, which never means he said nothing about it.
+ * `newest` is the newest video Medi knows, when the summary isn't from it or there is none.
+ */
+export type VideoSummaryAnswer = {
+  ok: true;
+  video: ApiVideoSummary | null;
+  newest: ApiVideo | null;
+};
+export type VideoSummaryResult = VideoSummaryAnswer | { ok: false } | RateLimited;
 
 /** Port: the API's GET /areas/{id}/video-summary. lib/medi-api-client.ts is the adapter. */
 export interface VideoSummarySource {
   getAreaVideoSummary(id: string): Promise<VideoSummaryResult>;
-}
-
-/**
- * The summary for the saved area at the point, or null for any other point, when there is none and
- * on a failure: the page is whole without it. Only a saved area makes a request.
- */
-export async function videoSummaryFor(
-  areas: Promise<AreasResult>,
-  point: Coordinates,
-  load: (areaId: string) => Promise<VideoSummaryResult>,
-): Promise<ApiVideoSummary | null> {
-  const saved = await areas;
-  const area = saved.ok ? savedAt(saved.areas, point) : undefined;
-  if (!area) return null;
-  const result = await load(area.id);
-  return result.ok ? result.video : null;
 }
 
 /**
@@ -76,6 +69,21 @@ export function videoDate(iso: string, zone: string): string {
     weekday: "short",
     month: "short",
     day: "numeric",
-    timeZone: zone,
+    timeZone: knownZone(zone),
   }).format(new Date(iso));
+}
+
+/** The calendar day in the zone, counted in days since 1970. */
+function dayNumber(at: Date, zone: string): number {
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: knownZone(zone) }).format(at);
+  return Date.parse(day) / 86_400_000;
+}
+
+/**
+ * Says the video's day in words when it is older than yesterday's in the point's zone, else null. The email
+ * has the same words (oldVideo in apps/api/internal/digest/freshness.go).
+ */
+export function oldVideoText(publishedAt: string, zone: string, now: Date): string | null {
+  if (dayNumber(now, zone) - dayNumber(new Date(publishedAt), zone) < 2) return null;
+  return `From his video of ${videoDate(publishedAt, zone)}. Medi has no newer summary for this area yet.`;
 }

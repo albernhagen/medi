@@ -140,6 +140,48 @@ func TestGetAvalancheForecast_GivenFullText_ThenAllTheCentersWordsForOnePlaceOnl
 	}
 }
 
+func TestGetAvalancheForecast_GivenTheEvening_ThenTodaysDangerIsFromTheForecastThatEnded(t *testing.T) {
+	for _, tc := range []struct {
+		name, center string
+		saved        *avalanche.SavedDay
+		days, note   string
+	}{
+		{"saved", "CAIC", savedThisMorning(), "[tomorrow later]", "Today's danger is from its earlier forecast, which ended at 2026-12-31T16:30:00-07:00."},
+		{"none saved", "CAIC", nil, "[tomorrow later]", noSavedTodayNote},
+		{"a morning forecast", "BTAC", savedThisMorning(), "[today tomorrow]", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tools := newAvalancheTools(t)
+			tools.app.avalancheService, tools.app.glanceNow = eveningAt1815(tc.center, tc.saved)
+			tools.app.timezones = denverTimezone{}
+			got, failed := tools.call(t, "get_avalanche_forecast", `{"places":[{"latitude":39.1,"longitude":-107.6}]}`)
+			if failed != "" {
+				t.Fatal(failed)
+			}
+			place := toolPlaces(t, got)[0]
+			f := part(t, place, "forecast")
+			var days []any
+			for _, d := range f["danger"].([]any) {
+				days = append(days, d.(map[string]any)["day"])
+			}
+			note, _ := place["note"].(string)
+			if fmt.Sprint(days) != tc.days || !strings.HasSuffix(note, tc.note) || (note == "") != (tc.note == "") {
+				t.Errorf("days %v, note %q; want %s, %q", days, note, tc.days, tc.note)
+			}
+			if (f["endedToday"] != nil) != (tc.name == "saved") {
+				t.Fatalf("endedToday = %v", f["endedToday"])
+			}
+			if tc.name == "saved" {
+				ended := part(t, f, "endedToday")
+				wantFields(t, ended, map[string]any{"endedAt": "2026-12-31T23:30:00Z", "until": "2027-01-01T07:00:00Z"})
+				day := part(t, ended, "danger")
+				wantFields(t, day, map[string]any{"day": "today", "date": "2026-12-31"})
+				wantFields(t, part(t, day, "upper"), map[string]any{"level": 4.0, "rating": "high"})
+			}
+		})
+	}
+}
+
 func TestGetAvalancheForecast_GivenAnExpiredForecast_ThenTheAnswerStartsWithThatAndHasNoDanger(t *testing.T) {
 	expired, current := toolForecast(), toolForecast()
 	expired.Expired = true
@@ -320,6 +362,18 @@ func TestListAvalancheDanger_GivenExpiredRatings_ThenTheAnswerStartsWithThat(t *
 	}
 	if sources := got["sources"].([]any); len(sources) != 2 || sources[1].(map[string]any)["url"] != "https://avalanche.ca/" {
 		t.Errorf("sources = %v", sources)
+	}
+}
+
+func TestListAvalancheDanger_GivenARatingForTomorrow_ThenItsDateIsThere(t *testing.T) {
+	tools := newAvalancheTools(t)
+	tools.app.avalancheZonesService = stubZones{zones: &avalanche.ZoneMap{Zones: []avalanche.ZoneOutline{
+		{CenterID: "CAIC", Danger: avalanche.DangerModerate, LaterDate: "2027-01-01"}, {CenterID: "BTAC", Danger: avalanche.DangerHigh}}}}
+	for region, want := range map[string]any{"CAIC": "2027-01-01", "BTAC": nil} {
+		got, _ := tools.call(t, "list_avalanche_danger", fmt.Sprintf(`{"region":%q}`, region))
+		if date := zoneList(t, got)[0]["ratingDate"]; date != want {
+			t.Errorf("%s: ratingDate = %v, want %v", region, date, want)
+		}
 	}
 }
 

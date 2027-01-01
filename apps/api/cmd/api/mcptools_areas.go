@@ -142,10 +142,11 @@ type compareToolDay struct {
 }
 
 type compareToolDanger struct {
-	Status   string             `json:"status" jsonschema:"rated, no_rating, early_season, summary, expired (no current forecast), link_only, no_zone, off_season, no_forecast or failed. Anything but rated says nothing about the danger"`
-	Warning  string             `json:"warning,omitempty" jsonschema:"an avalanche warning, watch or special bulletin in effect; say it first"`
-	Today    *compareToolRating `json:"today" jsonschema:"the highest danger of the elevation bands today; null when not rated"`
-	Tomorrow *compareToolRating `json:"tomorrow"`
+	Status    string             `json:"status" jsonschema:"rated, no_rating, early_season, summary, expired (no current forecast), link_only, no_zone, off_season, no_forecast or failed. Anything but rated says nothing about the danger"`
+	Warning   string             `json:"warning,omitempty" jsonschema:"an avalanche warning, watch or special bulletin in effect; say it first"`
+	Today     *compareToolRating `json:"today" jsonschema:"the highest danger of the elevation bands today; null when not rated"`
+	TodayNote string             `json:"todayNote,omitempty" jsonschema:"where today's rating is from, or why there is none, when the center's forecast starts tomorrow; say it with today's danger"`
+	Tomorrow  *compareToolRating `json:"tomorrow"`
 	// Zone is the one rating of a center that keeps its forecast on its own site.
 	Zone       *compareToolRating `json:"zoneRating,omitempty" jsonschema:"the zone's single rating, when there is none by day"`
 	Problems   []string           `json:"problems,omitempty" jsonschema:"the main one first"`
@@ -430,6 +431,12 @@ func newCompareToolDanger(a AreaGlanceAvalanche) *compareToolDanger {
 	case a.Bulletin == string(avalanche.NoticeSpecial):
 		out.Warning = "Special avalanche bulletin"
 	}
+	switch {
+	case a.EndedToday != nil:
+		out.TodayNote = endedTodayNote(a.EndedToday.EndedAt)
+	case a.Today == nil && a.Tomorrow != nil:
+		out.TodayNote = noSavedTodayNote
+	}
 	if out.Today == nil && out.Tomorrow == nil && a.Level != nil {
 		out.Zone = newCompareToolRating(*a.Level)
 	}
@@ -535,14 +542,14 @@ func (app *App) saveAreaFor(ctx context.Context, user auth.User, wanted areas.Ne
 		Note: fmt.Sprintf("%s is on the person's Areas page now, and only they see it there. Renaming it, deleting it and changing its alerts is done in Medi.", saved.Name)}, nil
 }
 
-// placeNamed finds the one place of a name, as the site's search box does. When several places match, or none by
+// placeNamed finds the one place of a name on the map. ForArea then puts it on an official place. When several places match, or none by
 // that exact name, it is an error that lists what was found, so that nothing is saved on a guess.
 func (app *App) placeNamed(name string) (places.Place, error) {
 	name, err := areas.NormaliseName(name)
 	if err != nil {
 		return places.Place{}, err
 	}
-	found, err := app.placesService.Search(name, places.MaxResults)
+	found, err := app.placesService.SearchMap(name)
 	switch {
 	case errors.Is(err, places.ErrInvalidQuery):
 		return places.Place{}, errors.New("a name to look up must be at least 2 characters")

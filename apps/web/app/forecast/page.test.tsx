@@ -9,7 +9,13 @@ import { Discussion, leadSection } from "./discussion";
 import { discussionSections, type ApiForecast, type ForecastState } from "./forecast";
 import { ForecastScreen } from "./forecast-screen";
 import { retryProbabilitiesAction } from "./actions";
-import { loadAvalanche, loadDiscussion, loadProbabilities, loadTownForecast } from "./load";
+import {
+  loadActivity,
+  loadAvalanche,
+  loadDiscussion,
+  loadProbabilities,
+  loadTownForecast,
+} from "./load";
 import { probabilityPanel, type ProbabilityResult } from "./probabilities";
 import ForecastPage, { generateMetadata } from "./page";
 import {
@@ -110,6 +116,7 @@ describe("ForecastPage", () => {
 describe("ForecastPage with the live discussion", () => {
   const discussion = (text = SAMPLE.discussion.productText) => ({
     officeId: "GJT",
+    officeName: "Grand Junction",
     productName: "Area Forecast Discussion",
     issuedAt: "2026-02-19T20:25:00Z",
     text,
@@ -158,12 +165,24 @@ describe("ForecastPage with the live discussion", () => {
     // The view's only section (MEDI-757).
     expect(headings(page)).toEqual(["What the weather office says", "Sources"]);
     const text = plain(page);
-    expect(text).toContain("National Weather Service GJT. Issued Thu, Feb 19, 1:25 PM MST.");
+    expect(page).toContain(
+      '<h2 id="discussion-heading">What the weather office says</h2><p class="row-heading">NWS Grand Junction</p>',
+    );
+    expect(text).toContain("National Weather Service. Issued Thu, Feb 19, 1:25 PM MST.");
     expect(page).toContain(
       'href="https://forecast.weather.gov/product.php?site=GJT&amp;issuedby=GJT&amp;product=AFD"',
     );
     expect(text).toContain("Weaker flow has set up across the region");
     expect(text).toContain("aforementioned locations (aside from some localized heavier");
+  });
+
+  it.each([
+    ["another office", { officeId: "BOU", officeName: "Denver/Boulder" }, "NWS Denver/Boulder"],
+    ["an office with no known name", { officeId: "BOU", officeName: "" }, "NWS BOU"],
+    ["an API that sends no name", { officeId: "BOU", officeName: undefined }, "NWS BOU"],
+  ])("Given %s_WhenThePageOpens_ThenTheHeaderNamesIt (MEDI-882)", async (_name, office, shown) => {
+    const { page } = await render(usForecast, () => reply({ ...discussion(), ...office }));
+    expect(page).toContain(`says</h2><p class="row-heading">${shown}</p></hgroup>`);
   });
 
   it("GivenATableInTheDiscussion_WhenShown_ThenItSitsInAKeyboardScrollableBoxWithItsColumns", async () => {
@@ -276,6 +295,7 @@ describe("ForecastPage for a Canadian point", () => {
   const town = () => reply(sampleTownForecastBody());
   const SAMPLE_DISCUSSION = {
     officeId: "GJT",
+    officeName: "Grand Junction",
     productName: "Area Forecast Discussion",
     issuedAt: "2026-02-19T20:25:00Z",
     text: SAMPLE.discussion.productText,
@@ -1330,7 +1350,7 @@ describe("forecast parts", () => {
     const out = renderToStaticMarkup(
       <Discussion
         discussion={{
-          office: "GJT",
+          office: "NWS Grand Junction",
           issued: dated("weatherOffice", "2026-02-19T20:25:00Z", "America/Denver"),
           url: "https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD",
           sections: discussionSections(SAMPLE.discussion.productText),
@@ -1357,7 +1377,7 @@ describe("forecast parts", () => {
     const one = renderToStaticMarkup(
       <Discussion
         discussion={{
-          office: "GJT",
+          office: "NWS Grand Junction",
           issued: dated("weatherOffice", "2026-02-19T20:25:00Z", "America/Denver"),
           url: "https://example.org/",
           sections: [
@@ -1525,10 +1545,8 @@ describe("ForecastPage and sign-in (ADR-0062)", () => {
 
   it.each<[string, () => Promise<unknown>]>([
     ["discussion", () => loadDiscussion(input.latitude, input.longitude)],
-    [
-      "avalanche",
-      () => loadAvalanche(input, { status: "ready", input, forecast: sampleForecast() }),
-    ],
+    ["avalanche", () => loadAvalanche(input)],
+    ["recent reports", () => loadActivity(input)],
     [
       "town forecast",
       () =>

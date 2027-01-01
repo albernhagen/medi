@@ -8,7 +8,6 @@ import {
   sourceBody,
 } from "./activity-sample";
 import type { ApiAvalancheForecast } from "./avalanche-forecast";
-import type { ForecastState } from "./forecast";
 import {
   AVALANCHES_LISTED_MAX,
   forecastProblems,
@@ -84,7 +83,7 @@ describe("recentShown", () => {
       "Near treeline: north 1, northeast 1, east 2.",
     ]);
     expect(got.listed[0]).toEqual({
-      key: "caic-r1-0",
+      key: "caic-report-r1-0",
       day: "Thursday, Feb 19",
       away: "3.2 miles away",
       facts: "Size 2.5, triggered by a person, north aspect, near treeline",
@@ -169,6 +168,44 @@ describe("recentShown", () => {
     expect(
       recentShown({ ok: false, failure: "rate_limited", retryAfterSeconds: 40 }, 7, "UTC"),
     ).toEqual({ kind: "rate_limited", retryAfterSeconds: 40 });
+  });
+});
+
+describe("an avalanche without a field report (MEDI-937)", () => {
+  const noWords = { title: "", region: "", text: "" };
+  // The API's entry for a CAIC avalanche whose field report isn't stored: the avalanche record itself.
+  const bare = reportBody(1, [avalancheBody()], { ...noWords, id: "9000001" });
+  const withBare = (...reports: ReturnType<typeof reportBody>[]) => {
+    const got = shown(activityBody([bare, ...reports]));
+    expect(got.listed.map((a) => a.key)).toContain("caic-9000001-0");
+    expect(got.fieldCount).toBe(reports.length);
+    return got.fieldReports.map((r) => r.id);
+  };
+
+  it("GivenNothingElse_ThenItIsInTheAvalancheListOnly", () => {
+    expect(withBare()).toEqual([]);
+  });
+
+  it("GivenTheMadeUpData_ThenThreeFieldReports", () => {
+    const skier = reportBody(2, [avalancheBody()], { id: "report-invented-report-skier" });
+    const cracking = reportBody(3, [], { id: "report-invented-report-cracking" });
+    const quiet = reportBody(4, [], { id: "report-9100001" });
+    expect(withBare(skier, cracking, quiet)).toEqual([skier.id, cracking.id, quiet.id]);
+  });
+
+  it("GivenTheObserversCommentOnIt_ThenItIsStillNotAFieldReport", () => {
+    const commented = reportBody(2, [avalancheBody()], { id: "9000002", text: "Ran far." });
+    const got = shown(activityBody([commented]));
+    expect(got.listed.map((a) => a.key)).toEqual(["caic-9000002-0"]);
+    expect([got.fieldCount, got.fieldReports]).toEqual([0, []]);
+  });
+
+  it.each([
+    ["ACaicFieldReportWithNoWords", { id: "report-1", ...noWords }],
+    ["AnAvalancheCanadaReportWithNoWords", { source: "avcan", ...noWords }],
+  ])("Given%s_ThenItIsAFieldReport", (_, change) => {
+    const report = reportBody(2, [], change);
+    expect(withBare(report)).toEqual([report.id]);
   });
 });
 
@@ -263,26 +300,20 @@ describe("the forecast's problems", () => {
 });
 
 describe("lookUpActivity", () => {
-  const input = { latitude: "39.1", longitude: "-107.6" };
-  const ask = async (state: object) => {
+  const ask = async (latitude: string, longitude: string) => {
     const getAvalancheActivity = vi.fn(async (): Promise<ActivityResult> => ({ ok: false }));
-    const result = await lookUpActivity({ input, ...state } as ForecastState, {
-      getAvalancheActivity,
-    });
+    const result = await lookUpActivity({ latitude, longitude }, { getAvalancheActivity });
     return { result, calls: getAvalancheActivity.mock.calls };
   };
 
-  it("GivenAPointWithOrWithoutItsWeather_ThenAsksForSevenDays", async () => {
-    for (const state of [{ status: "ready" }, { status: "failed", failure: "unavailable" }]) {
-      const { calls } = await ask(state);
-      expect(calls).toEqual([[{ latitude: 39.1, longitude: -107.6 }, 7]]);
-    }
+  it("GivenAPoint_ThenAsksForSevenDays", async () => {
+    const { calls } = await ask("39.1", "-107.6");
+    expect(calls).toEqual([[{ latitude: 39.1, longitude: -107.6 }, 7]]);
   });
 
-  it("GivenNoPointOrOneOutsideTheUsAndCanada_ThenDoesntAsk", async () => {
-    for (const state of [{ status: "form" }, { status: "failed", failure: "not_covered" }]) {
-      expect(await ask(state)).toEqual({ result: null, calls: [] });
-    }
+  it("GivenNoPointOrABadOne_ThenDoesntAsk", async () => {
+    expect(await ask("", "")).toEqual({ result: null, calls: [] });
+    expect(await ask("91", "-107.6")).toEqual({ result: null, calls: [] });
   });
 });
 

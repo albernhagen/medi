@@ -5,9 +5,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"medi/internal/placecandidates"
+	"medi/internal/videosummary"
 )
 
 var now = time.Date(2026, 12, 31, 18, 0, 0, 0, time.UTC)
@@ -33,7 +37,58 @@ func (f fakeCounter) Count(_ context.Context, day string) (int, error) {
 }
 
 func read(runs RunReader, caps ...Cap) Status {
-	return NewService(runs, caps, func() time.Time { return now }, slog.New(slog.DiscardHandler)).Read(context.Background())
+	return NewService(runs, caps, nil, nil, func() time.Time { return now }, slog.New(slog.DiscardHandler)).Read(context.Background())
+}
+
+type fakeCandidates struct {
+	list []placecandidates.Candidate
+	err  error
+}
+
+func (f fakeCandidates) List(context.Context) ([]placecandidates.Candidate, error) {
+	return f.list, f.err
+}
+
+func TestReadForPage_GivenAListOrAFailure_ThenTheOtherLinesStand(t *testing.T) {
+	one := []placecandidates.Candidate{{Name: "Bowl", Users: 2}}
+	for name, tc := range map[string]struct {
+		candidates fakeCandidates
+		want       []placecandidates.Candidate
+	}{
+		"one row":         {fakeCandidates{list: one}, one},
+		"none":            {fakeCandidates{list: []placecandidates.Candidate{}}, []placecandidates.Candidate{}},
+		"the read failed": {fakeCandidates{err: errors.New("down")}, nil},
+	} {
+		s := NewService(fakeRuns{}, []Cap{{Name: Claude, Limit: 40, Counter: fakeCounter{count: 2}}}, tc.candidates, noVideo,
+			func() time.Time { return now }, slog.New(slog.DiscardHandler))
+		got := s.ReadForPage(context.Background())
+		if !reflect.DeepEqual(got.Candidates, tc.want) || len(got.Jobs) != 3 || !got.Caps[0].Known {
+			t.Errorf("%s: status = %+v, want candidates %#v", name, got, tc.want)
+		}
+		// Claude's tool calls Read, which asks for no user's data.
+		if plain := s.Read(context.Background()); plain.Candidates != nil {
+			t.Errorf("%s: Read answered candidates %+v", name, plain.Candidates)
+		}
+	}
+}
+
+func noVideo(context.Context) (videosummary.Coverage, error) { return videosummary.Coverage{}, nil }
+
+func TestReadForPage_GivenTheNewestVideosSummariesOrAFailure_ThenTheyShowAndTheOtherLinesStand(t *testing.T) {
+	stored := videosummary.Coverage{PublishedAt: now, Written: 3, Refused: map[string]int{"takeaway: no words": 1}}
+	for name, tc := range map[string]struct {
+		err  error
+		want *videosummary.Coverage
+	}{"read": {want: &stored}, "the read failed": {err: errors.New("down")}} {
+		s := NewService(fakeRuns{}, nil, fakeCandidates{}, func(context.Context) (videosummary.Coverage, error) { return stored, tc.err },
+			func() time.Time { return now }, slog.New(slog.DiscardHandler))
+		if got := s.ReadForPage(context.Background()); !reflect.DeepEqual(got.Video, tc.want) || len(got.Jobs) != 3 {
+			t.Errorf("%s: status = %+v, want %+v", name, got, tc.want)
+		}
+		if plain := s.Read(context.Background()); plain.Video != nil {
+			t.Errorf("%s: Read answered %+v", name, plain.Video)
+		}
+	}
 }
 
 func TestRead_GivenEachKindOfLastRun_ThenSaysHowItEndedAndWhetherItIsLate(t *testing.T) {

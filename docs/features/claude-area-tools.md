@@ -25,7 +25,7 @@ The [Areas table](areas-dashboard.md) for every area, or for the `areaIds` given
 
 Saves a place under the person's own name for it, with up to 2 other elevations. Medi's rules for saving hold: 25 areas, each official place once, the name's and the elevations' limits, the US and Canada only. A refusal has the site's own words.
 
-- **By name alone**, it looks the name up as the search box does. It saves only when one place has exactly that name. When several do, or none does, it saves nothing and lists what it found with their points, so Claude can ask.
+- **By name alone**, it looks the name up on the map only, not on Medi's official list as the search box does. If the map search fails, it saves nothing. It saves only when one place has exactly that name. When several do, or none does, it saves nothing and lists what it found with their points, so Claude can ask.
 - **By point**, with `latitude` and `longitude` from `find_place`, it saves that point.
 - **On an official place** when one of that name is within a mile, or any is closer than 0.1 mile. Any other point is the person's own place. The site asks instead when an official place is near ([adding a place](add-a-place.md)).
 - **A point the person has already is refused**, also for a place of their own. The site allows that one, but Claude can send a call twice.
@@ -33,7 +33,7 @@ Saves a place under the person's own name for it, with up to 2 other elevations.
 
 ### `get_area_summary`
 
-Medi's [AI summary](ai-summary.md) and [Chris Tomer's part](tomer-video-summary.md) for one area, as stored. Each has a `status`: `stored`, `none` or `failed`, and a note in words for the last two.
+Medi's [AI summary](ai-summary.md) and [Chris Tomer's part](tomer-video-summary.md) for one area, as stored. His part may be from a video of some days ago: it has the video's date, and the newest video when that is another. Each has a `status`: `stored`, `none` or `failed`, and a note in words for the last two.
 
 It never asks Claude or Gemini for a new one. The stored summary is checked again against the avalanche forecast of now, as on the site, so a slope the center no longer rates Low or Moderate isn't suggested. One made from a replaced or expired forecast, or 24 hours old, counts as none. The site may make a new one where this tool says `none`.
 

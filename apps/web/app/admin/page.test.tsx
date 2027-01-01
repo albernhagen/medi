@@ -198,6 +198,67 @@ describe("the Status section", () => {
   });
 
   it.each([
+    [
+      "written and refused ones",
+      {
+        publishedAt: "2026-12-31T17:06:00Z",
+        written: 4,
+        refused: [{ rule: "takeaway: an amount that is not in the transcript", counties: 1 }],
+      },
+      "Newest video: Thu, Dec 31, 10:06 AM MST. Areas in 4 counties have a summary of it. Refused for areas in 1 county: takeaway: an amount that is not in the transcript.",
+    ],
+    ["no video", { written: 0, refused: [] }, "No video is stored yet."],
+    ["none of it", undefined, "How many areas have a summary of the newest video didn't load."],
+    [
+      "an odd part",
+      { publishedAt: "2026-12-31T17:06:00Z", written: 4, refused: [{ rule: 3 }] },
+      "How many areas have a summary of the newest video didn't load.",
+    ],
+  ])(
+    "GivenTheApiSends %s_WhenOpened_ThenTheVideoJobsLineSaysHowFarItsSummariesAre (MEDI-907)",
+    async (_name, tomerVideo, said) => {
+      stubApi(owner, list, () => reply({ jobs: [], caps: [], tomerVideo }));
+      const line = (await streamed(AdminPage))
+        .split("<li>")
+        .find((li) => li.includes("Chris Tomer&#x27;s video"));
+      expect(plain(line!).replaceAll("&#x27;", "'")).toContain(said);
+    },
+  );
+
+  const withCandidates = (candidates: unknown) => () => reply({ jobs: [], caps: [], candidates });
+  const bowl = { name: "Secret Bowl", latitude: 37.9, longitude: -107.71, users: 3 };
+
+  it("GivenSharedSpots_WhenOpened_ThenListsEachWithItsUsersPointAndElevation", async () => {
+    const rows = [
+      { ...bowl, elevationFeet: 11200 },
+      { name: "The Shoulder", latitude: 39.5, longitude: -106.1, users: 2 },
+    ];
+    stubApi(owner, list, withCandidates(rows));
+    const html = await streamed(AdminPage);
+    expect(plain(html)).toContain("Candidates for official places");
+    expect(lines(html)).toMatchObject({
+      "Secret Bowl": "3 users. At 37.90, -107.71, about 11,200 ft.",
+      "The Shoulder": "2 users. At 39.50, -106.10.",
+    });
+    expect(html.indexOf("Secret Bowl")).toBeLessThan(html.indexOf("The Shoulder"));
+  });
+
+  it.each([
+    [
+      "no shared spot",
+      [],
+      "None yet. No two users have custom places within 1 mile of each other.",
+    ],
+    ["no list", undefined, "The candidates didn&#x27;t load."],
+    ["an odd row", [{ ...bowl, users: "3" }], "The candidates didn&#x27;t load."],
+  ])("GivenTheApiSends %s_WhenOpened_ThenSaysSo", async (_name, candidates, said) => {
+    stubApi(owner, list, withCandidates(candidates));
+    const html = await streamed(AdminPage);
+    expect(plain(html)).toContain(said);
+    expect(plain(html)).not.toContain("Secret Bowl");
+  });
+
+  it.each([
     ["worked", "The last one worked and finished Tue, Dec 29, 7:30 AM MST."],
     ["failed", "The last one failed and finished Tue, Dec 29, 7:30 AM MST."],
   ])("GivenALateJobThat %s_WhenOpened_ThenSaysItIsLate", async (state, last) => {

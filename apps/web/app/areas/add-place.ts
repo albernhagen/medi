@@ -81,7 +81,13 @@ const milesText = (miles: number) =>
 
 /** The line under the name when there is nothing to choose. */
 export const OFFICIAL_LINE = "Official Medi place";
-export const CUSTOM_LINE = "Custom place. Only you see it.";
+export const CUSTOM_LINE = "Your own custom place.";
+
+/** The line under the name field for a save on an official place. */
+export const OFFICIAL_NAME_NOTE = "Only you see this name.";
+/** For a custom place: the owner's Admin page can list it once another user saves it too (MEDI-848). */
+export const CUSTOM_NAME_NOTE =
+  "Other users don't see this name. If someone else saves a spot within a mile of yours, Medi's owner may see the name and a rough location.";
 
 /**
  * The "Forecast for" choices in words: the official places, then the pin, whose id is null. The pin's
@@ -97,7 +103,7 @@ export function forecastForChoices(places: readonly SharedPlace[], pinFeet: numb
     {
       id: null,
       title: pinFeet === null ? "Your pin" : `Your pin, ${feetText(pinFeet)}`,
-      note: "Custom place, only you see it.",
+      note: "Custom place.",
     },
   ];
 }

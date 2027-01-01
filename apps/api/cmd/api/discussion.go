@@ -21,6 +21,8 @@ type GetForecastDiscussionInput struct {
 type ForecastDiscussionResponse struct {
 	// OfficeID is the NWS forecast office that wrote the discussion.
 	OfficeID string `json:"officeId" example:"GJT"`
+	// OfficeName is the office's place name. Empty when the text's heading doesn't give one.
+	OfficeName string `json:"officeName" example:"Grand Junction"`
 	// ProductName is NWS's name for the product.
 	ProductName string `json:"productName" example:"Area Forecast Discussion"`
 	// IssuedAt is when the office issued the text.
@@ -33,7 +35,7 @@ type ForecastDiscussionResponse struct {
 
 // handleGetForecastDiscussion godoc
 // @Summary Get the NWS forecast discussion for a point
-// @Description Returns the latest National Weather Service Area Forecast Discussion for the office that covers a US point: office id, product name, issue time, the whole text unchanged, and a link to the original. 404 with code not_covered means NWS does not cover the point (Canada, other countries); 502 with code source_failed means NWS failed.
+// @Description Returns the latest National Weather Service Area Forecast Discussion for the office that covers a US point: office id and place name, product name, issue time, the whole text unchanged, and a link to the original. 404 with code not_covered means NWS does not cover the point (Canada, other countries); 502 with code source_failed means NWS failed.
 // @Tags weather
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
@@ -73,5 +75,5 @@ func (app *App) handleGetForecastDiscussion(c *gin.Context) {
 }
 
 func newForecastDiscussionResponse(d *weather.ForecastDiscussion) ForecastDiscussionResponse {
-	return ForecastDiscussionResponse{OfficeID: d.OfficeID, ProductName: d.ProductName, IssuedAt: d.IssuedAt, Text: d.Text, URL: d.URL}
+	return ForecastDiscussionResponse{OfficeID: d.OfficeID, OfficeName: d.OfficeName, ProductName: d.ProductName, IssuedAt: d.IssuedAt, Text: d.Text, URL: d.URL}
 }

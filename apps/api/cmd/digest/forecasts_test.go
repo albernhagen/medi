@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/avalanche"
 	"medi/internal/digest"
 	"medi/internal/summary"
 	"medi/internal/summary/summarytest"
@@ -118,6 +119,49 @@ func TestForecastFromGivesTheTimesOfEveryForecastInForceAndNoOther(t *testing.T)
 	}
 }
 
+// At the hour the daily email goes out, a Colorado forecast published at 16:30 the day before and a Wyoming one
+// published that morning both rate today, as on the Areas page. In the evening Colorado's rates only the next
+// days, and the email says so in words, never with tomorrow's rating.
+func TestForecastsForGivenColoradosAndWyomingsForecastsThenTodaysDangerIsTodays(t *testing.T) {
+	colorado := [2]time.Time{time.Date(2026, 12, 30, 23, 30, 0, 0, time.UTC), time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC)}
+	wyoming := [2]time.Time{time.Date(2026, 12, 31, 13, 51, 0, 0, time.UTC), time.Date(2027, 1, 1, 7, 0, 0, 0, time.UTC)}
+	nextColorado := [2]time.Time{colorado[0].AddDate(0, 0, 1), colorado[1].AddDate(0, 0, 1)}
+	for name, c := range map[string]struct {
+		times           [2]time.Time
+		now             time.Time
+		today, tomorrow int
+		note            string
+	}{
+		"Colorado in the morning": {colorado, time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC), 3, 2, ""},
+		"Wyoming in the morning":  {wyoming, time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC), 3, 2, ""},
+		"Colorado in the evening": {nextColorado, time.Date(2027, 1, 1, 1, 15, 0, 0, time.UTC), 0, 3, "No avalanche danger rating for today."},
+		"Wyoming in the evening":  {wyoming, time.Date(2027, 1, 1, 1, 15, 0, 0, time.UTC), 3, 2, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := redMountainBundle()
+			b.Avalanche.PublishedAt, b.Avalanche.ExpiresAt = &c.times[0], &c.times[1]
+			rated := func(validDay string, level int) summary.DangerDay {
+				band := summary.Band{Level: level, State: "rated"}
+				return summary.DangerDay{ValidDay: validDay, Upper: band, Middle: band, Lower: band}
+			}
+			b.Avalanche.DangerRatings = []summary.DangerDay{rated("current", 3), rated("tomorrow", 2)}
+			f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return b, nil }, nil)
+			f.now = func() time.Time { return c.now }
+			f.avalanche = func(float64, float64) (*avalanche.AvalancheForecast, error) {
+				return &avalanche.AvalancheForecast{Kind: avalanche.KindForecast, PublishedTime: c.times[0], ExpiresTime: c.times[1],
+					DangerRatings: []avalanche.DangerRating{{ValidDay: "current", Upper: 3, Middle: 3, Lower: 3}, {ValidDay: "tomorrow", Upper: 2, Middle: 2, Lower: 2}}}, nil
+			}
+			fc, err := f.For(context.Background(), redMountainArea)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fc.DangerToday != c.today || fc.DangerTomorrow != c.tomorrow || fc.Avalanche.Note != c.note || (len(fc.Avalanche.Bands) > 0) != (c.today > 0) {
+				t.Errorf("danger %d and %d, note %q, bands %v; want %d and %d, %q", fc.DangerToday, fc.DangerTomorrow, fc.Avalanche.Note, fc.Avalanche.Bands, c.today, c.tomorrow, c.note)
+			}
+		})
+	}
+}
+
 func newTestForecasts(build func(types.ForecastPoint) (*summary.Bundle, error), store summary.Store) *forecasts {
 	return &forecasts{
 		locate: func(lat, lon float64) (*types.ForecastPoint, error) {
@@ -180,13 +224,21 @@ func TestForecastsSummaryGivenNoneStoredOrAFailingStoreThenNone(t *testing.T) {
 
 func TestForecastsForAddsTheStoredVideoSummaryForThePointsCounty(t *testing.T) {
 	published := summarytest.ContractNow.Add(-20 * time.Hour)
-	shown := &videosummary.Shown{Content: videosummary.Content{Takeaway: "Invented snow.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}},
-		Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder.", RestOfState: "Less up north."}, Video: videoforecast.Video{ID: "aaaaaaaaaa1", PublishedAt: published}}
+	newer := videoforecast.Video{ID: "aaaaaaaaaa2", PublishedAt: published.Add(19 * time.Hour)}
+	shown := videosummary.Shown{Content: videosummary.Content{Takeaway: "Invented snow.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}},
+		Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder.", RestOfState: "Less up north."}, Video: videoforecast.Video{ID: "aaaaaaaaaa1", PublishedAt: published}, Newest: newer}
+	daysOld := func(age time.Duration) videosummary.Shown {
+		old := shown
+		old.Video.PublishedAt = summarytest.ContractNow.Add(-age)
+		return old
+	}
 	for name, tc := range map[string]struct {
-		shown *videosummary.Shown
+		shown videosummary.Shown
 		err   error
 		want  bool
-	}{"stored": {shown: shown, want: true}, "nothing": {}, "a failure": {err: errors.New("firestore answered 503")}} {
+	}{"stored": {shown: shown, want: true}, "nothing": {shown: videosummary.Shown{Newest: newer}}, "a failure": {err: errors.New("firestore answered 503")},
+		"7 days old":      {shown: daysOld(7 * 24 * time.Hour), want: true},
+		"over 7 days old": {shown: daysOld(7*24*time.Hour + time.Minute)}} {
 		t.Run(name, func(t *testing.T) {
 			f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return redMountainBundle(), nil }, nil)
 			locate := f.locate
@@ -196,7 +248,7 @@ func TestForecastsForAddsTheStoredVideoSummaryForThePointsCounty(t *testing.T) {
 				return p, err
 			}
 			var asked videosummary.Place
-			f.video = func(_ context.Context, p videosummary.Place) (*videosummary.Shown, error) {
+			f.video = func(_ context.Context, p videosummary.Place) (videosummary.Shown, error) {
 				asked = p
 				return tc.shown, tc.err
 			}
@@ -206,7 +258,8 @@ func TestForecastsForAddsTheStoredVideoSummaryForThePointsCounty(t *testing.T) {
 			}
 			want := &digest.Video{Takeaway: "Invented snow.", Storms: []digest.VideoStorm{{When: "Jan 1", What: "One."}}, Amounts: "An inch.",
 				DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder.", RestOfState: "Less up north.", State: "Colorado",
-				URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1", PublishedAt: published, TimeZone: redMountainBundle().TimeZone}
+				URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1", PublishedAt: tc.shown.Video.PublishedAt, TimeZone: redMountainBundle().TimeZone,
+				NewerURL: "https://www.youtube.com/watch?v=aaaaaaaaaa2", NewerPublishedAt: newer.PublishedAt}
 			if tc.want && !reflect.DeepEqual(fc.Video, want) {
 				t.Errorf("video = %+v, want %+v", fc.Video, want)
 			}
@@ -287,9 +340,9 @@ func TestForecastFromGivenAUSAreaThenTheDiscussionWithItsOffice(t *testing.T) {
 	b := redMountainBundle()
 	issued := time.Date(2026, 12, 27, 13, 0, 0, 0, time.UTC)
 	b.Region = summary.RegionUS
-	b.Discussion = summary.DiscussionSection{OfficeID: "GJT", IssuedAt: &issued, Text: &summary.Text{Text: "Full text."}}
+	b.Discussion = summary.DiscussionSection{OfficeID: "GJT", OfficeName: "Grand Junction", IssuedAt: &issued, Text: &summary.Text{Text: "Full text."}}
 	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
-	if fc.Discussion == nil || fc.Discussion.OfficeID != "GJT" || fc.Discussion.Text != "Full text." || !fc.Discussion.IssuedAt.Equal(issued) {
+	if fc.Discussion == nil || fc.Discussion.OfficeID != "GJT" || fc.Discussion.OfficeName != "Grand Junction" || fc.Discussion.Text != "Full text." || !fc.Discussion.IssuedAt.Equal(issued) {
 		t.Errorf("discussion = %+v", fc.Discussion)
 	}
 	if fc.Town != nil || len(fc.Alerts) != 0 || fc.AlertsNote != "" {

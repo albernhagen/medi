@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { enterTarget, announcement, moveActive } from "./combobox";
 import {
+  MAP_HEADING,
+  MAP_UNAVAILABLE_MESSAGE,
   MAX_PLACES,
+  OFFICIAL_HEADING,
   placeDetail,
+  placeGroups,
   placeHref,
   pointHref,
   resultsHref,
   searchable,
   searchMessage,
   searchQuery,
-  toPlaces,
+  toPlacesFound,
   type Place,
 } from "./places";
 
@@ -19,8 +23,15 @@ const pass: Place = {
   region: "San Juan County, Colorado, United States",
   latitude: 37.8986,
   longitude: -107.7123,
+  official: false,
 };
 const town: Place = { ...pass, name: "Red Mountain", kind: "town", latitude: 37.9 };
+const molas: Place = {
+  ...pass,
+  name: "Molas Pass",
+  region: "San Juans, Colorado, United States",
+  official: true,
+};
 
 describe("searchQuery", () => {
   it("GivenTypedText_WhenRead_ThenSpacesCollapseAndItIsCutTo80Characters", () => {
@@ -37,15 +48,36 @@ describe("searchQuery", () => {
   });
 });
 
-describe("toPlaces", () => {
+describe("toPlacesFound", () => {
   it("GivenTheApisAnswer_WhenRead_ThenKeepsItsOrderAndAtMost8", () => {
-    expect(toPlaces({ places: [pass, town] })).toEqual([pass, town]);
-    expect(toPlaces({ places: [] })).toEqual([]);
-    expect(toPlaces({ places: Array.from({ length: 12 }, () => pass) })).toHaveLength(MAX_PLACES);
+    expect(toPlacesFound({ places: [pass, town] })).toEqual({ ok: true, places: [pass, town] });
+    expect(toPlacesFound({ places: [] })).toEqual({ ok: true, places: [] });
+    const many = toPlacesFound({ places: Array.from({ length: 12 }, () => pass) });
+    expect(many?.places).toHaveLength(MAX_PLACES);
+  });
+
+  it("GivenOfficialPlaces_WhenRead_ThenTheyAreMarkedAndFirst", () => {
+    const body = { places: [pass, { ...molas, placeId: "molas-pass-co" }, town] };
+    expect(toPlacesFound(body)?.places).toEqual([molas, pass, town]);
+    // An API from before the mark, or anything but true, is a map result.
+    expect(toPlacesFound({ places: [{ ...pass, official: undefined }] })?.places).toEqual([pass]);
+    expect(toPlacesFound({ places: [{ ...pass, official: "yes" }] })?.places).toEqual([pass]);
+  });
+
+  it("GivenTheMapCouldNotBeSearched_WhenRead_ThenTheAnswerSaysSo", () => {
+    expect(toPlacesFound({ places: [molas], mapUnavailable: true })).toEqual({
+      ok: true,
+      places: [molas],
+      mapUnavailable: true,
+    });
+    expect(toPlacesFound({ places: [molas], mapUnavailable: false })).toEqual({
+      ok: true,
+      places: [molas],
+    });
   });
 
   it("GivenAKindMediDoesntKnow_WhenRead_ThenItIsOther", () => {
-    expect(toPlaces({ places: [{ ...pass, kind: "volcano" }] })).toEqual([
+    expect(toPlacesFound({ places: [{ ...pass, kind: "volcano" }] })?.places).toEqual([
       { ...pass, kind: "other" },
     ]);
   });
@@ -60,7 +92,23 @@ describe("toPlaces", () => {
     ["a longitude as text", { places: [{ ...pass, longitude: "-107" }] }],
     ["a place that is not an object", { places: [null] }],
   ])("GivenAnAnswerWith %s_WhenRead_ThenItIsRefused", (_name, body) => {
-    expect(toPlaces(body)).toBeUndefined();
+    expect(toPlacesFound(body)).toBeUndefined();
+  });
+});
+
+describe("placeGroups", () => {
+  it("GivenBothKinds_WhenGrouped_ThenEachHasItsHeadingAndItsPlaceInTheWholeList", () => {
+    expect(placeGroups([molas, pass, town])).toEqual([
+      { heading: "Medi places", places: [molas], start: 0 },
+      { heading: "Other map results", places: [pass, town], start: 1 },
+    ]);
+    expect([OFFICIAL_HEADING, MAP_HEADING]).toEqual(["Medi places", "Other map results"]);
+  });
+
+  it("GivenOneKind_WhenGrouped_ThenOnlyOfficialPlacesHaveAHeading", () => {
+    expect(placeGroups([molas])).toEqual([{ heading: "Medi places", places: [molas], start: 0 }]);
+    expect(placeGroups([pass])).toEqual([{ heading: null, places: [pass], start: 0 }]);
+    expect(placeGroups([])).toEqual([]);
   });
 });
 
@@ -78,6 +126,9 @@ describe("links", () => {
   it("GivenAPlace_WhenDescribed_ThenNamesItsKindAndRegion", () => {
     expect(placeDetail(pass)).toBe("pass, San Juan County, Colorado, United States");
     expect(placeDetail({ ...pass, kind: "other", region: "" })).toBe("other");
+    expect(placeDetail({ ...molas, kind: "other" })).toBe(
+      "riding area, San Juans, Colorado, United States",
+    );
   });
 });
 
@@ -124,6 +175,9 @@ describe("combobox keys", () => {
     );
     expect(announcement({ ok: true, places: [pass] }, null)).toMatch(/^1 place found\./);
     expect(announcement({ ok: true, places: [] }, null)).toBe("");
+    expect(announcement({ ok: true, places: [molas], mapUnavailable: true }, null)).toBe(
+      `1 place found. Use the up and down arrows to choose one, then Enter to open it. ${MAP_UNAVAILABLE_MESSAGE}`,
+    );
     expect(announcement(null, "Nothing")).toBe("Nothing");
   });
 });

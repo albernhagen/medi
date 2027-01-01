@@ -651,6 +651,7 @@ describe("tables and lists in live discussions", () => {
 describe("lookUpDiscussion and discussionShown", () => {
   const discussion = {
     officeId: "GJT",
+    officeName: "Grand Junction",
     productName: "Area Forecast Discussion",
     issuedAt: "2026-02-19T20:25:00Z",
     text: SAMPLE.discussion.productText,

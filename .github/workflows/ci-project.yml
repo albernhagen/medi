@@ -36,6 +36,34 @@ jobs:
       - name: go build
         run: go build ./...
 
+  # MEDI-892: the Firestore adapters' tests, against the emulator from compose.yaml. apps/api/Makefile
+  # picks the tests, keeps them off outside services and sets FIRESTORE_EMULATOR_HOST for them only:
+  # other tests fail on purpose when it is set. compose.mock.yaml turns off the emulator UI, which a new
+  # container would download.
+  firestore-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      COMPOSE_FILE: compose.yaml:compose.mock.yaml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+      - name: Start the emulator and wait until it is healthy
+        run: docker compose up --wait --wait-timeout 120 firebase-emulators
+      - name: make test-emulator
+        working-directory: apps/api
+        run: make test-emulator
+      - name: Show the emulator's state and logs
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color
+
   # MEDI-16: builds both container images and runs the compose stack, so a broken Dockerfile, base
   # image digest, healthcheck or read-only filesystem fails here and not on someone's machine.
   compose-smoke:

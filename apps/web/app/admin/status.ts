@@ -22,6 +22,30 @@ export type CapStatus = {
   use: { used: number; limit: number; reached: boolean } | null;
 };
 
+/**
+ * A spot two or more users saved as a custom place (MEDI-848), which the owner may add to the official
+ * list. It names no user and no saved point.
+ */
+export type PlaceCandidate = {
+  name: string;
+  /** The middle of their areas, to 2 decimals. */
+  latitude: number;
+  longitude: number;
+  /** To the nearest 100 ft; null when no area has a stored elevation. */
+  elevationFeet: number | null;
+  users: number;
+};
+
+/** How far the summaries of Chris Tomer's newest video are (MEDI-907). Areas in one county share one. */
+export type TomerVideo = {
+  /** When it came out; null when no video is stored. */
+  publishedAt: string | null;
+  /** How many counties have a summary of it. */
+  written: number;
+  /** The rule that refused Claude's answer, in Medi's own words, and for how many counties. */
+  refused: { rule: string; counties: number }[];
+};
+
 export type AdminStatusResult =
   | {
       ok: true;
@@ -29,6 +53,10 @@ export type AdminStatusResult =
       caps: CapStatus[];
       /** The next midnight UTC, when each count starts again. */
       dayEndsAt: string | null;
+      /** At most 50, most users first; null when the list didn't load. */
+      candidates: PlaceCandidate[] | null;
+      /** Null when it didn't load. */
+      tomerVideo: TomerVideo | null;
     }
   | { ok: false };
 
@@ -36,6 +64,8 @@ export type AdminStatusResult =
 export interface AdminStatusSource {
   getAdminStatus(): Promise<AdminStatusResult>;
 }
+
+const count = new Intl.NumberFormat("en-US");
 
 /** A line's text, with the word that matters most, if any, apart so it can stand out. */
 export type StatusText = { before?: string; word?: string; after?: string };
@@ -77,6 +107,18 @@ export function jobText(status: JobStatus): StatusText {
   }
 }
 
+const inCounties = (n: number) => `${count.format(n)} ${n === 1 ? "county" : "counties"}`;
+
+/** "Newest video: Thu, Dec 31, 10:06 AM MST. Areas in 4 counties have a summary of it." */
+export function tomerVideoText(video: TomerVideo | null): string {
+  if (!video) return "How many areas have a summary of the newest video didn't load.";
+  if (!video.publishedAt) return "No video is stored yet.";
+  const refused = video.refused.map(
+    ({ rule, counties }) => ` Refused for areas in ${inCounties(counties)}: ${rule}.`,
+  );
+  return `Newest video: ${formatTime(video.publishedAt, JOBS_ZONE)}. Areas in ${inCounties(video.written)} have a summary of it.${refused.join("")}`;
+}
+
 /** What each cap counts, and what stops when it is reached. */
 export const CAP_LABELS: Record<CapName, { label: string; unit: string; stops: string }> = {
   open_meteo_site: {
@@ -93,8 +135,6 @@ export const CAP_LABELS: Record<CapName, { label: string; unit: string; stops: s
   welcome_emails: { label: "Welcome emails", unit: "emails", stops: "No more welcome emails" },
 };
 
-const count = new Intl.NumberFormat("en-US");
-
 /** "40 of 40 requests used. Cap reached. No new AI summaries until midnight UTC." */
 export function capText({ name, use }: CapStatus): StatusText {
   if (!use) return UNKNOWN;
@@ -103,6 +143,12 @@ export function capText({ name, use }: CapStatus): StatusText {
   return use.reached
     ? { before, word: "Cap reached.", after: `${stops} until midnight UTC.` }
     : { before };
+}
+
+/** "3 users. At 37.91, -107.71, about 11,200 ft." */
+export function candidateText({ users, latitude, longitude, elevationFeet }: PlaceCandidate) {
+  const height = elevationFeet === null ? "" : `, about ${count.format(elevationFeet)} ft`;
+  return `${count.format(users)} users. At ${latitude.toFixed(2)}, ${longitude.toFixed(2)}${height}.`;
 }
 
 /** "The day ends at midnight UTC (Thu, Dec 31, 5:00 PM MST). Then each count starts again at 0." */

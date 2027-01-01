@@ -67,6 +67,7 @@ function discussionAnswer(now) {
   const { productText } = testData("weather/testdata/nws_afd_response.json");
   return {
     officeId: "GJT",
+    officeName: "Grand Junction",
     productName: "Area Forecast Discussion",
     issuedAt: new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString(),
     text: productText,
@@ -148,6 +149,9 @@ const NO_AREAS = "no-areas";
 /** The same, and the official places don't load. */
 const NO_LIST = "no-areas-no-list";
 
+/** For a token that starts with this, a place search reads only the official places. */
+const NO_MAP_SEARCH = "no-map-search";
+
 /** Built once. */
 let official;
 
@@ -175,9 +179,36 @@ function officialAnswer() {
   return official;
 }
 
+/**
+ * GET /places/search (MEDI-844): up to 5 official places whose name holds the text, then 3 made-up
+ * map results. The API's own matching is tested in Go.
+ */
+function searchAnswer(query, token) {
+  const typed = (query.get("q") ?? "").toLowerCase();
+  const found = officialAnswer()
+    .places.filter(({ name }) => name.toLowerCase().includes(typed))
+    .slice(0, 5)
+    .map(({ id, name, kind, region, state, latitude, longitude }) => ({
+      ...{ name, kind, region: `${region}, ${state}, United States`, latitude, longitude },
+      ...{ official: true, placeId: id },
+    }));
+  if (token.startsWith(NO_MAP_SEARCH)) return { places: found, mapUnavailable: true };
+  const region = "San Juan County, Colorado, United States";
+  const onMap = ["Trailhead", "Road", "Campground"].map((word, i) => ({
+    ...{ name: `${query.get("q")} ${word}`, kind: i === 0 ? "trailhead" : "other", region },
+    ...{ latitude: 37.9 + i / 100, longitude: -107.7, official: false },
+  }));
+  return { places: [...found, ...onMap], mapUnavailable: false };
+}
+
 /** The routes that answer the same for every place, by path. */
 const COMMON = {
-  "/me": () => ({ uid: "browser-test", email: "friend@example.com" }),
+  "/me": () => ({
+    uid: "browser-test",
+    email: "friend@example.com",
+    owner: false,
+    units: "imperial",
+  }),
   "/areas": () => ({ areas: PLACES.map((place) => place.area) }),
   "/areas/alert-choices": () => alertChoicesAnswer(),
   "/avalanche/zones": () => zonesAnswer(),
@@ -311,6 +342,7 @@ export function answerFor({ path, query, token }, now = new Date()) {
   if (path === "/places/official" && token.startsWith(NO_LIST)) {
     return { status: 503, body: { error: "try again", code: "unavailable" } };
   }
+  if (path === "/places/search") return { status: 200, body: searchAnswer(query, token) };
   if (Object.hasOwn(COMMON, path)) return { status: 200, body: COMMON[path]() };
   const { place, route } = placeAndRoute(path, query);
   const body =

@@ -142,6 +142,32 @@ describe("the search in the page's body", () => {
     );
   });
 
+  it("GivenOfficialAndMapResults_WhenTheArrowsAreUsed_ThenTheHighlightCrossesTheGroupsAndEnterOpensIt", async () => {
+    const at = { kind: "pass", region: "Colorado, United States", longitude: -107.7 };
+    answers({
+      ok: true,
+      places: [
+        { ...at, name: "Molas Pass", latitude: 37.7383, official: true },
+        { ...at, name: "Molas Lake", latitude: 37.75, official: false },
+      ],
+    });
+    await search("molas");
+    const input = all((n) => n.nodeName === "input")[0]!;
+    const highlighted = () =>
+      all((n) => n.attributes.get("aria-selected") === "true").map((n) => n.textContent);
+    const down = () => page.send("keydown", input, { key: "ArrowDown" });
+    await down();
+    expect(highlighted()).toEqual(["Molas Passpass, Colorado, United States"]);
+    await down();
+    expect(highlighted()).toEqual(["Molas Lakepass, Colorado, United States"]);
+    // The list scrolls, so each highlighted place is brought into sight.
+    expect(page.scrolls.map(({ on }) => on.replace(/^.*-option-/, ""))).toEqual(["0", "1"]);
+    await page.submit(all((n) => n.nodeName === "form")[0]!);
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(
+      "/forecast?latitude=37.75&longitude=-107.7&name=Molas+Lake",
+    );
+  });
+
   it("GivenTheRateLimit_WhenSearching_ThenSaysTheHeadersSentence", async () => {
     answers({ ok: false, failure: "rate_limited" });
     await search("red mountain");

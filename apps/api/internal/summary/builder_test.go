@@ -104,6 +104,19 @@ func TestBuild_GivenAUSPoint_ThenTheBundleCoversTodayPlusTwoDaysFromEverySource(
 	if b.Discussion.Missing != "" || b.Discussion.OfficeID != "GJT" || b.Discussion.Text == nil || !b.Discussion.Text.Untrusted {
 		t.Errorf("Discussion = %+v", b.Discussion)
 	}
+	// The office's name is for the daily email only: the summary's input and its hash stay as they were.
+	if b.Discussion.OfficeName != "Grand Junction" {
+		t.Errorf("Discussion.OfficeName = %q", b.Discussion.OfficeName)
+	}
+	named, err := json.Marshal(b.Discussion)
+	if err != nil || strings.Contains(string(named), "fficeName") {
+		t.Errorf("the discussion's JSON names the office (%v): %s", err, named[:min(len(named), 200)])
+	}
+	unnamed := *b
+	unnamed.Discussion.OfficeName = ""
+	if hash, err := ContentHash(&unnamed); err != nil || hash != b.Hash {
+		t.Errorf("hash without the name = %q (%v), want %q", hash, err, b.Hash)
+	}
 	if b.Discussion.IssuedAt == nil || !b.Discussion.IssuedAt.Equal(time.Date(2026, 2, 19, 23, 57, 0, 0, time.UTC)) {
 		t.Errorf("Discussion.IssuedAt = %v", b.Discussion.IssuedAt)
 	}

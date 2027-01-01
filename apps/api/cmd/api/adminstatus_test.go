@@ -18,18 +18,41 @@ import (
 	"medi/internal/firestorerest"
 )
 
-// statusFirestore answers batchGet from documents keyed "collection/id", where "DAY" stands for any day, and
-// 500 for a collection in down. It notes every request.
+// statusFirestore answers batchGet from documents keyed "collection/id", where "DAY" stands for any day, the
+// query of every user's areas from areas, the queries of videos and their summaries from videos, and 500 for a collection in down. It notes every request.
 type statusFirestore struct {
 	mu    sync.Mutex
 	docs  map[string]string
 	down  string
-	asked []string
+	areas []string
+	// videos holds the entries of videoTranscripts and videoSummaries.
+	videos map[string][]string
+	asked  []string
 }
 
 func (f *statusFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if strings.HasSuffix(r.URL.Path, "/documents:runQuery") {
+		var query struct {
+			StructuredQuery struct {
+				From []struct{ CollectionID string } `json:"from"`
+			} `json:"structuredQuery"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&query)
+		from, answer := query.StructuredQuery.From[0].CollectionID, f.areas
+		if from != "areas" {
+			answer = f.videos[from]
+		}
+		f.asked = append(f.asked, from)
+		if f.down == from {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"error":{"message":"secret-detail someone@example.com"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, "["+strings.Join(answer, ",")+"]")
+		return
+	}
 	var body struct{ Documents []string }
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/documents:batchGet") || len(body.Documents) != 1 {
@@ -68,7 +91,7 @@ func newStatusTestApp(t *testing.T, f *statusFirestore) (*App, *bytes.Buffer) {
 	app.logger = slog.New(slog.NewTextHandler(logs, nil))
 	app.ownerEmail = "owner@example.com"
 	app.adminStatus = newAdminStatus(&config.Config{App: config.AppConfig{ForecastDays: 14},
-		OpenMeteo: config.OpenMeteoConfig{DailyCap: 8000}, Anthropic: config.AnthropicConfig{DailyCap: 40}}, client, app.logger)
+		OpenMeteo: config.OpenMeteoConfig{DailyCap: 8000}, Anthropic: config.AnthropicConfig{DailyCap: 40}}, client, app.officialPlaces, app.logger)
 	return app, logs
 }
 
@@ -77,6 +100,13 @@ func jobDoc(finished time.Time, worked string) string {
 }
 
 func countDoc(n string) string { return `{"count":{"integerValue":"` + n + `"}}` }
+
+// areaDoc is one user's custom area as the query answers it.
+func areaDoc(user, name, latitude, longitude, feet string) string {
+	return `{"document":{"name":"projects/demo-medi/databases/(default)/documents/users/` + user + `/areas/a-` + user + `","fields":{` +
+		`"name":{"stringValue":"` + name + `"},"latitude":{"doubleValue":` + latitude + `},"longitude":{"doubleValue":` + longitude + `},` +
+		`"elevationFeet":{"doubleValue":` + feet + `},"official":{"booleanValue":false},"createdAt":{"timestampValue":"2026-12-01T00:00:00Z"}}}}`
+}
 
 func TestAdminStatus_GivenAnyoneButTheOwner_Then403AndNothingIsRead(t *testing.T) {
 	f := &statusFirestore{}
@@ -120,8 +150,71 @@ func TestAdminStatus_GivenTheOwner_ThenShowsEveryJobAndCapFromReadsAlone(t *test
 		t.Errorf("day ends at %v, want the next midnight UTC", body.DayEndsAt)
 	}
 	slices.Sort(f.asked)
-	if want := []string{"apiOpenMeteoCalls", "claudeCalls", "digestOpenMeteoCalls", "jobRuns", "jobRuns", "jobRuns", "welcomeSends"}; !slices.Equal(f.asked, want) {
+	if want := []string{"apiOpenMeteoCalls", "areas", "claudeCalls", "digestOpenMeteoCalls", "jobRuns", "jobRuns", "jobRuns", "videoTranscripts", "welcomeSends"}; !slices.Equal(f.asked, want) {
 		t.Errorf("Firestore was asked %v, want one plain read each of %v", f.asked, want)
+	}
+}
+
+func TestAdminStatus_GivenTwoUsersCustomAreasWithinAMile_ThenOneRowWithNoUserOrExactPoint(t *testing.T) {
+	f := &statusFirestore{areas: []string{
+		areaDoc("uid-friend", "Secret Bowl", "37.901234", "-107.712345", "11234"),
+		areaDoc("uid-other", "Secret Bowl", "37.907654", "-107.708765", "11301"),
+		areaDoc("uid-third", "Far away", "39.5", "-106.1", "9000"),
+	}}
+	app, logs := newStatusTestApp(t, f)
+	w := callAs(app, "owner@example.com", http.MethodGet, "/admin/status", "")
+	body := w.Body.String()
+	want := `"candidates":[{"name":"Secret Bowl","latitude":37.9,"longitude":-107.71,"elevationFeet":11300,"users":2}]`
+	if w.Code != http.StatusOK || !strings.Contains(body, want) || !strings.Contains(body, `"jobs":[`) {
+		t.Fatalf("status %d, body %s, want %s", w.Code, body, want)
+	}
+	for _, private := range []string{"uid-", "a-uid", "@", "37.901", "37.907", "107.712", "107.708", "11234", "11301"} {
+		if strings.Contains(body+logs.String(), private) {
+			t.Errorf("%q got out: %s, logs %s", private, body, logs)
+		}
+	}
+}
+
+func TestAdminStatus_GivenNoSharedSpot_ThenAnEmptyList(t *testing.T) {
+	app, _ := newStatusTestApp(t, &statusFirestore{})
+	if w := callAs(app, "owner@example.com", http.MethodGet, "/admin/status", ""); !strings.Contains(w.Body.String(), `"candidates":[]`) {
+		t.Errorf("status %d, body %s", w.Code, w.Body)
+	}
+}
+
+func TestAdminStatus_GivenTheNewestVideosSummaries_ThenCountsAndRulesWithNoText(t *testing.T) {
+	summaryDoc := func(county, text, failures, refusal string) string {
+		return `{"document":{"fields":{"videoId":{"stringValue":"aaaaaaaaaa1"},"county":{"stringValue":"` + county + `"},"state":{"stringValue":"Colorado"},"country":{"stringValue":"US"},` +
+			`"text":{"stringValue":"` + text + `"},"madeAt":{"timestampValue":"2026-12-31T17:10:00Z"},"format":{"integerValue":"4"},` +
+			`"failures":{"integerValue":"` + failures + `"},"refusal":{"stringValue":"` + refusal + `"}}}}`
+	}
+	const rule = "takeaway: an amount that is not in the transcript"
+	video := `{"document":{"fields":{"videoId":{"stringValue":"aaaaaaaaaa1"},"title":{"stringValue":"Invented title"},"publishedAt":{"timestampValue":"2026-12-31T17:06:00Z"}}}}`
+	f := &statusFirestore{videos: map[string][]string{"videoTranscripts": {video}, "videoSummaries": {
+		summaryDoc("Ouray County", "Zebra snow.", "0", ""), summaryDoc("Mesa County", "Zebra snow.", "0", ""),
+		summaryDoc("Routt County", "", "2", rule), summaryDoc("Park County", "", "1", ""), summaryDoc("Denver County", "", "0", ""),
+	}}}
+	app, _ := newStatusTestApp(t, f)
+	body := callAs(app, "owner@example.com", http.MethodGet, "/admin/status", "").Body.String()
+	want := `"tomerVideo":{"publishedAt":"2026-12-31T17:06:00Z","written":2,"refused":[{"rule":"` + rule + `","counties":1},{"rule":"the rule was not kept","counties":1}]}`
+	if !strings.Contains(body, want) || strings.Contains(body, "Zebra") || strings.Contains(body, "Routt") {
+		t.Errorf("body = %s\nwant %s", body, want)
+	}
+	f.down = "videoSummaries"
+	if body := callAs(app, "owner@example.com", http.MethodGet, "/admin/status", "").Body.String(); strings.Contains(body, "tomerVideo") || !strings.Contains(body, `"candidates":[]`) {
+		t.Errorf("when they can't be read: %s", body)
+	}
+}
+
+func TestAdminStatus_GivenTheAreasCantBeRead_ThenNoCandidatesAndTheLinesStand(t *testing.T) {
+	app, logs := newStatusTestApp(t, &statusFirestore{down: "areas"})
+	w := callAs(app, "owner@example.com", http.MethodGet, "/admin/status", "")
+	body := w.Body.String()
+	if w.Code != http.StatusOK || strings.Contains(body, "candidates") || !strings.Contains(body, `"name":"claude","limit":40,"used":0`) {
+		t.Errorf("status %d, body %s", w.Code, body)
+	}
+	if strings.Contains(body+logs.String(), "secret-detail") || strings.Contains(body+logs.String(), "@") {
+		t.Errorf("an error's text got out: %s, logs %s", body, logs)
 	}
 }
 
