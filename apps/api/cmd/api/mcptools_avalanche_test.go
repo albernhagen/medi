@@ -339,6 +339,86 @@ func TestListAvalancheDanger_GivenNoZonesOrTooMany_ThenItSaysSo(t *testing.T) {
 	}
 }
 
+func TestListAvalancheDanger_GivenAStatesFullName_ThenThatStatesZonesOnly(t *testing.T) {
+	tools := zonesAt(t, time.Date(2026, 2, 20, 18, 0, 0, 0, time.UTC))
+	// "wyoming" is also in a center's name, and "washington" in New Hampshire's Mount Washington.
+	for region, want := range map[string]struct {
+		zones int
+		state string
+	}{"Wyoming": {7, "WY"}, "Washington": {9, "WA"}, "Montana": {16, "MT"}, "New Hampshire": {1, "NH"}, "Mount Washington": {1, "NH"}} {
+		got, failed := tools.call(t, "list_avalanche_danger", fmt.Sprintf(`{"region":%q}`, region))
+		if failed != "" {
+			t.Errorf("%s: %q", region, failed)
+			continue
+		}
+		zones := zoneList(t, got)
+		if len(zones) != want.zones {
+			t.Errorf("%s: %d zones, want %d", region, len(zones), want.zones)
+		}
+		for _, z := range zones {
+			if z["state"] != want.state {
+				t.Errorf("%s: zone = %v", region, z)
+			}
+		}
+	}
+}
+
+func TestListAvalancheDanger_GivenNoMatchAndAFailedSource_ThenItNamesTheSource(t *testing.T) {
+	tools := newAvalancheTools(t)
+	tools.app.avalancheZonesService = stubZones{zones: &avalanche.ZoneMap{
+		Zones: []avalanche.ZoneOutline{{CenterID: "UAC", Center: "Utah Avalanche Center", Zone: "Logan", State: "UT"}},
+		Sources: []avalanche.ZoneSource{{ID: avalanche.ZoneSourceAvalancheOrg, Name: "avalanche.org"},
+			{ID: avalanche.ZoneSourceAvalancheCanada, Name: avalanche.AvalancheCanadaName, Failed: true}},
+	}}
+	_, failed := tools.call(t, "list_avalanche_danger", `{"region":"Parks Canada"}`)
+	if !strings.Contains(failed, avalanche.AvalancheCanadaName) || !strings.Contains(failed, "can't be read right now") ||
+		!strings.Contains(failed, "ask again") || strings.Contains(failed, "Utah") {
+		t.Errorf("failed = %q", failed)
+	}
+}
+
+// hidden is a zero-width space and a Unicode tag character, which can hide instructions from a reader.
+const hidden = "\u200b\U000E0041"
+
+func TestAvalancheTools_GivenInvisibleCharactersInOutsideText_ThenNoneReachClaude(t *testing.T) {
+	forecast := toolForecast()
+	dirty := func(s *string) { *s += hidden }
+	for _, s := range []*string{&forecast.Zone.Name, &forecast.Center.Name, &forecast.Center.URL, &forecast.ForecastURL, &forecast.Confidence,
+		&forecast.TravelAdvice[0], &forecast.Summaries[0].Title, &forecast.Problems[0].Name, &forecast.Problems[0].Location[0],
+		&forecast.DangerRatings[0].DayName, &forecast.DangerRatings[0].UpperDetail.Display} {
+		dirty(s)
+	}
+	forecast.Problems[0].Likelihood, forecast.Problems[0].LikelihoodText = 0, "Likely"+hidden
+	forecast.BandNames = avalanche.BandNames{Upper: "Alpine" + hidden, Middle: "Treeline" + hidden, Lower: "Below" + hidden}
+	regional := shownRegional()
+	regional.discussion.Title += hidden
+	zone := avalanche.ZoneOutline{CenterID: "X" + hidden, Center: "Center" + hidden, Zone: "Zone" + hidden, State: "UT" + hidden, Link: "https://center.example/" + hidden}
+	report := reportOn("2026-12-24", 1, "words")
+	report.URL, report.Instability = "https://center.example/"+hidden, []string{"whumpfing" + hidden}
+
+	tools := newAvalancheTools(t, "friend@example.com")
+	tools.app.avalancheService, tools.app.regionalDiscussionService = &stubAvalancheService{forecast: forecast}, regional
+	tools.app.avalancheZonesService = stubZones{zones: &avalanche.ZoneMap{Zones: []avalanche.ZoneOutline{zone}}}
+	tools.app.avalancheLog = stubAvalancheLog{found: avalanchelog.Found{Reports: []avalanchelog.Nearby{report}}}
+	check := func(tool, arguments, want string) {
+		t.Helper()
+		if text := tools.answerText(tool, arguments); !strings.Contains(text, want) || strings.ContainsAny(text, hidden) {
+			t.Errorf("%s: %s", tool, text)
+		}
+	}
+	check("get_avalanche_forecast", `{"places":[{"latitude":37.9,"longitude":-107.7}],"fullText":true}`, "Wind Slab")
+	check("list_avalanche_danger", `{"region":"center"}`, "Zone")
+	check("list_avalanche_danger", `{"region":"nowhere"}`, "Center")
+	check("list_nearby_avalanches", `{"latitude":51.3,"longitude":-117.5}`, "whumpfing")
+
+	forecast.Center.Id = "CAIC"
+	check("get_regional_discussion", vailPass, "Central Mountains")
+	// The site's own data is left as it was.
+	if !strings.HasSuffix(forecast.TravelAdvice[0], hidden) || !strings.HasSuffix(report.Instability[0], hidden) {
+		t.Error("the services' data was changed")
+	}
+}
+
 type stubZones struct {
 	zones *avalanche.ZoneMap
 	err   error

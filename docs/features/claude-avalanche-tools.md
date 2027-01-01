@@ -24,11 +24,11 @@ Takes `places`, 1 to 10 of `{name, latitude, longitude}`, and answers with one e
 
 Takes `region`, `box` or both, and lists each zone with its single rating for today, its center, its link and when the rating expires. There are no outlines.
 
-- **`region`** is a two-letter US state, a center's short id such as `CAIC`, or part of a center's or zone's name.
+- **`region`** is a US state (full name or two letters), a center's short id such as `CAIC`, or part of a center's or zone's name. A state's full name gives that state's zones only, not a center with the word in its name.
 - **`box`** has `south`, `west`, `north` and `east`. A zone counts when some of it is in the box.
 - **`latitude` and `longitude`** are roughly the middle of the zone. CAIC gives all its zones the name "CAIC zone", so nothing else tells them apart.
 - **`rating`** is `expired` when the last rating is too old, and `noRating` off-season or when the center gave none.
-- When no zone matches, the answer is an error with the centers' names, because an empty list could read as no danger.
+- When no zone matches, the answer is an error, because an empty list could read as no danger. It lists the centers' names, or, when a source of zones has failed, names that source and says to ask again.
 
 ### `list_nearby_avalanches`
 

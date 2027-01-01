@@ -37,6 +37,19 @@ const (
 // avalancheTextLimits are the sizes, in bytes, every text of an answer is cut to in turn until it fits.
 var avalancheTextLimits = []int{32_000, 16_000, 8_000, 4_000, 2_000, 1_000, 500, 200}
 
+// usStates are the two-letter codes of the US states, by lower-case name.
+var usStates = map[string]string{
+	"alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR", "california": "CA", "colorado": "CO",
+	"connecticut": "CT", "delaware": "DE", "florida": "FL", "georgia": "GA", "hawaii": "HI", "idaho": "ID",
+	"illinois": "IL", "indiana": "IN", "iowa": "IA", "kansas": "KS", "kentucky": "KY", "louisiana": "LA",
+	"maine": "ME", "maryland": "MD", "massachusetts": "MA", "michigan": "MI", "minnesota": "MN", "mississippi": "MS",
+	"missouri": "MO", "montana": "MT", "nebraska": "NE", "nevada": "NV", "new hampshire": "NH", "new jersey": "NJ",
+	"new mexico": "NM", "new york": "NY", "north carolina": "NC", "north dakota": "ND", "ohio": "OH", "oklahoma": "OK",
+	"oregon": "OR", "pennsylvania": "PA", "rhode island": "RI", "south carolina": "SC", "south dakota": "SD",
+	"tennessee": "TN", "texas": "TX", "utah": "UT", "vermont": "VT", "virginia": "VA", "washington": "WA",
+	"west virginia": "WV", "wisconsin": "WI", "wyoming": "WY",
+}
+
 // Statuses of one place of get_avalanche_forecast. The first is the only one with a forecast.
 const (
 	avalanchePlaceOK         = "ok"
@@ -119,7 +132,7 @@ type avalancheToolFullText struct {
 }
 
 type listAvalancheDangerInput struct {
-	Region string            `json:"region,omitempty" jsonschema:"a two-letter US state, a center's short id, or part of a center's or a zone's name, such as MT, CAIC or Parks Canada"`
+	Region string            `json:"region,omitempty" jsonschema:"a US state (name or two letters), a center's short id, or part of a center's or a zone's name, such as MT, CAIC or Parks Canada"`
 	Box    *avalancheToolBox `json:"box,omitempty" jsonschema:"every zone that is at least partly in this box; use it for a province or a mountain range"`
 }
 
@@ -327,17 +340,28 @@ func (app *App) avalancheToolFailure(place snowToolPlace, err error) (status, no
 	return avalanchePlaceFailed, "The avalanche forecast source failed. Ask again in a minute."
 }
 
+// newAvalancheToolForecastDetail keeps what Claude gets. Every string from the center goes through
+// summary.HTMLToText or plainWords, which drop invisible characters.
 func newAvalancheToolForecastDetail(site AvalancheForecastResponse, fullText bool) *avalancheToolForecastDetail {
 	out := &avalancheToolForecastDetail{
-		Zone: site.Zone.Name, Center: AvalancheLinkResponse{Name: site.Center.Name, URL: site.Center.URL},
-		ForecastURL: site.ForecastURL, Source: site.Source, IssuedAt: fetchedAt(site.IssuedAt), ExpiresAt: fetchedAt(site.ExpiresAt),
-		Danger: []AvalancheDangerDayResponse{}, BandNames: site.BandNames, OverallDanger: site.OverallDanger,
+		Zone: plainWords(site.Zone.Name), Center: AvalancheLinkResponse{Name: plainWords(site.Center.Name), URL: plainWords(site.Center.URL)},
+		ForecastURL: plainWords(site.ForecastURL), Source: site.Source, IssuedAt: fetchedAt(site.IssuedAt), ExpiresAt: fetchedAt(site.ExpiresAt),
+		Danger: []AvalancheDangerDayResponse{}, OverallDanger: site.OverallDanger,
 		Problems: make([]avalancheToolProblem, len(site.Problems)), BottomLine: summary.HTMLToText(site.BottomLine),
 		Notices: make([]avalancheToolNotice, len(site.Notices)),
+	}
+	if site.BandNames != nil {
+		names := *site.BandNames
+		names.Upper, names.Middle, names.Lower = plainWords(names.Upper), plainWords(names.Middle), plainWords(names.Lower)
+		out.BandNames = &names
 	}
 	for _, day := range site.Danger {
 		// A day the center gave no date for is "later" too, but may be today.
 		if day.Day != "later" || day.Date == nil {
+			day.Label = plainWords(day.Label)
+			for _, band := range []*AvalancheDangerBandResponse{&day.Lower, &day.Middle, &day.Upper} {
+				band.Display = plainWords(band.Display)
+			}
 			out.Danger = append(out.Danger, day)
 		}
 	}
@@ -345,12 +369,12 @@ func newAvalancheToolForecastDetail(site AvalancheForecastResponse, fullText boo
 		out.Notices[i] = avalancheToolNotice{Kind: notice.Kind, Text: summary.HTMLToText(notice.Content)}
 	}
 	for i, p := range site.Problems {
-		problem := avalancheToolProblem{Name: p.Name, Rank: p.Rank, Size: p.Size, Locations: byElevation(p.Locations)}
+		problem := avalancheToolProblem{Name: plainWords(p.Name), Rank: p.Rank, Size: p.Size, Locations: byElevation(p.Locations)}
 		switch {
 		case p.Likelihood != nil:
 			problem.Likelihood = *p.Likelihood
 		case p.LikelihoodText != nil:
-			problem.Likelihood = *p.LikelihoodText
+			problem.Likelihood = plainWords(*p.LikelihoodText)
 		}
 		if fullText {
 			problem.Discussion = summary.HTMLToText(p.Discussion)
@@ -360,13 +384,16 @@ func newAvalancheToolForecastDetail(site AvalancheForecastResponse, fullText boo
 	if fullText {
 		out.FullText = &avalancheToolFullText{
 			Discussion: summary.HTMLToText(site.Discussion), Summaries: make([]AvalancheTextResponse, len(site.Summaries)),
-			TravelAdvice: site.TravelAdvice, Message: summary.HTMLToText(site.Message),
+			TravelAdvice: make([]string, len(site.TravelAdvice)), Message: summary.HTMLToText(site.Message),
+		}
+		for i, advice := range site.TravelAdvice {
+			out.FullText.TravelAdvice[i] = plainWords(advice)
 		}
 		if site.Confidence != nil {
-			out.FullText.Confidence = *site.Confidence
+			out.FullText.Confidence = plainWords(*site.Confidence)
 		}
 		for i, s := range site.Summaries {
-			out.FullText.Summaries[i] = AvalancheTextResponse{Title: s.Title, Content: summary.HTMLToText(s.Content)}
+			out.FullText.Summaries[i] = AvalancheTextResponse{Title: plainWords(s.Title), Content: summary.HTMLToText(s.Content)}
 		}
 	}
 	return out
@@ -376,11 +403,12 @@ func newAvalancheToolForecastDetail(site AvalancheForecastResponse, fullText boo
 func byElevation(locations []AvalancheLocationResponse) []avalancheToolLocations {
 	out := []avalancheToolLocations{}
 	for _, l := range locations {
-		i := slices.IndexFunc(out, func(group avalancheToolLocations) bool { return group.Elevation == l.Elevation })
+		elevation := plainWords(l.Elevation)
+		i := slices.IndexFunc(out, func(group avalancheToolLocations) bool { return group.Elevation == elevation })
 		if i < 0 {
-			i, out = len(out), append(out, avalancheToolLocations{Elevation: l.Elevation})
+			i, out = len(out), append(out, avalancheToolLocations{Elevation: elevation})
 		}
-		out[i].Aspects = append(out[i].Aspects, l.Aspect)
+		out[i].Aspects = append(out[i].Aspects, plainWords(l.Aspect))
 	}
 	return out
 }
@@ -452,8 +480,8 @@ func (app *App) mcpListAvalancheDanger(_ context.Context, _ *mcp.CallToolRequest
 		if !inRegion(z, region) || in.Box != nil && !z.Overlaps(box) {
 			continue
 		}
-		zone := avalancheToolZone{Zone: z.Zone, State: z.State, Center: z.Center, CenterID: z.CenterID,
-			Rating: string(avalanche.StateNoRating), ValidUntil: fetchedAt(z.ValidUntil), Link: z.Link}
+		zone := avalancheToolZone{Zone: plainWords(z.Zone), State: plainWords(z.State), Center: plainWords(z.Center), CenterID: plainWords(z.CenterID),
+			Rating: string(avalanche.StateNoRating), ValidUntil: fetchedAt(z.ValidUntil), Link: plainWords(z.Link)}
 		zone.Latitude, zone.Longitude = z.Middle()
 		switch {
 		case z.Danger.Rated():
@@ -467,7 +495,20 @@ func (app *App) mcpListAvalancheDanger(_ context.Context, _ *mcp.CallToolRequest
 	}
 	// An error, not an empty list, which could read as no danger.
 	if len(out.Zones) == 0 {
+		var failed []string
+		for _, source := range zones.Sources {
+			if source.Failed {
+				failed = append(failed, source.Name)
+			}
+		}
+		// The zones asked for may be the ones that are missing.
+		if len(failed) > 0 {
+			return nil, listAvalancheDangerResult{}, fmt.Errorf("the avalanche zones from %s can't be read right now, and none of the others match; ask again in a minute. That says nothing about the danger there", strings.Join(failed, " and "))
+		}
 		slices.Sort(centers)
+		for i := range centers {
+			centers[i] = plainWords(centers[i])
+		}
 		return nil, listAvalancheDangerResult{}, fmt.Errorf("no avalanche zone matches. That says nothing about the danger there. Try a box, a two-letter US state or one of these centers: %s", strings.Join(centers, "; "))
 	}
 	if expired > 0 {
@@ -481,8 +522,11 @@ func (app *App) mcpListAvalancheDanger(_ context.Context, _ *mcp.CallToolRequest
 }
 
 // inRegion reports whether a lower-case region is the zone's state, its center's id, or part of either's name.
-// Two letters are only a state or an id: "mt" is also in "Mt Hood". Every zone is in the empty region.
+// A state's full name is only the state: "washington" is also in New Hampshire's "Mount Washington". Two letters are only a state or an id: "mt" is also in "Mt Hood". Every zone is in the empty region.
 func inRegion(z avalanche.ZoneOutline, region string) bool {
+	if state, ok := usStates[region]; ok {
+		return strings.EqualFold(z.State, state)
+	}
 	return region == "" || strings.EqualFold(z.CenterID, region) || strings.EqualFold(z.State, region) ||
 		len(region) > 2 && (strings.Contains(strings.ToLower(z.Center), region) || strings.Contains(strings.ToLower(z.Zone), region))
 }
@@ -531,10 +575,14 @@ func (app *App) mcpListNearbyAvalanches(ctx context.Context, _ *mcp.CallToolRequ
 		names[source.ID] = source.Name
 	}
 	for i, r := range site.Reports {
+		var instability []string
+		for _, code := range found.Reports[i].Instability {
+			instability = append(instability, plainWords(code))
+		}
 		out.Reports = append(out.Reports, avalancheToolReport{
-			Date: r.Date, DistanceMiles: r.DistanceMiles, Source: names[r.Source], URL: r.URL,
+			Date: r.Date, DistanceMiles: r.DistanceMiles, Source: names[r.Source], URL: plainWords(r.URL),
 			Title: plainWords(r.Title), Region: plainWords(r.Region), Text: plainWords(r.Text),
-			Incident: r.Incident, Caught: r.Caught, Killed: r.Killed, Instability: found.Reports[i].Instability, Avalanches: r.Avalanches,
+			Incident: r.Incident, Caught: r.Caught, Killed: r.Killed, Instability: instability, Avalanches: r.Avalanches,
 		})
 	}
 	texts := make([]*string, len(out.Reports))
@@ -578,7 +626,7 @@ func (r *listNearbyAvalanchesResult) setDays(from, to string, now time.Time) (in
 	return int(today.Sub(first) / (24 * time.Hour)), nil
 }
 
-// plainWords drops control and invisible characters from a stranger's plain text, which could hide
+// plainWords drops control and invisible characters from outside plain text, which could hide
 // instructions, and keeps its line breaks. Its "<" are words, not tags.
 func plainWords(s string) string { return summary.HTMLToText(html.EscapeString(s)) }
 
@@ -602,7 +650,7 @@ func (app *App) mcpGetRegionalDiscussion(ctx context.Context, _ *mcp.CallToolReq
 		return nil, out, nil
 	}
 	d := resp.Discussion
-	out.Title, out.IssuedAt, out.ExpiresAt, out.Text = d.Title, fetchedAt(d.IssuedAt), fetchedAt(d.ExpiresAt), summary.HTMLToText(d.Content)
+	out.Title, out.IssuedAt, out.ExpiresAt, out.Text = plainWords(d.Title), fetchedAt(d.IssuedAt), fetchedAt(d.ExpiresAt), summary.HTMLToText(d.Content)
 	if d.Expired {
 		out.ExpiredNotice = "This Regional Discussion has expired, so it doesn't describe conditions now."
 	}
