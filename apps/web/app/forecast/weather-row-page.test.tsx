@@ -18,7 +18,7 @@ const field = (hour = SNOWY) =>
       days={view.fieldDays}
       start={hour}
       nights={view.nights}
-      startAsPhone
+      startAsPhone={false}
       startDays={3}
       startClosed={[]}
       elevation={view.elevation}

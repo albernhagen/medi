@@ -128,6 +128,16 @@ export function endHour(values: Value[]): number | null {
   return last < 0 || last === values.length - 1 ? null : last;
 }
 
+/**
+ * Where a line stands at `hour`, the one at the chart's right edge: its value there, or its last one
+ * before a gap. Null when its run has stopped by then, so it has an "ends" label and no name there.
+ */
+export function valueAtEdge(values: Value[], hour: number): Value {
+  const end = endHour(values);
+  if (end !== null && end <= hour) return null;
+  return values.findLast((v, i) => i <= hour && v !== null) ?? null;
+}
+
 export interface EndLabel {
   id: string;
   text: string;

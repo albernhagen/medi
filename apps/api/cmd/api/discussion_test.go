@@ -35,7 +35,7 @@ func getDiscussion(t *testing.T, svc weather.Service, query string) (*httptest.R
 func TestHandleGetForecastDiscussion_ReturnsTextUnchanged(t *testing.T) {
 	text := "\n.DISCUSSION...\n  Snow  <likely> & windy.\n\nTEMP  LOW\n 12    -3\n"
 	svc := &stubWeatherService{discussion: &weather.ForecastDiscussion{
-		OfficeID: "GJT", ProductName: "Area Forecast Discussion",
+		OfficeID: "GJT", OfficeName: "Grand Junction", ProductName: "Area Forecast Discussion",
 		IssuedAt: time.Date(2026, 2, 19, 12, 0, 0, 0, time.UTC), Text: text,
 		URL: "https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD",
 	}}
@@ -47,7 +47,7 @@ func TestHandleGetForecastDiscussion_ReturnsTextUnchanged(t *testing.T) {
 		t.Errorf("text = %q, want %q", body["text"], text)
 	}
 	for k, want := range map[string]string{
-		"officeId": "GJT", "productName": "Area Forecast Discussion", "issuedAt": "2026-02-19T12:00:00Z",
+		"officeId": "GJT", "officeName": "Grand Junction", "productName": "Area Forecast Discussion", "issuedAt": "2026-02-19T12:00:00Z",
 		"url": "https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD",
 	} {
 		if body[k] != want {

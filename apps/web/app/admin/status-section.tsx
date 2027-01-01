@@ -8,6 +8,7 @@ import {
   dayEndText,
   JOB_LABELS,
   jobText,
+  tomerVideoText,
   type AdminStatusResult,
   type PlaceCandidate,
   type StatusText,
@@ -17,13 +18,22 @@ export async function StatusSection() {
   return <StatusView result={await withOwnerApi("admin", (api) => api.getAdminStatus())} />;
 }
 
-function Line({ label, text }: { label: string; text: StatusText }) {
+function Line({
+  label,
+  text,
+  more,
+}: {
+  label: string;
+  text: StatusText;
+  more?: string | undefined;
+}) {
   return (
     <li>
       <p className="status-name">{label}</p>
       <p className="muted status-text">
         {text.before} {text.word ? <strong>{text.word}</strong> : null} {text.after}
       </p>
+      {more ? <p className="muted status-text">{more}</p> : null}
     </li>
   );
 }
@@ -64,7 +74,12 @@ export function StatusView({ result }: { result: AdminStatusResult }) {
       <h3 id="status-jobs">Daily jobs</h3>
       <ul className="area-list" aria-labelledby="status-jobs">
         {result.jobs.map((job) => (
-          <Line key={job.job} label={JOB_LABELS[job.job]} text={jobText(job)} />
+          <Line
+            key={job.job}
+            label={JOB_LABELS[job.job]}
+            text={jobText(job)}
+            more={job.job === "tomer_video" ? tomerVideoText(result.tomerVideo) : undefined}
+          />
         ))}
       </ul>
       <h3 id="status-caps">Used today</h3>

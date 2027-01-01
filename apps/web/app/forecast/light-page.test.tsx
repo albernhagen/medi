@@ -102,7 +102,7 @@ const field = (
       start={hour}
       nights={view.nights}
       light={light}
-      startAsPhone
+      startAsPhone={false}
       startDays={3}
       elevation={view.elevation}
     />,

@@ -215,9 +215,10 @@ func (b *Builder) discussion(lat, lon float64) DiscussionSection {
 		return DiscussionSection{Missing: missingReason(err)}
 	}
 	s := DiscussionSection{
-		OfficeID: label(d.OfficeID),
-		IssuedAt: timeOrNil(d.IssuedAt),
-		Text:     plainText(d.Text, MaxDiscussionTextRunes),
+		OfficeID:   label(d.OfficeID),
+		OfficeName: label(d.OfficeName),
+		IssuedAt:   timeOrNil(d.IssuedAt),
+		Text:       plainText(d.Text, MaxDiscussionTextRunes),
 	}
 	if s.Text == nil {
 		s.Missing = MissingNoData

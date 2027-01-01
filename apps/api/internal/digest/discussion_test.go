@@ -134,12 +134,29 @@ func TestComposeGivenACanadianAreaThenItsBlockUsesTheHighlightsAlertTitlesAndThe
 	}
 }
 
-func TestComposeGivenAUSAreaThenTheDiscussionLinkSaysSo(t *testing.T) {
-	fc := redMountainForecast()
-	fc.Discussion = disc("GJT", "Snow tonight.")
-	msg := compose(t, AreaForecast{vail, fc})
-	if !strings.Contains(msg.Body, "Forecast discussion in Medi\n"+vail.PortalURL+"#discussion") || strings.Contains(msg.Body, "Snow tonight.") {
-		t.Errorf("want the discussion link and no discussion text:\n%s", msg.Body)
+// Each link names the office that wrote its area's discussion (MEDI-882): by its code when the name isn't
+// known, and not at all when the discussion could not be read.
+func TestComposeGivenUSAreasThenEachDiscussionLinkNamesItsOffice(t *testing.T) {
+	pass := redMountain
+	pass.PortalURL = "https://medi.example/forecast?latitude=37.9&longitude=-107.71"
+	areas := []AreaForecast{{vail, redMountainForecast()}, {pass, redMountainForecast()}, {whistler, redMountainForecast()}}
+	areas[0].Forecast.Discussion = disc("BOU", "Snow tonight.")
+	areas[0].Forecast.Discussion.OfficeName = "Denver/Boulder"
+	areas[1].Forecast.Discussion = disc("GJT", "Snow tonight.")
+	areas[2].Forecast.DiscussionNote = "No forecast discussion could be read for this area."
+	msg := compose(t, areas...)
+	html := strings.ReplaceAll(msg.HTML, "&amp;", "&")
+	for i, words := range []string{"NWS Denver/Boulder forecast discussion in Medi", "NWS GJT forecast discussion in Medi", "Forecast discussion in Medi"} {
+		url := areas[i].Area.PortalURL + "#discussion"
+		if !strings.Contains(msg.Body, "\n"+words+"\n"+url) {
+			t.Errorf("text part: want %q above %s:\n%s", words, url, msg.Body)
+		}
+		if !strings.Contains(html, `href="`+url+`" style="color:#1747B5">`+words+"</a>") {
+			t.Errorf("html part: want a link %q to %s", words, url)
+		}
+	}
+	if strings.Contains(msg.Body, "Snow tonight.") {
+		t.Errorf("the email quotes the discussion:\n%s", msg.Body)
 	}
 }
 
@@ -152,7 +169,7 @@ func TestComposeGivenAUSAreaWithAWarningThenItShowsWithNoEnvironmentCanadaWords(
 	msg := compose(t, AreaForecast{vail, fc})
 	html, _ := visibleText(t, msg.HTML)
 	for name, part := range map[string]string{"text": msg.Body, "html": html} {
-		inOrder(t, name, part, "Alerts", "Warning: Winter Storm Warning", "Forecast discussion in Medi")
+		inOrder(t, name, part, "Alerts", "Warning: Winter Storm Warning", "NWS GJT forecast discussion in Medi")
 		if strings.Contains(part, ecccCredit) || strings.Contains(part, "Town forecast") {
 			t.Errorf("%s part credits Environment Canada for an NWS warning", name)
 		}

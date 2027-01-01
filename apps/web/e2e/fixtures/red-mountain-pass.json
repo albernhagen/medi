@@ -578,7 +578,7 @@
       "reports": [
         {
           "source": "caic",
-          "id": "invented-1",
+          "id": "report-invented-1",
           "url": "https://avalanche.state.co.us/invented/1",
           "date": "2026-12-28",
           "latitude": 0,
@@ -617,7 +617,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-2",
+          "id": "report-invented-2",
           "url": "https://avalanche.state.co.us/invented/2",
           "date": "2026-12-27",
           "latitude": 0,
@@ -647,7 +647,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-3",
+          "id": "report-invented-3",
           "url": "https://avalanche.state.co.us/invented/3",
           "date": "2026-12-27",
           "latitude": 0,
@@ -677,7 +677,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-4",
+          "id": "report-invented-4",
           "url": "https://avalanche.state.co.us/invented/4",
           "date": "2026-12-26",
           "latitude": 0,
@@ -707,7 +707,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-5",
+          "id": "report-invented-5",
           "url": "https://avalanche.state.co.us/invented/5",
           "date": "2026-12-25",
           "latitude": 0,
@@ -737,7 +737,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-6",
+          "id": "report-invented-6",
           "url": "https://avalanche.state.co.us/invented/6",
           "date": "2026-12-24",
           "latitude": 0,
@@ -825,7 +825,7 @@
       "reports": [
         {
           "source": "caic",
-          "id": "invented-1",
+          "id": "report-invented-1",
           "url": "https://avalanche.state.co.us/invented/1",
           "date": "2026-12-28",
           "latitude": 0,
@@ -864,7 +864,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-2",
+          "id": "report-invented-2",
           "url": "https://avalanche.state.co.us/invented/2",
           "date": "2026-12-27",
           "latitude": 0,
@@ -894,7 +894,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-3",
+          "id": "report-invented-3",
           "url": "https://avalanche.state.co.us/invented/3",
           "date": "2026-12-27",
           "latitude": 0,
@@ -924,7 +924,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-4",
+          "id": "report-invented-4",
           "url": "https://avalanche.state.co.us/invented/4",
           "date": "2026-12-26",
           "latitude": 0,
@@ -954,7 +954,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-5",
+          "id": "report-invented-5",
           "url": "https://avalanche.state.co.us/invented/5",
           "date": "2026-12-25",
           "latitude": 0,
@@ -984,7 +984,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-6",
+          "id": "report-invented-6",
           "url": "https://avalanche.state.co.us/invented/6",
           "date": "2026-12-24",
           "latitude": 0,
@@ -1014,7 +1014,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-7",
+          "id": "report-invented-7",
           "url": "https://avalanche.state.co.us/invented/7",
           "date": "2026-12-14",
           "latitude": 0,
@@ -1044,7 +1044,7 @@
         },
         {
           "source": "caic",
-          "id": "invented-8",
+          "id": "report-invented-8",
           "url": "https://avalanche.state.co.us/invented/8",
           "date": "2026-12-09",
           "latitude": 0,

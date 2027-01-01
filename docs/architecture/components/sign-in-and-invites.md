@@ -8,6 +8,8 @@ Sign-in is a trust boundary ([ADR-0059](../adr/0059-sign-in-session-and-get-me.m
 
 On the deployed site the same server runs Google's OAuth code flow instead: `/sign-in/google` sends the browser to Google with state, nonce and PKCE, and `/sign-in/callback` trades the code for Google's ID token and that for a Firebase ID token through Firebase Auth's `accounts:signInWithIdp`, with no Firebase code in the browser ([ADR-0095](../adr/0095-google-sign-in-by-server-side-code-flow.md)).
 
+`GET /me` also says which units the account reads Medi in, inches or metric, and `PUT /me/units` saves the choice as the field `units` on `users/{uid}`. `internal/units` holds the rule and `internal/units/firestoreunits` the storage. When the units can't be worked out within 2 seconds, `GET /me` answers with inches, so sign-in never depends on them ([ADR-0385](../adr/0385-unit-choice-on-the-users-document.md), [feature](../../features/unit-choice.md)).
+
 ## Checks on every API route
 
 The same check, one middleware, sits in front of every API route but `GET /health`, `GET /ping` and the ones that connect Claude (below), and puts the user in the request context; `/forecast` sends the cookie's token on every API call and sends a signed-out visitor to `/sign-in` and back ([ADR-0062](../adr/0062-every-api-route-needs-sign-in.md), [feature](../../features/signed-in-api.md)).

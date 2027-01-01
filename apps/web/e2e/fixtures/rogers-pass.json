@@ -236,7 +236,18 @@
       "forecastUrl": "https://avalanche.ca/forecasts/0d739ad5-a9d1-481c-95fc-ff5c03bfdf0e_b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a"
     },
     "/areas/video-summary": {
-      "video": null
+      "summary": "An invented storm reaches the Selkirks late in the week, and he is fairly sure of it.",
+      "amounts": "Selkirks: 20 to 30 centimetres by the end of the storm.",
+      "video": {
+        "title": "Invented video title for tests",
+        "url": "https://www.youtube.com/watch?v=invented",
+        "publishedAt": "2026-12-25T17:00:00Z"
+      },
+      "newestVideo": {
+        "title": "Invented newest video title for tests",
+        "url": "https://www.youtube.com/watch?v=invented-newest",
+        "publishedAt": "2026-12-28T13:00:00Z"
+      }
     },
     "/avalanche/forecast": {
       "zone": {

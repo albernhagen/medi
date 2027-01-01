@@ -11,6 +11,8 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/avalanche/firestorediscussions"
 	"medi/internal/avalanchehistory/firestorehistory"
+	"medi/internal/avalanchehistory/savedday"
+	historysources "medi/internal/avalanchehistory/sources"
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avcanlog"
 	"medi/internal/avalanchelog/caiclog"
@@ -37,6 +39,7 @@ import (
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/caic"
+	"medi/internal/providers/nac"
 	"medi/internal/providers/nohrsc"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
@@ -55,6 +58,8 @@ import (
 	"medi/internal/summary/firestorecalls"
 	"medi/internal/summary/firestoresummaries"
 	"medi/internal/timezone"
+	"medi/internal/units"
+	"medi/internal/units/firestoreunits"
 	"medi/internal/videoforecast/firestorevideos"
 	"medi/internal/videosummary"
 	"medi/internal/videosummary/firestorevideosummaries"
@@ -87,8 +92,10 @@ type App struct {
 	todayService weather.TodayService
 	// probabilityService serves GET /weather/probabilities from the Open-Meteo ensemble.
 	probabilityService weather.ProbabilityService
-	avalancheService   avalanche.Service
-	timezones          timezone.Service
+	// avalancheService also keeps today's danger from the forecast an evening one replaced (avalanche.KeepToday,
+	// MEDI-885). The AI summary's builders get the plain service.
+	avalancheService avalanche.Service
+	timezones        timezone.Service
 	// avalancheZonesService serves GET /avalanche/zones: one shared copy of avalanche.org's zone
 	// map, refreshed at most every 30 minutes (MEDI-284).
 	avalancheZonesService avalanche.ZonesService
@@ -138,6 +145,9 @@ type App struct {
 	// meService checks every signed-in route: a verified Firebase ID token for an email on the
 	// Firestore invite list (ADR-0059, ADR-0066).
 	meService MeService
+	// unitsService keeps each account's choice of inches or metric, for GET /me and PUT /me/units (MEDI-897,
+	// ADR-0385).
+	unitsService UnitsService
 	// areasService serves the saved areas routes over Firestore (MEDI-96, ADR-0067).
 	areasService AreasService
 	// chartModels keeps which models each person has switched off on the forecast charts (MEDI-428, ADR-0950).
@@ -156,8 +166,8 @@ type App struct {
 	summaryService SummaryService
 	// summaryBundles gathers one area's sources for the summary.
 	summaryBundles SummaryBundler
-	// videoSummaries serves GET /areas/{id}/video-summary (MEDI-408). Nil when no Claude key is set: the
-	// route answers with nothing to show.
+	// videoSummaries serves GET /areas/{id}/video-summary (MEDI-408). Without a Claude key it still serves what
+	// is stored. Nil only in tests: the route then answers with no summary.
 	videoSummaries VideoSummaryService
 	cfg            *config.Config
 	// ownerEmail is MEDI_OWNEREMAIL, normalised: the one account that manages the invite list
@@ -396,6 +406,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	avalancheLog := newAvalancheLog(avalancheFeeds{
 		canada: avcan.NewClient(logger, cfg.App.UserAgent), colorado: caic.NewAPIClient(logger, cfg.App.UserAgent), collectColorado: cfg.CAIC.Collect,
 	}, cfg.App.UserAgent, logger, firestorelog.New(fsClient), time.Now)
+	avalancheHistory := firestorehistory.New(fsClient, time.Now)
+	avalancheIssues := historysources.Published{US: historysources.NewUS(nac.NewClient(logger, cfg.App.UserAgent)), Canada: historysources.NewCanada(avcan.NewClient(logger, cfg.App.UserAgent))}
 	reportsSvc := avalanche.NewReportsService(logger, avalancheLog, tzSvc, time.Now)
 
 	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast
@@ -442,6 +454,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 
 	app := &App{
 		meService:             meSvc,
+		unitsService:          units.NewService(firestoreunits.New(fsClient), areaZones{store: firestoreareas.New(fsClient), timezones: tzSvc}),
 		areasService:          areasSvc,
 		chartModels:           chartmodels.NewService(firestorechartmodels.New(fsClient)),
 		officialPlaces:        officialPlaces,
@@ -454,7 +467,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		stationFits:           stationFits,
 		todayService:          todaySvc,
 		probabilityService:    probabilitySvc,
-		avalancheService:      avalancheSvc,
+		avalancheService:      avalanche.KeepToday(avalancheSvc, savedday.New(avalancheHistory, avalancheIssues, time.Now), tzSvc, logger, time.Now),
 		timezones:             tzSvc,
 		avalancheZonesService: avalanche.NewZonesService(logger, cfg.App.UserAgent),
 		avalancheLog:          avalancheLog,
@@ -481,7 +494,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		snowMap:                   snowmap.NewService(nohrsc.NewClient(logger, cfg.App.UserAgent), logger, time.Now),
 		snowpackSummaries:         snowpack.NewSummaryKeeper(snowSeasonSvc, firestoresummary.New(fsClient), logger, time.Now),
 		adminStatus:               newAdminStatus(cfg, fsClient, officialPlaces, logger),
-		historyService: history.NewService(firestorehistory.New(fsClient, time.Now), firestorerecords.New(fsClient, time.Now),
+		historyService: history.NewService(avalancheHistory, firestorerecords.New(fsClient, time.Now),
 			storedSummaries, snowpack.NewHistoryService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent),
 			tzSvc, logger, time.Now),
 		forecastScoresService: scoresSvc,
@@ -512,17 +525,17 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			Locations:    locationSvc,
 		}, time.Now)
 		app.summaryService = summary.NewService(storedSummaries, summary.NewWriter(claude, time.Now), time.Now, 0)
-		// Video summaries count in their own daily cap as well as the shared one.
-		videoClaude := newSummaryClient(cfg, logger, summary.CallShare{
-			Own:    firestorecalls.NewIn(fsClient, firestorevideosummaries.CallCollection),
-			Shared: firestorecalls.New(fsClient),
-			Max:    videosummary.MaxDailyCalls,
-		})
-		app.videoSummaries = videosummary.NewService(firestorevideos.New(fsClient), firestorevideosummaries.New(fsClient),
-			videosummary.NewWriter(videoClaude, logger), time.Now)
 	} else {
 		logger.Warn("MEDI_ANTHROPIC_APIKEY is not set: area summaries answer not_configured")
 	}
+	// Video summaries count in their own daily cap as well as the shared one.
+	videoClaude := newSummaryClient(cfg, logger, summary.CallShare{
+		Own:    firestorecalls.NewIn(fsClient, firestorevideosummaries.CallCollection),
+		Shared: firestorecalls.New(fsClient),
+		Max:    videosummary.MaxDailyCalls,
+	})
+	app.videoSummaries = videosummary.NewService(firestorevideos.New(fsClient), firestorevideosummaries.New(fsClient),
+		videosummary.NewWriter(videoClaude, logger), time.Now)
 
 	// Register routes
 	app.registerRoutes()

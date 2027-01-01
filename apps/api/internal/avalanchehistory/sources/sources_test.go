@@ -317,3 +317,43 @@ func TestBlock_IsA403Or429FromEitherSource(t *testing.T) {
 		}
 	}
 }
+
+// asked notes what the clients were asked for, and answers with the recorded forecasts.
+type asked struct {
+	sources.Recorded
+	from, to string
+	at       time.Time
+}
+
+func (a *asked) GetProducts(ctx context.Context, centerID, from, to string) ([]nac.Product, error) {
+	a.from, a.to = from, to
+	return a.Recorded.GetProducts(ctx, centerID, from, to)
+}
+
+func (a *asked) GetForecastProductsAt(ctx context.Context, at time.Time) ([]avcan.PointForecastResponse, error) {
+	a.at = at
+	return a.Recorded.GetForecastProductsAt(ctx, at)
+}
+
+func TestPublished_Issues(t *testing.T) {
+	denver, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &asked{}
+	published := sources.Published{US: sources.NewUS(client), Canada: sources.NewCanada(client)}
+	day := time.Date(2026, 12, 7, 0, 0, 0, 0, denver)
+	records, err := published.Issues(context.Background(), "US", "CAIC", day, time.Date(2026, 12, 7, 23, 30, 0, 0, time.UTC))
+	if err != nil || len(records) == 0 || client.from != "2026-12-04" || client.to != "2026-12-08" {
+		t.Fatalf("%d records, %v, from %s to %s; want some, from 2026-12-04 to 2026-12-08", len(records), err, client.from, client.to)
+	}
+	// The list names no time zone: the days are read in the area's, where 16:30 on the 6th is for the 7th.
+	if r := records[0]; r.ValidDay != "2026-12-07" || r.TimeZone != "America/Denver" || r.ZoneID != "2720" {
+		t.Errorf("zone %s for %s in %s, want 2720 for 2026-12-07 in America/Denver", r.ZoneID, r.ValidDay, r.TimeZone)
+	}
+	before := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	records, err = published.Issues(context.Background(), "CA", "avalanche-canada", day, before)
+	if err != nil || len(records) == 0 || !client.at.Equal(before.Add(-time.Minute)) {
+		t.Errorf("%d Canadian records, %v, asked at %v; want some, asked a minute before %v", len(records), err, client.at, before)
+	}
+}

@@ -41,6 +41,8 @@ The check fails when a screen:
 
 `stake-overlay.spec.ts` opens Charts with a mouse at 1280 px and a finger at 390 px (MEDI-819). The [snow stake's](pin-chart-time.md) line, dots and cards must show and hide as the pointer, a pin, the keyboard, the slider and a day in the address say, and fade unless the reader prefers reduced motion. It also checks the season chart's marker. It saves `stake-shown` and `stake-hidden` screenshots, of the screen and not the whole page.
 
+`chart-scroll.spec.ts` swipes the hourly charts [sideways](hourly-time-axis.md) on a touch screen at 360, 390 and 430 px (MEDI-916): to the last hour and back with every chart at the same hours, up and down, a tap after a swipe, 7 and 14 days, every hour with the arrow keys, the slider let go at the edge, the stake row that sticks, and a later day pressed on Overview. It saves `chart-scroll` screenshots.
+
 `likely-range.spec.ts` opens Charts with a [likely range](probability-view.md) that fails (MEDI-654), in light and dark at both sizes. It presses Try again with the keyboard, reads the explainer, picks a model family and comes back: on the phone the explainer is closed then. Nothing may scroll sideways or be cut. It also opens Charts at the daily limit, where there is no button. It saves `likely-range` and `likely-range-error` screenshots.
 
 `chart-models.spec.ts` switches a model off in Charts (MEDI-428), at both sizes: another device's page must come without that line before any script runs, and Back must show the last choice. It also saves with no connection, and as a made-up session whose saves fail: the page must say that the choice was not saved to the account. It saves `chart-models-not-saved` screenshots.

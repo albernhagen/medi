@@ -60,9 +60,40 @@ jobs:
           git switch -c "$branch"
           git add "$DATA_FILE"
           git commit -m "MEDI-470: Add the snow ratio fit data, ${start} to ${end}"
-          body="Past forecasts at 12 mountain points, ${start} to ${end}, for MEDI-337 (fit the fallback snow ratio). Fetched by run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. No app code changes.
+          # The release-note check wants these lines and headings (.github/pull_request_template.md).
+          # A double quote, backtick or dollar sign in this text needs a backslash.
+          body="Ticket: MEDI-470
 
-          A PR opened with the workflow's token does not start CI on its own: close and reopen it, or push to it, to run the checks."
+          What changed: Nothing users see. Replaces the snow ratio research data with past forecasts, ${start} to ${end}.
+          How it works: The Snow ratio data workflow fetches past forecasts at 12 mountain points and saves them in the file a snow ratio test reads.
+
+          ## Summary
+
+          Past forecasts at 12 mountain points, ${start} to ${end}, in ${DATA_FILE}. No app code changes.
+
+          ## Why
+
+          MEDI-470: fetch the data for MEDI-337 (fit the snow ratio Medi falls back on).
+
+          ## Risks
+
+          None for users: the app never reads this file. A test fits the snow ratio to it again on every run, so if these days change the fit, CI fails until the rule is updated.
+
+          ## How verified
+
+          The script fetched the data in run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}; one failed call would have stopped it. A PR opened with the workflow's token does not start CI on its own: close and reopen it, or push to it, to run the checks.
+
+          ## Security
+
+          None. Data only.
+
+          ## Docs
+
+          - [x] README.md: n/a
+          - [x] Architecture doc or ADR: n/a
+          - [x] Runbook: n/a
+          - [x] Security docs: n/a
+          - [x] AGENTS.md: n/a"
           if gh auth setup-git && git push origin "$branch" \
             && url="$(gh pr create --base main --head "$branch" \
               --title "MEDI-470: Add the snow ratio fit data, ${start} to ${end}" --body "$body")"; then
