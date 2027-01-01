@@ -77,6 +77,23 @@ run "foundation" {
   }
 }
 
+run "the_api_only_reads_logs" {
+  command = apply # an account's email is known only after an apply; the provider is a mock
+
+  assert {
+    condition = (
+      google_project_iam_member.api_reads_logs.role == "roles/logging.viewer" &&
+      google_project_iam_member.api_reads_logs.project == "medi-prod-4821" &&
+      google_project_iam_member.api_reads_logs.member == "serviceAccount:${google_service_account.api.email}"
+    )
+    error_message = "The API's account may read the project's logs, and not change or delete them."
+  }
+  assert {
+    condition     = google_project_iam_member.firestore["api"].role == "roles/datastore.user"
+    error_message = "The API's only other project role must stay the database's."
+  }
+}
+
 run "services_are_capped_and_only_web_is_public" {
   command = plan
 

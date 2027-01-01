@@ -21,11 +21,13 @@ import (
 	"medi/internal/forecastscore"
 	"medi/internal/forecastscore/sources"
 	"medi/internal/location"
+	"medi/internal/prodlogs"
 	"medi/internal/providers/absnow"
 	"medi/internal/providers/anthropic"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/caic"
+	"medi/internal/providers/cloudlogging"
 	"medi/internal/providers/gemini"
 	"medi/internal/providers/nac"
 	"medi/internal/providers/openmeteo"
@@ -495,5 +497,35 @@ func TestTheAvalancheLogFillsFromTheStandInForCAIC(t *testing.T) {
 	if err != nil || len(found.Reports) != 4 || !found.Reports[0].Incident || avalanchelog.Summarise(found.Reports).Avalanches != 2 ||
 		avalanchelog.WithSign(found.Reports, avalanchelog.SignCracking) != 1 || found.Credits[0].Status == avalanchelog.StatusFailed {
 		t.Errorf("%+v, %v", found, err)
+	}
+}
+
+// Claude's read_logs, as the API builds it in this stack.
+func TestTheProductionLogsStandInAnswersForEveryServiceAndMediHidesTheEmail(t *testing.T) {
+	mustNotMissAny(t)
+	logs := prodlogs.NewReader(cloudlogging.NewClient(cloudlogging.Options{
+		ProjectID: "demo-medi", Tokens: cloudlogging.FixedToken("made-up"), UserAgent: userAgent,
+	}), time.Now)
+	for _, service := range prodlogs.Services {
+		to := time.Now()
+		query := prodlogs.Query{Service: service.Name, From: to.Add(-2 * time.Hour), To: to}
+		found, err := logs.Read(t.Context(), query)
+		if err != nil || len(found.Lines) != 12 || found.Cut || found.Incomplete || !found.Lines[0].Time.After(found.Lines[11].Time) {
+			t.Fatalf("%s: %+v, %v", service.Name, found, err)
+		}
+		query.From = to.Add(-prodlogs.MaxRange)
+		if all, err := logs.Read(t.Context(), query); err != nil || len(all.Lines) != prodlogs.MaxLines || !all.Cut {
+			t.Errorf("%s over 48 hours: %d lines, cut %v, %v", service.Name, len(all.Lines), all.Cut, err)
+		}
+		query.Text, query.MinSeverity = "no account for [email]", "ERROR"
+		failed, err := logs.Read(t.Context(), query)
+		if err != nil || len(failed.Lines) == 0 || !strings.Contains(failed.Lines[0].Text, "Made up") || failed.Lines[0].Severity != prodlogs.Error {
+			t.Errorf("%s errors: %+v, %v", service.Name, failed, err)
+		}
+	}
+	post(t, "/_mock/fail?host=logging.googleapis.com&status=403", http.StatusOK)
+	t.Cleanup(func() { post(t, "/_mock/fail?host=logging.googleapis.com&status=0", http.StatusOK) })
+	if _, err := logs.Read(t.Context(), prodlogs.Query{Service: "api", From: time.Now()}); !errors.Is(err, prodlogs.ErrNoAccess) {
+		t.Errorf("without the role: %v", err)
 	}
 }

@@ -12,7 +12,7 @@ One in, one out: nothing goes. The new routes and the `mcpGrants` collection rep
 - **Connect Claude to Medi** (`/connect`), where Claude sends the person. It shows their account, the client's name and the host the answer goes to, then what Claude will and won't be able to do. **Allow** goes back to Claude with a code. **Cancel** goes back saying the person refused.
   - Signed out, the person signs in first and comes back with the whole request, up to about 2,000 characters.
   - When the answer goes to `localhost` or `127.0.0.1`, an app on this computer, it says so and to press Cancel unless the person just started it there.
-  - The list of what Claude can do is Andy's (MEDI-831): read what the person sees in Medi, and add a saved area. The owner's also has the state of the daily jobs and caps. Claude can't read the invite list for anyone; only the owner is told that there is one.
+  - The list of what Claude can do is Andy's (MEDI-831): read what the person sees in Medi, and add a saved area. The owner's also has the state of the daily jobs and caps, and Medi's production logs. Claude can't read the invite list for anyone; only the owner is told that there is one.
   - A request the API refuses shows "This request to connect isn't one Medi can use", with no buttons. When Medi can't check it, the page says so and has a "Try again" link.
 
 To check it on a phone and a computer: open `/connect-claude` and follow its steps.
@@ -60,6 +60,7 @@ The web server passes `/mcp`, `/oauth/token` and the three `/.well-known/` addre
 ### Tools
 
 - `whoami` returns the signed-in `email`, and `owner`, true for the account that manages the invite list.
+- `read_logs` ([claude-log-tools.md](claude-log-tools.md)) and `get_admin_status` ([claude-area-tools.md](claude-area-tools.md)) are for Medi's owner alone. For anyone else they are not in the list, and a call gets the protocol's own error for a tool that doesn't exist.
 - Every other group of tools has its own page, `docs/features/claude-<group>-tools.md`.
 
 ## Architecture
