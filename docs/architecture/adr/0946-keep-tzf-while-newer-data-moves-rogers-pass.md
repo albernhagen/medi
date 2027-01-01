@@ -12,7 +12,7 @@ Ticket MEDI-944.
 
 Medi looks up a point's time zone offline with the `tzf` library. The zone sets which calendar a place's days are dated on.
 
-`tzf` v1.0.2 answers `America/Vancouver` for the Rogers Pass highway summit. `tzf` v1.2.5 fails the tests that expect that answer. The 2026 boundary data answers `America/Edmonton` there (checked on the npm packages `tzf-wasm` 2.0.3, data 2026f, and `geo-tz` 8.1.11, not on v1.2.5 itself).
+`tzf` v1.0.2 answers `America/Vancouver` for the Rogers Pass highway summit. The ticket reports, from PR #843's `check-go` log, that `tzf` v1.2.5 fails three tests that expect that answer. The build did not repeat that run. The 2026 boundary data answers `America/Edmonton` there (checked on the npm packages `tzf-wasm` 2.0.3, data 2026f, and `geo-tz` 8.1.11, not on v1.2.5 itself).
 
 [Parks Canada](https://parks.canada.ca/pn-np/bc/glacier/visit/heures-hours) says Glacier National Park, which holds the pass, is on Pacific time. East of the park, [the Town of Golden](https://www.golden.ca/node/1555) stays on Mountain time. Both pages were found by web search while the ticket was refined; the build could not open them.
 

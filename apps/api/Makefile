@@ -34,6 +34,6 @@ clean:
 	@rm -rf bin/ docs/ coverage.out
 	@go clean
 
-# Install development tools (swag for swagger)
+# Install development tools (swag for swagger), at the library version in go.mod
 tools:
-	@go install github.com/swaggo/swag/cmd/swag@v1.16.4
+	@go install github.com/swaggo/swag/cmd/swag@$$(go list -m -f '{{.Version}}' github.com/swaggo/swag)
