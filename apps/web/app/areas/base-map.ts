@@ -6,8 +6,8 @@
 // plain map. Panning and zooming ask the two tile hosts for tiles and never Medi's API; a click
 // hands its point to the caller, which makes the one lookup. For the Avalanches layer (MEDI-695, and in the
 // Maps view MEDI-812) the caller also hears where the map stops, and its dots draw between the zones and
-// the pins. The Maps view draws NOAA's snow under the zones and the place names (MEDI-811); its pictures
-// come from Medi's own route.
+// the pins, with the field reports' diamonds (MEDI-813) right under them. The Maps view draws NOAA's snow
+// under the zones and the place names (MEDI-811); its pictures come from Medi's own route.
 import type { Coordinates } from "../../lib/coordinates";
 import { touchedPin, type LonLat, type MapPoint, type MapZone } from "./areas-map";
 import { areaInView, type AreaInView } from "./avalanche-layer";
@@ -20,6 +20,14 @@ import {
   groupsGeoJson,
   type AvalancheMarks,
 } from "./avalanche-layer-style";
+import {
+  REPORT_GROUPS_SOURCE,
+  REPORTS_SOURCE,
+  reportGroupsGeoJson,
+  reportImages,
+  reportLayers,
+  reportsGeoJson,
+} from "./field-reports-style";
 import {
   BASE_STYLE_URL,
   LAYER,
@@ -69,7 +77,7 @@ export interface BaseMapHandle {
   setPicked(point: Coordinates | null): void;
   /** Swaps the zones and pins without moving the map. */
   setAreas(zones: readonly MapZone[], pins: readonly StylePin[]): void;
-  /** Draws these avalanches, or none with null. */
+  /** Draws these avalanches and field reports, or none with null. */
   setAvalanches(marks: AvalancheMarks | null): void;
   /** Draws these snow pictures in the place of any other, or none with null. */
   setSnow(pictures: SnowPictures | null): void;
@@ -113,9 +121,9 @@ export function isFatalMapError(event: object): boolean {
 /**
  * Draws the base map in `container` and resolves once it has drawn. `onPick` gets the point of a
  * click or tap away from a pin; `onPin` gets the pin's id when a pin or its label is pressed, or
- * when a finger lands near one. `onAvalanche` is the same for an avalanche; a press on a circle of them
- * zooms in on it. `onArea` gets null when the map starts to move and what is in view when it stops, and
- * once when it has drawn. `onSnowFailed` hears of each snow picture that didn't load.
+ * when a finger lands near one. `onAvalanche` is the same for an avalanche or a field report; a press on a
+ * group of them zooms in on it. `onArea` gets null when the map starts to move and what is in view when it
+ * stops, and once when it has drawn. `onSnowFailed` hears of each snow picture that didn't load.
  */
 export async function startBaseMap({
   container,
@@ -206,6 +214,8 @@ export async function startBaseMap({
   let marks: AvalancheMarks | null = null;
   /** The layers a press on an avalanche or a circle of them can land on; none until they are added. */
   let markLayers: string[] = [];
+  /** The same for the field reports. */
+  let reportMarkLayers: string[] = [];
   let snowAdded = false;
   map.on("error", (event) => {
     if ((event as { sourceId?: unknown }).sourceId === SNOW_SOURCE) onSnowFailed?.();
@@ -226,14 +236,23 @@ export async function startBaseMap({
     return touchedPin(
       [
         ...shownPins.filter((pin) => pin.does).map(onScreen(onPin)),
-        ...(marks ? [...marks.avalanches, ...marks.circles].map(onScreen(pressMark)) : []),
+        ...(marks
+          ? [
+              ...marks.avalanches,
+              ...marks.circles,
+              ...(marks.fieldReports?.reports ?? []),
+              ...(marks.fieldReports?.circles ?? []),
+            ].map(onScreen(pressMark))
+          : []),
       ],
       at,
     );
   };
-  /** An avalanche opens its card; a circle brings the map closer, and its area is asked for again. */
+  /** One avalanche or report opens its card; a group brings the map closer, and its area is asked for again. */
   const pressMark = (id: string) => {
-    const circle = marks?.circles.find((c) => c.id === id);
+    const circle = [...(marks?.circles ?? []), ...(marks?.fieldReports?.circles ?? [])].find(
+      (c) => c.id === id,
+    );
     if (!circle) return onAvalanche?.(id);
     map.easeTo({
       center: [circle.longitude, circle.latitude],
@@ -252,7 +271,8 @@ export async function startBaseMap({
       return hit && String(hit.properties?.id);
     };
     if (marks) {
-      const mark = under(PIN_DOTS) === undefined ? under(markLayers) : undefined;
+      const mark =
+        under(PIN_DOTS) === undefined ? under([...markLayers, ...reportMarkLayers]) : undefined;
       if (mark !== undefined) return pressMark(mark);
     }
     const pin = under(PIN_LAYERS);
@@ -282,6 +302,21 @@ export async function startBaseMap({
       );
     }
     pointAtLayers(markLayers);
+  };
+  /** The same for the field reports, which go under the avalanches: those matter more where both are. */
+  const addReports = () => {
+    for (const { id, image, pixelRatio } of reportImages(colours)) {
+      map.addImage(id, image, { pixelRatio });
+    }
+    for (const id of [REPORTS_SOURCE, REPORT_GROUPS_SOURCE]) {
+      map.addSource(id, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    }
+    const layers = reportLayers(colours, baseFont(base));
+    reportMarkLayers = layers.map((layer) => layer.id);
+    for (const layer of layers) {
+      map.addLayer(layer as unknown as Parameters<typeof map.addLayer>[0], markLayers[0]);
+    }
+    pointAtLayers(reportMarkLayers);
   };
   if (onArea) {
     const report = () => {
@@ -323,6 +358,11 @@ export async function startBaseMap({
       const drawn = next ?? { avalanches: [], circles: [], chosen: null };
       setSource(AVALANCHES_SOURCE, avalanchesGeoJson(drawn));
       setSource(GROUPS_SOURCE, groupsGeoJson(drawn));
+      if (next?.fieldReports && reportMarkLayers.length === 0) addReports();
+      if (reportMarkLayers.length === 0) return;
+      const reports = next?.fieldReports ?? { reports: [], circles: [] };
+      setSource(REPORTS_SOURCE, reportsGeoJson(reports, drawn.chosen));
+      setSource(REPORT_GROUPS_SOURCE, reportGroupsGeoJson(reports));
     },
     setSnow(pictures) {
       if (snowAdded) {

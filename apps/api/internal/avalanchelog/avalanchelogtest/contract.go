@@ -182,19 +182,21 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) avalanchelog.Sto
 		return strings.Join(out, " ")
 	}
 
-	t.Run("a season's list holds its reports with an avalanche, as the map needs them", func(t *testing.T) {
+	t.Run("a season's list holds its avalanches and field reports, as the map needs them", func(t *testing.T) {
 		s := newStore(t)
 		full := slid("avcan", "full", "2026-12-24")
+		full.ReportID, full.Instability = "full", []string{"whumpfing"}
+		full.Signs = []avalanchelog.Sign{{Code: avalanchelog.SignCracking, Strength: "Moderate"}, {Code: avalanchelog.SignCollapsing}}
 		save(t, s, full, Report("avcan", "no-avalanche", "2026-12-24"), slid("avcan", "first", "2026-10-01"), slid("avcan", "last", "2027-09-30"),
 			slid("avcan", "before", "2026-09-30"), slid("avcan", "after", "2027-10-01"), slid("other", "other", "2026-12-24"))
-		for year, want := range map[int]string{2024: "", 2025: "before", 2026: "first full last", 2027: "after"} {
+		for year, want := range map[int]string{2024: "", 2025: "before", 2026: "first full last no-avalanche", 2027: "after"} {
 			if got := season(t, s, "avcan", year, avalanchelog.Access{}); got != want {
 				t.Errorf("season %d = %q, want %q", year, got, want)
 			}
 		}
 		entries, _, _ := s.Season(ctx, "avcan", 2026, avalanchelog.Access{})
 		want := avalanchelog.SeasonEntry{SourceID: "full", ObservedOn: "2026-12-24", Latitude: full.Latitude, Longitude: full.Longitude,
-			Avalanches: slices.Clone(full.Avalanches)}
+			ReportID: full.ReportID, Instability: full.Instability, Signs: full.Signs, Avalanches: slices.Clone(full.Avalanches)}
 		want.Avalanches[0].Given, want.Avalanches[0].RelativeSize = avalanchelog.Given{}, nil
 		if i := slices.IndexFunc(entries, func(e avalanchelog.SeasonEntry) bool { return e.SourceID == "full" }); !reflect.DeepEqual(entries[i], want) {
 			t.Errorf("entry = %+v, want %+v", entries[i], want)
@@ -209,7 +211,7 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) avalanchelog.Sto
 		save(t, s, a)
 		b.Avalanches = []avalanchelog.Avalanche{}
 		save(t, s, b)
-		if got := season(t, s, "avcan", 2026, reader); got != "c" {
+		if got := season(t, s, "avcan", 2026, reader); got != "b c" {
 			t.Errorf("after the changes: %q", got)
 		}
 		if got := season(t, s, "avcan", 2025, reader); got != "a" {
@@ -236,14 +238,26 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) avalanchelog.Sto
 		}
 	})
 
-	t.Run("details are the shown reports' links and texts", func(t *testing.T) {
+	t.Run("a season's list leaves out a CAIC record that is no field report and has no avalanche", func(t *testing.T) {
 		s := newStore(t)
-		save(t, s, Report("avcan", "a", "2026-12-24"), Report("avcan", "gone", "2026-12-24"))
+		field, record := Report(avalanchelog.CAIC, "report-1", "2026-12-24"), Report(avalanchelog.CAIC, "1", "2026-12-24")
+		field.ReportID, record.ReportID = "report-1", "report-1"
+		save(t, s, field, record)
+		if got := season(t, s, avalanchelog.CAIC, 2026, reader); got != "report-1" {
+			t.Errorf("the list holds %q", got)
+		}
+	})
+
+	t.Run("details are the shown reports' links, texts and facts", func(t *testing.T) {
+		s := newStore(t)
+		a := Report("avcan", "a", "2026-12-24")
+		a.ApproximateLocation, a.SawAvalanche = true, true
+		save(t, s, a, Report("avcan", "gone", "2026-12-24"))
 		if err := s.MarkRemoved(ctx, "avcan", []string{"gone"}, At); err != nil {
 			t.Fatal(err)
 		}
 		got, err := s.Details(ctx, "avcan", []string{"a", "gone", "none", "a"}, avalanchelog.Access{})
-		if want := (map[string]avalanchelog.Detail{"a": {URL: "https://example.invalid/a", Text: "Line one\nLine two"}}); err != nil || !reflect.DeepEqual(got, want) {
+		if want := (map[string]avalanchelog.Detail{"a": {URL: "https://example.invalid/a", Text: "Line one\nLine two", ApproximateLocation: true, SawAvalanche: true}}); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("details = %+v, %v", got, err)
 		}
 	})

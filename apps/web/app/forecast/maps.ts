@@ -125,12 +125,13 @@ export const BACKGROUND_LABELS: Record<Background, string> = {
 export const SWITCHES = [
   { name: "stations", label: "Stations", on: true },
   { name: "places", label: "Places", on: false },
-  // Last, so its time range stands beside it.
+  // Last, so the time range they share stands beside them.
   { name: "avalanches", label: "Avalanches", on: true },
+  { name: "reports", label: "Field reports", on: false },
 ] as const;
 export type SwitchName = (typeof SWITCHES)[number]["name"];
 
-/** How far back the reported avalanches go. */
+/** How far back the reported avalanches and field reports go. */
 export type MapRange = (typeof NEAR_RANGES)[number][0];
 const FIRST_RANGE: MapRange = "30";
 

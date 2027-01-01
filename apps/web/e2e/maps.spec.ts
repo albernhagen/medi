@@ -181,6 +181,92 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
+for (const scheme of ["light", "dark"] as const) {
+  test(`GivenFieldReportsIn_${scheme}_WhenSwitchedOn_ThenDiamondsKeyAndCard_AndNoneAreAskedForWhileOff`, async ({
+    page,
+    context,
+    baseURL,
+  }, testInfo) => {
+    await signIn(context, baseURL!);
+    await page.emulateMedia({ colorScheme: scheme });
+    const asked: (string | null)[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/areas/avalanches") asked.push(url.searchParams.get("include"));
+    });
+    await openMaps(page);
+    await expect(page.locator(".avalanche-status:visible")).toContainText("avalanches reported");
+    expect(asked).toEqual([null]);
+    const shot = (name: string) =>
+      page.screenshot({
+        path: testInfo.outputPath(`maps-${name}-${scheme}-${testInfo.project.name}.png`),
+      });
+
+    await page.getByRole("checkbox", { name: "Field reports" }).click();
+    await expect(page).toHaveURL(/reports=on/);
+    const section = page.getByRole("region", { name: "Field reports" });
+    await expect(section).toContainText("field reports in this view in the last 30 days");
+    expect(asked).toEqual([null, "reports"]);
+    await expect(section.getByRole("list", { name: "Field report key" })).toContainText(
+      "Field report noting cracking or collapsing",
+    );
+    await expectFits(page);
+    await frame(page).scrollIntoViewIfNeeded();
+    // The diamonds are drawn after the answer.
+    await page.waitForTimeout(600);
+    await shot("reports");
+
+    await section.getByText("List of these field reports").click();
+    const list = section.getByRole("listitem").getByRole("button");
+    await list.filter({ hasText: "cracking and collapsing" }).click();
+    const card = page.getByRole("region", { name: "Selected field report" });
+    await expect(card).toContainText("from Red Mountain Pass");
+    // A stranger's HTML stays text.
+    await expect(card).toContainText("dug a <b>pit</b> at the trees.");
+    await expect(card.getByRole("link", { name: "Original report" })).toHaveAttribute(
+      "href",
+      "https://avalanche.state.co.us/invented/field-1",
+    );
+    await shot("report-card");
+    await card.getByRole("button", { name: "Close" }).click();
+
+    await page.getByText("List of these avalanches").click();
+    await page
+      .getByRole("region", { name: "Reported avalanches" })
+      .getByRole("listitem")
+      .getByRole("button")
+      .first()
+      .click();
+    const avalanche = page.getByRole("region", { name: "Selected avalanche" });
+    await expect(avalanche.getByRole("region", { name: "Its field report" })).toContainText(
+      "Cracking",
+    );
+    await shot("avalanche-with-report");
+    await avalanche.getByRole("button", { name: "Close", exact: true }).click();
+
+    // The report with an avalanche is counted once the avalanches are off.
+    await expect(section).toContainText("5 field reports");
+    await page.getByRole("checkbox", { name: "Avalanches" }).click();
+    await expect.poll(() => asked.at(-1)).toBe("onlyReports");
+    await expect(section).toContainText("6 field reports");
+    // A press on a diamond: 6.4 km east and 3.2 km south of the middle, on a map 25 miles across.
+    const box = (await frame(page).boundingBox())!;
+    const pxPerKm = Math.min(box.width, box.height) / 40.2;
+    await page.waitForTimeout(600);
+    await frame(page).click({
+      position: { x: box.width / 2 + 6.4 * pxPerKm, y: box.height / 2 + 3.2 * pxPerKm },
+    });
+    await expect(card).toContainText("Cracking and collapsing");
+    await card.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("checkbox", { name: "Field reports" }).click();
+    await expect(section).toHaveCount(0);
+    const before = asked.length;
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.waitForTimeout(1_500);
+    expect(asked).toHaveLength(before);
+  });
+}
+
 test("GivenAnOldLinkToTheSmallMap_WhenOpened_ThenMapsShowsIt", async ({
   page,
   context,

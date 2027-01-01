@@ -37,7 +37,7 @@ func newMapTestApp(t *testing.T, caics int) *App {
 	size := 4.0
 	for i := range caics {
 		_ = store.Save(t.Context(), []avalanchelog.Report{{Source: avalanchelog.CAIC, SourceID: fmt.Sprint("c", i), ObservedOn: "2026-12-20",
-			Latitude: 39.5, Longitude: -106, Avalanches: []avalanchelog.Avalanche{{DestructiveSize: &size, Trigger: avalanchelog.TriggerNatural}}}})
+			Latitude: 39.5, Longitude: -106, Avalanches: []avalanchelog.Avalanche{{DestructiveSize: &size, Trigger: avalanchelog.TriggerNatural}}}, caicFieldReport(i)})
 	}
 	_ = store.UpdateState(t.Context(), avalanchelog.CAIC, func(avalanchelog.State) (avalanchelog.State, bool) {
 		return avalanchelog.State{CollectedAt: activityNow()}, true
@@ -126,6 +126,7 @@ func TestHandleGetAvalancheMap_GivenAWrongRequest_Then400WithAPlainReason(t *tes
 		box + days + "&trigger=AS":             "trigger must be natural",
 		box + days + "&aspect=north":           "aspect must be N",
 		box + days + "&elevation=up":           "elevation must be belowTreeline",
+		box + days + "&include=photos":         "include must be reports or onlyReports",
 	} {
 		w := callAs(app, "friend@example.com", http.MethodGet, "/avalanche/map?"+query, "")
 		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), want) {

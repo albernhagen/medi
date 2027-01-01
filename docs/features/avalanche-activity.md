@@ -69,7 +69,7 @@ Every entry of Avalanche Canada's does. A CAIC entry does only when it comes fro
 
 ## On a map
 
-`GET /avalanche/map?west=&south=&east=&north=&from=&to=` (signed in, under the per-user rate limit) gives the avalanches in a box from one day to another, both included. Reports without an avalanche are left out.
+`GET /avalanche/map?west=&south=&east=&north=&from=&to=` (signed in, under the per-user rate limit) gives the avalanches in a box from one day to another, both included. Field reports come too when asked for.
 
 | Parameter                        | Meaning                                                                                                                |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -79,6 +79,7 @@ Every entry of Avalanche Canada's does. A CAIC entry does only when it comes fro
 | `trigger`                        | Optional. `natural`, `person`, `explosive`, `other` or `unknown`                                                       |
 | `aspect`, `elevation`            | Optional. One compass point, and one band. An avalanche on two aspects matches both. `unknown` matches one without any |
 | `month`                          | Optional. 1 to 12, in any year                                                                                         |
+| `include`                        | Optional. `reports` adds the field reports; `onlyReports` gives them in the place of the avalanches (MEDI-813)         |
 
 | Field        | Meaning                                                                                                                                                                                                                                        |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -92,11 +93,17 @@ The same request gets the same answer for 5 minutes. A map read starts a collect
 
 400 with a plain reason in `error` for a wrong box, day or filter. 503 `store_unavailable` when Firestore can't be read.
 
-**Season lists.** A map answer is made from one prepared list per source and season, not from the reports, so it reads at most 536 documents ([how, and the counts](../architecture/adr/0338-avalanche-map-from-season-lists.md)). Saving or hiding a report updates its season's list. Seasons stored before MEDI-692 are listed by the next collections, about 5,000 reports each time. After a write that failed or stopped midway, every list of that source is made again, the same way. A collection that stops at another time, such as between two pages, costs no list. When CAIC isn't asked (switched off, or it refused Medi), requests still make its lists, from Firestore only, at most once every 30 minutes until all are made. To make every list again, raise `indexVersion` in `avalanchemap.go`.
+**Field reports** ([what counts as one](#what-counts-as-a-field-report)) are in `fieldReports`, which is there only with `include`. It has `count`, and up to 500 `reports`, newest first: `id`, `source`, `url`, `date`, `latitude`, `longitude`, `approximateLocation`, `cracking`, `collapsing`, `noSigns` (the observer looked for both and saw neither), `sawAvalanche`, and `text`, cut at 500 bytes. More than 500 are `grouped` into `groups` on the same grid: `count`, `unstable` (how many noted cracking or collapsing) and the average position.
+
+- A report with an avalanche in the answer is given once: as `fieldReport` on that avalanche, and not in `fieldReports` or its count. With `onlyReports` there are no avalanches, so every report is in `fieldReports`.
+- Of the filters, only `month` applies to field reports. An avalanche that a filter leaves out isn't in the answer, so its report is listed.
+- CAIC's credit then speaks for both of its feeds, as in the activity route.
+
+**Season lists.** A map answer is made from one prepared list per source and season, not from the reports, so it reads at most 536 documents ([how, and the counts](../architecture/adr/0338-avalanche-map-from-season-lists.md)), or 1,537 with field reports ([why](../architecture/adr/0970-field-reports-in-the-maps-season-lists.md)). Saving or hiding a report updates its season's list. Seasons stored before the lists' latest version (MEDI-813) are listed by the next collections, about 5,000 reports each time. After a write that failed or stopped midway, every list of that source is made again, the same way. A collection that stops at another time, such as between two pages, costs no list. When CAIC isn't asked (switched off, or it refused Medi), requests still make its lists, from Firestore only, at most once every 30 minutes until all are made. To make every list again, raise `indexVersion` in `avalanchemap.go`.
 
 ## Architecture
 
-- `internal/avalanchelog`: the record, Medi's codes, and `Service`, which decides when to collect. The map's filters, groups and counts are in `avalanchemap.go`. Ports: `Source` (read by days), `PagedSource` (read by pages, in `paged.go`) and `Store`.
+- `internal/avalanchelog`: the record, Medi's codes, and `Service`, which decides when to collect. The map's filters, groups and counts are in `avalanchemap.go`, and its field reports in `mapreports.go`. Ports: `Source` (read by days), `PagedSource` (read by pages, in `paged.go`) and `Store`.
 - `avalanchelog/avcanlog`: Avalanche Canada's reports turned into Medi's codes, over `internal/providers/avcan`. The made-up samples are in `avcanlog/avcanlogtest`, which only the tests and two test tools use.
 - `avalanchelog/caiclog`: the same for CAIC, over `internal/providers/caic`. `reports.go` has the field reports. Its made-up samples are in `caiclog/caiclogtest`, and `caiclog/caicfeedtest` serves them over HTTP in tests.
 - `avalanchelog/firestorelog`: the store. `avalanchelog/memorylog`: the same in memory, for the `summarize` command and tests. Both pass the contract in `avalanchelogtest`.

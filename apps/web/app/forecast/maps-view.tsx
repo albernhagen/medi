@@ -4,7 +4,8 @@
 // cards and where it all comes from. It asks Medi's own routes for NOAA's snow at the area's point and for
 // the stations once each time the page's data loads, and for NOAA's snow at each place pressed. The reported
 // avalanches (MEDI-812) are the Areas map's layer (areas/avalanche-layer-view.tsx), which asks where the map
-// stops, and again there when the page's data loads. The rules and sentences are in maps.ts.
+// stops, and again there when the page's data loads. The field reports (MEDI-813) come in its answer. The rules
+// and sentences are in maps.ts.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useUnits } from "../../components/account-units";
 import { Cell, Measure } from "../../components/measure";
@@ -14,7 +15,8 @@ import type { UnitSystem } from "../../lib/units";
 import { savedAt, type ApiArea } from "../areas/areas";
 import { viewAcross, type ZonesResult } from "../areas/areas-map";
 import { NEAR_RANGES } from "../areas/avalanche-layer";
-import { Reported, useAvalanches } from "../areas/avalanche-layer-view";
+import { AvalancheList, ReportedTo, useAvalanches } from "../areas/avalanche-layer-view";
+import { ReportList } from "../areas/field-reports-view";
 import { SNOW_MAP_MIN_ZOOM } from "../areas/map-style";
 import type { SaveAction } from "../areas/save-button";
 import { PlaceCard, ZoneMap, ZonesNote, type Lookup, type MapLayer } from "../areas/zone-map";
@@ -214,7 +216,7 @@ function Controls({
               {label}
             </label>
           ))}
-          {choices.shown.avalanches ? (
+          {choices.shown.avalanches || choices.shown.reports ? (
             <select
               className="avalanche-select maps-range"
               aria-label="Time range"
@@ -316,7 +318,7 @@ export function MapsView({
   zones: ZonesResult;
   areas: readonly ApiArea[];
   otherMaps: readonly SourceLink[];
-  /** Where else the reported avalanches are listed, for those Medi doesn't have. */
+  /** Where else the avalanches and field reports are listed, for those Medi doesn't have. */
   reports: { text: string; url: string };
   /** The Areas map on this point with its Avalanches on: the filters and older seasons are there. */
   areasMapHref: string;
@@ -338,6 +340,8 @@ export function MapsView({
   const [places, setPlaces] = useState<NearbyPlacesResult | null>(null);
   const avalanches = useAvalanches({
     on: choices.shown.avalanches,
+    reports: choices.shown.reports,
+    area: { ...point, name },
     range: choices.range,
     signInTo: forecastPath({
       latitude: String(point.latitude),
@@ -408,7 +412,7 @@ export function MapsView({
     [point, name, stations, near, areas, station, system],
   );
   const [view] = useState(() => viewAcross(point, MAP_MILES));
-  // One card at a time: a station's and an avalanche's each close the other.
+  // One card at a time: a station's and an avalanche's or field report's each close the other.
   const openStation = useCallback(
     (id: string) => {
       avalanches.dismiss();
@@ -527,7 +531,25 @@ export function MapsView({
         {shown.avalanches ? (
           <section className="avalanche-panel" aria-label="Reported avalanches">
             {avalanches.summary}
-            {avalanches.shown ? <Reported map={avalanches.shown} onOpen={openAvalanche} /> : null}
+            {avalanches.shown && avalanches.shown.avalanches.length > 0 ? (
+              <AvalancheList avalanches={avalanches.shown.avalanches} onOpen={openAvalanche} />
+            ) : null}
+            <a className="standalone-link" href={areasMapHref}>
+              All seasons and filters
+            </a>
+          </section>
+        ) : null}
+        {shown.reports ? (
+          <section className="avalanche-panel" aria-label="Field reports">
+            {avalanches.reportsSummary}
+            {avalanches.reports.length > 0 ? (
+              <ReportList reports={avalanches.reports} onOpen={openAvalanche} />
+            ) : null}
+          </section>
+        ) : null}
+        {shown.avalanches || shown.reports ? (
+          <div className="avalanche-panel">
+            {avalanches.shown ? <ReportedTo map={avalanches.shown} /> : null}
             <p className="map-note">
               Medi may not have every report. The center&apos;s own list:{" "}
               <a href={reports.url} rel="noreferrer">
@@ -535,10 +557,7 @@ export function MapsView({
               </a>
               .
             </p>
-            <a className="standalone-link" href={areasMapHref}>
-              All seasons and filters
-            </a>
-          </section>
+          </div>
         ) : null}
       </div>
     ),
@@ -568,11 +587,11 @@ export function MapsView({
       }
       shows={`${name} with its snow, snow stations${
         shown.avalanches ? ", reported avalanches" : ""
-      } and avalanche zones`}
+      }${shown.reports ? ", field reports" : ""} and avalanche zones`}
       // The plain map has no two-finger move: its buttons are a phone's way to change it.
       help={`The dot with the blue ring is this area. Select a square for that snow station's measurements, ${
         shown.avalanches ? "a ringed dot for a reported avalanche, " : ""
-      }or any other place for its snow and avalanche danger. On a phone, ${
+      }${shown.reports ? "a diamond for a field report, " : ""}or any other place for its snow and avalanche danger. On a phone, ${
         noBaseMap ? "use the + and − buttons to zoom the map" : "use two fingers to move the map"
       }.`}
       pins={pins}

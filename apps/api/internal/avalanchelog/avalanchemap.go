@@ -7,13 +7,13 @@ import (
 	"iter"
 	"math"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 )
 
 const (
-	// MaxFeatures is how many avalanches a map answer lists one by one. More are grouped into cells.
+	// MaxFeatures is how many avalanches a map answer lists one by one, and how many field reports. More are
+	// grouped into cells.
 	MaxFeatures = 500
 	// gridSide is how many cells a grouped answer has along each side of the box, at most.
 	gridSide = 16
@@ -26,13 +26,13 @@ const (
 	// FirstSeason is the oldest season a map answer reads: CAIC's history starts in October 2010.
 	FirstSeason = 2010
 	// indexVersion is raised when a season's prepared list must be made again from the stored reports, for
-	// example when SeasonEntry gets a field.
-	indexVersion = "1"
+	// example when SeasonEntry gets a field. 2: field reports without an avalanche are in them too (ADR-0970).
+	indexVersion = "2"
 	// indexReads is how many stored reports one collection reads to make those lists, give or take a season.
 	indexReads = 5_000
 
 	// mapFreshFor is how long the same request gets the same answer from memory, and mapAnswers how many
-	// answers are kept. An answer is at most about 1 MB.
+	// answers are kept. An answer is at most about 1 MB, or 2 MB with field reports.
 	mapFreshFor = 5 * time.Minute
 	mapAnswers  = 50
 	// mapReaders is how many map answers are made at once: one over every season holds some 60,000 avalanches
@@ -62,30 +62,36 @@ func SeasonDays(season int) (from, to string) {
 }
 
 // SeasonEntry is what a season's prepared list holds of one report: what the map filters and counts by. Its
-// avalanches have no Given and no RelativeSize.
+// avalanches have no Given and no RelativeSize. ReportID, Instability and Signs are the Report's.
 type SeasonEntry struct {
-	SourceID   string
-	ObservedOn string
-	Latitude   float64
-	Longitude  float64
-	Avalanches []Avalanche
+	SourceID    string
+	ObservedOn  string
+	Latitude    float64
+	Longitude   float64
+	ReportID    string
+	Instability []string
+	Signs       []Sign
+	Avalanches  []Avalanche
 }
 
 // Entry is the report's entry in its season's list, and false for one that has no place there: it is hidden,
-// or tells of no avalanche.
+// or it is neither a field report nor tells of an avalanche.
 func (r Report) Entry() (SeasonEntry, bool) {
-	e := SeasonEntry{SourceID: r.SourceID, ObservedOn: r.ObservedOn, Latitude: r.Latitude, Longitude: r.Longitude}
+	e := SeasonEntry{SourceID: r.SourceID, ObservedOn: r.ObservedOn, Latitude: r.Latitude, Longitude: r.Longitude,
+		ReportID: r.ReportID, Instability: r.Instability, Signs: r.Signs}
 	for _, a := range r.Avalanches {
 		a.Given, a.RelativeSize = Given{}, nil
 		e.Avalanches = append(e.Avalanches, a)
 	}
-	return e, r.RemovedAt.IsZero() && len(e.Avalanches) > 0
+	return e, r.RemovedAt.IsZero() && (len(e.Avalanches) > 0 || isFieldReport(r.Source, r.SourceID, r.ReportID))
 }
 
 // Detail is what a map answer reads of a report only when it lists it.
 type Detail struct {
-	URL  string
-	Text string
+	URL                 string
+	Text                string
+	ApproximateLocation bool
+	SawAvalanche        bool
 }
 
 // MapQuery is one map request. The zero value of a filter means it isn't used.
@@ -102,6 +108,9 @@ type MapQuery struct {
 	Elevation string
 	// Month is 1 to 12, in any year.
 	Month int
+	// Include asks for field reports too: IncludeReports beside the avalanches, or OnlyReports in their place.
+	// Of the filters, only Month applies to field reports.
+	Include string
 }
 
 // QueryError is what is wrong with a MapQuery, in words the caller may read.
@@ -136,6 +145,8 @@ func (q MapQuery) check() error {
 		return QueryError("elevation must be belowTreeline, nearTreeline, aboveTreeline or unknown")
 	case q.Month < 0 || q.Month > 12:
 		return QueryError("month must be 1 to 12")
+	case !oneOf(q.Include, IncludeReports, OnlyReports):
+		return QueryError("include must be reports or onlyReports")
 	}
 	return nil
 }
@@ -174,6 +185,8 @@ type MapAnswer struct {
 	Summary Summary
 	Months  []MonthCount
 	Credits []Credit
+	// Reports are the field reports, nil unless the request includes them.
+	Reports *MapReports
 }
 
 // Feature is one avalanche on the map.
@@ -187,14 +200,18 @@ type Feature struct {
 	Longitude  float64
 	Avalanche
 	Detail
+	// Report is the field report that tells of it, nil when Medi has none or the request doesn't include them.
+	Report *MapReport
 }
 
-// Cell is the avalanches of one part of the box. Its point is their average position.
+// Cell is the avalanches, or the field reports, of one part of the box. Its point is their average position.
 type Cell struct {
 	Latitude, Longitude float64
 	Count               int
-	// LargestSize is the largest destructive size; nil when none has one.
+	// LargestSize is the largest destructive size; nil when none has one, and for field reports.
 	LargestSize *float64
+	// Unstable is how many field reports noted cracking or collapsing.
+	Unstable int
 }
 
 // MonthCount is how many avalanches ran in a month, 1 to 12, of any year.
@@ -203,7 +220,17 @@ type MonthCount struct {
 	Count int
 }
 
-// match is one avalanche that matched.
+// matched is what a request found in the seasons' lists.
+type matched struct {
+	avalanches []match
+	// reports are the field reports in the box and the days. Their number is 0.
+	reports []match
+	// linked are the field reports whose source publishes their avalanches apart, wherever they are: an
+	// avalanche can be in the box when its field report isn't.
+	linked map[reportKey]SeasonEntry
+}
+
+// match is one avalanche, or one field report, that matched.
 type match struct {
 	source string
 	entry  SeasonEntry
@@ -252,34 +279,53 @@ func (s *Service) readMap(ctx context.Context, q MapQuery, access Access) (MapAn
 	case <-ctx.Done():
 		return MapAnswer{}, ctx.Err()
 	}
+	if q.Include != "" {
+		if credits, err = s.withFieldReports(ctx, credits, q.From); err != nil {
+			return MapAnswer{}, err
+		}
+	}
 	// A report may be dated a day ahead.
 	last := min(SeasonOf(q.To), SeasonOf(day(s.opts.Now().AddDate(0, 0, 1))))
 	found, err := s.matches(ctx, q, first, last, credits, access)
 	if err != nil {
 		return MapAnswer{}, fmt.Errorf("avalanche map seasons: %w", err)
 	}
-	answer := MapAnswer{Grouped: len(found) > MaxFeatures, Credits: credits, Months: countMonths(found),
+	found.reports = notOnAvalanches(found.reports, found.avalanches)
+	answer := MapAnswer{Grouped: len(found.avalanches) > MaxFeatures, Credits: credits, Months: countMonths(found.avalanches),
 		Summary: summarise(func(yield func(Avalanche) bool) {
-			for _, m := range found {
+			for _, m := range found.avalanches {
 				if !yield(m.avalanche()) {
 					return
 				}
 			}
 		})}
+	// What is listed one by one. The rest is only counted, so its reports are never read.
+	listed := found
 	if answer.Grouped {
-		answer.Cells = group(q.Box, found)
-		return answer, nil
+		answer.Cells = group(q.Box, found.avalanches, func(c *Cell, m match) { c.LargestSize = larger(c.LargestSize, m.avalanche().DestructiveSize) })
+		listed.avalanches = nil
 	}
-	if answer.Features, err = s.features(ctx, found, access); err != nil {
-		return MapAnswer{}, fmt.Errorf("avalanche map reports: %w", err)
+	if len(found.reports) > MaxFeatures {
+		listed.reports = nil
+	}
+	details, err := s.detailsOf(ctx, listed, access)
+	if err != nil {
+		return MapAnswer{}, err
+	}
+	if !answer.Grouped {
+		answer.Features = features(listed.avalanches, details)
+	}
+	if q.Include != "" {
+		s.withReports(answer.Features, listed, details)
+		answer.Reports = s.mapReports(q.Box, found, answer.Features, credits, details)
 	}
 	return answer, nil
 }
 
-// matches reads every credited source's seasons and returns the avalanches that match. A source with a season
-// that is not whole becomes stale in credits.
-func (s *Service) matches(ctx context.Context, q MapQuery, first, last int, credits []Credit, access Access) ([]match, error) {
-	var out []match
+// matches reads every credited source's seasons and returns what matches. A source with a season that is not
+// whole becomes stale in credits.
+func (s *Service) matches(ctx context.Context, q MapQuery, first, last int, credits []Credit, access Access) (matched, error) {
+	out := matched{linked: map[reportKey]SeasonEntry{}}
 	var failed error
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -297,12 +343,23 @@ func (s *Service) matches(ctx context.Context, q MapQuery, first, last int, cred
 					credits[i].Status = StatusStale
 				}
 				for _, e := range entries {
+					report := match{source: credit.ID, entry: e}
+					wanted := q.Include != "" && report.isFieldReport()
+					if wanted && e.ReportID == e.SourceID {
+						out.linked[report.report()] = e
+					}
 					if !q.holds(e) {
+						continue
+					}
+					if wanted {
+						out.reports = append(out.reports, report)
+					}
+					if q.Include == OnlyReports {
 						continue
 					}
 					for n, a := range e.Avalanches {
 						if q.wants(a) {
-							out = append(out, match{source: credit.ID, entry: e, number: n + 1})
+							out.avalanches = append(out.avalanches, match{source: credit.ID, entry: e, number: n + 1})
 						}
 					}
 				}
@@ -313,52 +370,32 @@ func (s *Service) matches(ctx context.Context, q MapQuery, first, last int, cred
 	return out, failed
 }
 
-// features adds each report's link and text. A report that was hidden or is still being stored has none, and
-// is left out.
-func (s *Service) features(ctx context.Context, found []match, access Access) ([]Feature, error) {
-	slices.SortFunc(found, func(a, b match) int {
-		if c := strings.Compare(b.entry.ObservedOn, a.entry.ObservedOn); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.source+" "+a.entry.SourceID, b.source+" "+b.entry.SourceID); c != 0 {
-			return c
-		}
-		return a.number - b.number
-	})
-	ids := map[string][]string{}
-	for _, m := range found {
-		ids[m.source] = append(ids[m.source], m.entry.SourceID)
-	}
-	details := map[string]map[string]Detail{}
-	for source, of := range ids {
-		var err error
-		if details[source], err = s.store.Details(ctx, source, of, access); err != nil {
-			return nil, err
-		}
-	}
+// features adds each avalanche's link and text. One whose report was hidden or is still being stored has none,
+// and is left out.
+func features(found []match, details map[reportKey]Detail) []Feature {
+	slices.SortFunc(found, newestMatch)
 	out := []Feature{}
 	for _, m := range found {
-		detail, ok := details[m.source][m.entry.SourceID]
+		detail, ok := details[reportKey{m.source, m.entry.SourceID}]
 		if !ok {
 			continue
 		}
-		if len(detail.Text) > maxMapText {
-			detail.Text = CutText(detail.Text, maxMapText) + "…"
-		}
+		detail.Text = shorten(detail.Text, maxMapText)
 		out = append(out, Feature{Source: m.source, ReportID: m.entry.SourceID, Number: m.number, ObservedOn: m.entry.ObservedOn,
 			Latitude: m.entry.Latitude, Longitude: m.entry.Longitude, Avalanche: m.avalanche(), Detail: detail})
 	}
-	return out, nil
+	return out
 }
 
-// group puts the avalanches into a grid over the box.
-func group(box Box, found []match) []Cell {
+// group puts the avalanches or field reports into a grid over the box. add gives a cell what it has of one
+// besides its place and count.
+func group(box Box, found []match, add func(*Cell, match)) []Cell {
 	var grid [gridSide * gridSide]Cell
 	place := func(at, low, high float64) int { return min(gridSide-1, int((at-low)/(high-low)*gridSide)) }
 	for _, m := range found {
 		c := &grid[place(m.entry.Latitude, box.MinLatitude, box.MaxLatitude)*gridSide+place(m.entry.Longitude, box.MinLongitude, box.MaxLongitude)]
 		c.Latitude, c.Longitude, c.Count = c.Latitude+m.entry.Latitude, c.Longitude+m.entry.Longitude, c.Count+1
-		c.LargestSize = larger(c.LargestSize, m.avalanche().DestructiveSize)
+		add(c, m)
 	}
 	var out []Cell
 	for _, c := range grid {

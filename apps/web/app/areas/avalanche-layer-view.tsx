@@ -2,9 +2,19 @@
 // The Avalanches layer in the browser (MEDI-695). useAvalanches is what the Areas map and an area's Maps
 // view (forecast/maps-view.tsx, MEDI-812) share: when to ask, the dots, the key, the list and the card for
 // one avalanche. It asks only while it is on and the base map has stood still, once for each view, range and
-// set of filters, and drops a request the map has moved past. useAvalancheLayer adds the Areas map's own
-// switch, time range, filters and pattern. The rules and sentences are in avalanche-layer.ts.
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+// set of filters, and drops a request the map has moved past. On an area's map the same request brings the
+// field reports too, when they are switched on (MEDI-813, field-reports-view.tsx). useAvalancheLayer adds the
+// Areas map's own switch, time range, filters and pattern. The rules and sentences are in avalanche-layer.ts.
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { avalanchesFromBrowser } from "../../lib/avalanche-map-client";
 import { AspectRose } from "../forecast/aspect-rose";
 import { avalancheFacts, roseOf } from "../forecast/recent-avalanches";
@@ -41,6 +51,20 @@ import {
   type AvalancheRange,
   type MapAvalanche,
 } from "./avalanche-layer";
+import {
+  NO_REPORTS,
+  ON_THE_AVALANCHE,
+  REPORT_GROUPS,
+  REPORTS_LOADING,
+  REPORTS_NEED_BASE_MAP,
+  REPORTS_TOO_WIDE,
+  REPORTS_UNAVAILABLE,
+  reportsFailure,
+  reportsSentence,
+  type MapArea,
+  type MapFieldReport,
+} from "./field-reports";
+import { AvalancheReport, ReportCardBody, ReportKey } from "./field-reports-view";
 import { dotRadius, TRIGGER_KEY, type AvalancheMarks } from "./avalanche-layer-style";
 import "./avalanche-layer.css";
 import { onPhone } from "./phone-view";
@@ -265,7 +289,7 @@ function Pattern({ map }: { map: AvalancheMap }) {
 }
 
 /** Every dot as a button: the dots are drawn, so this is the way in from a keyboard or screen reader. */
-const AvalancheList = memo(function AvalancheList({
+export const AvalancheList = memo(function AvalancheList({
   avalanches,
   onOpen,
 }: {
@@ -289,13 +313,10 @@ const AvalancheList = memo(function AvalancheList({
   );
 });
 
-/** The avalanches in view as a list, any source that couldn't be read, and who they were reported to. */
-export function Reported({ map, onOpen }: { map: AvalancheMap; onOpen: (id: string) => void }) {
+/** Any source that couldn't be read, and who the avalanches and field reports were reported to. */
+export function ReportedTo({ map }: { map: AvalancheMap }) {
   return (
     <>
-      {map.avalanches.length > 0 ? (
-        <AvalancheList avalanches={map.avalanches} onOpen={onOpen} />
-      ) : null}
       {map.sources
         .filter((source) => source.status !== "ok")
         .map(({ id, name, status }) => (
@@ -325,25 +346,35 @@ function Found({ map, onOpen }: { map: AvalancheMap; onOpen: (id: string) => voi
           <Pattern map={map} />
         </>
       ) : null}
-      <Reported map={map} onOpen={onOpen} />
+      {map.avalanches.length > 0 ? (
+        <AvalancheList avalanches={map.avalanches} onOpen={onOpen} />
+      ) : null}
+      <ReportedTo map={map} />
     </section>
   );
 }
 
-/** One avalanche: its facts, the reporter's words as plain text and the link to the original. */
-function AvalancheCard({
-  avalanche,
+/**
+ * The card for one avalanche or field report: what the caller says of it, the link to the original, and a
+ * step to the next one at the same point.
+ */
+function MarkCard({
+  mark,
+  label,
   sources,
   together,
   onOpen,
   onClose,
+  children,
 }: {
-  avalanche: MapAvalanche;
+  mark: MapAvalanche | MapFieldReport;
+  label: string;
   sources: AvalancheMap["sources"];
-  /** Every avalanche drawn at this point, this one included. */
-  together: readonly MapAvalanche[];
+  /** The id of every avalanche and field report drawn at this point, this one's included. */
+  together: readonly string[];
   onOpen: (id: string) => void;
   onClose: () => void;
+  children: ReactNode;
 }) {
   const card = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -351,35 +382,25 @@ function AvalancheCard({
     card.current?.scrollIntoView({ block: "nearest" });
     // Opened from the list below it, the card takes the focus, so the next Tab is on its buttons.
     if (document.activeElement?.closest(".avalanche-list")) card.current?.focus();
-  }, [avalanche.id]);
-  const source = sources.find((s) => s.id === avalanche.source);
-  const at = together.indexOf(avalanche);
+  }, [mark.id]);
+  const source = sources.find((s) => s.id === mark.source);
+  const at = together.indexOf(mark.id);
   const next = together[(at + 1) % together.length]!;
   return (
     <section
       ref={card}
       tabIndex={-1}
       className="map-card avalanche-card avalanche-sheet"
-      aria-label="Selected avalanche"
+      aria-label={label}
       aria-live="polite"
     >
-      <p className="map-card-name">Avalanche on {avalancheDay(avalanche.date)}</p>
-      <dl>
-        {cardFacts(avalanche).map(({ name, value }) => (
-          <div key={name}>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {avalanche.text ? <p className="avalanche-text">{avalanche.text}</p> : null}
-      {source ? <p className="quiet">Reported to {source.name}.</p> : null}
+      {children}
       <div className="map-card-actions">
-        <a className="map-open" href={avalanche.url} rel="noreferrer">
-          {source?.url === avalanche.url ? "Source's reports page" : "Original report"}
+        <a className="map-open" href={mark.url} rel="noreferrer">
+          {source?.url === mark.url ? "Source's reports page" : "Original report"}
         </a>
         {together.length > 1 ? (
-          <button type="button" className="button-quiet" onClick={() => onOpen(next.id)}>
+          <button type="button" className="button-quiet" onClick={() => onOpen(next)}>
             Next here ({at + 1} of {together.length})
           </button>
         ) : null}
@@ -391,12 +412,50 @@ function AvalancheCard({
   );
 }
 
+/** One avalanche: its facts, the reporter's words as plain text, and the field report that tells of it. */
+function AvalancheBody({
+  avalanche,
+  fieldReport,
+  area,
+  sources,
+}: {
+  avalanche: MapAvalanche;
+  /** Missing while the field reports are off. */
+  fieldReport: MapFieldReport | undefined;
+  area: MapArea | undefined;
+  sources: AvalancheMap["sources"];
+}) {
+  const { text } = avalanche;
+  const source = sources.find((s) => s.id === avalanche.source);
+  return (
+    <>
+      <p className="map-card-name">Avalanche on {avalancheDay(avalanche.date)}</p>
+      <dl>
+        {cardFacts(avalanche).map(({ name, value }) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {text ? <p className="avalanche-text">{text}</p> : null}
+      {source ? <p className="quiet">Reported to {source.name}.</p> : null}
+      {fieldReport ? (
+        <AvalancheReport report={fieldReport} area={area} avalanche={avalanche} />
+      ) : null}
+    </>
+  );
+}
+
 /**
  * The layer's data and presses: it asks for what the still map shows while `on`, and gives the map its
- * dots, the page the key with the sentence about them, and the card for the one pressed.
+ * dots, the page the key with the sentence about them, and the card for the one pressed. With `reports` it
+ * does the same for the field reports, in the same request, also while the avalanches are off.
  */
 export function useAvalanches({
   on,
+  reports = false,
+  area: about,
   range,
   filters = NO_FILTERS,
   signInTo,
@@ -404,6 +463,10 @@ export function useAvalanches({
   loadedAt,
 }: {
   on: boolean;
+  /** The field reports' switch. */
+  reports?: boolean;
+  /** The area the map is about: a field report's card says how far from it that was. */
+  area?: MapArea;
   range: AvalancheRange;
   filters?: AvalancheFilters;
   /** Where to come back to after a sign-in, when the session has ended. */
@@ -431,8 +494,13 @@ export function useAvalanches({
 
   const tooWide = area !== null && !fitsOneRequest(area);
   const key =
-    on && area && !tooWide
-      ? queryParams({ ...area, ...rangeDays(range, utcDay(new Date())), ...filters }).toString()
+    (on || reports) && area && !tooWide
+      ? queryParams({
+          ...area,
+          ...rangeDays(range, utcDay(new Date())),
+          ...filters,
+          include: !reports ? undefined : on ? "reports" : "onlyReports",
+        }).toString()
       : null;
   const answered = key !== null && answer?.key === key && answer.loadedAt === loadedAt;
   useEffect(() => {
@@ -449,17 +517,34 @@ export function useAvalanches({
     return () => stop.abort();
   }, [key, answered, loadedAt]);
 
-  const shown = on && !tooWide && answer?.result.ok ? answer.result.map : null;
-  const chosen = shown?.avalanches.find((avalanche) => avalanche.id === chosenId);
-  // An avalanche that has left the view is forgotten, or its card would come back without a press.
+  const shown = (on || reports) && !tooWide && answer?.result.ok ? answer.result.map : null;
+  // Missing in the last answer until the one that was asked for with them is in.
+  const found = reports ? shown?.fieldReports : undefined;
+  const chosenAvalanche = shown?.avalanches.find((avalanche) => avalanche.id === chosenId);
+  const chosenReport = found?.reports.find((report) => report.id === chosenId);
+  const chosen = chosenAvalanche ?? chosenReport;
+  // One that has left the view is forgotten, or its card would come back without a press.
   if (chosenId !== null && !chosen) setChosenId(null);
   const circles = useMemo(
     () => (shown && answer ? groupCircles(shown.groups, answer.area) : []),
     [shown],
   );
+  const reportMarks = useMemo(
+    () =>
+      found &&
+      answer && {
+        reports: found.reports,
+        circles: groupCircles(found.groups, answer.area, "report-group"),
+      },
+    [found],
+  );
   const marks = useMemo<AvalancheMarks | null>(
-    () => shown && { avalanches: shown.avalanches, circles, chosen: chosen?.id ?? null, ringed },
-    [shown, circles, chosen, ringed],
+    () =>
+      shown && {
+        ...{ avalanches: shown.avalanches, circles, chosen: chosen?.id ?? null, ringed },
+        fieldReports: reportMarks ?? undefined,
+      },
+    [shown, circles, chosen, ringed, reportMarks],
   );
 
   const open = useCallback((id: string) => {
@@ -489,10 +574,29 @@ export function useAvalanches({
     if (summary.avalanches === 0) return NONE_REPORTED;
     return `${countSentence(summary.avalanches, answer.when)}${grouped ? ` ${CIRCLES}` : ""}`;
   };
+  const reportsUnread = found?.count === 0 && shown!.sources.every((s) => s.status === "failed");
+  const reportsStatus = () => {
+    if (noBaseMap) return REPORTS_NEED_BASE_MAP;
+    if (tooWide) return REPORTS_TOO_WIDE;
+    if (failure) return reportsFailure(failure);
+    if (!answered || !found) return REPORTS_LOADING;
+    if (reportsUnread) return REPORTS_UNAVAILABLE;
+    return found.count === 0 ? NO_REPORTS : reportsSentence(found, answer.when);
+  };
+  const tryAgain = (
+    <button type="button" className="button-quiet" onClick={() => setAnswer(null)}>
+      Try again
+    </button>
+  );
+  const together = chosen
+    ? [...atSamePoint(shown!.avalanches, chosen), ...atSamePoint(found?.reports ?? [], chosen)]
+    : [];
 
   return {
     marks,
     shown,
+    /** The field reports on the map one by one; empty while they are off or grouped. */
+    reports: found?.reports ?? [],
     chosen,
     onArea,
     onNoBaseMap: () => setNoBaseMap(true),
@@ -507,13 +611,25 @@ export function useAvalanches({
       setChosenId(null);
     },
     card: chosen ? (
-      <AvalancheCard
-        avalanche={chosen}
+      <MarkCard
+        mark={chosen}
+        label={chosenAvalanche ? "Selected avalanche" : "Selected field report"}
         sources={shown!.sources}
-        together={atSamePoint(shown!.avalanches, chosen)}
+        together={together.map(({ id }) => id)}
         onOpen={open}
         onClose={closeCard}
-      />
+      >
+        {chosenAvalanche ? (
+          <AvalancheBody
+            avalanche={chosenAvalanche}
+            fieldReport={reports ? chosenAvalanche.fieldReport : undefined}
+            area={about}
+            sources={shown!.sources}
+          />
+        ) : (
+          <ReportCardBody report={chosenReport!} area={about} sources={shown!.sources} />
+        )}
+      </MarkCard>
     ) : null,
     /** The sentence about what is on the map, Try again when it didn't load, and the dots' key. */
     summary: (
@@ -521,12 +637,21 @@ export function useAvalanches({
         <p className="map-note avalanche-status" role="status">
           {status()}
         </p>
-        {failure || unread ? (
-          <button type="button" className="button-quiet" onClick={() => setAnswer(null)}>
-            Try again
-          </button>
-        ) : null}
+        {failure || unread ? tryAgain : null}
         <AvalancheKey />
+      </>
+    ),
+    /** The same for the field reports. */
+    reportsSummary: (
+      <>
+        <p className="map-note avalanche-status" role="status">
+          {reportsStatus()}
+        </p>
+        {/* One button asks for both: the avalanches' while they are on. */}
+        {!on && (failure || reportsUnread) ? tryAgain : null}
+        {found?.grouped ? <p className="map-note">{REPORT_GROUPS}</p> : null}
+        {found && on ? <p className="map-note">{ON_THE_AVALANCHE}</p> : null}
+        <ReportKey />
       </>
     ),
   };

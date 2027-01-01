@@ -380,7 +380,8 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - **Key:** right under the map, the 11 colours as one row at every width, as the map draws them, with the number each starts at in 14 px. A sentence says what no colour means. For Danger it is the Areas map's key.
 - **Marks:** shapes tell them apart, never colour alone: this area is the larger dot with the link-colour ring, a station is a square with its name and depth, another saved area a dot, and a nearby place a smaller open dot.
 - **Avalanches (MEDI-812):** the Areas map's dots, circles, key and card, with a time range beside the switch and no filters. Each dot has a ring outside its outline, 3 px of ground then 1.5 px of ink in the map's own tokens, so one of the two shows on every snow colour in both themes. A circle needs none: it is already ink with a ground edge.
-- **One card at a time,** under the key: the area's own at first, then the pressed place's, station's or avalanche's.
+- **Field reports (MEDI-813, Claude's choice):** a diamond, so neither an avalanche's circle nor a station's square. From the outside in: 1.5 px of ink, 3 px of ground and 2 px of ink, so it shows on every snow colour like the avalanches' ring. Open is ground in the middle, 28 px across its corners. One that noted cracking or collapsing is ink in the middle, 32 px. So fill and size tell them apart, not hue, and no danger colour is used. The one whose card is open is 1.35 times as large. A group is a larger diamond, open or dark in the same way, with its count at 14 px. They are under the avalanches. The switch follows Avalanches, and the two share the time range.
+- **One card at a time,** under the key: the area's own at first, then the pressed place's, station's, avalanche's or field report's.
 
 ### Snowpack this season
 

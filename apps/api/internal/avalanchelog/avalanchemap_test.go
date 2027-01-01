@@ -75,7 +75,7 @@ func mapLog(t *testing.T, reports ...avalanchelog.Report) (*avalanchelog.Service
 	for _, source := range []string{"avcan", avalanchelog.CAIC} {
 		_ = store.UpdateState(t.Context(), source, func(avalanchelog.State) (avalanchelog.State, bool) {
 			return avalanchelog.State{CollectedAt: clock.t, BackfilledTo: avalanchelog.BackfillUntil, BackfillVersion: "2",
-				BackfillDoneAt: clock.t, IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
+				BackfillDoneAt: clock.t, IndexedTo: avalanchelog.FirstSeason, IndexVersion: "2"}, true
 		})
 	}
 	return avalanchelog.NewService(store, []avalanchelog.Source{&fakeSource{}},
@@ -444,7 +444,7 @@ func TestCollect_GivenACollectionStoppedInAWrite_ThenEveryListIsMadeAgainOnce(t 
 		}
 		store, clock := &stopStore{indexStore: &indexStore{Store: memorylog.New()}}, &clock{t: avalanchelogtest.At}
 		_ = store.UpdateState(t.Context(), "avcan", func(avalanchelog.State) (avalanchelog.State, bool) {
-			return avalanchelog.State{BackfilledTo: avalanchelog.BackfillUntil, BackfillVersion: "2", IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
+			return avalanchelog.State{BackfilledTo: avalanchelog.BackfillUntil, BackfillVersion: "2", IndexedTo: avalanchelog.FirstSeason, IndexVersion: "2"}, true
 		})
 		s := avalanchelog.NewService(store, []avalanchelog.Source{source}, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler)})
 		near(t, s, 7)
@@ -468,7 +468,7 @@ func TestCollect_GivenACollectionStoppedInAWrite_ThenEveryListIsMadeAgainOnce(t 
 func TestMakeLists_GivenABlockedSourceStoppedInAWrite_ThenEveryListIsMadeAgainOnce(t *testing.T) {
 	store, clock := &indexStore{Store: memorylog.New()}, &clock{t: avalanchelogtest.At}
 	_ = store.UpdateState(t.Context(), avalanchelog.CAIC, func(avalanchelog.State) (avalanchelog.State, bool) {
-		return avalanchelog.State{BlockedAt: clock.t, Writing: true, IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
+		return avalanchelog.State{BlockedAt: clock.t, Writing: true, IndexedTo: avalanchelog.FirstSeason, IndexVersion: "2"}, true
 	})
 	s := avalanchelog.NewService(store, nil, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler), Paged: &fakePages{}})
 	for range 2 {

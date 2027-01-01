@@ -1,12 +1,13 @@
 # Choose who sees CAIC's full Regional Discussion and avalanches
 
-CAIC is the Colorado Avalanche Information Center. The same people get its full Regional Discussion on the forecast page. They also see the avalanches reported to it, in three places:
+CAIC is the Colorado Avalanche Information Center. The same people get its full Regional Discussion on the forecast page. They also see the avalanches reported to it, in four places:
 
 - The forecast page's "[Recent reports nearby](../features/avalanche-activity.md)" block shows facts, counts and links, and each report's title, zone and text. It reads `GET /avalanche/activity`.
 - The [Areas map's](../features/areas-map.md) Avalanches layer shows each report's text, up to 1,000 bytes of it, on the card a press on a dot opens. It reads `GET /avalanche/map`.
+- An area's [Maps tab](../features/area-maps.md) shows the same, and each field report's first 500 bytes when its Field reports switch is on. It reads the same route.
 - [Claude](../features/claude-avalanche-tools.md), when they have connected it, gets the avalanches near a place with each report's text, and the discussion.
 
-The field reports without an avalanche are in the first and the third of these.
+The field reports without an avalanche are in all of these but the Areas map.
 
 This page also says how to [start reading the avalanches again](#start-reading-the-avalanches-again) after CAIC refused Medi, how to [link older avalanches to their field reports](#link-avalanches-stored-before-field-reports), and how to [stop and delete them](#stop-and-delete-the-avalanches).
 
@@ -61,7 +62,7 @@ Use this if CAIC objects to Medi keeping its records. The delete can't be undone
 
 1. **Stop at once.** In the same `caic` document, add the field `blockedAt` with the type **timestamp** and the time now. Another type doesn't work. Wait 2 minutes, for a collection that is already running. Medi asks CAIC nothing from now on, but may still make the map's lists from what it has stored; step 3 deletes them.
 2. **Stop for good.** Open a PR that changes `MEDI_CAIC_COLLECT` to `"false"` in two files: the setting in `infra/prod/services.tf`, and the check of it in `infra/prod/tests/services.tftest.hcl`. With only the first, the Terraform test fails and the PR can't merge. Approve its plan, merge it and approve the apply, as in [Deploys](deploys.md). The deploy starts after that. Step 1 keeps the collection stopped until then.
-3. **Delete.** In Firestore, delete the whole `avalancheReports` collection from the menu next to its name. Check the name first. It also holds Avalanche Canada's reports, which Medi reads again by itself after the next step. **Wait 2 minutes** after the delete has finished, so that a list being made from those reports is done. Then delete the whole `avalancheSeasons` collection the same way: it holds the days, places and sizes of the same avalanches, for the map.
+3. **Delete.** In Firestore, delete the whole `avalancheReports` collection from the menu next to its name. Check the name first. It also holds Avalanche Canada's reports, which Medi reads again by itself after the next step. **Wait 2 minutes** after the delete has finished, so that a list being made from those reports is done. Then delete the whole `avalancheSeasons` collection the same way: it holds the days and places of the same avalanches and field reports, for the map.
 4. Delete the document `avalancheSources/avcan`, so that Avalanche Canada's history is read again from today back. Keep the `caic` document: it holds the stop.
 5. Check: `avalancheReports` comes back when someone opens a place in Canada. Filter it by `source` equal to `caic`. There must be none, and no document in `avalancheSeasons` whose name starts with `caic_`.
 
