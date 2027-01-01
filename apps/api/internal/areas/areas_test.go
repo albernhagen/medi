@@ -37,15 +37,14 @@ func (l *fakeLocator) Lookup(lat, lon float64) (areas.Lookup, error) {
 	return areas.Lookup{PlaceName: "Grand Mesa", ElevationFeet: 10000}, nil
 }
 
-func newService() (*areas.Service, *areastest.Store, *fakeLocator) {
-	svc, store, _, locator := newServiceWithPlaces()
-	return svc, store, locator
-}
+// redMountain is the one official place the services under test know.
+var redMountain = areas.Place{ID: "red-mountain-pass-co", Name: "Red Mountain Pass", Latitude: 37.898, Longitude: -107.713, ElevationFeet: 11017}
 
-func newServiceWithPlaces() (*areas.Service, *areastest.Store, *areastest.Places, *fakeLocator) {
-	store, places, locator := areastest.NewStore(), areastest.NewPlaces(), &fakeLocator{}
+func newService() (*areas.Service, *areastest.Store, *fakeLocator) {
+	store, locator := areastest.NewStore(), &fakeLocator{}
 	now := testNow
-	return areas.NewService(store, places, locator, func() time.Time { now = now.Add(time.Second); return now }), store, places, locator
+	clock := func() time.Time { now = now.Add(time.Second); return now }
+	return areas.NewService(store, areastest.Places{redMountain}, locator, clock), store, locator
 }
 
 func TestCreate_GivenANameAndACoveredPoint_ThenItIsSavedUnderTheUserWithThePlaceName(t *testing.T) {
@@ -246,7 +245,7 @@ func TestValidUserID_GivenAFirebaseUID_ThenValid(t *testing.T) {
 // Firestore keeps microseconds, so a create must not answer with more than a later list will.
 func TestCreate_GivenAClockWithNanoseconds_ThenCreatedAtHasMicroseconds(t *testing.T) {
 	_, store, locator := newService()
-	svc := areas.NewService(store, areastest.NewPlaces(), locator, func() time.Time { return testNow.Add(123456789 * time.Nanosecond) })
+	svc := areas.NewService(store, areastest.Places{}, locator, func() time.Time { return testNow.Add(123456789 * time.Nanosecond) })
 	got, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39, Longitude: -107})
 	if err != nil {
 		t.Fatal(err)
@@ -278,188 +277,229 @@ func TestGet_GivenTheOwnerAndAnotherUser_ThenTheAreaOrErrNotFound(t *testing.T) 
 	}
 }
 
-func TestCreate_GivenAnExistingPlaceID_ThenTheAreaTakesThePlacesNamePointAndElevation(t *testing.T) {
-	svc, store, places, _ := newServiceWithPlaces()
-	pass := places.Add(areas.Place{Name: "Red Mountain Pass", Latitude: 37.8986, Longitude: -107.7123, ElevationFeet: 11018})
-	got, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "ignored", Latitude: 1, Longitude: 1, PlaceID: pass.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Name != "Red Mountain Pass" || got.Latitude != 37.8986 || got.Longitude != -107.7123 || got.ElevationFeet != 11018 || got.PlaceID != pass.ID {
-		t.Errorf("area = %+v", got)
-	}
-	if len(places.Places) != 1 {
-		t.Errorf("places = %d, want the one shared place only", len(places.Places))
-	}
-	if _, ok := store.Users["uid-1"][got.ID]; !ok {
-		t.Error("area not saved")
+func TestCreate_GivenAnOfficialPlaceID_ThenTheAreaTakesItsPointAndElevationAndKeepsTheSentName(t *testing.T) {
+	for sent, want := range map[string]string{" The pass ": "The pass", "": "Red Mountain Pass", "  ": "Red Mountain Pass"} {
+		svc, store, _ := newService()
+		got, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: sent, Latitude: 1, Longitude: 1, PlaceID: redMountain.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Name != want || got.Latitude != 37.898 || got.Longitude != -107.713 || got.ElevationFeet != 11017 ||
+			got.Link != areas.LinkOfficial || got.PlaceID != redMountain.ID || got.PlaceName != "Grand Mesa" {
+			t.Errorf("name %q: area = %+v", sent, got)
+		}
+		if got.Elevations[0].Feet != 11017 {
+			t.Errorf("elevations = %+v, want the official place's own", got.Elevations)
+		}
+		if _, ok := store.Users["uid-1"][got.ID]; !ok {
+			t.Error("area not saved")
+		}
 	}
 }
 
-func TestCreate_GivenNoPlaceID_ThenTheAreaKeepsItsNameAndTheSharedPlaceTakesTheLookups(t *testing.T) {
-	svc, _, places, _ := newServiceWithPlaces()
-	got, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: " Mesa Lakes ", Kind: "lake", Latitude: 39.1, Longitude: -107.6})
+func TestCreate_GivenNoPlaceID_ThenACustomPlaceAtItsOwnPointEvenByTheNameOfAnOfficialOne(t *testing.T) {
+	svc, store, _ := newService()
+	ctx := context.Background()
+	got, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: " Red Mountain Pass ", Latitude: 37.8986, Longitude: -107.7123})
 	if err != nil {
 		t.Fatal(err)
 	}
-	place, ok := places.Places[got.PlaceID]
-	if !ok {
-		t.Fatalf("area %+v points at no place: %+v", got, places.Places)
+	if got.Name != "Red Mountain Pass" || got.Link != areas.LinkCustom || got.PlaceID != "" || got.Latitude != 37.8986 || got.ElevationFeet != 10000 {
+		t.Errorf("area = %+v", got)
 	}
-	want := areas.Place{ID: got.PlaceID, Name: "Grand Mesa", Latitude: 39.1, Longitude: -107.6, ElevationFeet: 10000}
-	if got.Name != "Mesa Lakes" || place != want || places.Kinds[place.ID] != "lake" || got.ElevationFeet != 10000 {
-		t.Errorf("area = %+v, place = %+v kind %q, want %+v", got, place, places.Kinds[place.ID], want)
+	// The user chose their own point, so a later read doesn't link it.
+	if read, err := svc.Get(ctx, "uid-1", got.ID); err != nil || !reflect.DeepEqual(read, got) {
+		t.Errorf("read back = %+v, %v; want %+v", read, err, got)
+	}
+	if len(store.Users) != 1 {
+		t.Errorf("saved for other users too: %+v", store.Users)
 	}
 }
 
 func TestCreate_GivenAPlaceIDThatDoesNotExist_ThenErrPlaceNotFoundAndNothingSaved(t *testing.T) {
-	svc, store, places, locator := newServiceWithPlaces()
-	_, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39, Longitude: -107, PlaceID: "P0000000000000000099"})
+	svc, store, locator := newService()
+	_, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39, Longitude: -107, PlaceID: "no-such-pass-co"})
 	if !errors.Is(err, areas.ErrPlaceNotFound) {
 		t.Errorf("err = %v, want ErrPlaceNotFound", err)
 	}
-	if len(store.Users["uid-1"]) != 0 || len(places.Places) != 0 || locator.calls != 0 {
-		t.Errorf("saved %v, places %v, lookups %d", store.Users, places.Places, locator.calls)
+	if len(store.Users["uid-1"]) != 0 || locator.calls != 0 {
+		t.Errorf("saved %v, lookups %d", store.Users, locator.calls)
 	}
 }
 
-func TestRenameAndDelete_GivenAnAreaOnASharedPlace_ThenThePlaceIsUnchanged(t *testing.T) {
-	svc, _, places, _ := newServiceWithPlaces()
+func TestCreate_GivenAnOfficialPlaceTheUserHas_ThenRefusedByTheAreasNameAndNothingSaved(t *testing.T) {
+	svc, store, locator := newService()
 	ctx := context.Background()
-	pass := places.Add(areas.Place{Name: "Red Mountain Pass", Latitude: 37.9, Longitude: -107.7, ElevationFeet: 11018})
-	a, err := svc.Create(ctx, "uid-1", areas.NewArea{PlaceID: pass.ID})
+	mine, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "Our pass", PlaceID: redMountain.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Rename(ctx, "uid-1", a.ID, "My pass"); err != nil {
+	// uid-2 saved it before MEDI-842, and has not read it since.
+	store.Users["uid-2"] = map[string]areas.Area{"A0000000000000000001": oldArea("red mountain pass", 37.8986)}
+	calls := locator.calls
+	for uid, name := range map[string]string{"uid-1": "Our pass", "uid-2": "red mountain pass"} {
+		_, err := svc.Create(ctx, uid, areas.NewArea{PlaceID: redMountain.ID})
+		var saved *areas.PlaceSavedError
+		if !errors.As(err, &saved) || saved.AreaName != name {
+			t.Errorf("%s: err = %v, want a refusal that names %q", uid, err, name)
+		}
+		if len(store.Users[uid]) != 1 {
+			t.Errorf("%s has %d areas", uid, len(store.Users[uid]))
+		}
+	}
+	if locator.calls != calls {
+		t.Errorf("%d lookups for refused saves", locator.calls-calls)
+	}
+	// Once deleted it can be saved again, and another user can have it too.
+	if err := svc.Delete(ctx, "uid-1", mine.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Delete(ctx, "uid-1", a.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got := places.Places[pass.ID]; got != pass || len(places.Places) != 1 {
-		t.Errorf("places = %+v, want only %+v", places.Places, pass)
-	}
-}
-
-func TestListAndGet_GivenAnAreaSavedBeforePlaces_ThenItIsLinkedToAPlaceNamedByTheLookup(t *testing.T) {
-	svc, store, places, _ := newServiceWithPlaces()
-	ctx := context.Background()
-	existing := places.Add(areas.Place{Name: "Grand Mesa top", Latitude: 39.05, Longitude: -108.0, ElevationFeet: 10800})
-	store.Users["uid-1"] = map[string]areas.Area{
-		"A0000000000000000001": {ID: "A0000000000000000001", Name: "Old one", Latitude: 39.05, Longitude: -108.0, CreatedAt: testNow},
-		"A0000000000000000002": {ID: "A0000000000000000002", Name: "Old two", Latitude: 39.2, Longitude: -107.9, CreatedAt: testNow.Add(time.Second)},
-	}
-	list, err := svc.List(ctx, "uid-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if list[0].PlaceID != existing.ID || list[0].ElevationFeet != 10800 {
-		t.Errorf("first area = %+v, want linked to %s", list[0], existing.ID)
-	}
-	made, ok := places.Places[list[1].PlaceID]
-	// The user's own name for an old area is never shared: the place takes the lookup's name.
-	if !ok || made.Name != "Grand Mesa" || made.Latitude != 39.2 || made.Longitude != -107.9 {
-		t.Errorf("second area = %+v, place %+v", list[1], made)
-	}
-	if list[1].Name != "Old two" {
-		t.Errorf("the area's own name changed: %+v", list[1])
-	}
-	if store.Users["uid-1"]["A0000000000000000002"].PlaceID != made.ID {
-		t.Error("the link was not saved")
-	}
-	// A second read makes no new place.
-	if _, err := svc.Get(ctx, "uid-1", "A0000000000000000002"); err != nil || len(places.Places) != 2 {
-		t.Errorf("get: %v, places = %d", err, len(places.Places))
-	}
-}
-
-func TestList_GivenThePlacesFailForAnOldArea_ThenTheAreaIsAnsweredUnlinked(t *testing.T) {
-	svc, store, places, _ := newServiceWithPlaces()
-	places.Err = errors.New("firestore down")
-	store.Users["uid-1"] = map[string]areas.Area{
-		"A0000000000000000001": {ID: "A0000000000000000001", Name: "Old", Latitude: 39, Longitude: -107, CreatedAt: testNow},
-	}
-	list, err := svc.List(context.Background(), "uid-1")
-	if err != nil || len(list) != 1 || list[0].PlaceID != "" {
-		t.Errorf("list = %+v, %v", list, err)
-	}
-}
-
-// limitRaceStore is a store whose Create loses the race for the last free slot.
-type limitRaceStore struct{ areas.Store }
-
-func (limitRaceStore) Create(context.Context, string, areas.Area, int) (areas.Area, error) {
-	return areas.Area{}, areas.ErrLimitReached
-}
-
-func TestCreate_GivenTheStoreRefusesTheSave_ThenNoSharedPlaceIsMade(t *testing.T) {
-	_, store, places, locator := newServiceWithPlaces()
-	svc := areas.NewService(limitRaceStore{store}, places, locator, func() time.Time { return testNow })
-	_, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa Lakes", Kind: "lake", Latitude: 39.1, Longitude: -107.6})
-	if !errors.Is(err, areas.ErrLimitReached) || len(places.Places) != 0 {
-		t.Errorf("err = %v, places = %+v", err, places.Places)
-	}
-}
-
-func TestCreate_GivenTheSamePointSavedAgain_ThenNoSecondPlaceIsMade(t *testing.T) {
-	svc, _, places, _ := newServiceWithPlaces()
-	ctx := context.Background()
-	first, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "Mesa Lakes", Kind: "lake", Latitude: 39.1, Longitude: -107.6})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.Delete(ctx, "uid-1", first.ID); err != nil {
-		t.Fatal(err)
-	}
-	second, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "My lake", Latitude: 39.1, Longitude: -107.6})
-	if err != nil || second.PlaceID != first.PlaceID || len(places.Places) != 1 || second.Name != "My lake" {
-		t.Errorf("second = %+v, %v, places = %+v", second, err, places.Places)
-	}
-}
-
-func TestCreate_GivenThePlacesFail_ThenTheAreaIsSavedUnlinked(t *testing.T) {
-	svc, store, places, _ := newServiceWithPlaces()
-	places.Err = errors.New("firestore down")
-	a, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa Lakes", Latitude: 39.1, Longitude: -107.6})
-	if err != nil || a.PlaceID != "" || len(store.Users["uid-1"]) != 1 {
-		t.Errorf("area = %+v, %v, saved = %+v", a, err, store.Users["uid-1"])
-	}
-}
-
-func TestPublicName_GivenALookupName_ThenItIsCutAtACommaToFit(t *testing.T) {
-	long := "Million Dollar Highway, Ouray County, Colorado, United States"
-	for _, c := range []struct{ in, want string }{
-		{"Grand Mesa", "Grand Mesa"},
-		{long, "Million Dollar Highway, Ouray County, Colorado"},
-		{"", "39.1000, -107.6000"},
-		{strings.Repeat("x", areas.MaxNameRunes+1) + ", Colorado", "39.1000, -107.6000"},
-	} {
-		if got := areas.PublicName(c.in, 39.1, -107.6); got != c.want {
-			t.Errorf("PublicName(%q) = %q, want %q", c.in, got, c.want)
+	for _, uid := range []string{"uid-1", "uid-3"} {
+		if _, err := svc.Create(ctx, uid, areas.NewArea{PlaceID: redMountain.ID}); err != nil {
+			t.Errorf("%s: %v", uid, err)
 		}
 	}
 }
 
-func TestList_GivenMoreOldAreasThanTheCap_ThenEachReadLinksAtMostTheCap(t *testing.T) {
-	svc, store, _, _ := newServiceWithPlaces()
-	store.Users["uid-1"] = map[string]areas.Area{}
-	for i := range areas.MaxLinksPerRead + 2 {
-		id := fmt.Sprintf("A%019d", i)
-		store.Users["uid-1"][id] = areas.Area{ID: id, Name: fmt.Sprint("Old ", i), Latitude: 39 + float64(i)/10, Longitude: -107, CreatedAt: testNow}
+// raceStore is a store whose Create loses a race to another create of the same user.
+type raceStore struct {
+	areas.Store
+	err error
+}
+
+func (s raceStore) Create(context.Context, string, areas.Area, int) (areas.Area, error) {
+	return areas.Area{}, s.err
+}
+
+func TestCreate_GivenTheStoreRefusesTheSave_ThenItsError(t *testing.T) {
+	for _, want := range []error{areas.ErrLimitReached, &areas.PlaceSavedError{AreaName: "Our pass"}} {
+		svc := areas.NewService(raceStore{areastest.NewStore(), want}, areastest.Places{redMountain}, &fakeLocator{}, nil)
+		if got, err := svc.Create(context.Background(), "uid-1", areas.NewArea{PlaceID: redMountain.ID}); !errors.Is(err, want) || got.ID != "" {
+			t.Errorf("got %+v, %v; want %v", got, err, want)
+		}
 	}
-	count := func(list []areas.Area) (n int) {
-		for _, a := range list {
-			if a.PlaceID != "" {
-				n++
+}
+
+// oldArea is an area as it was stored before MEDI-842, linked to a shared place at its point.
+func oldArea(name string, latitude float64) areas.Area {
+	return areas.Area{ID: "A0000000000000000001", Name: name, Latitude: latitude, Longitude: -107.7123, ElevationFeet: 10800, ElevationKnown: true, CreatedAt: testNow}
+}
+
+func TestListAndGet_GivenAnAreaSavedBeforeOfficialPlaces_ThenLinkedByNameAndPointElseCustom(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name     string
+		latitude float64
+		link     areas.Link
+		placeID  string
+	}{
+		{"red mountain pass", 37.8986, areas.LinkOfficial, redMountain.ID},
+		{"US 550", 37.8986, areas.LinkCustom, ""},
+		{"Red Mountain Pass", 38.5, areas.LinkCustom, ""},
+	} {
+		svc, store, locator := newService()
+		old := oldArea(c.name, c.latitude)
+		store.Users["uid-1"] = map[string]areas.Area{old.ID: old}
+		want := old
+		want.Link, want.PlaceID = c.link, c.placeID
+		if got := store.Users["uid-1"][old.ID]; got.Link != areas.LinkUndecided {
+			t.Fatalf("the old area is %q", got.Link)
+		}
+		got, err := svc.Get(ctx, "uid-1", old.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Only the link is new: the area keeps its own name, point and elevation.
+		if !reflect.DeepEqual(got, areas.WithOwnElevation(want)) || !reflect.DeepEqual(store.Users["uid-1"][old.ID], want) {
+			t.Errorf("%s at %v: got %+v, stored %+v, want %+v", c.name, c.latitude, got, store.Users["uid-1"][old.ID], want)
+		}
+		// Renaming doesn't decide it again, in either direction.
+		for _, name := range []string{"Red Mountain Pass", "Home"} {
+			if got, err := svc.Rename(ctx, "uid-1", old.ID, name); err != nil || got.Link != c.link || got.Name != name {
+				t.Errorf("%s renamed to %s: %+v, %v", c.name, name, got, err)
 			}
 		}
-		return n
+		if locator.calls != 0 {
+			t.Errorf("%d lookups, want none: the elevation was known", locator.calls)
+		}
 	}
-	first, _ := svc.List(context.Background(), "uid-1")
-	second, _ := svc.List(context.Background(), "uid-1")
-	if count(first) != areas.MaxLinksPerRead || count(second) != areas.MaxLinksPerRead+2 {
-		t.Errorf("linked after one read = %d, after two = %d", count(first), count(second))
+}
+
+func TestList_GivenMoreOldAreasThanTheCap_ThenAllAreAnsweredDecidedAndAtMostTheCapWritten(t *testing.T) {
+	svc, store, _ := newService()
+	store.Users["uid-1"] = map[string]areas.Area{}
+	for i := range areas.MaxLinksPerRead + 2 {
+		a := oldArea("Red Mountain Pass", 37.8986)
+		a.ID = fmt.Sprintf("A%019d", i)
+		store.Users["uid-1"][a.ID] = a
+	}
+	for _, want := range []int{areas.MaxLinksPerRead, areas.MaxLinksPerRead + 2} {
+		list, err := svc.List(context.Background(), "uid-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		written := 0
+		for _, a := range list {
+			if a.Link != areas.LinkOfficial || a.PlaceID != redMountain.ID {
+				t.Errorf("answered %+v, want it on the official place", a)
+			}
+			if store.Users["uid-1"][a.ID].Link != areas.LinkUndecided {
+				written++
+			}
+		}
+		if written != want {
+			t.Errorf("written = %d, want %d", written, want)
+		}
+	}
+}
+
+// writeFailsStore is a store that can be read but not put on a place.
+type writeFailsStore struct{ areas.Store }
+
+func (writeFailsStore) SetPlace(context.Context, string, string, string, float64) (areas.Area, error) {
+	return areas.Area{}, errors.New("firestore down")
+}
+
+func TestListAndRename_GivenTheLinkCantBeWritten_ThenTheAreaIsStillAnsweredDecided(t *testing.T) {
+	store := areastest.NewStore()
+	old := oldArea("Red Mountain Pass", 37.8986)
+	store.Users["uid-1"] = map[string]areas.Area{old.ID: old}
+	svc := areas.NewService(writeFailsStore{store}, areastest.Places{redMountain}, &fakeLocator{}, nil)
+	list, err := svc.List(context.Background(), "uid-1")
+	if err != nil || len(list) != 1 || list[0].Link != areas.LinkOfficial || len(list[0].Elevations) != 1 {
+		t.Errorf("list = %+v, %v", list, err)
+	}
+	if got, err := svc.Rename(context.Background(), "uid-1", old.ID, "Home"); err != nil || got.Link != areas.LinkCustom {
+		t.Errorf("renamed = %+v, %v; want it decided, not undecided", got, err)
+	}
+}
+
+// Areas saved before MEDI-347 have no elevation stored.
+func TestGet_GivenAnOldAreaWithNoElevation_ThenItIsLookedUpAndUntilThenThereAreNoElevations(t *testing.T) {
+	svc, store, locator := newService()
+	ctx := context.Background()
+	old := areas.Area{ID: "A0000000000000000001", Name: "Old", Latitude: 39, Longitude: -107, CreatedAt: testNow,
+		Elevations: []areas.Elevation{{Label: areas.OwnElevationLabel, Feet: 10000}, {Label: "Skin top", Feet: 11500}}}
+	store.Users["uid-1"] = map[string]areas.Area{old.ID: old}
+	locator.err = errors.New("usgs down")
+	got, err := svc.Get(ctx, "uid-1", old.ID)
+	// Never a first entry at 0 ft: the forecast route would refuse 0 ft at a 10,000 ft point.
+	if err != nil || got.Link != areas.LinkCustom || len(got.Elevations) != 0 || store.Users["uid-1"][old.ID].Link != areas.LinkUndecided {
+		t.Errorf("with the lookup down = %+v, %v", got, err)
+	}
+	if _, err := svc.SetDefaultElevation(ctx, "uid-1", old.ID, 10000); !errors.Is(err, areas.ErrNoOwnElevation) {
+		t.Errorf("default: err = %v, want ErrNoOwnElevation", err)
+	}
+	if _, err := svc.SetElevations(ctx, "uid-1", old.ID, nil); !errors.Is(err, areas.ErrNoOwnElevation) {
+		t.Errorf("elevations: err = %v, want ErrNoOwnElevation", err)
+	}
+	if _, err := svc.SuggestedElevations(ctx, "uid-1", old.ID); !errors.Is(err, areas.ErrNoOwnElevation) {
+		t.Errorf("suggested: err = %v, want ErrNoOwnElevation", err)
+	}
+	locator.err = nil
+	got, err = svc.Get(ctx, "uid-1", old.ID)
+	if err != nil || got.ElevationFeet != 10000 || !reflect.DeepEqual(got.Elevations, old.Elevations) || store.Users["uid-1"][old.ID].Link != areas.LinkCustom {
+		t.Errorf("once it works = %+v, %v", got, err)
 	}
 }
 
@@ -614,9 +654,9 @@ func TestSuggestedElevations_GivenAnArea_ThenItsOwnAnd1500FeetUp(t *testing.T) {
 }
 
 func TestSuggestedElevations_GivenAPlaceNearTheTop_ThenOnlyItsOwn(t *testing.T) {
-	svc, _, places, _ := newServiceWithPlaces()
+	high := areas.Place{ID: "denali-ak", Name: "Denali", Latitude: 63.07, Longitude: -151.0, ElevationFeet: 20310}
+	svc := areas.NewService(areastest.NewStore(), areastest.Places{high}, &fakeLocator{}, nil)
 	ctx := context.Background()
-	high := places.Add(areas.Place{Name: "Denali", Latitude: 63.07, Longitude: -151.0, ElevationFeet: 20310})
 	a, err := svc.Create(ctx, "uid-1", areas.NewArea{PlaceID: high.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -627,85 +667,21 @@ func TestSuggestedElevations_GivenAPlaceNearTheTop_ThenOnlyItsOwn(t *testing.T) 
 	}
 }
 
-func TestCreate_GivenAPlaceAlreadyThereAtAnotherElevation_ThenExtrasThatNoLongerFitAreLeftOut(t *testing.T) {
-	// The lookup says 10,000 ft, so 15,000 ft passes the 6,000 ft limit. The shared place already at
-	// the point is at 9,500 ft, and 15,000 ft is 5,500 ft above it: kept. A place at 3,500 ft puts
-	// 15,000 ft outside the limit, where the forecast route would refuse it: left out.
-	for _, c := range []struct {
-		placeFeet float64
-		want      []areas.Elevation
-	}{
-		{9500, []areas.Elevation{{Label: "Pass", Feet: 9500}, {Label: "Summit", Feet: 15000}}},
-		{3500, []areas.Elevation{{Label: "Pass", Feet: 3500}}},
+func TestGet_GivenStoredExtrasThatNoLongerFit_ThenTheyAreLeftOut(t *testing.T) {
+	// Before MEDI-842 extras were checked against the lookup's elevation, and the area could then get a shared
+	// place's. 15,000 ft is 5,500 ft above 9,500 ft: kept. It is outside the 6,000 ft limit for 3,500 ft, where
+	// the forecast route would refuse it: left out.
+	for own, want := range map[float64][]areas.Elevation{
+		9500: {{Label: "Pass", Feet: 9500}, {Label: "Summit", Feet: 15000}},
+		3500: {{Label: "Pass", Feet: 3500}},
 	} {
-		svc, _, places, _ := newServiceWithPlaces()
-		places.Add(areas.Place{Name: "Old place", Latitude: 37.9, Longitude: -107.7, ElevationFeet: c.placeFeet})
-		got, err := svc.Create(context.Background(), "uid-1", areas.NewArea{
-			Name: "Red Mountain Pass", Latitude: 37.9, Longitude: -107.7,
-			Elevations: []areas.Elevation{{Label: "Pass"}, {Label: "Summit", Feet: 15000}},
-		})
-		if err != nil {
-			t.Fatal(err)
+		svc, store, _ := newService()
+		old := oldArea("Old place", 39)
+		old.ElevationFeet, old.Elevations = own, []areas.Elevation{{Label: "Pass", Feet: 10000}, {Label: "Summit", Feet: 15000}}
+		store.Users["uid-1"] = map[string]areas.Area{old.ID: old}
+		if read, err := svc.Get(context.Background(), "uid-1", old.ID); err != nil || !reflect.DeepEqual(read.Elevations, want) {
+			t.Errorf("%v ft: elevations = %+v, %v; want %+v", own, read.Elevations, err, want)
 		}
-		if got.PlaceID == "" || got.ElevationFeet != c.placeFeet {
-			t.Fatalf("place %v ft: linked to %q at %v ft", c.placeFeet, got.PlaceID, got.ElevationFeet)
-		}
-		if !reflect.DeepEqual(got.Elevations, c.want) {
-			t.Errorf("place %v ft: elevations = %+v, want %+v", c.placeFeet, got.Elevations, c.want)
-		}
-		read, err := svc.Get(context.Background(), "uid-1", got.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(read.Elevations, c.want) {
-			t.Errorf("place %v ft: read back = %+v, want %+v", c.placeFeet, read.Elevations, c.want)
-		}
-		for _, e := range read.Elevations {
-			if e != read.Elevations[0] && !areas.ValidElevation(read.ElevationFeet, e.Feet) {
-				t.Errorf("place %v ft: %v ft is offered but is outside the limits", c.placeFeet, e.Feet)
-			}
-		}
-	}
-}
-
-func TestCreate_GivenThePlaceCantBeMade_ThenTheAnswerUsesTheLookupsElevationAndLaterReadsHaveNone(t *testing.T) {
-	svc, _, places, _ := newServiceWithPlaces()
-	places.Err = errors.New("places are down")
-	ctx := context.Background()
-	got, err := svc.Create(ctx, "uid-1", areas.NewArea{
-		Name: "Red Mountain Pass", Latitude: 37.9, Longitude: -107.7,
-		Elevations: []areas.Elevation{{}, {Label: "Skin top", Feet: 11500}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.PlaceID != "" {
-		t.Fatalf("linked to %q with the places port failing", got.PlaceID)
-	}
-	// Never a first entry at 0 ft: the forecast route would refuse 0 ft at a 10,000 ft point.
-	want := []areas.Elevation{{Label: areas.OwnElevationLabel, Feet: 10000}, {Label: "Skin top", Feet: 11500}}
-	if !reflect.DeepEqual(got.Elevations, want) {
-		t.Errorf("elevations = %+v, want %+v", got.Elevations, want)
-	}
-	read, err := svc.Get(ctx, "uid-1", got.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(read.Elevations) != 0 {
-		t.Errorf("an unlinked area read back with elevations %+v, want none", read.Elevations)
-	}
-	list, err := svc.List(ctx, "uid-1")
-	if err != nil || len(list) != 1 || len(list[0].Elevations) != 0 {
-		t.Errorf("list = %+v, %v; want one area with no elevations", list, err)
-	}
-	// Once the places port works, the next read links the area and its elevations are back.
-	places.Err = nil
-	read, err = svc.Get(ctx, "uid-1", got.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(read.Elevations, want) {
-		t.Errorf("after linking = %+v, want %+v", read.Elevations, want)
 	}
 }
 
@@ -838,18 +814,6 @@ func TestSetDefaultElevation_GivenARefusal_ThenNothingChanges(t *testing.T) {
 	}
 }
 
-func TestSetDefaultElevation_GivenAnAreaNotLinkedToItsPlace_ThenErrNoOwnElevation(t *testing.T) {
-	svc, _, places, _ := newServiceWithPlaces()
-	places.Err = errors.New("places are down")
-	a, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39.1, Longitude: -107.6})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.SetDefaultElevation(context.Background(), "uid-1", a.ID, 10000); !errors.Is(err, areas.ErrNoOwnElevation) {
-		t.Errorf("err = %v, want ErrNoOwnElevation", err)
-	}
-}
-
 func TestSetElevations_GivenADefault_ThenKeptWhileItIsInTheListAndClearedWhenItIsRemoved(t *testing.T) {
 	svc, store, _ := newService()
 	ctx := context.Background()
@@ -877,7 +841,7 @@ func TestSetElevations_GivenADefault_ThenKeptWhileItIsInTheListAndClearedWhenItI
 
 func TestWithOwnElevation_GivenAStoredDefaultThatNoLongerFits_ThenThePlacesOwn(t *testing.T) {
 	top := 15000.0
-	stored := areas.Area{PlaceID: "P0000000000000000001", ElevationFeet: 9500, DefaultElevationFeet: &top,
+	stored := areas.Area{ElevationFeet: 9500, ElevationKnown: true, DefaultElevationFeet: &top,
 		Elevations: []areas.Elevation{{Label: "Pass", Feet: 9500}, {Label: "Summit", Feet: 15000}}}
 	if got := areas.WithOwnElevation(stored); got.DefaultElevation() != 1 {
 		t.Errorf("default = %d, want the summit", got.DefaultElevation())
@@ -885,9 +849,9 @@ func TestWithOwnElevation_GivenAStoredDefaultThatNoLongerFits_ThenThePlacesOwn(t
 	// 15,000 ft is more than 6,000 ft above a place at 3,500 ft.
 	moved := stored
 	moved.ElevationFeet = 3500
-	unlinked := stored
-	unlinked.PlaceID = ""
-	for name, a := range map[string]areas.Area{"out of range": moved, "not linked": unlinked} {
+	unknown := stored
+	unknown.ElevationKnown = false
+	for name, a := range map[string]areas.Area{"out of range": moved, "own elevation not known": unknown} {
 		if got := areas.WithOwnElevation(a); got.DefaultElevation() != 0 || got.DefaultElevationFeet != nil {
 			t.Errorf("%s: default = %d (%v), want the place's own", name, got.DefaultElevation(), got.DefaultElevationFeet)
 		}

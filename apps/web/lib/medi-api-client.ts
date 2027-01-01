@@ -932,7 +932,6 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       const name = "shared places";
       const answer = await get("/places/nearby", coordinates, name, SHARED_PLACES_TIMEOUT_MS);
       if (answer.kind === "none") return { ok: false };
-      // 503 places_unavailable and anything else: the step says it couldn't check.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
         return rateLimited(answer) ?? { ok: false };
@@ -1013,7 +1012,6 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         latitude: input.latitude,
         longitude: input.longitude,
         // JSON leaves out the ones that aren't there.
-        kind: input.kind,
         placeId: input.placeId,
         elevations: input.elevations,
       });
@@ -1023,7 +1021,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       });
       if (answer.kind === "none") return { ok: false, failure: "unavailable" };
       // 400 invalid_name, invalid_point or place_not_found, or one of three codes for elevations it
-      // won't take; 409 area_limit; 422 not_covered. 502 (the point's
+      // won't take; 409 area_limit or place_already_saved; 422 not_covered. 502 (the point's
       // lookup failed), 503 areas_unavailable and anything else: "unavailable".
       if (answer.kind === "error") {
         if (answer.status === 400 && ELEVATION_REFUSALS.some((code) => code === answer.code)) {
@@ -1031,7 +1029,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         }
         const refusals: Record<number, CreateAreaFailure[]> = {
           400: ["invalid_name", "invalid_point", "place_not_found"],
-          409: ["area_limit"],
+          409: ["area_limit", "place_already_saved"],
           422: ["not_covered"],
         };
         const failure = refusals[answer.status]?.find((code) => code === answer.code);
@@ -1853,7 +1851,10 @@ export function toApiArea(value: unknown): ApiArea | undefined {
   if (typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt))) return undefined;
   const elevations = areaElevationsOf(value.elevations);
   if (!elevations) return undefined;
-  const area = { id, name, latitude, longitude, placeName, createdAt, elevations };
+  const area: ApiArea = { id, name, latitude, longitude, placeName, createdAt, elevations };
+  // An API before MEDI-842 sends no `official`, and the id of a place that is no official one.
+  const placeId = shortText(value.placeId, AREA_ID_MAX);
+  if (value.official === true && placeId) area.placeId = placeId;
   // Missing from an API before MEDI-652, and null for an area with no elevations yet.
   const defaultElevationFeet = finite(value.defaultElevationFeet);
   return defaultElevationFeet === undefined ? area : { ...area, defaultElevationFeet };

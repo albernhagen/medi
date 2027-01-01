@@ -412,39 +412,108 @@ func TestRename_GivenAnArea_ThenOnlyItsNameChanges(t *testing.T) {
 	}
 }
 
-func TestCreate_GivenAPlace_ThenThePlaceIDAndElevationAreReadBack(t *testing.T) {
-	_, store := newFake(t)
+// onPass is an area on an official place, as the service saves it.
+func onPass(name string) areas.Area {
+	a := newArea(name, 0)
+	a.Link, a.PlaceID, a.ElevationFeet, a.ElevationKnown = areas.LinkOfficial, "red-mountain-pass-co", 11017, true
+	return a
+}
+
+func TestCreate_GivenAnOfficialOrACustomPlace_ThenItsLinkAndElevationAreReadBack(t *testing.T) {
+	f, store := newFake(t)
 	ctx := context.Background()
-	a := newArea("Red Mountain Pass", 0)
-	a.PlaceID, a.ElevationFeet = "P0000000000000000001", 11018
-	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := store.Get(ctx, "uid-1", created.ID)
-	if err != nil || !reflect.DeepEqual(got, created) || got.PlaceID != a.PlaceID || got.ElevationFeet != 11018 {
-		t.Errorf("got %+v, %v; want %+v", got, err, created)
+	custom := newArea("Sea level", 0)
+	custom.Link, custom.ElevationKnown = areas.LinkCustom, true // 0 ft is a real elevation
+	for _, c := range []struct {
+		area   areas.Area
+		stored string
+	}{{onPass("Red Mountain Pass"), `"official":{"booleanValue":true}`}, {custom, `"official":{"booleanValue":false}`}} {
+		created, err := store.Create(ctx, "uid-1", c.area, areas.MaxAreas)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.Get(ctx, "uid-1", created.ID)
+		if err != nil || !reflect.DeepEqual(got, created) || got.Link != c.area.Link || got.PlaceID != c.area.PlaceID || !got.ElevationKnown {
+			t.Errorf("got %+v, %v; want %+v", got, err, created)
+		}
+		raw := string(f.docs[root+"users/uid-1/areas/"+created.ID])
+		if !strings.Contains(raw, c.stored) || strings.Contains(raw, "placeId") != (c.area.PlaceID != "") {
+			t.Errorf("stored %s, want %s in it", raw, c.stored)
+		}
 	}
 }
 
-func TestLinkPlace_GivenAnAreaWithNoPlace_ThenOnlyThePlaceAndElevationChange(t *testing.T) {
-	_, store := newFake(t)
+func TestCreate_GivenAnAreaOnTheSameOfficialPlace_ThenRefusedByNameAndRolledBack(t *testing.T) {
+	f, store := newFake(t)
 	ctx := context.Background()
-	created, _ := store.Create(ctx, "uid-1", newArea("Old area", 0), areas.MaxAreas)
-	if created.PlaceID != "" {
-		t.Fatalf("place ID = %q before the link", created.PlaceID)
-	}
-	got, err := store.LinkPlace(ctx, "uid-1", created.ID, "P0000000000000000001", 9800)
-	if err != nil {
+	if _, err := store.Create(ctx, "uid-1", onPass("Our pass"), areas.MaxAreas); err != nil {
 		t.Fatal(err)
 	}
-	want := created
-	want.PlaceID, want.ElevationFeet = "P0000000000000000001", 9800
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("got %+v, want %+v", got, want)
+	var saved *areas.PlaceSavedError
+	if _, err := store.Create(ctx, "uid-1", onPass("Again"), areas.MaxAreas); !errors.As(err, &saved) || saved.AreaName != "Our pass" {
+		t.Errorf("err = %v, want a refusal that names Our pass", err)
 	}
-	if _, err := store.LinkPlace(ctx, "uid-2", created.ID, "P0000000000000000001", 9800); !errors.Is(err, areas.ErrNotFound) {
-		t.Errorf("another user's link: %v", err)
+	if f.rollback != 1 {
+		t.Errorf("rollbacks = %d, want 1", f.rollback)
+	}
+	// Another place, a custom one at the same point and another user are fine.
+	other, custom := onPass("Molas"), newArea("Mine", 0)
+	other.PlaceID, custom.Link = "molas-pass-co", areas.LinkCustom
+	for _, c := range []struct {
+		uid  string
+		area areas.Area
+	}{{"uid-1", other}, {"uid-1", custom}, {"uid-1", custom}, {"uid-2", onPass("Theirs")}} {
+		if _, err := store.Create(ctx, c.uid, c.area, areas.MaxAreas); err != nil {
+			t.Errorf("%s, %s: %v", c.uid, c.area.Name, err)
+		}
+	}
+}
+
+func TestCreate_GivenTheSameOfficialPlaceSavedManyTimesAtOnce_ThenOneArea(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			_, err := store.Create(ctx, "uid-1", onPass("Our pass"), areas.MaxAreas)
+			var saved *areas.PlaceSavedError
+			if err != nil && !errors.As(err, &saved) && !errors.Is(err, firestorerest.ErrAborted) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if list, err := store.List(ctx, "uid-1"); err != nil || len(list) != 1 {
+		t.Errorf("areas = %+v, %v; want one", list, err)
+	}
+}
+
+// An area document from before MEDI-842: placeId is a shared place's, and there is no official field.
+func TestGetAndSetPlace_GivenAnAreaOnAnOldSharedPlace_ThenUndecidedUntilItIsPutOnAPlaceOrMadeCustom(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	const id = "A0000000000000000001"
+	f.docs[root+"users/uid-1/areas/"+id] = json.RawMessage(`{"name":{"stringValue":"Old area"},"latitude":{"doubleValue":39.1},"longitude":{"integerValue":"-107"},
+		"createdAt":{"timestampValue":"2026-12-26T09:00:00Z"},"placeId":{"stringValue":"P0000000000000000001"},"elevationFeet":{"doubleValue":9800}}`)
+	old, err := store.Get(ctx, "uid-1", id)
+	if err != nil || old.Link != areas.LinkUndecided || old.PlaceID != "" || old.ElevationFeet != 9800 || !old.ElevationKnown {
+		t.Fatalf("old area = %+v, %v", old, err)
+	}
+	for _, c := range []struct {
+		placeID string
+		link    areas.Link
+	}{{"red-mountain-pass-co", areas.LinkOfficial}, {"", areas.LinkCustom}} {
+		want := old
+		want.Link, want.PlaceID = c.link, c.placeID
+		if got, err := store.SetPlace(ctx, "uid-1", id, c.placeID, 9800); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: got %+v, %v; want %+v", c.placeID, got, err, want)
+		}
+	}
+	if raw := string(f.docs[root+"users/uid-1/areas/"+id]); strings.Contains(raw, "placeId") {
+		t.Errorf("a custom area still holds a place ID: %s", raw)
+	}
+	if _, err := store.SetPlace(ctx, "uid-2", id, "", 9800); !errors.Is(err, areas.ErrNotFound) {
+		t.Errorf("another user's area: %v", err)
 	}
 }
 
@@ -516,7 +585,7 @@ func TestCreate_GivenElevations_ThenTheyAreReadBackInOrder(t *testing.T) {
 	_, store := newFake(t)
 	ctx := context.Background()
 	a := newArea("Red Mountain Pass", 0)
-	a.PlaceID, a.ElevationFeet = "P0000000000000000001", 11018
+	a.ElevationFeet, a.ElevationKnown = 11018, true
 	a.Elevations = []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Skin top", Feet: 12518}}
 	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas)
 	if err != nil {
@@ -532,7 +601,7 @@ func TestSetElevations_GivenAnArea_ThenOnlyTheElevationsChange(t *testing.T) {
 	_, store := newFake(t)
 	ctx := context.Background()
 	a := newArea("Red Mountain Pass", 0)
-	a.PlaceID, a.ElevationFeet = "P0000000000000000001", 11018
+	a.ElevationFeet, a.ElevationKnown = 11018, true
 	created, _ := store.Create(ctx, "uid-1", a, areas.MaxAreas)
 	list := []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Top", Feet: 12518}, {Label: "Trailhead", Feet: 9800}}
 	got, err := store.SetElevations(ctx, "uid-1", created.ID, list, false)
@@ -753,7 +822,7 @@ func TestSetDefaultElevation_GivenAnArea_ThenOnlyTheDefaultChangesUntilItIsClear
 	f, store := newFake(t)
 	ctx := context.Background()
 	a := newArea("Red Mountain Pass", 0)
-	a.PlaceID, a.ElevationFeet = "P0000000000000000001", 11018
+	a.ElevationFeet, a.ElevationKnown = 11018, true
 	a.Elevations = []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Top", Feet: 12518}}
 	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas)
 	if err != nil {

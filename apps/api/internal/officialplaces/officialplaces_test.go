@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -188,6 +189,70 @@ func TestNear_GivenABadPointOrRadius_ThenAnError(t *testing.T) {
 	for _, miles := range []float64{0, -1, 100.1, nan, math.Inf(1)} {
 		if _, err := list.Near(40, -106, miles); !errors.Is(err, ErrInvalidRadius) {
 			t.Errorf("radius %v: %v", miles, err)
+		}
+	}
+}
+
+func TestNearby_GivenAPoint_ThenOnlyThePlacesWithinAMileAndAtMostFive(t *testing.T) {
+	near, err := load(t).Nearby(37.9, -107.713)
+	if err != nil || len(near) != 1 || near[0].ID != "red-mountain-pass-co" || near[0].DistanceMiles <= 0 {
+		t.Errorf("near = %+v, %v", near, err)
+	}
+	var file strings.Builder
+	for i := range 8 {
+		// Each 0.14 miles farther north, so the last is 0.97 miles away.
+		entry := strings.Replace(valid, "molas-pass-co", "molas-"+string(rune('a'+7-i))+"-co", 1)
+		file.WriteString(strings.Replace(entry, "37.7383", strconv.FormatFloat(37.7383+float64(7-i)*0.002, 'f', -1, 64), 1))
+	}
+	list, err := Parse([]byte(file.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	near, err = list.Nearby(37.7383, -107.698)
+	if err != nil || len(near) != MaxNearby || near[0].ID != "molas-a-co" || near[4].ID != "molas-e-co" {
+		t.Errorf("near = %+v, %v; want the nearest five", near, err)
+	}
+	if near, err := list.Nearby(91, 0); !errors.Is(err, ErrInvalidPoint) || len(near) != 0 {
+		t.Errorf("a bad point: %+v, %v", near, err)
+	}
+}
+
+func TestGet_GivenAnID_ThenThePlaceOrFalse(t *testing.T) {
+	if p, ok := load(t).Get("wolf-creek-pass-co"); !ok || p.Name != "Wolf Creek Pass" {
+		t.Errorf("got %+v, %v", p, ok)
+	}
+	for _, id := range []string{"", "Wolf Creek Pass", "P0000000000000000001"} {
+		if p, ok := load(t).Get(id); ok {
+			t.Errorf("%q = %+v, want none", id, p)
+		}
+	}
+}
+
+func TestNamed_GivenANameAndAPoint_ThenThePlaceOfThatNameWithinAMile(t *testing.T) {
+	list, err := Parse([]byte(valid + strings.NewReplacer("molas-pass-co", "mount-molas-co", "Molas Pass", "Mount Molas", "[Molas Divide]", "[]", "37.7383", "37.74").Replace(valid)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const lat, lon = 37.7383, -107.698
+	for _, c := range []struct {
+		name     string
+		lat, lon float64
+		want     string
+	}{
+		{"Molas Pass", lat, lon, "molas-pass-co"},
+		{" molas  PASS ", lat + 0.9/69.1, lon, "molas-pass-co"},
+		{"Molas Divide", lat, lon, "molas-pass-co"},
+		{"Mt. Molas", lat, lon, "mount-molas-co"},
+		{"Molas Pass", lat - 1.1/69.1, lon, ""},
+		{"Molas Pass parking", lat, lon, ""},
+		{"Molas", lat, lon, ""},
+		{"US 550", lat, lon, ""},
+		{"!", lat, lon, ""},
+		{"", lat, lon, ""},
+		{"Molas Pass", math.NaN(), lon, ""},
+	} {
+		if p, ok := list.Named(c.name, c.lat, c.lon); p.ID != c.want || ok != (c.want != "") {
+			t.Errorf("%q at %v, %v = %q, %v; want %q", c.name, c.lat, c.lon, p.ID, ok, c.want)
 		}
 	}
 }

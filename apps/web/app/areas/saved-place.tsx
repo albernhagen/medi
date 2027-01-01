@@ -8,7 +8,6 @@ import { useState, useTransition, type RefObject } from "react";
 import type { NearbyPlace } from "../forecast/nearby";
 import { PlacesCredit } from "../forecast/places-credit";
 import {
-  NAME_NOT_SAVED,
   NEARBY_UNCONFIRMED,
   placeAbout,
   type AddNearbyAnswer,
@@ -65,10 +64,10 @@ export function SavedPlace({
     setPressed(place);
     show(null);
     startAdding(async () => {
-      const { name, kind, latitude, longitude } = place;
+      const { name, latitude, longitude } = place;
       let answer: AddNearbyAnswer;
       try {
-        answer = await add({ name, kind, latitude, longitude });
+        answer = await add({ name, latitude, longitude });
       } catch (error) {
         // Going to sign in arrives as an error Next.js handles.
         unstable_rethrow(error);
@@ -87,11 +86,6 @@ export function SavedPlace({
           {saved.name} is saved
         </h2>
         <p>It&apos;s on your Areas page and in tomorrow&apos;s morning email.</p>
-        {saved.unsavedName === null ? null : (
-          <p className="error" role="alert">
-            <strong>{saved.unsavedName}:</strong> {NAME_NOT_SAVED}
-          </p>
-        )}
         {places.length === 0 ? null : (
           <section className="place-sheet-extras" aria-labelledby={`${headingId}-extras`}>
             <h3 id={`${headingId}-extras`}>Add nearby places too?</h3>

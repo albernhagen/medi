@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
+	"strings"
 	"sync"
 
 	"medi/internal/alerts"
@@ -51,12 +53,17 @@ func (s *Store) Get(_ context.Context, userID, areaID string) (areas.Area, error
 	return a, nil
 }
 
-// Create saves the area under the next ID, unless the user has max areas.
+// Create saves the area under the next ID, unless the user has max areas or one on the same official place.
 func (s *Store) Create(_ context.Context, userID string, a areas.Area, max int) (areas.Area, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Err != nil {
 		return areas.Area{}, s.Err
+	}
+	for _, saved := range s.Users[userID] {
+		if a.PlaceID != "" && saved.PlaceID == a.PlaceID {
+			return areas.Area{}, &areas.PlaceSavedError{AreaName: saved.Name}
+		}
 	}
 	if len(s.Users[userID]) >= max {
 		return areas.Area{}, areas.ErrLimitReached
@@ -86,8 +93,8 @@ func (s *Store) Rename(_ context.Context, userID, areaID, name string) (areas.Ar
 	return a, nil
 }
 
-// LinkPlace sets the place ID and elevation of the user's area.
-func (s *Store) LinkPlace(_ context.Context, userID, areaID, placeID string, elevationFeet float64) (areas.Area, error) {
+// SetPlace sets the official place, or none, and the elevation of the user's area.
+func (s *Store) SetPlace(_ context.Context, userID, areaID, placeID string, elevationFeet float64) (areas.Area, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Err != nil {
@@ -97,7 +104,11 @@ func (s *Store) LinkPlace(_ context.Context, userID, areaID, placeID string, ele
 	if !ok {
 		return areas.Area{}, areas.ErrNotFound
 	}
-	a.PlaceID, a.ElevationFeet = placeID, elevationFeet
+	a.Link, a.PlaceID = areas.LinkCustom, placeID
+	if placeID != "" {
+		a.Link = areas.LinkOfficial
+	}
+	a.ElevationFeet, a.ElevationKnown = elevationFeet, true
 	s.Users[userID][areaID] = a
 	return a, nil
 }
@@ -187,65 +198,26 @@ func (s *Store) Delete(_ context.Context, userID, areaID string) error {
 	return nil
 }
 
-// Places is an in-memory areas.Places keyed by place ID. AtPoint matches a place at exactly the
-// same latitude and longitude. Set Err to make every call fail. It is safe for concurrent use.
-type Places struct {
-	mu     sync.Mutex
-	Places map[string]areas.Place
-	// Kinds keeps the kind each place was made with.
-	Kinds map[string]string
-	Err   error
-	next  int
-}
-
-// NewPlaces returns an empty Places.
-func NewPlaces() *Places {
-	return &Places{Places: map[string]areas.Place{}, Kinds: map[string]string{}}
-}
-
-// Add saves a place under the next ID and returns it.
-func (p *Places) Add(place areas.Place) areas.Place {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.add(place, "other")
-}
-
-func (p *Places) add(place areas.Place, kind string) areas.Place {
-	p.next++
-	place.ID = fmt.Sprintf("P%0*d", areas.AreaIDLength-1, p.next)
-	p.Places[place.ID] = place
-	p.Kinds[place.ID] = kind
-	return place
-}
+// Places is a fixed areas.Places. Named matches a place with exactly the name, whatever its case, within 0.01
+// degrees; the real rule is officialplaces.List.Named.
+type Places []areas.Place
 
 // Get returns the place, or areas.ErrPlaceNotFound.
-func (p *Places) Get(_ context.Context, placeID string) (areas.Place, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.Err != nil {
-		return areas.Place{}, p.Err
-	}
-	place, ok := p.Places[placeID]
-	if !ok {
-		return areas.Place{}, areas.ErrPlaceNotFound
-	}
-	return place, nil
-}
-
-// AtPoint returns a place at the same point, or creates one.
-func (p *Places) AtPoint(_ context.Context, name, kind string, latitude, longitude, elevationFeet float64) (areas.Place, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.Err != nil {
-		return areas.Place{}, p.Err
-	}
-	for _, place := range p.Places {
-		if place.Latitude == latitude && place.Longitude == longitude {
+func (p Places) Get(placeID string) (areas.Place, error) {
+	for _, place := range p {
+		if place.ID == placeID {
 			return place, nil
 		}
 	}
-	if kind == "" {
-		kind = "other"
+	return areas.Place{}, areas.ErrPlaceNotFound
+}
+
+// Named returns the first place with the name near the point.
+func (p Places) Named(name string, latitude, longitude float64) (areas.Place, bool) {
+	for _, place := range p {
+		if strings.EqualFold(place.Name, name) && math.Abs(place.Latitude-latitude) < 0.01 && math.Abs(place.Longitude-longitude) < 0.01 {
+			return place, true
+		}
 	}
-	return p.add(areas.Place{Name: name, Latitude: latitude, Longitude: longitude, ElevationFeet: elevationFeet}, kind), nil
+	return areas.Place{}, false
 }
