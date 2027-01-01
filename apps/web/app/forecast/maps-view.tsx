@@ -5,6 +5,7 @@
 // the stations once each time the page's data loads, and for NOAA's snow at each place pressed. The rules
 // and sentences are in maps.ts.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useUnits } from "../../components/account-units";
 import { Cell, Measure } from "../../components/measure";
 import type { Coordinates } from "../../lib/coordinates";
 import { snowPointFromBrowser, stationsFromBrowser } from "../../lib/maps-client";
@@ -277,7 +278,6 @@ export function MapsView({
   name,
   elevationFeet,
   zone,
-  system,
   zones,
   areas,
   otherMaps,
@@ -293,7 +293,6 @@ export function MapsView({
   elevationFeet: number | null;
   /** The area's time zone, for the analysis's time. */
   zone: string;
-  system: UnitSystem;
   zones: ZonesResult;
   areas: readonly ApiArea[];
   otherMaps: readonly SourceLink[];
@@ -305,6 +304,7 @@ export function MapsView({
   loadPlaces: () => Promise<NearbyPlacesResult>;
   save: SaveAction;
 }) {
+  const system = useUnits();
   const [choices, setChoices] = useState(first);
   const [tries, setTries] = useState(0);
   const [noBaseMap, setNoBaseMap] = useState(false);
@@ -508,7 +508,6 @@ export function MapsView({
           lookup={{ status: "done", result: { ok: true, place: { name, elevationFeet } } }}
           zones={zones}
           save={save}
-          system={system}
           savedAs={savedAt(areas, point)?.name ?? null}
           more={
             <>
@@ -526,7 +525,6 @@ export function MapsView({
       lookup={lookup}
       save={save}
       layer={mapLayer}
-      system={system}
     />
   );
 }

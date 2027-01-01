@@ -5,6 +5,7 @@
 // are in docs/features/place-registry.md, official-places.md and area-elevations.md.
 import type { Coordinates } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
+import { distance, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import type { PlaceKind } from "../search/places";
 import {
   AREA_ID,
@@ -76,8 +77,13 @@ export function placeToSave(
   return { place: start ?? null, ask: places.length > 0 };
 }
 
-const milesText = (miles: number) =>
-  miles < 0.1 ? "less than 0.1 mi" : `${Math.round(miles * 10) / 10} mi`;
+function milesText(miles: number, units: UnitSystem): string {
+  if (units === "metric") {
+    const km = distance(miles, units);
+    return km === "0 km" ? "less than 0.1 km" : km;
+  }
+  return miles < 0.1 ? "less than 0.1 mi" : `${Math.round(miles * 10) / 10} mi`;
+}
 
 /** The line under the name when there is nothing to choose. */
 export const OFFICIAL_LINE = "Official Medi place";
@@ -86,44 +92,53 @@ export const CUSTOM_LINE = "Your own custom place.";
 /** The line under the name field for a save on an official place. */
 export const OFFICIAL_NAME_NOTE = "Only you see this name.";
 /** For a custom place: the owner's Admin page can list it once another user saves it too (MEDI-848). */
-export const CUSTOM_NAME_NOTE =
-  "Other users don't see this name. If someone else saves a spot within a mile of yours, Medi's owner may see the name and a rough location.";
+export const customNameNote = (units: UnitSystem): string =>
+  `Other users don't see this name. If someone else saves a spot within ${units === "metric" ? distance(1, units) : "a mile"} of yours, Medi's owner may see the name and a rough location.`;
 
 /**
  * The "Forecast for" choices in words: the official places, then the pin, whose id is null. The pin's
  * elevation is left out until it is known.
  */
-export function forecastForChoices(places: readonly SharedPlace[], pinFeet: number | null) {
+export function forecastForChoices(
+  places: readonly SharedPlace[],
+  pinFeet: number | null,
+  units: UnitSystem = UNIT_SYSTEM,
+) {
   return [
     ...places.map((place) => ({
       id: place.id,
-      title: `${shortPlaceName(place.name)}, ${feetText(place.elevationFeet)}`,
-      note: `Official Medi place, ${milesText(place.distanceMiles)} from your pin.`,
+      title: `${shortPlaceName(place.name)}, ${feetText(place.elevationFeet, units)}`,
+      note: `Official Medi place, ${milesText(place.distanceMiles, units)} from your pin.`,
     })),
     {
       id: null,
-      title: pinFeet === null ? "Your pin" : `Your pin, ${feetText(pinFeet)}`,
+      title: pinFeet === null ? "Your pin" : `Your pin, ${feetText(pinFeet, units)}`,
       note: "Custom place.",
     },
   ];
 }
 
 /** "Peak, 12,493 ft, 0.9 mi away". */
-export function placeAbout(place: SharedPlace): string {
-  return `${officialAbout(place)}, ${milesText(place.distanceMiles)} away`;
+export function placeAbout(place: SharedPlace, units: UnitSystem = UNIT_SYSTEM): string {
+  return `${officialAbout(place, units)}, ${milesText(place.distanceMiles, units)} away`;
 }
 
 /**
  * The elevations the screen offers: the place's own elevation, then 1,500 ft above it when that is in
  * range. This is what the API suggests for a saved area; it has no route for a point that isn't
- * saved, and holds no ski area's base or top.
+ * saved, and holds no ski area's base or top. The rows are in feet; the second's label, which is saved as
+ * its name, is in the account's units: "1,500 ft above" or "457 m above".
  */
-export function firstElevations(ownFeet: number, kind: PlaceKind): ElevationRow[] {
+export function firstElevations(
+  ownFeet: number,
+  kind: PlaceKind,
+  units: UnitSystem = UNIT_SYSTEM,
+): ElevationRow[] {
   const label = kind === "other" ? "Place" : kind.charAt(0).toUpperCase() + kind.slice(1);
   const up = suggestedFeet(ownFeet);
   return [
     { label, feet: String(Math.round(ownFeet)) },
-    ...(up ? [{ label: `${feetText(SUGGESTED_CLIMB_FEET)} above`, feet: up }] : []),
+    ...(up ? [{ label: `${feetText(SUGGESTED_CLIMB_FEET, units)} above`, feet: up }] : []),
   ];
 }
 

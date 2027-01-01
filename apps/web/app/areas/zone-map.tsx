@@ -19,9 +19,11 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
+import { useUnits } from "../../components/account-units";
+import { Measure } from "../../components/measure";
 import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText } from "../../lib/rate-limit";
-import { spokenLengths, type UnitSystem } from "../../lib/units";
+import { spokenLengths } from "../../lib/units";
 import { dateWords } from "../forecast/avalanche-forecast";
 import { forecastPath } from "../sign-in/session";
 import { areaCoordinates, placeAreaName } from "./areas";
@@ -145,7 +147,6 @@ export function PlaceCard({
   save,
   savedAs = null,
   more,
-  system,
   onClose,
 }: {
   point: Coordinates;
@@ -156,15 +157,14 @@ export function PlaceCard({
   savedAs?: string | null;
   /** What else the caller knows of the point, after its elevation. */
   more?: ReactNode;
-  /** The reader's units, for the elevation. */
-  system?: UnitSystem | undefined;
   onClose?: () => void;
 }) {
   const place = lookup.status === "done" && lookup.result.ok ? lookup.result.place : null;
   const failure = lookup.status === "done" && !lookup.result.ok ? lookup.result : null;
   const zone = zoneLine(zones, point);
   const text = { latitude: String(point.latitude), longitude: String(point.longitude) };
-  const elevation = place ? elevationText(place, system) : null;
+  const units = useUnits();
+  const elevation = place ? elevationText(place, units) : null;
   return (
     <section className="map-card" aria-label="Selected place" aria-live="polite">
       <p className="map-card-name">
@@ -172,7 +172,11 @@ export function PlaceCard({
           ? "Looking up this place…"
           : place?.name || areaCoordinates(point)}
       </p>
-      {elevation ? <p className="quiet">{elevation}</p> : null}
+      {elevation ? (
+        <p className="quiet">
+          <Measure text={elevation} />
+        </p>
+      ) : null}
       {failure ? <p>{lookupFailureText(failure)}</p> : null}
       {more}
       {zone.zone ? <p>Zone: {zone.zone}</p> : null}
@@ -344,7 +348,6 @@ export function ZoneMap({
   lookup,
   save,
   layer,
-  system,
 }: {
   /** The section's id; its heading and help take theirs from it. */
   id: string;
@@ -388,8 +391,6 @@ export function ZoneMap({
   lookup?: Lookup;
   save?: SaveAction;
   layer?: MapLayer;
-  /** The reader's units, for a pressed place's card. */
-  system?: UnitSystem;
 }) {
   const [view, setView] = useState<MapView>(() => first ?? initialView(pins));
   const [picked, setPicked] = useState<{ point: Coordinates; seq: number } | null>(null);
@@ -671,7 +672,6 @@ export function ZoneMap({
           lookup={lookedUp}
           zones={zones}
           save={save}
-          system={system}
           savedAs={savedAs?.(picked.point) ?? null}
           more={layer?.aboutPlace?.(picked.point)}
           onClose={close}

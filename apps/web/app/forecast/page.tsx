@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { AccountUnits } from "../../components/account-units";
 import { parseCoordinates } from "../../lib/coordinates";
+import { UNIT_SYSTEM } from "../../lib/units";
 import { accountUnits } from "../admin/load";
 import { setDefaultElevationAction } from "../areas/actions";
 import { areaCoordinates, savedAt, shownArea } from "../areas/areas";
@@ -179,6 +181,10 @@ export default async function ForecastPage({
   // Signed out: go to sign-in, and back to this point after (ADR-0062).
   await requireSession(input);
   const parsed = parseCoordinates(input);
+  // Only for the Maps view (MEDI-811) and for saving and editing an area: the rest of the page is in
+  // inches and feet (MEDI-899). The navigation asks the same, so a page loaded in full makes one request
+  // for both.
+  const accountReads = parsed.ok ? accountUnits() : UNIT_SYSTEM;
   const saved = parsed.ok ? loadSavedAreas() : null;
   // First: only they say which elevation is the area's default. When they can't be read, the page
   // shows the place's own and offers neither Save nor Manage.
@@ -253,6 +259,7 @@ export default async function ForecastPage({
   const ownElevation = ready
     ? (state.forecast.derived?.fromFeet ?? state.forecast.point.elevation)
     : 0;
+  const units = await accountReads;
   const now = new Date();
   const options = elevationOptions(area);
   const ownFeet = options.find((option) => option.own)?.feet ?? 0;
@@ -356,13 +363,14 @@ export default async function ForecastPage({
           <DataAge loadedAt={now.toISOString()} failed={state.status === "failed"} />
         )
       }
-      manage={area && ready ? <ManageArea area={area} /> : null}
+      manage={area && ready ? <ManageArea area={area} units={units} /> : null}
       saveArea={
         areas?.ok && !area && parsed.ok && ready ? (
           <SaveArea
             point={parsed.coordinates}
             place={headingName(state.forecast.point, linkName)}
             picked={linkName !== null}
+            units={units}
           />
         ) : null
       }
@@ -393,35 +401,39 @@ export default async function ForecastPage({
       }
       nearby={
         nearby && parsed.ok && ready ? (
-          <NearbySection
-            answers={nearby}
-            point={{ input, elevationFeet: ownElevation, zone }}
-            query={query}
-          />
+          // For the add-place sheet it opens.
+          <AccountUnits units={units}>
+            <NearbySection
+              answers={nearby}
+              point={{ input, elevationFeet: ownElevation, zone }}
+              query={query}
+            />
+          </AccountUnits>
         ) : null
       }
       maps={
         saved && parsed.ok && shows("maps") ? (
-          <MapsSection
-            answers={{
-              zones: loadZones(input),
-              areas: saved,
-              avalanche: avalanche ?? Promise.resolve(null),
-              units: accountUnits(),
-            }}
-            point={{
-              input,
-              coordinates: parsed.coordinates,
-              name: ready
-                ? headingName(state.forecast.point, givenName)
-                : (givenName ?? areaCoordinates(parsed.coordinates)),
-              elevationFeet: ready ? ownElevation : null,
-              zone,
-            }}
-            state={state}
-            query={query}
-            loadedAt={now.toISOString()}
-          />
+          <AccountUnits units={units}>
+            <MapsSection
+              answers={{
+                zones: loadZones(input),
+                areas: saved,
+                avalanche: avalanche ?? Promise.resolve(null),
+              }}
+              point={{
+                input,
+                coordinates: parsed.coordinates,
+                name: ready
+                  ? headingName(state.forecast.point, givenName)
+                  : (givenName ?? areaCoordinates(parsed.coordinates)),
+                elevationFeet: ready ? ownElevation : null,
+                zone,
+              }}
+              state={state}
+              query={query}
+              loadedAt={now.toISOString()}
+            />
+          </AccountUnits>
         ) : null
       }
       snowpackLine={

@@ -5,7 +5,7 @@ import { AddPlaceSheet, type AddPlaceActions } from "./add-place-sheet";
 import { PlaceList } from "../forecast/nearby-view";
 import {
   CUSTOM_LINE,
-  CUSTOM_NAME_NOTE,
+  customNameNote,
   NEARBY_UNCONFIRMED,
   type AddNearbyAnswer,
   type SharedPlace,
@@ -182,7 +182,7 @@ describe("a point pressed on a map", () => {
     await open();
     await page.press(box("Your pin"));
     expect(box("Your pin").checked).toBe(true);
-    expect(text()).toContain(CUSTOM_NAME_NOTE);
+    expect(text()).toContain(customNameNote("imperial"));
     expect(text()).not.toContain("Only you see this name.");
     expect(nameField().value).toBe("Grand Mesa");
     expect(text()).toContain("10,500 ft, the place's own elevation");
@@ -244,7 +244,7 @@ describe("a point pressed on a map", () => {
     await open();
     expect(text()).toContain("Your own custom place.");
     // The owner can see it (MEDI-848), so the screen never says nobody else does.
-    expect(text()).toContain(CUSTOM_NAME_NOTE);
+    expect(text()).toContain(customNameNote("imperial"));
     expect(text()).not.toMatch(/only you/i);
     expect(text()).not.toContain("Official");
     expect(text()).not.toContain("Forecast for");

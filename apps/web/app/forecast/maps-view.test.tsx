@@ -1,5 +1,6 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountUnits } from "../../components/account-units";
 import { toMapStations, toMapZones, toNearbyPlaces, toSnowPoint } from "../../lib/medi-api-client";
 import type { PlaceLookupResult } from "../areas/areas-map";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
@@ -93,7 +94,6 @@ const view = (query = "", change: Partial<Parameters<typeof MapsView>[0]> = {}) 
     name="Grand Mesa"
     elevationFeet={10_536}
     zone="America/Denver"
-    system="imperial"
     zones={{ ok: true, ...toMapZones(zonesBody())! }}
     areas={[]}
     otherMaps={[{ text: "NOAA's snow map, nohrsc.noaa.gov", url: "https://www.nohrsc.noaa.gov/" }]}
@@ -104,6 +104,9 @@ const view = (query = "", change: Partial<Parameters<typeof MapsView>[0]> = {}) 
     save={async (state) => state}
     {...change}
   />
+);
+const inMetric = (...of: Parameters<typeof view>) => (
+  <AccountUnits units="metric">{view(...of)}</AccountUnits>
 );
 const show = async (...of: Parameters<typeof view>) => {
   await act(async () => page.root.render(view(...of)));
@@ -193,7 +196,8 @@ describe("the Maps view as it opens", () => {
   });
 
   it("GivenMetric_ThenTheKeyTheCardAndTheSquaresAreInCentimetres", async () => {
-    await show("", { system: "metric" });
+    await act(async () => page.root.render(inMetric()));
+    await act(async () => base.state("ready"));
     expect(text()).toContain("Snow depth, centimetres.");
     expect(card().textContent).toContain("87 cm of snow, holding 298 mm of water");
     expect(base.pins[1]!.snow).toBe("112 cm");
@@ -211,8 +215,7 @@ describe("the Maps view as it opens", () => {
     const away = { latitude: 39.05, longitude: -108.05 };
     await act(async () =>
       page.root.render(
-        view("", {
-          system: "metric",
+        inMetric("", {
           areas: [{ ...lakes, ...away, elevations: [{ label: "Top", feet: 10_000 }] }],
         }),
       ),

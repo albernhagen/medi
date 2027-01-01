@@ -9,6 +9,7 @@ import {
   speed,
   speedRange,
   spokenLengths,
+  spokenTemperature,
   temperature,
   temperatureRange,
   tickLabel,
@@ -117,6 +118,32 @@ describe("spoken lengths", () => {
   it("GivenMetric_ThenSaysTheUnitInWords", () => {
     expect(spokenLengths("23–38 cm")).toBe("23 to 38 centimetres");
     expect(spokenLengths("11 mm")).toBe("11 millimetres");
+  });
+
+  it("GivenAMetricElevationDistanceOrWind_ThenItsUnitInWords (MEDI-899)", () => {
+    expect(spokenLengths("Pass, 3,358 m, CAIC")).toBe("Pass, 3,358 metres, CAIC");
+    expect(spokenLengths("2,750–3,000 m")).toBe("2,750 to 3,000 metres");
+    // A thousands comma belongs to the number, so 2,001 isn't read as one.
+    expect(spokenLengths("2,001 m")).toBe("2,001 metres");
+    expect(spokenLengths("1 m")).toBe("1 metre");
+    expect(spokenLengths("0.8 km away")).toBe("0.8 kilometres away");
+    expect(spokenLengths("gusts 51 km/h, wind 1 km/h")).toBe(
+      "gusts 51 kilometres an hour, wind 1 kilometre an hour",
+    );
+    expect(hasLength("3,358 m")).toBe(true);
+  });
+
+  it("GivenFeetMilesOrMph_ThenUnchanged", () => {
+    for (const text of ["11,018 ft", "0.5 mi", "gusts 32 mph", "3 models", "2 PM"]) {
+      expect(spokenLengths(text)).toBe(text);
+      expect(hasLength(text)).toBe(false);
+    }
+  });
+
+  it("GivenATemperature_ThenFahrenheitAsBeforeAndCelsiusInWords (MEDI-899)", () => {
+    expect(spokenTemperature("19–23°")).toBe("19 to 23°F");
+    expect(spokenTemperature("-5 to 3°", "metric")).toBe("-5 to 3 degrees Celsius");
+    expect(spokenTemperature("-1°", "metric")).toBe("-1 degree Celsius");
   });
 
   it("GivenTextWithNoLength_ThenUnchanged", () => {

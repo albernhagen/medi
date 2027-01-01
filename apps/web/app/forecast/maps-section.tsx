@@ -1,9 +1,8 @@
 // The area page's Maps view on the server (MEDI-811): what the page already has or asks for here, the
-// avalanche zones, the saved areas, the avalanche center and the account's units, then the map in the
-// browser, which asks Medi's own routes for the snow and the stations.
+// avalanche zones, the saved areas and the avalanche center, then the map in the browser, which asks
+// Medi's own routes for the snow and the stations.
 import { Suspense } from "react";
 import type { Coordinates, LookupInput } from "../../lib/coordinates";
-import type { UnitSystem } from "../../lib/units";
 import { saveAreaAction } from "../areas/actions";
 import type { AreasResult } from "../areas/areas";
 import type { ZonesResult } from "../areas/areas-map";
@@ -17,7 +16,6 @@ export interface MapsAnswers {
   zones: Promise<ZonesResult>;
   areas: Promise<AreasResult>;
   avalanche: Promise<AvalancheResult | null>;
-  units: Promise<UnitSystem>;
 }
 
 export interface MapsPoint {
@@ -45,11 +43,10 @@ async function Loaded({
   loadedAt: string;
 }) {
   // These reject only with the redirect to sign-in, which must reach Next.js.
-  const [zones, areas, avalanche, system] = await Promise.all([
+  const [zones, areas, avalanche] = await Promise.all([
     answers.zones,
     answers.areas,
     answers.avalanche,
-    answers.units,
   ]);
   return (
     <MapsSlot
@@ -57,7 +54,6 @@ async function Loaded({
       name={point.name}
       elevationFeet={point.elevationFeet}
       zone={point.zone}
-      system={system}
       zones={zones}
       areas={areas.ok ? areas.areas : []}
       otherMaps={otherMaps(state, avalanche)}

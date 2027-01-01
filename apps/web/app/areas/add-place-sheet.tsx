@@ -15,6 +15,8 @@ import {
   useTransition,
   type FormEvent,
 } from "react";
+import { useUnits } from "../../components/account-units";
+import { Measure } from "../../components/measure";
 import type { Coordinates } from "../../lib/coordinates";
 import { useOpenForm } from "../reload/open-forms";
 import { DASHBOARD_PATH } from "../sign-in/session";
@@ -27,7 +29,7 @@ import {
 } from "./actions";
 import {
   CUSTOM_LINE,
-  CUSTOM_NAME_NOTE,
+  customNameNote,
   OFFICIAL_NAME_NOTE,
   firstElevations,
   forecastForChoices,
@@ -104,6 +106,7 @@ export function AddPlaceSheet({
   actions?: AddPlaceActions;
 }) {
   const id = useId();
+  const units = useUnits();
   const dialog = useRef<HTMLDialogElement | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
   const nameInput = useRef<HTMLInputElement | null>(null);
@@ -160,7 +163,7 @@ export function AddPlaceSheet({
   const name = typed ?? (picked ? fields.name : shortPlaceName(place?.name ?? fields.name));
   const pinFeet = found?.ok ? found.place.elevationFeet : null;
   const ownFeet = place ? place.elevationFeet : pinFeet;
-  const rows = ownFeet === null ? null : firstElevations(ownFeet, place?.kind ?? "other");
+  const rows = ownFeet === null ? null : firstElevations(ownFeet, place?.kind ?? "other", units);
   const up = rows?.[1];
 
   useLayoutEffect(() => {
@@ -239,7 +242,7 @@ export function AddPlaceSheet({
         </p>
       ) : null}
       <p id={`${id}-name-note`} className="note quiet">
-        {place ? OFFICIAL_NAME_NOTE : CUSTOM_NAME_NOTE}
+        {place ? OFFICIAL_NAME_NOTE : <Measure text={customNameNote(units)} />}
       </p>
       {shared === null || ask ? null : (
         <p id={`${id}-kind`} className="place-sheet-own">
@@ -252,7 +255,7 @@ export function AddPlaceSheet({
   const forecastFor = ask ? (
     <fieldset className="place-sheet-choices">
       <legend>Forecast for</legend>
-      {forecastForChoices(nearby, pinFeet).map((choice) => (
+      {forecastForChoices(nearby, pinFeet, units).map((choice) => (
         <label key={choice.id ?? "pin"}>
           <input
             type="radio"
@@ -261,8 +264,10 @@ export function AddPlaceSheet({
             onChange={() => setChosen(choice.id)}
           />
           <span>
-            {choice.title}
-            <span className="place-sheet-line note quiet">{choice.note}</span>
+            <Measure text={choice.title} />
+            <span className="place-sheet-line note quiet">
+              <Measure text={choice.note} />
+            </span>
           </span>
         </label>
       ))}
@@ -273,12 +278,16 @@ export function AddPlaceSheet({
     ownFeet === null ? null : (
       <fieldset className="place-sheet-choices">
         <legend>Elevations to forecast</legend>
-        <p className="place-sheet-own">{feetText(ownFeet)}, the place&apos;s own elevation</p>
+        <p className="place-sheet-own">
+          <Measure text={`${feetText(ownFeet, units)}, the place's own elevation`} />
+        </p>
         {up ? (
           <label>
             <input type="checkbox" checked={higher} onChange={() => setHigher(!higher)} />
             <span className="place-sheet-line">
-              Also {feetText(Number(up.feet))}, {feetText(SUGGESTED_CLIMB_FEET)} higher
+              <Measure
+                text={`Also ${feetText(Number(up.feet), units)}, ${feetText(SUGGESTED_CLIMB_FEET, units)} higher`}
+              />
             </span>
           </label>
         ) : null}

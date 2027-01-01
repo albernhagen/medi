@@ -49,6 +49,28 @@ vi.mock("next/navigation", async (actual) => ({
   usePathname: () => "/areas",
 }));
 
+// Outside Next.js, React's cache keeps nothing. This stands in for it: within one request, one answer for
+// each function and its arguments, as the layout and the page share one GET /me (MEDI-899).
+const request = vi.hoisted(() => ({
+  answers: [] as { load: unknown; args: unknown[]; answer: unknown }[],
+}));
+vi.mock("react", async (actual) => ({
+  ...(await actual<typeof import("react")>()),
+  cache:
+    (load: (...args: unknown[]) => unknown) =>
+    (...args: unknown[]) => {
+      const kept = request.answers.find(
+        (a) => a.load === load && args.every((arg, i) => Object.is(arg, a.args[i])),
+      );
+      if (kept) return kept.answer;
+      const answer = load(...args);
+      request.answers.push({ load, args, answer });
+      return answer;
+    },
+}));
+/** The next page load is a request of its own. */
+const newRequest = () => void (request.answers.length = 0);
+
 const reply = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers }));
 const plain = (html: string) =>
@@ -115,6 +137,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   api = countingApi();
   vi.stubGlobal("fetch", api.fetch);
+  newRequest();
   revalidated.length = 0;
 });
 afterEach(() => {
@@ -130,6 +153,7 @@ const loaded = async (page: ReactNode) => streamed(await RootLayout({ children: 
 /** Opens the forecast page and waits for every part to stream in; returns the requests it made. */
 async function forecastLoad(params: Record<string, string> = point): Promise<string[]> {
   const before = api.calls.length;
+  newRequest();
   await loaded(await ForecastPage({ searchParams: Promise.resolve(params) }));
   return api.calls.slice(before);
 }
@@ -137,6 +161,7 @@ async function forecastLoad(params: Record<string, string> = point): Promise<str
 /** Opens Areas and waits for every row; returns the requests it made. */
 async function areasLoad(): Promise<string[]> {
   const before = api.calls.length;
+  newRequest();
   await loaded(await AreasPage());
   return api.calls.slice(before);
 }
@@ -170,8 +195,8 @@ const FORECAST_PAGE_REQUESTS = 7;
 
 describe("API requests per page and action (MEDI-487)", () => {
   // Every view asks for the saved areas and the forecast, for the header, the avalanche forecast,
-  // for the danger beside the sub nav's Avalanche link (MEDI-706), and, loaded in full, who the
-  // owner is, for the navigation's Admin item (MEDI-639). The rest is what it shows.
+  // for the danger beside the sub nav's Avalanche link (MEDI-706), and who is signed in, for the
+  // account's units (MEDI-899) and the navigation's Admin item (MEDI-639). The rest is what it shows.
   const EVERY_VIEW = ["GET /areas", "GET /avalanche/forecast", "GET /me", "GET /weather/forecast"];
   it.each([
     ["overview", ["GET /areas/a1/summary", "GET /snow/season", "GET /snow/stations"]],
@@ -183,9 +208,8 @@ describe("API requests per page and action (MEDI-487)", () => {
       ["GET /areas/a1/summary", "GET /avalanche/activity", "GET /avalanche/discussion"],
     ],
     ["snowpack", ["GET /places/around", "GET /snow/season", "GET /snow/stations"]],
-    // The browser asks for the rest of the map: the next test. The account's units are in the answer the
-    // layout asks for too: React's cache makes the two one request in Next.js, but does nothing here.
-    ["maps", ["GET /avalanche/zones", "GET /me"]],
+    // The browser asks for the rest of the map: the next test.
+    ["maps", ["GET /avalanche/zones"]],
     ["history", ["GET /weather/accuracy"]],
   ])(
     "GivenASavedUsCaicArea_WhenIts_%s_ViewOpens_ThenAsksOnlyForWhatItShowsEachOnce",
@@ -215,6 +239,15 @@ describe("API requests per page and action (MEDI-487)", () => {
       "GET /snow/map/depth/7/25/48",
       "GET /places/around",
     ]);
+  });
+
+  it("GivenAnotherView_WhenChosenInTheSubNav_ThenThePageAloneStillAsksWhoIsSignedInOnce (MEDI-899)", async () => {
+    api.save("Mesa Lakes");
+    // Next.js renders the page and not the layout.
+    await streamed(
+      await ForecastPage({ searchParams: Promise.resolve({ ...point, view: "history" }) }),
+    );
+    expect(api.calls.sort()).toEqual([...EVERY_VIEW, "GET /weather/accuracy"].sort());
   });
 
   it("GivenAnAreaWithThreeElevations_WhenChartsOpens_ThenEachForecastIsAskedForOnce_NoMoreThanOverview (MEDI-653)", async () => {
@@ -315,6 +348,7 @@ describe("API requests per page and action (MEDI-487)", () => {
       "GET /places/official",
     ]);
     const before = api.calls.length;
+    newRequest();
     await loaded(await AreasPage({ searchParams: Promise.resolve({ place: "custom" }) }));
     expect(api.calls.slice(before).sort()).toEqual([
       "GET /areas",
