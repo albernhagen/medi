@@ -14,7 +14,7 @@ Covers `GET /admin/status`, the Admin page's Status section and the `jobRuns` co
 
 - **Job and cap lines hold nothing personal or secret.** A job's record is a time and a yes or no. The route adds only counts and caps. It never sends an error's text, an email, a key, a project name or a video title; tests check that text from a failed read reaches neither the answer nor the page.
 - **It can't spend from a cap.** The route reads the count documents directly and has no way to add to one. It calls no data source and no Google Cloud API. A test checks every request it makes.
-- **Candidate places are coarse.** A row is a name, a point to 2 decimals, an elevation to 100 ft and a count, and only for a spot at least two users saved. No user ID, email or saved point is in the answer or the logs; a test checks both. Claude's `get_admin_status` doesn't get the rows, so no other user's text reaches Claude.
+- **Candidate places are coarse.** A row is a name, a point to 2 decimals, an elevation to 100 ft and a count, and only for a spot at least two users saved. No user ID, email or saved point is in the answer or the logs; a test checks both. A name with 7 or more digits is never used, so a name that is a pin's coordinates doesn't show. Claude's `get_admin_status` doesn't get the rows, so no other user's text reaches Claude.
 - **Candidate places are bounded.** The query stops past 2,500 areas, and the list holds 50 rows. Each load of the page costs one Firestore read per saved area (at most 625 for 25 users).
 - **It can't break a job.** The record is written after the job's work. A refused, slow or failed write is logged and the exit code stays the same. No job reads a record.
 - **Fails quietly.** All reads share a 5-second limit, and one failed read makes only its own line unknown.
@@ -23,4 +23,4 @@ Covers `GET /admin/status`, the Admin page's Status section and the `jobRuns` co
 
 - [R-MEDI-609](risks/R-MEDI-609.md): the page can say a job worked for up to 26 hours after its schedule stops.
 - [R-MEDI-848](risks/R-MEDI-848.md): the owner sees a name a user typed, and with few users can guess who.
-- [R-MEDI-848-2](risks/R-MEDI-848-2.md): the Save screen still says only the user sees a custom place.
+- [R-MEDI-848-2](risks/R-MEDI-848-2.md): places saved before this were saved under "Only you see it".

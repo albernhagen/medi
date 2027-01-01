@@ -2811,7 +2811,7 @@ definitions:
         example: -107.71
         type: number
       name:
-        description: Name is the name most of those users gave it.
+        description: Name is the name most of those users gave it, or Unnamed spot.
         example: Secret Bowl
         type: string
       users:

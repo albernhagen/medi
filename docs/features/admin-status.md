@@ -41,7 +41,7 @@ A run that can't start, because a setting is missing or wrong, or that is killed
 
 Each row has:
 
-- the name most of those users gave it (a tie goes to the first in the alphabet);
+- the name most of those users gave it (a tie goes to the first in the alphabet). A name with 7 or more digits is not used, because it may be a point: Medi names an unnamed pin by its coordinates. With no other name, the row says "Unnamed spot";
 - the middle of their areas, to 2 decimals, about half a mile;
 - the median of their stored elevations, to the nearest 100 ft, left out when none is stored;
 - how many users.

@@ -13,22 +13,22 @@ One in, one out: the first screen replaces the three steps with their Back, Skip
 
 From top to bottom:
 
-1. **Name**, filled in with the place's name. "Only you see this name." The area gets the name in this field. A looked-up name follows the place chosen below until the user types. A name the user picked from a search or a nearby list stays, whichever place is chosen. Under it, when there is nothing to choose, one line says which kind of place it is (next section). A looked-up name is cut at its first comma ("Red Mountain Pass", not the full address), and so is the official place's label under "Forecast for". A name the user picked or typed is never cut, and coordinates stay whole.
+1. **Name**, filled in with the place's name. Under it: "Only you see this name." for a save on an official place. For a custom place: "Other users don't see this name. If someone else saves a spot within a mile of yours, Medi's owner may see the name and a rough location." The area gets the name in this field. A looked-up name follows the place chosen below until the user types. A name the user picked from a search or a nearby list stays, whichever place is chosen. Under it, when there is nothing to choose, one line says which kind of place it is (next section). A looked-up name is cut at its first comma ("Red Mountain Pass", not the full address), and so is the official place's label under "Forecast for". A name the user picked or typed is never cut, and coordinates stay whole.
 2. **Forecast for**, only when an official place is near but not at the point (next section).
 3. **Elevations to forecast:** the place's own as a fixed line, then a ticked checkbox, "Also 12,807 ft, 1,500 ft higher", when that is at most 20,500 ft. Unticked, the area follows only the place's own. Labels, other heights and a third elevation are in [Edit elevations](forecast-elevations.md) on the area's page.
 
 **Which place is saved.** Medi has a checked list of [official places](official-places.md), such as Wolf Creek Pass. Using one gives the area that place's point and elevation. Any other point is a custom place, which [no other user sees](place-registry.md), except that the owner sees a coarse [candidate row](admin-status.md) for a spot two or more users saved.
 
-| The sheet opens for…                                                             | It shows                                                       |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| An official place: one from Medi's list, or any link to its exact point          | "Official Medi place" under the name, and no choice            |
-| A map pin, or a search or nearby-list result, within 1 mile of an official place | The "Forecast for" choice                                      |
-| Any other point                                                                  | "Custom place. Only you see it." under the name, and no choice |
+| The sheet opens for…                                                             | It shows                                               |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| An official place: one from Medi's list, or any link to its exact point          | "Official Medi place" under the name, and no choice    |
+| A map pin, or a search or nearby-list result, within 1 mile of an official place | The "Forecast for" choice                              |
+| Any other point                                                                  | "Your own custom place." under the name, and no choice |
 
 The choice lists the official places within 1 mile, nearest first, and the user's own point last:
 
 - "Berthoud Pass, 11,307 ft. Official Medi place, 0.3 mi from your pin."
-- "Your pin, 10,940 ft. Custom place, only you see it."
+- "Your pin, 10,940 ft. Custom place."
 
 Most often there is one official place. Two can be near, such as Wolf Creek Pass and Wolf Creek Ski Area, 0.9 mile apart. The nearest starts chosen. For a place the user picked by name, the official place of that name starts chosen, or "Your pin" when none has it, so a place of another name is never taken for it.
 

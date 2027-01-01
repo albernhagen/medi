@@ -153,7 +153,8 @@ test("GivenSomewhereElse_WhenPressed_ThenTheSearchAndTheMapPinAreThere_AndTheLis
   await expect(page.getByRole("region", { name: "Selected place" })).toBeVisible();
   await save(page, "first-area-custom", testInfo);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(sheet(page)).toContainText("Custom place. Only you see it.");
+  await expect(sheet(page)).toContainText("Your own custom place.");
+  await expect(sheet(page)).toContainText("Medi's owner may see the name and a rough location.");
   await sheet(page).getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("link", { name: "Back to Medi's list of places" }).click();
   await expect(filter(page)).toBeVisible();

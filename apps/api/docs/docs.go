@@ -7009,7 +7009,7 @@ const docTemplate = `{
                     "example": -107.71
                 },
                 "name": {
-                    "description": "Name is the name most of those users gave it.",
+                    "description": "Name is the name most of those users gave it, or Unnamed spot.",
                     "type": "string",
                     "example": "Secret Bowl"
                 },

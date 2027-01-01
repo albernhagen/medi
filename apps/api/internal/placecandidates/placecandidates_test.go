@@ -61,6 +61,27 @@ func TestFind_GivenSeveralNames_ThenTheOneMostUsersGaveWhateverItsCase(t *testin
 	}
 }
 
+func TestFind_GivenNamesThatAreOrHoldAPoint_ThenNeverShowsOne(t *testing.T) {
+	// Medi names an unnamed pin by its coordinates to 5 decimals, about a metre.
+	for name, tc := range map[string]struct {
+		first, second, want string
+	}{
+		"two unnamed pins":          {"39.11539, -107.6584", "39.11601, -107.6590", UnnamedSpot},
+		"beside a real name":        {"39.11539, -107.6584", "Secret Bowl", "Secret Bowl"},
+		"inside a name":             {"Camp 39.11539 -107.6584", "Secret Bowl", "Secret Bowl"},
+		"3 decimals, no minus":      {"39.115 N 107.658 W", "39.115,107", UnnamedSpot},
+		"degrees, minutes, seconds": {`39°06'55"N 107°39'30"W`, "39.11539", UnnamedSpot},
+		"wide digits":               {"３９.１１５３９", "３９.１１５３９", UnnamedSpot},
+		"only marks":                {"\u202e", "\u202e", UnnamedSpot},
+		"an elevation":              {"Point 13,472", "Point 13,472", "Point 13,472"},
+	} {
+		got := Find([]Area{at("u1", tc.first, 37.9), at("u2", tc.second, 37.9)})
+		if len(got) != 1 || got[0].Name != tc.want {
+			t.Errorf("%s: rows = %+v, want the name %q", name, got, tc.want)
+		}
+	}
+}
+
 func TestFind_GivenNoStoredElevation_ThenTheRowSaysSo(t *testing.T) {
 	a, b := at("u1", "A", 37.9), at("u2", "A", 37.9)
 	a.ElevationKnown, b.ElevationKnown = false, false

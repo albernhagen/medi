@@ -61,7 +61,7 @@ type AdminStatusResponse struct {
 
 // PlaceCandidate is a spot two or more users saved as a custom place. It names no user and no saved point.
 type PlaceCandidate struct {
-	// Name is the name most of those users gave it.
+	// Name is the name most of those users gave it, or Unnamed spot.
 	Name string `json:"name" example:"Secret Bowl"`
 	// Latitude and Longitude are the middle of their areas, to 2 decimals.
 	Latitude  float64 `json:"latitude" example:"37.91"`

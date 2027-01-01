@@ -27,6 +27,8 @@ import {
 } from "./actions";
 import {
   CUSTOM_LINE,
+  CUSTOM_NAME_NOTE,
+  OFFICIAL_NAME_NOTE,
   firstElevations,
   forecastForChoices,
   OFFICIAL_LINE,
@@ -63,7 +65,7 @@ const SERVER: AddPlaceActions = {
 };
 
 const LOOKING_FOR_PLACE =
-  "Checking for an official place here. You can save without waiting, as a custom place only you see.";
+  "Checking for an official place here. You can save without waiting, as a custom place.";
 const LOOKING_FOR_ELEVATION = "Looking up this place's elevation. You can save without waiting.";
 
 /** The answer for `key`, asked for once `wanted`; null until it is in. A call that threw failed. */
@@ -237,7 +239,7 @@ export function AddPlaceSheet({
         </p>
       ) : null}
       <p id={`${id}-name-note`} className="note quiet">
-        Only you see this name.
+        {place ? OFFICIAL_NAME_NOTE : CUSTOM_NAME_NOTE}
       </p>
       {shared === null || ask ? null : (
         <p id={`${id}-kind`} className="place-sheet-own">

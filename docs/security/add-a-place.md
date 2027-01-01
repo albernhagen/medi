@@ -15,7 +15,7 @@ Covers the add-place sheet and its server actions in `apps/web/app/areas/actions
 - **Every value from the browser is checked twice.** Names, points, place ids, kinds and elevations are checked on the web server, then by the API. The user comes only from the token.
 - **The next page is Medi's own.** The address Done opens is built on the web server from the saved area's checked id and point, never from an address the browser sent.
 - **Untrusted answers.** The official places come from Medi's own list, and are still checked: each field is read on its own, an answer with too many is refused, and React shows names as text.
-- **A typed name stays private.** It names only the user's own area, and no other user sees it ([ADR-0355](../architecture/adr/0355-places-are-official-or-private.md)). The name field says only the user sees it; the owner can see it when another user saved the same spot ([R-MEDI-848-2](risks/R-MEDI-848-2.md)).
+- **A typed name stays private.** It names only the user's own area, and no other user sees it ([ADR-0355](../architecture/adr/0355-places-are-official-or-private.md)). For a custom place, the name field says the owner may see it when another user saves a spot within a mile ([R-MEDI-848-2](risks/R-MEDI-848-2.md)).
 - **Bounded work.** One post makes at most 2 API requests, each with a timeout: the list of areas and the save; the list of areas and the official places near it; or the save alone for a nearby place. The 25-area cap and the per-user rate limit still hold.
 
 ## Open risks

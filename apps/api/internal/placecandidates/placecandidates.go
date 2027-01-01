@@ -10,6 +10,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode"
 
 	"medi/internal/placeregistry"
 )
@@ -24,6 +25,11 @@ const (
 	MaxAreas = 2500
 	// elevationStepFeet is what a row's elevation is rounded to, so it is no saved point's own.
 	elevationStepFeet = 100
+	// pointDigits is how many digits make a name one that may be a point. Medi names an unnamed pin by its
+	// coordinates, and a pair finer than a row's 2 decimals has at least 7 in the US and Canada.
+	pointDigits = 7
+	// UnnamedSpot is a row's name when no user of the group gave one that can be shown.
+	UnnamedSpot = "Unnamed spot"
 	// reachDegrees is a latitude difference just over RadiusMiles, to skip areas too far to be in reach.
 	reachDegrees = RadiusMiles / 69
 )
@@ -171,13 +177,14 @@ func candidate(group []Area, users int) Candidate {
 }
 
 // commonName is the name the most users of the group gave their area, whatever its case. A tie goes to the name
-// first in the alphabet. Control characters and marks that turn text around are stripped.
+// first in the alphabet. Control characters and marks that turn text around are stripped. A name that may be or
+// hold a point is not used (see pointDigits), so no row shows a saved point; with no name left it is UnnamedSpot.
 func commonName(group []Area) string {
 	users := map[string]map[string]bool{}
 	spelled := map[string]string{}
 	for _, a := range group {
 		name, err := placeregistry.NormaliseName(a.Name)
-		if err != nil {
+		if err != nil || mayHoldAPoint(name) {
 			continue
 		}
 		key := strings.ToLower(name)
@@ -194,5 +201,16 @@ func commonName(group []Area) string {
 			best = key
 		}
 	}
-	return spelled[best]
+	return cmp.Or(spelled[best], UnnamedSpot)
+}
+
+// mayHoldAPoint reports a name with pointDigits digits or more, in any script, however they are split.
+func mayHoldAPoint(name string) bool {
+	digits := 0
+	for _, r := range name {
+		if unicode.IsDigit(r) {
+			digits++
+		}
+	}
+	return digits >= pointDigits
 }
