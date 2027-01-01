@@ -9,6 +9,7 @@
 // (ADR-0032). Rules and projection live in areas-map.ts.
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
+  Fragment,
   useActionState,
   useEffect,
   useMemo,
@@ -341,8 +342,10 @@ export interface MapLayer {
   onArea: (area: AreaInView | null) => void;
   /** The base map can't be drawn, so neither can the layer. */
   onNoBaseMap: () => void;
-  /** Closes what the layer has open over the page; false when nothing was. */
-  close: () => boolean;
+  /** Closes what the layer has open over the page, for a press that puts something else there. */
+  close: () => void;
+  /** The Escape key: closes the card, else the filters, and gives the focus back; false when neither was open. */
+  escape: () => boolean;
 }
 
 type Drag = { id: number; from: { x: number; y: number }; view: MapView; moved: boolean };
@@ -628,7 +631,7 @@ export function ZoneMap({
     if (event.key !== "Escape") return;
     // The card's Save sheet closes with the key itself, and the card stays.
     if ((event.target as Element).closest("dialog")) return;
-    if (!layer?.close()) {
+    if (!layer?.escape()) {
       if (!picked) return;
       close();
     }
@@ -651,21 +654,27 @@ export function ZoneMap({
       };
     }),
   );
-  // One card at a time: a pressed avalanche's, a clicked place's or the caller's.
-  const card = layer?.card ? (
-    layer.card
-  ) : picked ? (
-    <PlaceCard
-      key={picked.seq}
-      point={picked.point}
-      lookup={lookedUp}
-      zones={zones}
-      save={save}
-      savedAs={savedAs?.(picked.point) ?? null}
-      onClose={close}
-    />
-  ) : (
-    pinCard
+  // One card at a time: a pressed avalanche's, a clicked place's or the caller's. It stands right under
+  // the map while the layer is on, and after the map's notes while it is off. The key lets React move it
+  // between the two rather than make it again, so a saved place doesn't offer Save again.
+  const card = (
+    <Fragment key="card">
+      {layer?.card ? (
+        layer.card
+      ) : picked ? (
+        <PlaceCard
+          key={picked.seq}
+          point={picked.point}
+          lookup={lookedUp}
+          zones={zones}
+          save={save}
+          savedAs={savedAs?.(picked.point) ?? null}
+          onClose={close}
+        />
+      ) : (
+        pinCard
+      )}
+    </Fragment>
   );
   return (
     <section id={id} className="areas-map" aria-labelledby={`${id}-heading`} onKeyDown={onEscape}>
@@ -756,12 +765,8 @@ export function ZoneMap({
           </button>
         </div>
       </div>
-      {layer?.panel ? (
-        <>
-          {card}
-          {layer.panel}
-        </>
-      ) : null}
+      {layer?.panel ? card : null}
+      {layer?.panel}
       <p id={`${id}-help`} className="map-note quiet">
         {help}
       </p>

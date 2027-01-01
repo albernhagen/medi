@@ -414,7 +414,46 @@ describe("the detail card and the filters' sheet", () => {
     expect(card()).toBeUndefined();
   });
 
-  it("GivenTheList_WhenOneIsPressed_ThenItsCardOpensWithTheFocus_AndCloseGivesItBack", async () => {
+  it("GivenACardsAvalancheLeavesTheAnswer_WhenItComesBack_ThenNoCardOpensByItself", async () => {
+    await openWith(mapBody());
+    await tap("r1.1");
+    await moves();
+    await stops({ ...AREA, west: -110 });
+    await last().answer(found(mapBody([])));
+    expect(card()).toBeUndefined();
+    await moves();
+    await stops({ ...AREA, west: -111 });
+    await last().answer(found(mapBody()));
+    expect(card()).toBeUndefined();
+    expect(marks()!.chosen).toBeNull();
+  });
+
+  it("GivenAPlaceCard_WhenAvalanchesIsToggled_ThenTheCardStaysAndIsNotMadeAgain", async () => {
+    await open();
+    await act(async () => base.on.onPick({ latitude: 38, longitude: -105 }));
+    const place = () =>
+      byTag("section", (n) => n.attributes.get("aria-label") === "Selected place")[0];
+    const before = place();
+    expect(before).toBeDefined();
+    await toggle();
+    expect(place()).toBe(before);
+    await toggle();
+    expect(place()).toBe(before);
+  });
+
+  it("GivenTheFiltersSheet_WhenEscapeIsPressed_ThenItClosesAndTheFiltersButtonHasTheFocus", async () => {
+    await openWith(mapBody());
+    await page.press(button("Filters"));
+    await page.send("keydown", byTag("h3", (n) => n.textContent === "Filter avalanches")[0]!, {
+      key: "Escape",
+    });
+    expect(sheetOpen()).toBe("false");
+    expect((document as unknown as { activeElement: FakeNode }).activeElement).toBe(
+      button("Filters"),
+    );
+  });
+
+  it("GivenTheList_WhenOneIsPressed_ThenItsCardOpensWithTheFocus_AndCloseOrEscapeGivesItBack", async () => {
     await openWith(mapBody());
     const row = button("Thu, Dec 24, 2026 Size 2.5, triggered by a person");
     row.focus();
@@ -422,6 +461,10 @@ describe("the detail card and the filters' sheet", () => {
     const focused = () => (document as unknown as { activeElement: FakeNode }).activeElement;
     expect(focused()).toBe(card());
     await page.press(card()!.all((n) => n.textContent === "Close")[0]!);
+    expect(focused()).toBe(row);
+    await page.press(row);
+    await page.send("keydown", card()!, { key: "Escape" });
+    expect(card()).toBeUndefined();
     expect(focused()).toBe(row);
   });
 });

@@ -422,6 +422,8 @@ export function useAvalancheLayer(startOn: boolean): MapLayer {
 
   const shown = on && !tooWide && answer?.result.ok ? answer.result.map : null;
   const chosen = shown?.avalanches.find((avalanche) => avalanche.id === chosenId);
+  // An avalanche that has left the view is forgotten, or its card would come back without a press.
+  if (chosenId !== null && !chosen) setChosenId(null);
   const circles = useMemo(
     () => (shown && answer ? groupCircles(shown.groups, answer.area) : []),
     [shown],
@@ -475,9 +477,14 @@ export function useAvalancheLayer(startOn: boolean): MapLayer {
     onArea,
     onNoBaseMap: () => setNoBaseMap(true),
     close: () => {
-      if (!chosen && !filtersOpen) return false;
       setChosenId(null);
       setFiltersOpen(false);
+    },
+    // The key does what the Close button does, so the focus goes back where it came from.
+    escape: () => {
+      if (chosen) closeCard();
+      else if (filtersOpen) closeFilters();
+      else return false;
       return true;
     },
     controls: (
