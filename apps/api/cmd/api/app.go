@@ -29,8 +29,6 @@ import (
 	"medi/internal/invites"
 	"medi/internal/location"
 	"medi/internal/officialplaces"
-	"medi/internal/placeregistry"
-	"medi/internal/placeregistry/firestoreplaces"
 	"medi/internal/places"
 	"medi/internal/providers/absnow"
 	"medi/internal/providers/anthropic"
@@ -138,10 +136,8 @@ type App struct {
 	meService MeService
 	// areasService serves the saved areas routes over Firestore (MEDI-96, ADR-0067).
 	areasService AreasService
-	// nearbyPlacesService serves GET /places/nearby from the shared places in Firestore (MEDI-347,
-	// ADR-0135). It makes no outside call.
-	nearbyPlacesService NearbyPlacesService
-	// officialPlaces serves GET /places/official from the list built into the binary (MEDI-840, ADR-0336).
+	// officialPlaces serves GET /places/official and /places/nearby from the list built into the binary
+	// (MEDI-840, ADR-0336, ADR-0355).
 	officialPlaces *officialplaces.List
 	// regionalDiscussionService reads CAIC's Regional Discussion for GET /avalanche/discussion
 	// (MEDI-84, ADR-0068). It asks CAIC only for an account isCAICReader lets through.
@@ -187,9 +183,9 @@ const forecastScoresCapShare = 0.1
 
 // newAreasService keeps saved areas in the same Firestore database as the invite list: the
 // emulator when config allowed it, else Firestore with Cloud Run's service account token. Points
-// are looked up with the cached location service, and each area points at a shared place.
-func newAreasService(client *firestorerest.Client, registry *placeregistry.Service, locator areas.Locator) *areas.Service {
-	return areas.NewService(firestoreareas.New(client), registryPlaces{registry: registry}, locator, time.Now)
+// are looked up with the cached location service, and an area can be on an official place.
+func newAreasService(client *firestorerest.Client, official *officialplaces.List, locator areas.Locator) *areas.Service {
+	return areas.NewService(firestoreareas.New(client), officialAreaPlaces{list: official}, locator, time.Now)
 }
 
 // newFirestoreClient is the one Firestore client for saved areas, summaries and the Claude call
@@ -386,8 +382,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// Every tool Claude calls spends its Open-Meteo calls from this one share, a quarter of the cap (ADR-0365).
 	claudeShare := weather.MCPShare(budget, firestoreopenmeteo.NewMCP(fsClient))
 	locationSvc, claudeLocations := location.NewLocationServicesWithShare(logger, cfg.App.UserAgent, tzSvc, budget, claudeShare)
-	registry := placeregistry.NewService(firestoreplaces.New(fsClient), time.Now)
-	areasSvc := newAreasService(fsClient, registry, areaLocator{locations: locationSvc})
+	areasSvc := newAreasService(fsClient, officialPlaces, areaLocator{locations: locationSvc})
 	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
 	avalancheLog := newAvalancheLog(avalancheFeeds{
 		canada: avcan.NewClient(logger, cfg.App.UserAgent), colorado: caic.NewAPIClient(logger, cfg.App.UserAgent), collectColorado: cfg.CAIC.Collect,
@@ -435,7 +430,6 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	app := &App{
 		meService:             meSvc,
 		areasService:          areasSvc,
-		nearbyPlacesService:   registry,
 		officialPlaces:        officialPlaces,
 		router:                router,
 		logger:                logger,

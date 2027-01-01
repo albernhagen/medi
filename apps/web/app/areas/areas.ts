@@ -9,7 +9,6 @@ import {
   type LookupInput,
 } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
-import type { PlaceKind } from "../search/places";
 import { forecastPath } from "../sign-in/session";
 import type { ElevationRequest } from "./elevations";
 
@@ -23,7 +22,8 @@ export interface AreaElevation {
  * One saved area, as GET /areas and POST /areas send it. `placeName` may be "". `elevations` are
  * the 1 to 3 elevations it follows, the place's own first (MEDI-348); empty or missing when the API
  * doesn't know them yet (see elevations.ts). `defaultElevationFeet` is the one of them the Areas
- * table shows (MEDI-652); missing means the place's own.
+ * table shows (MEDI-652); missing means the place's own. `placeId` is the official place the area is
+ * on (MEDI-842); missing means a place of the user's own, which only they see.
  */
 export interface ApiArea {
   id: string;
@@ -34,6 +34,7 @@ export interface ApiArea {
   createdAt: string;
   elevations?: AreaElevation[];
   defaultElevationFeet?: number;
+  placeId?: string;
 }
 
 /**
@@ -50,6 +51,7 @@ export type CreateAreaFailure =
   | "invalid_point"
   | "invalid_elevation"
   | "place_not_found"
+  | "place_already_saved"
   | "unavailable";
 
 export type CreateAreaResult =
@@ -67,11 +69,10 @@ export type DeleteAreaFailure = "not_found" | "unavailable";
 export type DeleteAreaResult = { ok: true } | { ok: false; failure: DeleteAreaFailure };
 
 /**
- * What POST /areas takes. With `placeId`, the area takes that shared place's name, point and
- * elevation (MEDI-347). Left out, `elevations` is the place's own only (MEDI-348).
+ * What POST /areas takes. With `placeId`, the area takes that official place's point and elevation and
+ * keeps this name (MEDI-842). Left out, `elevations` is the place's own only (MEDI-348).
  */
 export type NewAreaInput = { name: string } & Coordinates & {
-    kind?: PlaceKind | undefined;
     placeId?: string | undefined;
     elevations?: ElevationRequest[] | undefined;
   };
@@ -103,6 +104,7 @@ export const CREATE_MESSAGES: Record<CreateAreaFailure, string> = {
     "Medi couldn't use these elevations, so the area wasn't saved. Untick the higher one, then save.",
   place_not_found:
     "That place is no longer on Medi, so the area wasn't saved. Press Cancel, then Save again.",
+  place_already_saved: "You already saved this place. Open it from your Areas page.",
   // The API may have saved it after the wait ran out, so this doesn't say that it wasn't.
   unavailable:
     "Medi couldn't confirm that this area was saved. If it isn't on your Areas page, open this forecast again in a few minutes and save it.",

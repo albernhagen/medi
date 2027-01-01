@@ -79,6 +79,29 @@ func TestEmulator_GivenCreateRenameDelete_ThenListFollows(t *testing.T) {
 	}
 }
 
+func TestEmulator_GivenAnAreaPutOnAnOfficialPlaceThenMadeCustom_ThenTheListFollowsAndASecondSaveIsRefused(t *testing.T) {
+	store := emulatorStore(t)
+	ctx := context.Background()
+	uid := testUser(t, store)
+	old, err := store.Create(ctx, uid, newArea("Our pass", 0), areas.MaxAreas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.SetPlace(ctx, uid, old.ID, onPass("").PlaceID, 11017); err != nil || got.Link != areas.LinkOfficial || got.PlaceID != onPass("").PlaceID {
+		t.Errorf("official = %+v, %v", got, err)
+	}
+	var saved *areas.PlaceSavedError
+	if _, err := store.Create(ctx, uid, onPass("Again"), areas.MaxAreas); !errors.As(err, &saved) || saved.AreaName != "Our pass" {
+		t.Errorf("second save: %v", err)
+	}
+	if _, err := store.SetPlace(ctx, uid, old.ID, "", 11017); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := store.List(ctx, uid); err != nil || len(list) != 1 || list[0].Link != areas.LinkCustom || list[0].PlaceID != "" {
+		t.Errorf("custom = %+v, %v", list, err)
+	}
+}
+
 func TestEmulator_GivenCreatesAtOnce_ThenTheLimitHolds(t *testing.T) {
 	store := emulatorStore(t)
 	ctx := context.Background()

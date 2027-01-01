@@ -7,20 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"medi/internal/officialplaces"
 	"medi/internal/ratelimit"
 )
-
-func newOfficialPlacesTestApp(t *testing.T) *App {
-	t.Helper()
-	app, _ := newAreasTestApp(t)
-	list, err := officialplaces.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.officialPlaces = list
-	return app
-}
 
 func getOfficialPlaces(t *testing.T, app *App, query string) []OfficialPlace {
 	t.Helper()
@@ -36,7 +24,7 @@ func getOfficialPlaces(t *testing.T, app *App, query string) []OfficialPlace {
 }
 
 func TestGetOfficialPlaces_GivenNoToken_Then401(t *testing.T) {
-	app := newOfficialPlacesTestApp(t)
+	app, _ := newAreasTestApp(t)
 	for _, token := range []string{"", "Bearer not-a-token"} {
 		if w := areasRequest(app, http.MethodGet, "/places/official", token, ""); w.Code != http.StatusUnauthorized {
 			t.Errorf("token %q: status = %d", token, w.Code)
@@ -45,7 +33,7 @@ func TestGetOfficialPlaces_GivenNoToken_Then401(t *testing.T) {
 }
 
 func TestGetOfficialPlaces_GivenNoPoint_ThenEveryPlaceWithoutDistances(t *testing.T) {
-	app := newOfficialPlacesTestApp(t)
+	app, _ := newAreasTestApp(t)
 	got := getOfficialPlaces(t, app, "")
 	if len(got) != len(app.officialPlaces.All()) || len(got) < 200 {
 		t.Fatalf("%d places", len(got))
@@ -68,7 +56,7 @@ func TestGetOfficialPlaces_GivenNoPoint_ThenEveryPlaceWithoutDistances(t *testin
 }
 
 func TestGetOfficialPlaces_GivenAPoint_ThenThoseWithinTheRadiusNearestFirstWithDistances(t *testing.T) {
-	app := newOfficialPlacesTestApp(t)
+	app, _ := newAreasTestApp(t)
 	const point = "?latitude=37.898&longitude=-107.713"
 	within := func(query string, miles float64) int {
 		got := getOfficialPlaces(t, app, query)
@@ -94,14 +82,15 @@ func TestGetOfficialPlaces_GivenAPoint_ThenThoseWithinTheRadiusNearestFirstWithD
 }
 
 func TestGetOfficialPlaces_GivenAPointFarFromAll_ThenAnEmptyList(t *testing.T) {
-	w := areasRequest(newOfficialPlacesTestApp(t), http.MethodGet, "/places/official?latitude=0&longitude=0", tokenFor("uid-1"), "")
+	app, _ := newAreasTestApp(t)
+	w := areasRequest(app, http.MethodGet, "/places/official?latitude=0&longitude=0", tokenFor("uid-1"), "")
 	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"places":[]}` {
 		t.Errorf("status = %d, body %s", w.Code, w.Body)
 	}
 }
 
 func TestGetOfficialPlaces_GivenABadPointOrRadius_Then400WithACode(t *testing.T) {
-	app := newOfficialPlacesTestApp(t)
+	app, _ := newAreasTestApp(t)
 	for query, code := range map[string]string{
 		"latitude=40":                                   "invalid_point",
 		"longitude=-106":                                "invalid_point",
@@ -128,7 +117,7 @@ func TestGetOfficialPlaces_GivenABadPointOrRadius_Then400WithACode(t *testing.T)
 }
 
 func TestGetOfficialPlaces_GivenOverTheRateLimit_Then429(t *testing.T) {
-	app := newOfficialPlacesTestApp(t)
+	app, _ := newAreasTestApp(t)
 	app.limiter = ratelimit.New(1, func() time.Time { return time.Unix(1000, 0) })
 	getOfficialPlaces(t, app, "")
 	if w := areasRequest(app, http.MethodGet, "/places/official", tokenFor("uid-1"), ""); w.Code != http.StatusTooManyRequests {

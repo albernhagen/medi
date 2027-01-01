@@ -28,16 +28,9 @@ jobs:
         with:
           go-version-file: apps/api/go.mod
           cache-dependency-path: apps/api/go.sum
-      - name: gofmt
-        run: |
-          unformatted="$(gofmt -l .)"
-          if [ -n "$unformatted" ]; then
-            echo "::error::gofmt needed on:"
-            echo "$unformatted"
-            exit 1
-          fi
-      - name: go vet
-        run: go vet ./...
+      # gofmt, go vet and staticcheck, the last two also with the integration tag (Makefile).
+      - name: make lint
+        run: make lint
       - name: go test
         run: go test ./...
       - name: go build

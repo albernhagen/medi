@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"medi/internal/location"
-	"medi/internal/placeregistry"
 	"medi/internal/places"
 	"medi/internal/types"
 
@@ -28,9 +27,9 @@ type findPlaceInput struct {
 type findPlaceResult struct {
 	Places []PlaceResult   `json:"places,omitempty" jsonschema:"the places that match the name, best first, at most 8; several can share a name, so check the region"`
 	Point  *findPlacePoint `json:"point,omitempty" jsonschema:"the point itself"`
-	// Around and Shared are GET /places/around's and GET /places/nearby's.
-	Around []PlaceAround    `json:"namedPlaces,omitempty" jsonschema:"peaks, passes and ski areas within 10 miles of the point, nearest first, at most 5"`
-	Shared []findPlaceSaved `json:"savedPlaces,omitempty" jsonschema:"places people saved in Medi within a mile of the point, nearest first, at most 5; people wrote the names"`
+	// Around and Official are GET /places/around's and GET /places/nearby's.
+	Around   []PlaceAround       `json:"namedPlaces,omitempty" jsonschema:"peaks, passes and ski areas within 10 miles of the point, nearest first, at most 5"`
+	Official []findPlaceOfficial `json:"officialPlaces,omitempty" jsonschema:"places on Medi's own checked list of well-known places within a mile of the point, nearest first, at most 5"`
 	// Unavailable says what an empty or missing list can't.
 	Unavailable []string `json:"unavailable,omitempty" jsonschema:"what could not be looked up this time"`
 	Note        string   `json:"note,omitempty"`
@@ -49,7 +48,7 @@ type findPlacePoint struct {
 	TimeZone             string  `json:"timeZone"`
 }
 
-type findPlaceSaved struct {
+type findPlaceOfficial struct {
 	Name          string  `json:"name"`
 	Kind          string  `json:"kind"`
 	Latitude      float64 `json:"latitude"`
@@ -100,17 +99,16 @@ func (app *App) mcpFindPlace(ctx context.Context, _ *mcp.CallToolRequest, in fin
 	return nil, out, nil
 }
 
-// placesAtPoint looks up the point, the named places and the shared places at once. One that fails is named in
-// Unavailable and never hides the others.
+// placesAtPoint looks up the point and the named places at once, and adds the official places, which are built
+// into the binary. A lookup that fails is named in Unavailable and never hides the others.
 func (app *App) placesAtPoint(ctx context.Context, latitude, longitude float64) (*mcp.CallToolResult, findPlaceResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, snowToolWait)
 	defer cancel()
 	var (
-		wg                             sync.WaitGroup
-		point                          *types.ForecastPoint
-		around                         []places.NearbyPlace
-		shared                         []placeregistry.Nearby
-		pointErr, aroundErr, sharedErr error
+		wg                  sync.WaitGroup
+		point               *types.ForecastPoint
+		around              []places.NearbyPlace
+		pointErr, aroundErr error
 	)
 	wg.Go(func() {
 		point, pointErr = snowToolBefore(ctx, app, func() (*types.ForecastPoint, error) {
@@ -120,19 +118,18 @@ func (app *App) placesAtPoint(ctx context.Context, latitude, longitude float64) 
 	wg.Go(func() {
 		around, aroundErr = snowToolBefore(ctx, app, func() ([]places.NearbyPlace, error) { return app.placesService.Nearby(latitude, longitude) })
 	})
-	wg.Go(func() {
-		shared, sharedErr = snowToolBefore(ctx, app, func() ([]placeregistry.Nearby, error) {
-			return app.nearbyPlacesService.NearbyPlaces(ctx, latitude, longitude)
-		})
-	})
 	wg.Wait()
+	// It fails only for a point out of range.
+	official, officialErr := app.officialPlaces.Nearby(latitude, longitude)
 
 	switch {
 	case errors.Is(pointErr, location.ErrInvalidLatitude), errors.Is(pointErr, location.ErrInvalidLongitude):
 		return nil, findPlaceResult{}, pointErr
 	case errors.Is(pointErr, location.ErrNotCovered):
 		return nil, findPlaceResult{}, errors.New("the point is outside the US and Canada, the only places Medi covers")
-	case pointErr != nil && aroundErr != nil && sharedErr != nil:
+	case officialErr != nil:
+		return nil, findPlaceResult{}, officialErr
+	case pointErr != nil && aroundErr != nil && len(official) == 0:
 		app.logger.Error("nothing at a point for Claude could be read", "latitude", latitude, "longitude", longitude, "error", pointErr)
 		return nil, findPlaceResult{}, errors.New("the place lookups failed; ask again in a minute")
 	}
@@ -145,7 +142,6 @@ func (app *App) placesAtPoint(ctx context.Context, latitude, longitude float64) 
 	}
 	missing("the point's own name and elevation", pointErr)
 	missing("the named places round the point", aroundErr)
-	missing("the places saved in Medi", sharedErr)
 	if pointErr == nil {
 		out.Point = &findPlacePoint{
 			Name: plainWords(point.Location.Name), County: plainWords(point.Location.County), State: plainWords(point.Location.State), Country: plainWords(point.Location.Country),
@@ -157,8 +153,8 @@ func (app *App) placesAtPoint(ctx context.Context, latitude, longitude float64) 
 		p.Name = plainWords(p.Name)
 		out.Around = append(out.Around, PlaceAround(p))
 	}
-	for _, p := range shared {
-		out.Shared = append(out.Shared, findPlaceSaved{Name: plainWords(p.Name), Kind: p.Kind, Latitude: p.Latitude, Longitude: p.Longitude,
+	for _, p := range official {
+		out.Official = append(out.Official, findPlaceOfficial{Name: p.Name, Kind: p.Kind, Latitude: p.Latitude, Longitude: p.Longitude,
 			ElevationFeet: p.ElevationFeet, DistanceMiles: round2(p.DistanceMiles)})
 	}
 	return nil, out, nil

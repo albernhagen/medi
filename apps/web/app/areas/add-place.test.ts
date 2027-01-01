@@ -57,51 +57,29 @@ const area = (id: string, input: NewAreaInput): ApiArea => ({
   createdAt: "2026-12-26T09:00:00Z",
 });
 
-/**
- * A fake API: shared places by the latitude asked about, and an answer per name when it refuses. As
- * in the real one, an area saved with a `placeId` takes that place's name, from `named`.
- */
+/** A fake API: shared places by the latitude asked about, and an answer per name when it refuses. */
 function api({
   saved = [],
   shared = {},
   refuse = {},
   list,
-  named = {},
-  renames = true,
 }: {
   saved?: ApiArea[];
   shared?: Record<number, SharedPlacesResult>;
   refuse?: Record<string, CreateAreaResult>;
   list?: AreasResult;
-  named?: Record<string, string>;
-  renames?: boolean;
 } = {}) {
   const created: NewAreaInput[] = [];
-  const renamed: [string, string][] = [];
   const source = {
     listAreas: async () => list ?? { ok: true, areas: saved },
     getSharedPlaces: async (at) => shared[at.latitude] ?? { ok: true, places: [] },
     createArea: async (input) => {
       created.push(input);
-      return (
-        refuse[input.name] ?? {
-          ok: true,
-          area: area(`a${created.length}`, {
-            ...input,
-            name: named[input.placeId ?? ""] ?? input.name,
-          }),
-        }
-      );
-    },
-    renameArea: async (id, name) => {
-      renamed.push([id, name]);
-      return renames
-        ? { ok: true, area: area(id, { ...pass, name }) }
-        : { ok: false, failure: "unavailable" };
+      return refuse[input.name] ?? { ok: true, area: area(`a${created.length}`, input) };
     },
   } satisfies Partial<AreasSource & SharedPlacesSource> as unknown as AreasSource &
     SharedPlacesSource;
-  return { created, renamed, source };
+  return { created, source };
 }
 
 const input = (change: Partial<AddPlaceInput> = {}): AddPlaceInput => ({
@@ -112,7 +90,7 @@ const input = (change: Partial<AddPlaceInput> = {}): AddPlaceInput => ({
   elevations: null,
   ...change,
 });
-const trico = { name: "Trico Peak", kind: "peak" as const, latitude: 37.95, longitude: -107.7 };
+const trico = { name: "Trico Peak", latitude: 37.95, longitude: -107.7 };
 
 describe("nearbyChoices", () => {
   it("GivenPeaksAndASkiArea_ThenSkiAreasComeFirstEachNearestFirst", () => {
@@ -221,12 +199,9 @@ describe("readNearby", () => {
   it("GivenWhatAddSends_ThenKeepsItAndNothingElse", () => {
     expect(readNearby({ ...trico, placeId: "p1" })).toEqual(trico);
   });
-  it("GivenAKindMediDoesntKnow_ThenOther", () => {
-    expect(readNearby({ ...trico, kind: "volcano" })?.kind).toBe("other");
-  });
   it.each([
     ["nothing", null],
-    ["no point", { name: "x", kind: "peak" }],
+    ["no point", { name: "x" }],
     ["a point off the world", { ...trico, longitude: 181 }],
     ["no name", { ...trico, name: 4 }],
   ])("Given %s_ThenNull", (_name, odd) => {
@@ -264,49 +239,39 @@ describe("addPlace", () => {
       href: "/forecast?latitude=37.8986&longitude=-107.7123&area=a1",
       latitude: pass.latitude,
       longitude: pass.longitude,
-      unsavedName: null,
     });
   });
 
-  it("GivenASharedPlaceUnderAnotherName_ThenTheAreaIsRenamedToTheUsersOwn (MEDI-664)", async () => {
-    const { created, renamed, source } = api({ named: { p1: "US 160" } });
+  it("GivenASharedPlaceUnderAnotherName_ThenTheAreaIsSavedWithTheUsersOwn (MEDI-842)", async () => {
+    const { created, source } = api();
     const outcome = await addPlace(
-      input({ ...pass, name: " Wolf Creek Pass ", placeId: "p1" }),
+      input({ ...pass, name: " Dawn patrol ", placeId: "p1" }),
       source,
     );
-    expect(created).toHaveLength(1);
-    expect(renamed).toEqual([["a1", "Wolf Creek Pass"]]);
-    expect(outcome).toMatchObject({
-      status: "saved",
-      name: "Wolf Creek Pass",
-      unsavedName: null,
-    });
-  });
-
-  it("GivenThePlacesOwnNameOrANewPlace_ThenNothingIsRenamed", async () => {
-    const { renamed, source } = api({ named: { p1: pass.name } });
-    await addPlace(input({ ...pass, placeId: "p1" }), source);
-    await addPlace(input(), source);
-    expect(renamed).toEqual([]);
-  });
-
-  it("GivenTheRenameIsntConfirmed_ThenTheAreaIsSavedAndTheAnswerSaysTheNameIsnt", async () => {
-    const { source } = api({ named: { p1: "US 160" }, renames: false });
-    expect(
-      await addPlace(input({ ...pass, name: "Wolf Creek", placeId: "p1" }), source),
-    ).toMatchObject({ status: "saved", name: "US 160", unsavedName: "Wolf Creek" });
+    expect(created).toMatchObject([{ name: "Dawn patrol", placeId: "p1" }]);
+    expect(outcome).toMatchObject({ status: "saved", name: "Dawn patrol" });
   });
 
   it.each([
     ["a refusal", "not_covered", { status: "failed", message: CREATE_MESSAGES.not_covered }],
+    [
+      "that the user has the place",
+      "place_already_saved",
+      { status: "failed", message: CREATE_MESSAGES.place_already_saved },
+    ],
     ["no clear answer", "unavailable", { status: "unconfirmed" }],
   ] as const)("Given %s_ThenSaysSo", async (_name, failure, want) => {
     const { source } = api({ refuse: { "Mill Creek": { ok: false, failure } } });
     expect(await addPlace(input(), source)).toEqual(want);
   });
 
-  it("GivenASharedPlaceTheUserAlreadySaved_ThenSaysSoAndSavesNothing", async () => {
-    const { created, source } = api({ saved: [{ ...area("mine", pass), name: "Our pass" }] });
+  it.each([
+    ["at its point", {}],
+    ["from a point half a mile off", { latitude: 37.905, placeId: "p1" }],
+  ])("GivenASharedPlaceTheUserAlreadySaved %s_ThenSaysSoAndSavesNothing", async (_name, was) => {
+    const { created, source } = api({
+      saved: [area("other", trico), { ...area("mine", pass), name: "Our pass", ...was }],
+    });
     const outcome = await addPlace(input({ ...pass, placeId: "p1" }), source);
     expect(outcome).toMatchObject({ status: "failed" });
     expect(outcome.status === "failed" && outcome.message).toContain("saved this area as Our pass");
@@ -351,7 +316,6 @@ describe("addNearby (MEDI-665)", () => {
         name: "Trico summit",
         latitude: 38,
         longitude: pass.longitude,
-        kind: "peak",
         placeId: "p2",
       },
     ]);
@@ -372,18 +336,17 @@ describe("addNearby (MEDI-665)", () => {
     else expect(said).toContain(words);
   });
 
-  it("GivenNoSharedPlace_ThenItIsANewPlaceOfItsKind", async () => {
+  it("GivenNoSharedPlace_ThenItIsAPlaceOfTheUsersOwn", async () => {
     const { created, source } = api();
     expect(await addNearby(trico, source)).toEqual({ status: "added" });
     expect(created).toEqual([{ ...trico, placeId: undefined }]);
   });
 
   it("GivenASharedPlaceAtItsOwnPoint_ThenTheAreaKeepsTheShownName (MEDI-488)", async () => {
-    // Saved with no place id, the API links the area to the shared place at that point.
     const road = { ...pass, ...trico, id: "p2", name: "US 550", distanceMiles: 0 };
     const { created, source } = api({ shared: sharedNear(road) });
-    await addNearby(trico, source);
-    expect(created.map((c) => [c.name, c.placeId])).toEqual([["Trico Peak", undefined]]);
+    expect(await addNearby(trico, source)).toEqual({ status: "added" });
+    expect(created.map((c) => [c.name, c.placeId])).toEqual([["Trico Peak", "p2"]]);
   });
 
   it.each([
@@ -406,11 +369,16 @@ describe("addNearby (MEDI-665)", () => {
   });
 
   it.each([
-    ["at its own point", trico, []],
-    ["on a shared place within 0.1 mile", pass, [{ ...pass, distanceMiles: 0.02 }]],
-  ])("GivenTheUserAlreadyHasIt %s_ThenNothingIsSaved", async (_name, at, places) => {
+    ["at its own point", area("mine", trico), []],
+    ["on a shared place within 0.1 mile", area("mine", pass), [{ ...pass, distanceMiles: 0.02 }]],
+    [
+      "on that place from a point half a mile off",
+      { ...area("mine", { ...pass, latitude: 37.905 }), placeId: "p1" },
+      [{ ...pass, distanceMiles: 0.02 }],
+    ],
+  ])("GivenTheUserAlreadyHasIt %s_ThenNothingIsSaved", async (_name, mine, places) => {
     const { created, source } = api({
-      saved: [area("mine", at)],
+      saved: [mine],
       shared: sharedNear(...places),
     });
     expect(await addNearby(trico, source)).toEqual({ status: "already" });
@@ -453,6 +421,7 @@ describe("addNearby (MEDI-665)", () => {
 
   it.each([
     ["area_limit", { status: "failed", message: CREATE_MESSAGES.area_limit }],
+    ["place_already_saved", { status: "already" }],
     ["unavailable", { status: "unconfirmed" }],
   ] as const)("GivenTheApiAnswers %s_ThenSaysSo", async (failure, want) => {
     const { source } = api({ refuse: { "Trico Peak": { ok: false, failure } } });

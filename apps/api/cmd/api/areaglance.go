@@ -455,7 +455,7 @@ func (app *App) glanceWeather(area areas.Area) (AreaGlanceWeather, *float64, []A
 		return AreaGlanceWeather{Status: glanceWeatherFailed}, &elevation, none, nil
 	}
 	if len(area.Elevations) == 0 {
-		// Not linked to its place yet: the point's own elevation is the only one there is.
+		// The area's own elevation is not known yet: the point's elevation is the only one there is.
 		area.Elevations = []areas.Elevation{{Label: areas.OwnElevationLabel, Feet: elevation}}
 	}
 	elevations, shown := newAreaGlanceElevations(area, today)

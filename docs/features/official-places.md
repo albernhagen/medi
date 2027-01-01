@@ -1,8 +1,8 @@
 # Official places
 
-Medi holds a checked list of 287 well-known places: ski areas, highway passes, peaks, and touring and sledding zones (MEDI-840, [ADR-0336](../architecture/adr/0336-official-places-in-a-checked-in-file.md)). Each has its official name, the other names people use for it, a point and an elevation. No screen shows them yet. Later tickets use them in pick lists, search and maps.
+Medi holds a checked list of 287 well-known places: ski areas, highway passes, peaks, and touring and sledding zones (MEDI-840, [ADR-0336](../architecture/adr/0336-official-places-in-a-checked-in-file.md)). Each has its official name, the other names people use for it, a point and an elevation. The [save screen](add-a-place.md) offers the ones within a mile, and an area can be [on one](place-registry.md). Later tickets use them in pick lists, search and maps.
 
-One in, one out: this adds the `GET /places/official` route. Nothing can go yet: the [shared places](place-registry.md) are points users saved, often named after a road, and saved areas still point at them.
+One in, one out: the `GET /places/official` route came first, and then replaced the list of places users shared (MEDI-842).
 
 ## Product
 
@@ -39,7 +39,7 @@ With `latitude` and `longitude` it answers only the places within `radiusMiles` 
 ## Architecture
 
 - **The list** is `apps/api/internal/officialplaces/places.yaml`, built into the API binary, so the mock stack has it too. It changes only by pull request.
-- **Domain** (`apps/api/internal/officialplaces`): `Load` reads and checks the list, `All` and `Near` answer the route, and `Check` compares one place with live lookups behind the `Lookups` port. The API doesn't start with a list that is wrong, and a test fails first.
+- **Domain** (`apps/api/internal/officialplaces`): `Load` reads and checks the list, `All` and `Near` answer the route, `Nearby`, `Get` and `Named` serve [places near a point and saved areas](place-registry.md), and `Check` compares one place with live lookups behind the `Lookups` port. The API doesn't start with a list that is wrong, and a test fails first.
 - **Route**: `apps/api/cmd/api/officialplaces.go`, on the `signedIn` group.
 - **Checking command**: `apps/api/cmd/officialplaces` adapts the location lookup and the place search to `Lookups`. The [runbook](../runbooks/official-places.md) says how to run it and how to add a place.
 
@@ -48,7 +48,7 @@ With `latitude` and `longitude` it answers only the places within `radiusMiles` 
 | `id`                    | Lower-case letters, digits and hyphens, ending in the state's code, such as `alta-ut`. Unique. Never changed, never used for another place |
 | `name`                  | 1 to 60 plain characters                                                                                                                   |
 | `alsoCalled`            | Other names people search by, by the same rule. `[]` for none                                                                              |
-| `kind`                  | One of the shared places' kinds: peak, pass, ski area, town, trailhead, lake, other. A touring or sledding zone is `other`                 |
+| `kind`                  | One of: peak, pass, ski area, town, trailhead, lake, other. A touring or sledding zone is `other`                                          |
 | `latitude`, `longitude` | Inside a box round the state, which catches a wrong digit or a lost minus sign                                                             |
 | `elevationFeet`         | Above 0 and at most 20,400                                                                                                                 |
 | `region`                | The name of one of the state's [mountain regions](mountain-regions.md)                                                                     |

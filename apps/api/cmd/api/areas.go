@@ -11,7 +11,7 @@ import (
 	"medi/internal/areas"
 	"medi/internal/auth"
 	"medi/internal/location"
-	"medi/internal/placeregistry"
+	"medi/internal/officialplaces"
 	"medi/internal/types"
 
 	"github.com/gin-gonic/gin"
@@ -29,8 +29,8 @@ const (
 	errorCodeInvalidUser    = "invalid_user"
 	errorCodeAreasDown      = "areas_unavailable"
 	errorCodeInvalidRequest = "invalid_request"
-	errorCodeInvalidKind    = "invalid_kind"
 	errorCodePlaceNotFound  = "place_not_found"
+	errorCodePlaceSaved     = "place_already_saved"
 	// errorCodeInvalidElevation (invalid_elevation) is shared with the forecast routes.
 	errorCodeTooManyElevations   = "too_many_elevations"
 	errorCodeInvalidElevationTag = "invalid_elevation_label"
@@ -79,34 +79,28 @@ func (l areaLocator) Lookup(latitude, longitude float64) (areas.Lookup, error) {
 	return areas.Lookup{PlaceName: point.Location.Name, ElevationFeet: point.Elevation.Feet}, nil
 }
 
-// registryPlaces adapts the shared place registry to the areas.Places port (MEDI-347, ADR-0135).
-type registryPlaces struct {
-	registry *placeregistry.Service
+// officialAreaPlaces adapts the list of official places to the areas.Places port (MEDI-842, ADR-0355).
+type officialAreaPlaces struct {
+	list *officialplaces.List
 }
 
-func toAreaPlace(p placeregistry.Place) areas.Place {
+func toAreaPlace(p officialplaces.Place) areas.Place {
 	return areas.Place{ID: p.ID, Name: p.Name, Latitude: p.Latitude, Longitude: p.Longitude, ElevationFeet: p.ElevationFeet}
 }
 
-// Get returns a shared place; an unknown ID is areas.ErrPlaceNotFound.
-func (r registryPlaces) Get(ctx context.Context, placeID string) (areas.Place, error) {
-	p, err := r.registry.Get(ctx, placeID)
-	if errors.Is(err, placeregistry.ErrNotFound) {
+// Get returns an official place; an unknown ID is areas.ErrPlaceNotFound.
+func (o officialAreaPlaces) Get(placeID string) (areas.Place, error) {
+	p, ok := o.list.Get(placeID)
+	if !ok {
 		return areas.Place{}, areas.ErrPlaceNotFound
-	}
-	if err != nil {
-		return areas.Place{}, err
 	}
 	return toAreaPlace(p), nil
 }
 
-// AtPoint finds or makes the shared place at an area's point.
-func (r registryPlaces) AtPoint(ctx context.Context, name, kind string, latitude, longitude, elevationFeet float64) (areas.Place, error) {
-	p, err := r.registry.AtPoint(ctx, name, kind, latitude, longitude, elevationFeet)
-	if err != nil {
-		return areas.Place{}, err
-	}
-	return toAreaPlace(p), nil
+// Named returns the nearest official place within 1 mile that goes by the name.
+func (o officialAreaPlaces) Named(name string, latitude, longitude float64) (areas.Place, bool) {
+	p, ok := o.list.Named(name, latitude, longitude)
+	return toAreaPlace(p), ok
 }
 
 // AreaResponse is one saved area.
@@ -117,14 +111,17 @@ type AreaResponse struct {
 	Longitude float64 `json:"longitude" example:"-107.6584"`
 	// PlaceName is the name the location service gave the point when the area was saved.
 	PlaceName string `json:"placeName" example:"Grand Mesa"`
-	// PlaceID is the shared place the area points at (MEDI-347). Empty only when an area saved
-	// before shared places could not be linked on this read; the next read tries again.
-	PlaceID string `json:"placeId" example:"Hq2LmX8sVb1YcT9zP3kR"`
-	// ElevationFeet is the shared place's elevation; 0 until the area is linked.
+	// Official is true when the area is on one of the official places (MEDI-842), and false for a place of the
+	// user's own, which only they see.
+	Official bool `json:"official" example:"true"`
+	// PlaceID is the official place's ID, from GET /places/official or /places/nearby. Empty when official is
+	// false.
+	PlaceID string `json:"placeId" example:"red-mountain-pass-co"`
+	// ElevationFeet is the elevation of the area's point; 0 while elevations is empty.
 	ElevationFeet float64 `json:"elevationFeet" example:"11018"`
 	// Elevations are the 1 to 3 elevations followed at the area (MEDI-348). The first is always the
-	// place's own, elevationFeet; pass any of them to the forecast routes as elevationFeet. Empty while
-	// the area is not linked to its place (placeId is empty), since its own elevation is not known. An
+	// place's own, elevationFeet; pass any of them to the forecast routes as elevationFeet. Empty only for an
+	// area saved before MEDI-842 whose own elevation could not be looked up on this read. An
 	// elevation that no longer fits the limits for the place's elevation is left out.
 	Elevations []AreaElevation `json:"elevations"`
 	// DefaultElevationFeet is the feet of the one of elevations that the Areas list and the daily email use
@@ -190,20 +187,17 @@ type AreasResponse struct {
 	Areas []AreaResponse `json:"areas"`
 }
 
-// CreateAreaRequest is the body of POST /areas. With placeId, the area takes that shared place's
-// name, point and elevation, and the other fields are ignored. Without it, name, latitude and
-// longitude are required, and a new shared place is made at the point, named by the location lookup
-// and never by name. Latitude and longitude are
+// CreateAreaRequest is the body of POST /areas. With placeId, the area takes that official place's point and
+// elevation, latitude and longitude are ignored, and name may be left out. Without it, name, latitude and
+// longitude are required, and the area is a custom place only the caller sees. Latitude and longitude are
 // pointers so a missing one is refused but 0 is accepted.
 type CreateAreaRequest struct {
+	// Name is the caller's own name for the area. With placeId, leaving it out gives the official name.
 	Name      string   `json:"name" example:"Mesa Lakes"`
 	Latitude  *float64 `json:"latitude" example:"39.11539"`
 	Longitude *float64 `json:"longitude" example:"-107.6584"`
-	// PlaceID is a shared place from GET /places/nearby to reuse.
-	PlaceID string `json:"placeId" example:"Hq2LmX8sVb1YcT9zP3kR"`
-	// Kind is the new place's kind: peak, pass, ski area, town, trailhead, lake or other (the
-	// default). Ignored with placeId.
-	Kind string `json:"kind" example:"lake"`
+	// PlaceID is an official place, from GET /places/official or /places/nearby.
+	PlaceID string `json:"placeId" example:"red-mountain-pass-co"`
 	// Elevations are the elevations to follow, 1 to 3; the first is the place's own. Left out, the area
 	// follows only the place's own.
 	Elevations []AreaElevationRequest `json:"elevations"`
@@ -230,6 +224,7 @@ func newAreaResponse(a areas.Area) AreaResponse {
 		Latitude:             a.Latitude,
 		Longitude:            a.Longitude,
 		PlaceName:            a.PlaceName,
+		Official:             a.Link == areas.LinkOfficial,
 		PlaceID:              a.PlaceID,
 		ElevationFeet:        a.ElevationFeet,
 		Elevations:           newAreaElevations(a.Elevations),
@@ -261,7 +256,10 @@ func bindAreaBody(c *gin.Context, v any) bool {
 
 // writeAreasError answers an error from the areas service.
 func (app *App) writeAreasError(c *gin.Context, err error) {
+	var saved *areas.PlaceSavedError
 	switch {
+	case errors.As(err, &saved):
+		c.JSON(http.StatusConflict, ErrorResponse{Error: saved.Error(), Code: errorCodePlaceSaved})
 	case errors.Is(err, areas.ErrInvalidName):
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidName.Error(), Code: errorCodeInvalidName})
 	case errors.Is(err, areas.ErrInvalidPoint):
@@ -272,10 +270,6 @@ func (app *App) writeAreasError(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, ErrorResponse{Error: "you have the most saved areas allowed; delete one first", Code: errorCodeAreaLimit})
 	case errors.Is(err, areas.ErrPlaceNotFound):
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrPlaceNotFound.Error(), Code: errorCodePlaceNotFound})
-	case errors.Is(err, placeregistry.ErrInvalidKind):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: placeregistry.ErrInvalidKind.Error(), Code: errorCodeInvalidKind})
-	case errors.Is(err, placeregistry.ErrInvalidName):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidName.Error(), Code: errorCodeInvalidName})
 	case errors.Is(err, areas.ErrTooManyElevations):
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrTooManyElevations.Error(), Code: errorCodeTooManyElevations})
 	case errors.Is(err, areas.ErrInvalidElevation):
@@ -335,16 +329,16 @@ func (app *App) handleListAreas(c *gin.Context) {
 
 // handleCreateArea godoc
 // @Summary      Save an area
-// @Description  Saves a named point in the US or Canada for the signed-in user. With placeId, the area takes that shared place's name, point and elevation. Without it, the name is trimmed and must be 1 to 60 characters with no control characters, and the area is linked to the shared place at its point, or a new one made from the kind and point when none is there. A new shared place takes the location lookup's name, never the area's, because every signed-in user can see it. The point is looked up (cached) for its place name. A user may save at most 25 areas. No route says which users saved a place. elevations, 1 to 3, are the elevations to follow: the first is always the place's own (its feet are ignored), each other must be 0 to 20,500 ft and within 6,000 ft of it.
+// @Description  Saves a named point in the US or Canada for the signed-in user. With placeId, the area is on that official place: it takes its point and elevation, and its name when name is empty. Without placeId, the area is a custom place at the point sent, which only the caller sees. The name is trimmed and must be 1 to 60 characters with no control characters. The point is looked up (cached) for its place name. A user may save at most 25 areas, and an official place once. elevations, 1 to 3, are the elevations to follow: the first is always the place's own (its feet are ignored), each other must be 0 to 20,500 ft and within 6,000 ft of it.
 // @Tags         areas
 // @Accept       json
 // @Produce      json
 // @Param        Authorization  header    string             true  "Bearer <Firebase ID token>"
 // @Param        area           body      CreateAreaRequest  true  "The area"
 // @Success      201            {object}  AreaResponse
-// @Failure      400            {object}  ErrorResponse  "bad body (invalid_request), name (invalid_name), coordinates (invalid_point), kind (invalid_kind), an unknown placeId (place_not_found), more than 3 elevations (too_many_elevations), an elevation out of range or with no feet (invalid_elevation) or a bad label (invalid_elevation_label)"
+// @Failure      400            {object}  ErrorResponse  "bad body (invalid_request), name (invalid_name), coordinates (invalid_point), an unknown placeId (place_not_found), more than 3 elevations (too_many_elevations), an elevation out of range or with no feet (invalid_elevation) or a bad label (invalid_elevation_label)"
 // @Failure      401            {object}  ErrorResponse  "no valid token"
-// @Failure      409            {object}  ErrorResponse  "the user has 25 areas already (code area_limit)"
+// @Failure      409            {object}  ErrorResponse  "the user has 25 areas already (code area_limit), or an area on this official place, which the error names (code place_already_saved)"
 // @Failure      422            {object}  ErrorResponse  "the point is outside the US and Canada (code not_covered)"
 // @Failure      502            {object}  ErrorResponse  "the point could not be looked up"
 // @Failure      503            {object}  ErrorResponse  "the saved areas can't be changed (code areas_unavailable)"
@@ -369,12 +363,7 @@ func (app *App) handleCreateArea(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, ErrorResponse{Error: "latitude and longitude are required", Code: errorCodeInvalidPoint})
 			return
 		}
-		kind, err := placeregistry.NormaliseKind(input.Kind)
-		if err != nil {
-			app.writeAreasError(c, err)
-			return
-		}
-		area.Kind, area.Latitude, area.Longitude = kind, *input.Latitude, *input.Longitude
+		area.Latitude, area.Longitude = *input.Latitude, *input.Longitude
 	}
 	created, err := app.areasService.Create(c.Request.Context(), user.UID, area)
 	if err != nil {
@@ -386,7 +375,7 @@ func (app *App) handleCreateArea(c *gin.Context) {
 
 // handleUpdateArea godoc
 // @Summary      Rename a saved area or set its default elevation
-// @Description  Changes one thing about one of the signed-in user's areas: name, or defaultElevationFeet, the elevation the Areas list and the daily email use (MEDI-652). Send one of the two, not both. The shared place keeps its own name. defaultElevationFeet must be the feet, to the whole foot, of one of the area's elevations; any other changes nothing. Another user's area answers 404, like a missing one.
+// @Description  Changes one thing about one of the signed-in user's areas: name, or defaultElevationFeet, the elevation the Areas list and the daily email use (MEDI-652). Send one of the two, not both. defaultElevationFeet must be the feet, to the whole foot, of one of the area's elevations; any other changes nothing. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Accept       json
 // @Produce      json
@@ -397,7 +386,7 @@ func (app *App) handleCreateArea(c *gin.Context) {
 // @Failure      400            {object}  ErrorResponse  "bad body or both fields (invalid_request), bad or no name (invalid_name), or a default that is not one of the area's elevations (not_an_area_elevation)"
 // @Failure      401            {object}  ErrorResponse  "no valid token"
 // @Failure      404            {object}  ErrorResponse  "no such area for this user (code not_found)"
-// @Failure      409            {object}  ErrorResponse  "a default elevation for an area not linked to its place yet, so its own elevation is unknown (code no_own_elevation)"
+// @Failure      409            {object}  ErrorResponse  "a default elevation for an area whose own elevation is not known yet (code no_own_elevation)"
 // @Failure      503            {object}  ErrorResponse  "the saved areas can't be changed (code areas_unavailable)"
 // @Router       /areas/{id} [patch]
 func (app *App) handleUpdateArea(c *gin.Context) {
@@ -431,7 +420,7 @@ func (app *App) handleUpdateArea(c *gin.Context) {
 
 // handleDeleteArea godoc
 // @Summary      Delete a saved area
-// @Description  Deletes one of the signed-in user's areas; the shared place stays. Another user's area answers 404, like a missing one.
+// @Description  Deletes one of the signed-in user's areas. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
 // @Param        id             path      string  true  "Area ID"
@@ -465,7 +454,7 @@ func (app *App) handleDeleteArea(c *gin.Context) {
 // @Failure      400            {object}  ErrorResponse  "bad body (invalid_request), more than 3 (too_many_elevations), one out of range or with no feet (invalid_elevation) or a bad label (invalid_elevation_label)"
 // @Failure      401            {object}  ErrorResponse  "no valid token"
 // @Failure      404            {object}  ErrorResponse  "no such area for this user (code not_found)"
-// @Failure      409            {object}  ErrorResponse  "the area is not linked to its place yet, so its own elevation is unknown (code no_own_elevation)"
+// @Failure      409            {object}  ErrorResponse  "the area's own elevation is not known yet (code no_own_elevation)"
 // @Failure      503            {object}  ErrorResponse  "the saved areas can't be changed (code areas_unavailable)"
 // @Router       /areas/{id}/elevations [put]
 func (app *App) handleSetAreaElevations(c *gin.Context) {
@@ -500,7 +489,7 @@ func (app *App) handleSetAreaElevations(c *gin.Context) {
 // @Success      200            {object}  SuggestedElevationsResponse
 // @Failure      401            {object}  ErrorResponse  "no valid token"
 // @Failure      404            {object}  ErrorResponse  "no such area for this user (code not_found)"
-// @Failure      409            {object}  ErrorResponse  "the area is not linked to its place yet, so its own elevation is unknown (code no_own_elevation)"
+// @Failure      409            {object}  ErrorResponse  "the area's own elevation is not known yet (code no_own_elevation)"
 // @Failure      503            {object}  ErrorResponse  "the saved areas can't be read (code areas_unavailable)"
 // @Router       /areas/{id}/elevations/suggested [get]
 func (app *App) handleGetSuggestedElevations(c *gin.Context) {

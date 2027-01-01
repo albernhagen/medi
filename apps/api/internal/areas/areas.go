@@ -1,9 +1,9 @@
 // Package areas holds each user's saved areas (MEDI-96, ADR-0067): a named point in the US or
 // Canada that the dashboard, and later the summary and the email, are built from. It owns the
 // rules (name, point, at most MaxAreas per user) and the Store port; internal/areas/firestoreareas
-// keeps the areas in Firestore at users/{uid}/areas/{areaId}. Each area points at a shared place
-// (MEDI-347, ADR-0135) through the Places port. It imports no framework or network: the location
-// lookup comes through the Locator port. The one Medi package it imports is internal/alerts, the rules
+// keeps the areas in Firestore at users/{uid}/areas/{areaId}. Each area is on an official place, found through
+// the Places port, or is the user's own custom place, which no other user sees (MEDI-842, ADR-0355). It
+// imports no framework or network: the location lookup comes through the Locator port. The one Medi package it imports is internal/alerts, the rules
 // for the alert choices each area holds (MEDI-582, ADR-0250).
 package areas
 
@@ -47,8 +47,29 @@ var (
 	ErrInvalidUser = errors.New("this user ID can't hold saved areas")
 	// ErrLookupFailed means the location service could not look the point up.
 	ErrLookupFailed = errors.New("could not look up the point")
-	// ErrPlaceNotFound means the place ID asked for names no shared place.
-	ErrPlaceNotFound = errors.New("no shared place has that ID")
+	// ErrPlaceNotFound means the place ID asked for names no official place.
+	ErrPlaceNotFound = errors.New("no official place has that ID")
+)
+
+// PlaceSavedError means the user already has an area on the official place they asked to save.
+type PlaceSavedError struct {
+	// AreaName is the user's own name for the area they have.
+	AreaName string
+}
+
+func (e *PlaceSavedError) Error() string { return "you already saved this place as " + e.AreaName }
+
+// Link says what an area stands on.
+type Link string
+
+const (
+	// LinkUndecided is an area saved before MEDI-842 that has not been read since. The Service decides it on
+	// every read and never answers it.
+	LinkUndecided Link = ""
+	// LinkOfficial is an area on the official place PlaceID.
+	LinkOfficial Link = "official"
+	// LinkCustom is a place of the user's own: its point and name are theirs alone.
+	LinkCustom Link = "custom"
 )
 
 // Point is where a saved area is.
@@ -65,11 +86,15 @@ type Area struct {
 	Longitude float64
 	// PlaceName is the name the location service gave the point.
 	PlaceName string
-	// PlaceID is the shared place the area points at; empty only for an area saved before
-	// MEDI-347 that has not been read since.
+	// Link says whether the area is on an official place or is the user's own.
+	Link Link
+	// PlaceID is the official place the area is on; empty for any other Link.
 	PlaceID string
-	// ElevationFeet is the shared place's elevation, copied when the area is linked to it.
+	// ElevationFeet is the elevation of the area's point: the official place's when it was saved with one, else
+	// the location lookup's.
 	ElevationFeet float64
+	// ElevationKnown is false only for an area saved before MEDI-842 whose elevation is not looked up yet.
+	ElevationKnown bool
 	// Elevations are the 1 to MaxElevations elevations the user follows at the area (MEDI-348). The first
 	// is always the place's own, ElevationFeet; the Service fills it in on every read.
 	Elevations []Elevation
@@ -85,12 +110,11 @@ type Area struct {
 	CreatedAt        time.Time
 }
 
-// NewArea is what a user asks to save. With PlaceID set, the area takes that place's name, point
-// and elevation, and Name, Kind and the point are ignored. Without it, a new shared place is made
-// from Kind and the point, named by the location lookup: Name is the area's alone.
+// NewArea is what a user asks to save. With PlaceID set, the area takes that official place's point and
+// elevation, the point here is ignored, and an empty Name means the place's own. Without it, the area is a
+// custom place at the point.
 type NewArea struct {
 	Name      string
-	Kind      string
 	Latitude  float64
 	Longitude float64
 	PlaceID   string
@@ -98,7 +122,7 @@ type NewArea struct {
 	Elevations []Elevation
 }
 
-// Place is the part of a shared place an area needs.
+// Place is the part of an official place an area needs.
 type Place struct {
 	ID            string
 	Name          string
@@ -107,12 +131,12 @@ type Place struct {
 	ElevationFeet float64
 }
 
-// Places is the port for the shared places; cmd/api adapts the place registry to it.
+// Places is the port for the official places; cmd/api adapts the list built into the API to it.
 type Places interface {
 	// Get returns a place, or ErrPlaceNotFound.
-	Get(ctx context.Context, placeID string) (Place, error)
-	// AtPoint returns a place at the same point, or makes one with the name, kind and elevation.
-	AtPoint(ctx context.Context, name, kind string, latitude, longitude, elevationFeet float64) (Place, error)
+	Get(placeID string) (Place, error)
+	// Named returns the nearest place within 1 mile of the point that goes by the name, or false for none.
+	Named(name string, latitude, longitude float64) (Place, bool)
 }
 
 // Lookup is what the location service says about a point.
@@ -129,13 +153,14 @@ type Store interface {
 	// Get returns one of the user's areas, or ErrNotFound.
 	Get(ctx context.Context, userID, areaID string) (Area, error)
 	// Create saves a new area, giving it an ID, unless the user already has max areas: then it
-	// returns ErrLimitReached. The count and the write are one transaction, so two creates at
-	// once can't both pass the limit.
+	// returns ErrLimitReached. When the user has an area on the same official place, it returns a
+	// PlaceSavedError. The checks and the write are one transaction, so two creates at once can't both pass.
 	Create(ctx context.Context, userID string, area Area, max int) (Area, error)
 	// Rename changes an area's name and returns the area, or ErrNotFound.
 	Rename(ctx context.Context, userID, areaID, name string) (Area, error)
-	// LinkPlace sets an area's place ID and elevation and returns the area, or ErrNotFound.
-	LinkPlace(ctx context.Context, userID, areaID, placeID string, elevationFeet float64) (Area, error)
+	// SetPlace puts an area on the official place placeID, or makes it custom when placeID is empty, sets its
+	// elevation and returns the area, or ErrNotFound.
+	SetPlace(ctx context.Context, userID, areaID, placeID string, elevationFeet float64) (Area, error)
 	// SetElevations replaces an area's elevations, and in the same write clears its default elevation
 	// when clearDefault is true. It returns the area, or ErrNotFound.
 	SetElevations(ctx context.Context, userID, areaID string, elevations []Elevation, clearDefault bool) (Area, error)
@@ -219,13 +244,14 @@ func (s *Service) List(ctx context.Context, userID string) ([]Area, error) {
 		return nil, err
 	}
 	sortOldestFirst(list)
-	linked := 0
+	settled := 0
 	for i := range list {
-		if list[i].PlaceID == "" && linked < MaxLinksPerRead {
-			linked++
-			list[i] = s.linkPlace(ctx, userID, list[i])
+		if list[i].Link == LinkUndecided && settled < MaxLinksPerRead {
+			settled++
+			// Best effort: a failed write leaves the area for the next read.
+			list[i], _ = s.settle(ctx, userID, list[i])
 		}
-		list[i] = WithOwnElevation(list[i])
+		list[i] = s.ready(list[i])
 	}
 	return list, nil
 }
@@ -240,34 +266,48 @@ func sortOldestFirst(list []Area) {
 	})
 }
 
-// MaxLinksPerRead is the most areas without a place one List links, so the first read after
-// shared places arrive stays quick; the rest are linked on the next reads.
+// MaxLinksPerRead is the most undecided areas one List writes, so the first read after MEDI-842 stays quick.
+// The others are answered decided too, and written on the next reads.
 const MaxLinksPerRead = 5
 
-// linkPlace links an area with no place (one saved before shared places existed, or one whose
-// place could not be made when it was saved) to a place at its point, making one if none is there,
-// so no area needs a hand migration. A place made here is named by the location service, never by
-// the area's own name: the user typed that name before names were shared, and every signed-in user
-// can read a place's name. It is best effort: when the lookup or a store fails, the area is
-// answered as it is and the link is tried again on the next read.
-func (s *Service) linkPlace(ctx context.Context, userID string, a Area) Area {
-	if a.PlaceID != "" {
+// decide gives an area saved before MEDI-842 its link: the official place within 1 mile that goes by the
+// area's name, else custom. Its name, point and elevation stay as they are.
+func (s *Service) decide(a Area) Area {
+	if a.Link != LinkUndecided {
 		return a
 	}
-	found, err := s.locator.Lookup(a.Latitude, a.Longitude)
-	if err != nil {
-		return a
+	a.Link, a.PlaceID = LinkCustom, ""
+	if place, ok := s.places.Named(a.Name, a.Latitude, a.Longitude); ok {
+		a.Link, a.PlaceID = LinkOfficial, place.ID
 	}
-	place, err := s.places.AtPoint(ctx, PublicName(found.PlaceName, a.Latitude, a.Longitude), "", a.Latitude, a.Longitude, found.ElevationFeet)
-	if err != nil {
-		return a
-	}
-	linked, err := s.store.LinkPlace(ctx, userID, a.ID, place.ID, place.ElevationFeet)
-	if err != nil {
-		return a
-	}
-	return linked
+	return a
 }
+
+// settle decides an undecided area and saves that, so a later rename doesn't change it and no area needs a
+// hand migration. An area whose elevation is not known yet gets the location lookup's. When the lookup or the
+// store fails, nothing is saved: it returns the area as far as it is known, with the error.
+func (s *Service) settle(ctx context.Context, userID string, a Area) (Area, error) {
+	if a.Link != LinkUndecided {
+		return a, nil
+	}
+	a = s.decide(a)
+	if !a.ElevationKnown {
+		found, err := s.locator.Lookup(a.Latitude, a.Longitude)
+		if err != nil {
+			// Not wrapped: to a caller this is a failed save, not a bad point.
+			return a, fmt.Errorf("look up the elevation to store the area's link: %v", err)
+		}
+		a.ElevationFeet, a.ElevationKnown = found.ElevationFeet, true
+	}
+	saved, err := s.store.SetPlace(ctx, userID, a.ID, a.PlaceID, a.ElevationFeet)
+	if err != nil {
+		return a, fmt.Errorf("store the area's link: %w", err)
+	}
+	return saved, nil
+}
+
+// ready is an area as the Service answers it: decided, with its elevations filled in.
+func (s *Service) ready(a Area) Area { return WithOwnElevation(s.decide(a)) }
 
 // Get returns the user's area. Another user's area is ErrNotFound, like a missing one.
 func (s *Service) Get(ctx context.Context, userID, areaID string) (Area, error) {
@@ -281,15 +321,13 @@ func (s *Service) Get(ctx context.Context, userID, areaID string) (Area, error) 
 	if err != nil {
 		return Area{}, err
 	}
-	return WithOwnElevation(s.linkPlace(ctx, userID, a)), nil
+	a, _ = s.settle(ctx, userID, a) // best effort, as in List
+	return s.ready(a), nil
 }
 
-// Create saves an area. With a place ID, the place must exist and the area takes its name, point
-// and elevation. Without one, the name is checked, the area is saved, and only then is it linked
-// to the shared place at its point, made from the lookup's name (PublicName) and the area's kind
-// when none is there. The area's own name never names a shared place: it can come from a link
-// (MEDI-488), and every signed-in user can read a place's name. So a save that is refused leaves no
-// shared place behind, and saving the same point again makes no second place. When the place can't be made, the area is still saved and the next read links it.
+// Create saves an area. With a place ID, the official place must exist and not be one the user already has, and
+// the area takes its point and elevation; with no name, its name too. Without one, the area is a custom place
+// at the point sent, with the location lookup's elevation. Nothing another user can read is made.
 // A user at the limit is refused before the lookup, so a full user spends no lookups, and again
 // in the store's transaction. The point is looked up (it must be in the US or Canada) for its
 // place name. An unknown place ID saves nothing.
@@ -297,14 +335,17 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 	if !ValidUserID(userID) {
 		return Area{}, ErrInvalidUser
 	}
-	var place Place
+	link, own := LinkCustom, 0.0
 	if in.PlaceID != "" {
-		p, err := s.places.Get(ctx, in.PlaceID)
+		place, err := s.places.Get(in.PlaceID)
 		if err != nil {
 			return Area{}, err
 		}
-		place = p
-		in.Name, in.Latitude, in.Longitude = p.Name, p.Latitude, p.Longitude
+		link, own = LinkOfficial, place.ElevationFeet
+		in.Latitude, in.Longitude = place.Latitude, place.Longitude
+		if strings.TrimSpace(in.Name) == "" {
+			in.Name = place.Name
+		}
 	}
 	name, err := NormaliseName(in.Name)
 	if err != nil {
@@ -313,6 +354,14 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 	existing, err := s.store.List(ctx, userID)
 	if err != nil {
 		return Area{}, err
+	}
+	if link == LinkOfficial {
+		// The store checks this again, but can't tell for an area that is still undecided.
+		for _, a := range existing {
+			if s.decide(a).PlaceID == in.PlaceID {
+				return Area{}, &PlaceSavedError{AreaName: a.Name}
+			}
+		}
 	}
 	if len(existing) >= MaxAreas {
 		return Area{}, ErrLimitReached
@@ -328,67 +377,35 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 	case err != nil:
 		return Area{}, fmt.Errorf("%w: %v", ErrLookupFailed, err)
 	}
-	own := found.ElevationFeet
-	if place.ID != "" {
-		own = place.ElevationFeet
+	if link == LinkCustom {
+		own = found.ElevationFeet
 	}
 	elevations, err := NormaliseElevations(own, in.Elevations)
 	if err != nil {
 		return Area{}, err
 	}
 	area, err := s.store.Create(ctx, userID, Area{
-		Name:          name,
-		Latitude:      in.Latitude,
-		Longitude:     in.Longitude,
-		PlaceName:     found.PlaceName,
-		PlaceID:       place.ID,
-		ElevationFeet: place.ElevationFeet,
-		Elevations:    elevations,
+		Name:           name,
+		Latitude:       in.Latitude,
+		Longitude:      in.Longitude,
+		PlaceName:      found.PlaceName,
+		Link:           link,
+		PlaceID:        in.PlaceID,
+		ElevationFeet:  own,
+		ElevationKnown: true,
+		Elevations:     elevations,
 		// Firestore keeps microseconds, so the answer to a create matches later lists.
 		CreatedAt: s.now().UTC().Truncate(time.Microsecond),
 	}, MaxAreas)
-	if err != nil || area.PlaceID != "" {
-		return WithOwnElevation(area), err
-	}
-	// Not linked yet: the answer uses the lookup's elevation, which the extras were checked against.
-	// Later reads leave the elevations out until the area is linked.
-	unlinked := area
-	unlinked.Elevations = elevationsAt(found.ElevationFeet, area.Elevations)
-	made, err := s.places.AtPoint(ctx, PublicName(found.PlaceName, in.Latitude, in.Longitude), in.Kind, in.Latitude, in.Longitude, found.ElevationFeet)
 	if err != nil {
-		return unlinked, nil
+		return Area{}, err
 	}
-	linked, err := s.store.LinkPlace(ctx, userID, area.ID, made.ID, made.ElevationFeet)
-	if err != nil {
-		return unlinked, nil
-	}
-	// The place may have been there already, at another elevation: extras that no longer fit are
-	// left out of the answer (see elevationsAt).
-	return WithOwnElevation(linked), nil
+	return s.ready(area), nil
 }
 
-// PublicName is the name a shared place gets when it is made: the location service's name for the point, cut at a comma to fit MaxNameRunes, or
-// the point's coordinates when the service gave no name.
-func PublicName(placeName string, latitude, longitude float64) string {
-	name := ""
-	for _, part := range strings.Split(placeName, ",") {
-		part = strings.TrimSpace(part)
-		next := part
-		if name != "" {
-			next = name + ", " + part
-		}
-		if part == "" || utf8.RuneCountInString(next) > MaxNameRunes {
-			break
-		}
-		name = next
-	}
-	if name == "" {
-		return fmt.Sprintf("%.4f, %.4f", latitude, longitude)
-	}
-	return name
-}
-
-// Rename checks the new name and renames the user's area. The shared place keeps its name.
+// Rename checks the new name and renames the user's area. An area on an official place stays on it. An area
+// not yet decided is decided by the name it has now, and that is saved first; when it can't be saved, the
+// area is not renamed, since the next read would decide it from the new name.
 func (s *Service) Rename(ctx context.Context, userID, areaID, name string) (Area, error) {
 	if !ValidUserID(userID) {
 		return Area{}, ErrInvalidUser
@@ -400,11 +417,21 @@ func (s *Service) Rename(ctx context.Context, userID, areaID, name string) (Area
 	if err != nil {
 		return Area{}, err
 	}
-	a, err := s.store.Rename(ctx, userID, areaID, name)
-	return WithOwnElevation(a), err
+	a, err := s.store.Get(ctx, userID, areaID)
+	if err != nil {
+		return Area{}, err
+	}
+	if _, err := s.settle(ctx, userID, a); err != nil {
+		return Area{}, err
+	}
+	a, err = s.store.Rename(ctx, userID, areaID, name)
+	if err != nil {
+		return Area{}, err
+	}
+	return s.ready(a), nil
 }
 
-// Delete removes the user's area. The shared place stays.
+// Delete removes the user's area.
 func (s *Service) Delete(ctx context.Context, userID, areaID string) error {
 	if !ValidUserID(userID) {
 		return ErrInvalidUser
@@ -456,7 +483,7 @@ var (
 	ErrInvalidElevation = errors.New("each elevation must be between 0 and 20,500 ft and within 6,000 ft of the place's own")
 	// ErrInvalidElevationLabel means a label is longer than MaxNameRunes or has a control character.
 	ErrInvalidElevationLabel = errors.New("an elevation label must be at most 60 characters, with no control characters")
-	// ErrNoOwnElevation means the area is not yet linked to its place, so its own elevation is not known.
+	// ErrNoOwnElevation means the area was saved before its elevation was kept and it could not be looked up yet.
 	ErrNoOwnElevation = errors.New("the area's own elevation is not known yet")
 	// ErrNotAreaElevation means the default elevation asked for is not one the area follows.
 	ErrNotAreaElevation = errors.New("the default must be one of the area's own elevations")
@@ -533,14 +560,13 @@ func feetLabel(feet float64) string {
 	return s + " ft"
 }
 
-// WithOwnElevation fills in a linked area's elevations: only the place's own when none are stored (an
-// area saved before MEDI-348), and the first set to the place's current elevation, so a place whose
-// elevation was linked after the save is right. An area not yet linked to its place has no own
-// elevation, so it gets no elevations at all rather than a first entry at 0 ft. A stored default that is
+// WithOwnElevation fills in an area's elevations: only its own when none are stored (an area saved before
+// MEDI-348), and the first set to its own elevation. An area whose own elevation is not known gets no
+// elevations at all rather than a first entry at 0 ft. A stored default that is
 // no longer among the elevations is dropped, so the place's own is used. The Service does this on every
 // read; a caller that reads a Store itself must do it too.
 func WithOwnElevation(a Area) Area {
-	if a.PlaceID == "" {
+	if !a.ElevationKnown {
 		a.Elevations, a.DefaultElevationFeet = nil, nil
 		return a
 	}
@@ -568,9 +594,9 @@ func elevationIndex(list []Elevation, feet float64) int {
 
 // elevationsAt is the stored list as read for a place at own feet. The first entry is the place's own.
 // Entries past MaxElevations are left out, and so is any other entry outside the limits for own. That
-// happens when the extras were checked against the location lookup's elevation and the area was then
-// linked to a place with a different one. The forecast route would refuse such an elevation, so it is
-// not offered. The stored list is not changed.
+// happens for an area saved before MEDI-842, when the extras were checked against the location lookup's
+// elevation and the area then got a shared place's. The forecast route would refuse such an elevation, so it
+// is not offered. The stored list is not changed.
 func elevationsAt(own float64, stored []Elevation) []Elevation {
 	if len(stored) == 0 {
 		return []Elevation{{Label: OwnElevationLabel, Feet: own}}
@@ -589,8 +615,8 @@ func elevationsAt(own float64, stored []Elevation) []Elevation {
 }
 
 // SetElevations checks and replaces the elevations of the user's area. The first is always the place's
-// own. Nothing changes when any entry is refused. An area not yet linked to its place answers
-// ErrNoOwnElevation, since the limits depend on the place's elevation. A default elevation that is not in
+// own. Nothing changes when any entry is refused. An area whose own elevation is not known answers
+// ErrNoOwnElevation, since the limits depend on it. A default elevation that is not in
 // the new list is cleared, so the place's own is the default again.
 func (s *Service) SetElevations(ctx context.Context, userID, areaID string, in []Elevation) (Area, error) {
 	if len(in) > MaxElevations {
@@ -600,7 +626,7 @@ func (s *Service) SetElevations(ctx context.Context, userID, areaID string, in [
 	if err != nil {
 		return Area{}, err
 	}
-	if a.PlaceID == "" {
+	if !a.ElevationKnown {
 		return Area{}, ErrNoOwnElevation
 	}
 	elevations, err := NormaliseElevations(a.ElevationFeet, in)
@@ -609,19 +635,22 @@ func (s *Service) SetElevations(ctx context.Context, userID, areaID string, in [
 	}
 	keepsDefault := a.DefaultElevationFeet != nil && elevationIndex(elevations, *a.DefaultElevationFeet) > 0
 	updated, err := s.store.SetElevations(ctx, userID, areaID, elevations, !keepsDefault)
-	return WithOwnElevation(updated), err
+	if err != nil {
+		return Area{}, err
+	}
+	return s.ready(updated), nil
 }
 
 // SetDefaultElevation makes one of the elevations the user's area follows its default (MEDI-652), given by
 // its feet, to the whole foot. The place's own is stored as no default, so it keeps following the place.
-// Any other feet is ErrNotAreaElevation, and an area not yet linked to its place ErrNoOwnElevation; both
+// Any other feet is ErrNotAreaElevation, and an area whose own elevation is not known ErrNoOwnElevation; both
 // change nothing.
 func (s *Service) SetDefaultElevation(ctx context.Context, userID, areaID string, feet float64) (Area, error) {
 	a, err := s.Get(ctx, userID, areaID)
 	if err != nil {
 		return Area{}, err
 	}
-	if a.PlaceID == "" {
+	if !a.ElevationKnown {
 		return Area{}, ErrNoOwnElevation
 	}
 	var chosen *float64
@@ -632,7 +661,10 @@ func (s *Service) SetDefaultElevation(ctx context.Context, userID, areaID string
 		chosen = &a.Elevations[i].Feet
 	}
 	updated, err := s.store.SetDefaultElevation(ctx, userID, areaID, chosen)
-	return WithOwnElevation(updated), err
+	if err != nil {
+		return Area{}, err
+	}
+	return s.ready(updated), nil
 }
 
 // SetAlerts replaces the alert choices of the user's area; anything not asked for goes back to its
@@ -649,7 +681,10 @@ func (s *Service) SetAlerts(ctx context.Context, userID, areaID string, asked al
 		return Area{}, err
 	}
 	a, err := s.store.SetAlerts(ctx, userID, areaID, changes)
-	return WithOwnElevation(a), err
+	if err != nil {
+		return Area{}, err
+	}
+	return s.ready(a), nil
 }
 
 // SetAllAlerts replaces the alert choices of every area the user has, like SetAlerts, and returns the
@@ -668,7 +703,7 @@ func (s *Service) SetAllAlerts(ctx context.Context, userID string, asked alerts.
 	}
 	sortOldestFirst(list)
 	for i := range list {
-		list[i] = WithOwnElevation(list[i])
+		list[i] = s.ready(list[i])
 	}
 	return list, nil
 }
@@ -681,7 +716,7 @@ func (s *Service) SuggestedElevations(ctx context.Context, userID, areaID string
 	if err != nil {
 		return nil, err
 	}
-	if a.PlaceID == "" {
+	if !a.ElevationKnown {
 		return nil, ErrNoOwnElevation
 	}
 	own := a.ElevationFeet

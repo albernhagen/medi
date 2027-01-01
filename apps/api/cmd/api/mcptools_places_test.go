@@ -8,8 +8,7 @@ import (
 	"time"
 
 	"medi/internal/location"
-	"medi/internal/placeregistry"
-	"medi/internal/placeregistry/placeregistrytest"
+	"medi/internal/officialplaces"
 	"medi/internal/places"
 	"medi/internal/weather"
 )
@@ -21,7 +20,11 @@ func placeTools(t *testing.T, provider *placeProvider, point location.Service) *
 	f.app.placesService = places.NewService(provider, provider, f.clock)
 	f.app.locationService = point
 	f.app.claude.locations = point
-	f.app.nearbyPlacesService = placeregistry.NewService(placeregistrytest.NewStore(), f.clock)
+	official, err := officialplaces.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.app.officialPlaces = official
 	return &snowTools{mcpFixture: f, token: f.connect(t, "friend@example.com").AccessToken}
 }
 
@@ -57,6 +60,8 @@ func TestFindPlace_GivenAPoint_ThenItsElevationAndTheNamedPlacesAsTheSiteHasThem
 	wantFields(t, got["point"].(map[string]any), map[string]any{"name": "Mesa Lakes", "elevationFeet": 10318.0, "timeZone": "America/Denver"})
 	named := got["namedPlaces"].([]any)[0].(map[string]any)
 	wantFields(t, named, map[string]any{"name": "Red Mountain No 3", "kind": "peak", "elevationFeet": 12890.0})
+	official := got["officialPlaces"].([]any)[0].(map[string]any)
+	wantFields(t, official, map[string]any{"name": "Red Mountain Pass", "kind": "pass", "elevationFeet": 11017.0})
 	req := placesAround(tools.app, "latitude=37.8986&longitude=-107.7123", true)
 	if req.Code != http.StatusOK || !strings.Contains(req.Body.String(), "Red Mountain No 3") {
 		t.Errorf("the site: %d %s", req.Code, req.Body)
