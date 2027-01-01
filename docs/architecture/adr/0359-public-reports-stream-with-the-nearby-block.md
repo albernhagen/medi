@@ -4,7 +4,7 @@ status: proposed
 date: 2027-01-01
 ---
 
-# ADR-0358: Avalanche Canada public reports stream with "Recent reports nearby", not in their own section
+# ADR-0359: Avalanche Canada public reports stream with "Recent reports nearby", not in their own section
 
 ## Context
 
