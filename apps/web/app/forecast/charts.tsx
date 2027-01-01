@@ -2,9 +2,9 @@
 
 // The snow field (design.md: The snow field): every model's hourly rows on one time axis, drawn as
 // plain SVG at the measured pixel width so text never shrinks, with a snow stake that reads every
-// model at the chosen hour. Chance bands from the ensembles sit behind the model lines on the snow
-// total, temperature (MEDI-854) and gust rows, and each layer can be switched off (MEDI-91,
-// MEDI-300). The rules live in stake.ts, hourly-charts.ts, probabilities.ts, chart-geometry.ts and
+// model at the chosen hour. The likely range from the models' many runs sits behind the model lines on
+// the snow total, temperature (MEDI-854) and gust rows, always on once it is there (MEDI-91, MEDI-300,
+// MEDI-654); its key, explainer and "Try again" are in range-help.tsx. The rules live in stake.ts, hourly-charts.ts, probabilities.ts, chart-geometry.ts and
 // lib/chart-choices.ts; this file draws. The chosen time and its pin are in pinned-time.ts (MEDI-622). MEDI-303 added snowfall
 // per 6 hours, feels-like, freezing level, gusts by model and sky.
 
@@ -27,7 +27,9 @@ import { length, spokenLengths, tickLabel, type LengthKind } from "../../lib/uni
 import {
   DEFAULT_CHOICES,
   readChoices,
+  readHelpSeen,
   writeChoices,
+  writeHelpSeen,
   type ChartChoices,
 } from "../../lib/chart-choices";
 import {
@@ -42,8 +44,6 @@ import {
 } from "./forecast";
 import {
   ANCHOR_NOTE,
-  BANDS,
-  COMBINED_ID,
   ENSEMBLE_GRID_KM,
   chanceRows,
   type AdjustedChances,
@@ -56,9 +56,10 @@ import {
   temperatureWords,
   type Band,
   type BandWords,
-  type EnsembleView,
-  type ProbabilityView,
+  type ProbabilityPanel,
 } from "./probabilities";
+import { RangeHelp, RangeStatus } from "./range-help";
+import type { RangeRetry } from "./range-retry";
 import {
   elevationNames,
   elevationTotals,
@@ -495,11 +496,11 @@ function Pole({ frame, y, top }: { frame: Frame; y: (v: number) => number; top: 
 }
 
 /**
- * The snow total row. Chance bands, when given, sit behind the model lines; the models' own
- * shading and middle line then step aside, since bands and model shading never share a chart. The
- * scale takes in both layers, so ticking one on or off never rescales the row. It also draws the
- * bands adjusted for terrain, in a row of their own without lines (MEDI-633). With other elevations
- * (MEDI-653), each one's average is a thin grey line and this elevation's is drawn bold, bands or not.
+ * The snow total row. The likely range's bands, when given, sit behind the model lines; the models'
+ * own shading and middle line then step aside, since bands and model shading never share a chart. It
+ * also draws the bands adjusted for terrain, in a row of their own without lines (MEDI-633). With
+ * other elevations (MEDI-653), each one's average is a thin grey line and this elevation's is drawn
+ * bold, bands or not.
  */
 function SnowChart({
   frame,
@@ -507,9 +508,9 @@ function SnowChart({
   others = [],
   elevation = 0,
   phone,
-  lines,
+  lines = true,
   bands,
-  bandsReady,
+  scaleBands = bands,
 }: {
   frame: Frame;
   hourly: HourlyForecast;
@@ -517,18 +518,19 @@ function SnowChart({
   /** This elevation's feet: the others' names go above or below their lines by it. */
   elevation?: number | undefined;
   phone: boolean;
-  lines: boolean;
-  /** The bands to draw, or null when they are off or not loaded. */
+  /** Off only for the bands adjusted for terrain, since the model lines aren't. */
+  lines?: boolean;
+  /** The bands to draw, or null when they aren't loaded. */
   bands: (Band | null)[] | null;
-  /** The bands of the chosen ensemble, drawn or not, for the scale: raw and adjusted together. */
-  bandsReady: (Band | null)[] | null;
+  /** The bands the scale takes in, when there are more than those drawn: raw and adjusted together. */
+  scaleBands?: (Band | null)[] | null;
 }) {
   const height = phone ? 230 : 300;
   const top = 16;
   const bottom = height - 1;
   const highs = [
     ...hourly.snowTotal.flatMap((s) => (s ? [s.high] : [])),
-    ...highsOfBands(bandsReady ?? []),
+    ...highsOfBands(scaleBands ?? []),
     ...others.flatMap((o) => o.values.filter((v) => v !== null)),
   ];
   const domainTop = snowTop(highs);
@@ -614,30 +616,25 @@ function SnowChart({
 }
 
 /**
- * Temperature: the model lines over their shading, the freezing line and feels-like. Chance bands,
- * when given (MEDI-854), take the shading's place, and the two white lines get a rim in the field
+ * Temperature: the model lines over their shading, the freezing line and feels-like. The likely
+ * range's bands, when given (MEDI-854), take the shading's place, and the two white lines get a rim in the field
  * colour, since white alone is lost on the bright band.
  */
 function TemperatureChart({
   frame,
   hourly,
-  lines: showLines,
   bands,
-  bandsReady,
 }: {
   frame: Frame;
   hourly: HourlyForecast;
-  lines: boolean;
   bands: (Band | null)[] | null;
-  /** The chosen ensemble's bands, drawn or not, for the scale. */
-  bandsReady: (Band | null)[] | null;
 }) {
   const height = 128;
   const top = 16;
   const bottom = height - 1;
   const present = hourly.temperature.filter((s): s is Spread => s !== null);
   const feels = hourly.feelsLike.filter((v): v is number => v !== null);
-  const inBands = (bandsReady ?? []).flatMap((b) => (b ? [b.outerLow, b.outerHigh] : []));
+  const inBands = (bands ?? []).flatMap((b) => (b ? [b.outerLow, b.outerHigh] : []));
   const min = Math.min(32, ...present.map((s) => s.low), ...feels, ...inBands);
   const max = Math.max(32, ...present.map((s) => s.high), ...feels, ...inBands);
   // Whole tens, so the lines fill the row. Ticks stay clear of the freezing line's own label.
@@ -657,8 +654,9 @@ function TemperatureChart({
   return (
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
-      {bands ? <Bands frame={frame} y={y} bands={bands} /> : null}
-      {showLines && !bands ? (
+      {bands ? (
+        <Bands frame={frame} y={y} bands={bands} />
+      ) : (
         <path
           className="range"
           d={bandPath(
@@ -667,26 +665,23 @@ function TemperatureChart({
             scaled(highsOf(hourly.temperature), y),
           )}
         />
-      ) : null}
+      )}
       {bands ? <line className="freezing rim" {...freezing} /> : null}
       <line className="freezing" {...freezing} />
       {/* Feels-like, the point's own, as one dotted line (MEDI-303). */}
       {bands ? <path className="feels-like rim" d={feelsLike} /> : null}
       <path className="feels-like" d={feelsLike} />
-      {showLines ? <ModelLines frame={frame} y={y} lines={lines} /> : null}
+      <ModelLines frame={frame} y={y} lines={lines} />
       <StakeLine frame={frame} top={0} bottom={height} />
-      {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
-      {bands && !showLines ? <MiddleDot frame={frame} y={y} bands={bands} /> : null}
-      {showLines ? (
-        <LineLabels
-          frame={frame}
-          y={y}
-          lines={lines}
-          top={top}
-          bottom={bottom}
-          blocked={[y(32) + 16]}
-        />
-      ) : null}
+      <Dots frame={frame} y={y} lines={lines} />
+      <LineLabels
+        frame={frame}
+        y={y}
+        lines={lines}
+        top={top}
+        bottom={bottom}
+        blocked={[y(32) + 16]}
+      />
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit="°F" side="left" />
       <text className="tick freezing-label" x={frame.width} y={y(32) + 16} textAnchor="end">
         Freezing, 32°F
@@ -740,12 +735,10 @@ function FreezingChart({
   frame,
   hourly,
   elevation,
-  lines: showLines,
 }: {
   frame: Frame;
   hourly: HourlyForecast;
   elevation: number;
-  lines: boolean;
 }) {
   const height = 128;
   const top = 16;
@@ -768,19 +761,10 @@ function FreezingChart({
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
       <line className="freezing" x1={0} x2={frame.width} y1={y(elevation)} y2={y(elevation)} />
-      {showLines ? <ModelLines frame={frame} y={y} lines={lines} /> : null}
+      <ModelLines frame={frame} y={y} lines={lines} />
       <StakeLine frame={frame} top={0} bottom={height} />
-      {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
-      {showLines ? (
-        <LineLabels
-          frame={frame}
-          y={y}
-          lines={lines}
-          top={top}
-          bottom={bottom}
-          blocked={[labelY]}
-        />
-      ) : null}
+      <Dots frame={frame} y={y} lines={lines} />
+      <LineLabels frame={frame} y={y} lines={lines} top={top} bottom={bottom} blocked={[labelY]} />
       <TickLabels
         frame={frame}
         y={y}
@@ -825,21 +809,17 @@ function Arrows({ frame, direction }: { frame: Frame; direction: Value[] }) {
 
 /**
  * Wind gusts (MEDI-303): a gust line per model that sends gusts, and the models' middle wind as
- * one thick line, which is no single model's, so it always shows. Gust bands, when given, sit
- * behind them.
+ * one thick line, which is no single model's, so it always shows. The likely gusts' bands, when
+ * given, sit behind them.
  */
 function WindChart({
   frame,
   hourly,
-  lines: showLines,
   bands,
-  bandsReady,
 }: {
   frame: Frame;
   hourly: HourlyForecast;
-  lines: boolean;
   bands: (Band | null)[] | null;
-  bandsReady: (Band | null)[] | null;
 }) {
   const height = 148;
   const arrowRow = ARROW_ROW;
@@ -852,7 +832,7 @@ function WindChart({
   const values = [
     ...hourly.wind.filter((v): v is number => v !== null),
     ...lines.flatMap((l) => l.values.filter((v): v is number => v !== null)),
-    ...highsOfBands(bandsReady ?? []),
+    ...highsOfBands(bands ?? []),
   ];
   const { domain, ticks } = niceDomain(0, Math.max(1, ...values), 3);
   const y = linearScale(domain, [bottom, top]);
@@ -861,21 +841,19 @@ function WindChart({
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={arrowRow} bottom={bottom} />
       {bands ? <Bands frame={frame} y={y} bands={bands} /> : null}
-      {showLines ? <ModelLines frame={frame} y={y} lines={lines} /> : null}
+      <ModelLines frame={frame} y={y} lines={lines} />
       <path className="line wind" d={linePath(xs.map((x, i) => [x, scaled(hourly.wind, y)[i]!]))} />
       <Arrows frame={frame} direction={hourly.direction} />
       <StakeLine frame={frame} top={0} bottom={height} />
-      {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
-      {showLines ? (
-        <LineLabels
-          frame={frame}
-          y={y}
-          lines={lines}
-          top={top}
-          bottom={bottom}
-          blocked={tickBaselines(y, ticks.slice(-1))}
-        />
-      ) : null}
+      <Dots frame={frame} y={y} lines={lines} />
+      <LineLabels
+        frame={frame}
+        y={y}
+        lines={lines}
+        top={top}
+        bottom={bottom}
+        blocked={tickBaselines(y, ticks.slice(-1))}
+      />
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" mph" />
     </Svg>
   );
@@ -1083,15 +1061,7 @@ function WeatherRow({ frame, cells }: { frame: Frame; cells: WeatherCell[] }) {
  * Each model's snow depth, with lowest-to-highest shading under the lines. No pole: the stake's
  * pole stays on the snow total row. The scale starts at 0.
  */
-function DepthChart({
-  frame,
-  hourly,
-  lines: showLines,
-}: {
-  frame: Frame;
-  hourly: HourlyForecast;
-  lines: boolean;
-}) {
+function DepthChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) {
   const height = 128;
   const top = 16;
   const bottom = height - 1;
@@ -1105,31 +1075,21 @@ function DepthChart({
   return (
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks.filter((t) => t > 0)} top={top} bottom={bottom} />
-      {showLines ? (
-        <>
-          <path
-            className="range"
-            d={bandPath(
-              xs,
-              scaled(lowsOf(hourly.snowDepth), y),
-              scaled(highsOf(hourly.snowDepth), y),
-            )}
-          />
-          <ModelLines frame={frame} y={y} lines={lines} />
-        </>
-      ) : null}
+      <path
+        className="range"
+        d={bandPath(xs, scaled(lowsOf(hourly.snowDepth), y), scaled(highsOf(hourly.snowDepth), y))}
+      />
+      <ModelLines frame={frame} y={y} lines={lines} />
       <StakeLine frame={frame} top={0} bottom={height} />
-      {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
-      {showLines ? (
-        <LineLabels
-          frame={frame}
-          y={y}
-          lines={lines}
-          top={top}
-          bottom={bottom}
-          blocked={tickBaselines(y, ticks.slice(-1))}
-        />
-      ) : null}
+      <Dots frame={frame} y={y} lines={lines} />
+      <LineLabels
+        frame={frame}
+        y={y}
+        lines={lines}
+        top={top}
+        bottom={bottom}
+        blocked={tickBaselines(y, ticks.slice(-1))}
+      />
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="snow" />
     </Svg>
   );
@@ -1138,8 +1098,8 @@ function DepthChart({
 const highsOfBands = (bands: (Band | null)[]) => bands.flatMap((b) => (b ? [b.outerHigh] : []));
 
 /**
- * Two nested percentile bands with the median as the line (design.md: Ensemble percentiles). The
- * median is black with a white rim, so it shows on both bands and on the bare field.
+ * Two nested bands with the middle run as the line (design.md: The likely range). The line is black
+ * with a white rim, so it shows on both bands and on the bare field.
  */
 function Bands({
   frame,
@@ -1285,136 +1245,59 @@ export function ModelCard({ models, unit = "" }: { models: ModelReading[]; unit?
   );
 }
 
-/** What the field knows about the chance bands: on their way, why they aren't there, or ready. */
-export type ProbabilityPanel =
-  | { status: "loading" }
-  | { status: "failed"; message: string }
-  | {
-      status: "ready";
-      view: ProbabilityView;
-      /** The chances' own time when it differs from the forecast's (MEDI-756), else null. */
-      at?: Dated | null;
-    };
-
 const WIND_KEY = "Thick line: wind, the middle of the models. Arrows point the way the wind blows.";
 const NO_FEELS_LIKE = "Dotted line: feels like, not given for this hour";
 
-const LOADING_TEXT = "Loading the chance bands. The model lines show until they arrive.";
-
-/** "Likely 3.1–7.0″": the bright band at the stake. A dash when the ensemble has no value. */
-function LikelyText({ words, unit = "" }: { words: BandWords | null; unit?: string }) {
-  return words ? (
+/** "Most likely 3.1–7.0″": the bright band at the stake. A dash when the runs have no value. */
+function LikelyText({
+  words,
+  unit = "",
+  lead = "Most likely",
+}: {
+  words: BandWords | null;
+  unit?: string;
+  lead?: string;
+}) {
+  return (
     <>
-      Likely <Measure text={`${words.likely}${unit}`} />
-    </>
-  ) : (
-    <>
-      Likely <Shown text={null} />
+      {lead} {words ? <Measure text={`${words.likely}${unit}`} /> : <Shown text={null} />}
     </>
   );
 }
 
-/**
- * Under the model key: the two layer checkboxes, the ensemble select and the key to the bands in
- * plain words. While the chances load, or when they fail, the band controls are turned off and the
- * status line says why; the model lines still show.
- */
-function LayerControls({
-  panel,
-  choices,
-  ensemble,
-  onChange,
-}: {
-  panel: ProbabilityPanel;
-  choices: ChartChoices;
-  ensemble: EnsembleView | null;
-  onChange: (next: ChartChoices) => void;
-}) {
-  const selectId = useId();
-  const ready = panel.status === "ready";
-  return (
-    <div className="layer-controls">
-      <label className="layer-check">
-        <input
-          type="checkbox"
-          checked={choices.lines}
-          onChange={(e) => onChange({ ...choices, lines: e.currentTarget.checked })}
-        />
-        Model lines
-      </label>
-      <div className="layer-bands">
-        <label className={ready ? "layer-check" : "layer-check disabled"}>
-          <input
-            type="checkbox"
-            checked={ready && choices.bands}
-            disabled={!ready}
-            aria-describedby={`${selectId}-status`}
-            onChange={(e) => onChange({ ...choices, bands: e.currentTarget.checked })}
-          />
-          Chance bands from
-        </label>
-        <label className="visually-hidden" htmlFor={selectId}>
-          Ensemble for the chance bands and the chance of snow by day
-        </label>
-        <select
-          id={selectId}
-          className="ensemble-select"
-          disabled={!ready}
-          value={ensemble?.id ?? ""}
-          onChange={(e) => onChange({ ...choices, ensemble: e.currentTarget.value })}
-        >
-          {panel.status === "ready" ? (
-            panel.view.ensembles.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.label}
-              </option>
-            ))
-          ) : (
-            <option value="">All ensembles together</option>
-          )}
-        </select>
-      </div>
-      {panel.status === "ready" ? (
-        <ul className="band-key" aria-label="Chance bands">
-          <li>
-            <span className="swatch band-outer" aria-hidden="true" />
-            {BANDS.outer.words}
-          </li>
-          <li>
-            <span className="swatch band-inner" aria-hidden="true" />
-            {BANDS.inner.words}
-          </li>
-        </ul>
-      ) : null}
-      <p className="field-quiet" id={`${selectId}-status`} role="status">
-        {panel.status === "loading"
-          ? LOADING_TEXT
-          : panel.status === "failed"
-            ? panel.message
-            : ensemble?.source}
-      </p>
-      {panel.status === "ready" && panel.at ? (
-        <p className="field-quiet">
-          <FreshnessLine what="Chances from" at={panel.at} />
-        </p>
-      ) : null}
-    </div>
+/** A day's chance: "22%", "<1%", which screen readers hear as "under 1%", or a dash. */
+function ChanceText({ chance, short = false }: { chance: number | null; short?: boolean }) {
+  const text = chanceText(chance);
+  if (text === null) return <Shown text={null} />;
+  const seen = chanceCellText(text, short);
+  const heard = text === "<1%" ? "under 1%" : text;
+  return seen === heard ? (
+    <>{text}</>
+  ) : (
+    <>
+      <span aria-hidden="true">{seen}</span>
+      <span className="visually-hidden">{heard}</span>
+    </>
   );
 }
 
 /**
  * Each day's chance of at least 1, 6 and 12 inches, as three rows of cells lined up with the day
  * band: one cell per day, as wide as that day's hours, so each starts at the charts' midnight line.
- * Each cell is the chance as a number over a small bar, white on the field.
+ * Each cell is the chance as a number over a small bar, white on the field. Each row's label says the
+ * chance on the stake's day: "1″ or more: 22% on Thu Feb 19" (MEDI-654).
  */
 function ChanceRows({
   days,
   times,
+  date,
   short = false,
   adjusted = false,
 }: {
   days: AdjustedChances["days"];
   times: string[];
+  /** The stake's day, or null when it has none. */
+  date: string | null;
   short?: boolean;
   adjusted?: boolean;
 }) {
@@ -1429,42 +1312,36 @@ function ChanceRows({
         <div key={row.atLeast} className="chance-row">
           <p className="chance-label">
             <Measure text={row.label} />
+            {date === null ? null : (
+              <>
+                :{" "}
+                <strong>
+                  <ChanceText chance={row.cells.find((c) => c.date === date)?.chance ?? null} />
+                </strong>{" "}
+                on {dayDate(date)}
+              </>
+            )}
           </p>
           <ol
             className={short ? "chance-cells short" : "chance-cells"}
             aria-label={`${adjusted ? "Adjusted chance" : "Chance"} of ${spokenLengths(row.label)}`}
           >
-            {row.cells.map((cell, i) => {
-              const text = chanceText(cell.chance);
-              return (
-                <li
-                  key={cell.date}
-                  style={{ flexBasis: `${(cells[i]!.count / times.length) * 100}%` }}
-                >
-                  <span className="visually-hidden">{dayDate(cell.date)}: </span>
-                  <span className="chance-number">
-                    {text === "<1%" ? (
-                      <>
-                        <span aria-hidden="true">{chanceCellText("<1%", short)}</span>
-                        <span className="visually-hidden">under 1%</span>
-                      </>
-                    ) : short && text ? (
-                      <>
-                        <span aria-hidden="true">{chanceCellText(text, true)}</span>
-                        <span className="visually-hidden">{text}</span>
-                      </>
-                    ) : (
-                      <Shown text={text} />
-                    )}
+            {row.cells.map((cell, i) => (
+              <li
+                key={cell.date}
+                style={{ flexBasis: `${(cells[i]!.count / times.length) * 100}%` }}
+              >
+                <span className="visually-hidden">{dayDate(cell.date)}: </span>
+                <span className="chance-number">
+                  <ChanceText chance={cell.chance} short={short} />
+                </span>
+                {cell.chance === null ? null : (
+                  <span className="chance-bar" aria-hidden="true">
+                    <span style={{ width: `${Math.min(100, Math.max(0, cell.chance))}%` }} />
                   </span>
-                  {cell.chance === null ? null : (
-                    <span className="chance-bar" aria-hidden="true">
-                      <span style={{ width: `${Math.min(100, Math.max(0, cell.chance))}%` }} />
-                    </span>
-                  )}
-                </li>
-              );
-            })}
+                )}
+              </li>
+            ))}
           </ol>
         </div>
       ))}
@@ -1487,18 +1364,21 @@ type PlotHandlers = Partial<
 interface RowProps {
   reading: ReactNode;
   children: ReactNode;
+  /** What explains the chart: under it, beside the reading. */
+  help?: ReactNode;
   plot?: PlotHandlers;
   plotRef?: Ref<HTMLDivElement>;
   className?: string;
 }
 
-function Row({ reading, children, plot, plotRef, className = "" }: RowProps) {
+function Row({ reading, children, help, plot, plotRef, className = "" }: RowProps) {
   return (
     <div className={`field-row ${className}`}>
       <div className="reading">{reading}</div>
       <div className={plot ? "plot interactive" : "plot"} ref={plotRef} {...plot}>
         {children}
       </div>
+      {help}
     </div>
   );
 }
@@ -1521,13 +1401,9 @@ function GroupRow({
   group,
   reading,
   children,
+  help,
   plot,
-}: {
-  group: Group;
-  reading: ReactNode;
-  children: ReactNode;
-  plot: PlotHandlers;
-}) {
+}: Pick<RowProps, "reading" | "children" | "help"> & { group: Group; plot: PlotHandlers }) {
   const bodyId = useId();
   return (
     <div className={`field-row chart-group${group.open ? "" : " closed"}`}>
@@ -1560,6 +1436,7 @@ function GroupRow({
           {children}
         </div>
       ) : null}
+      {help}
     </div>
   );
 }
@@ -1625,6 +1502,7 @@ export function SnowField({
   startDays,
   startDay = null,
   probabilities,
+  retry,
   startHidden = [],
   startClosed = DEFAULT_CLOSED,
   startChoices = {},
@@ -1658,16 +1536,18 @@ export function SnowField({
    * otherwise. After it, the reader's saved choice replaces them. Only tests pass this.
    */
   startClosed?: readonly ChartId[] | undefined;
-  /** The chance bands. Without them the field has no layer controls and always shows lines. */
+  /** The likely range and the chances. Without them the field shows the model lines alone. */
   probabilities?: ProbabilityPanel | undefined;
+  /** "Try again" after the range failed. Without it a failure has no button. */
+  retry?: RangeRetry | undefined;
   /**
    * The ids of the models whose lines are off on the first render. After it, the reader's own
    * stored choice wins when the device holds one, even "every line on". Only tests pass this.
    */
   startHidden?: string[];
   /**
-   * The layer choices of the first render. After it, the reader's saved choices win when the
-   * device holds them. Only tests pass this.
+   * The model family of the first render. After it, the reader's saved choice wins when the
+   * device holds one. Only tests pass this.
    */
   startChoices?: Partial<ChartChoices>;
   /**
@@ -1802,8 +1682,8 @@ export function SnowField({
   const hiddenSet = new Set(hidden);
   const shown = showOnly(hourly, hiddenSet);
   const someHidden = shown.models.length < hourly.models.length;
-  // The layer checkboxes and the ensemble, like the lines, start from the defaults so the server's
-  // and the browser's first render match, then take the reader's saved choice (MEDI-300).
+  // The model family, like the lines, starts from the default so the server's and the browser's first
+  // render match, then takes the reader's saved choice (MEDI-300).
   const [choices, setChoices] = useState<ChartChoices>({ ...DEFAULT_CHOICES, ...startChoices });
   useEffect(() => {
     const saved = readChoices(storage());
@@ -1815,22 +1695,48 @@ export function SnowField({
   };
   const ready = probabilities?.status === "ready" ? probabilities.view : null;
   const ensemble = ready ? pickEnsemble(ready, choices.ensemble) : null;
-  // Without a panel there is no checkbox, so the lines always show.
-  const linesOn = !probabilities || choices.lines;
-  const shading = linesOn
-    ? shadingText(shown.models.filter((m) => m.inConsensus).map((m) => m.name))
-    : "";
-  const bandsOn = ensemble !== null && choices.bands;
+  // The explainer starts open on a phone that hasn't shown it, and closed after that (MEDI-654).
+  const [helpOpen, setHelpOpen] = useState(true);
+  useEffect(() => {
+    if (readHelpSeen(storage())) setHelpOpen(false);
+  }, []);
+  const helpShown = phone && ensemble !== null;
+  useEffect(() => {
+    if (helpShown) writeHelpSeen(storage());
+  }, [helpShown]);
+  // Once the range is drawn, its key says what the blue bands are, and this note would contradict it.
+  const shading = ensemble
+    ? ""
+    : shadingText(shown.models.filter((m) => m.inConsensus).map((m) => m.name));
   // The bands cover every hour the page has; the charts draw the range's.
-  const snowReady = ensemble ? ensemble.snowTotal.slice(0, hours) : null;
-  const gustReady = ensemble?.hasGust ? ensemble.gust.slice(0, hours) : null;
-  const temperatureReady = ensemble?.hasTemperature ? ensemble.temperature.slice(0, hours) : null;
-  const adjustedReady = ensemble?.adjusted?.snowTotal.slice(0, hours) ?? null;
+  const snowBands = ensemble ? ensemble.snowTotal.slice(0, hours) : null;
+  const gustBands = ensemble?.hasGust ? ensemble.gust.slice(0, hours) : null;
+  const temperatureBands = ensemble?.hasTemperature ? ensemble.temperature.slice(0, hours) : null;
+  const adjustedBands = ensemble?.adjusted?.snowTotal.slice(0, hours) ?? null;
   // The raw and the adjusted chart share one scale, so their bands compare by eye.
-  const snowScale = snowReady && adjustedReady ? [...snowReady, ...adjustedReady] : snowReady;
-  const snowBands = bandsOn ? snowReady : null;
-  const gustBands = bandsOn ? gustReady : null;
-  const temperatureBands = bandsOn ? temperatureReady : null;
+  const snowScale = snowBands && adjustedBands ? [...snowBands, ...adjustedBands] : snowBands;
+  // The key and the explainer sit by the first open chart that draws the range. With none open they
+  // stay by the chances, which come from the same runs, so the choice of model family is never lost.
+  const helpAt: ChartId | "chances" =
+    (
+      [
+        ["snow", snowBands],
+        ["temperature", temperatureBands],
+        ["wind", gustBands],
+      ] as const
+    ).find(([id, bands]) => bands && !closed.includes(id))?.[0] ?? "chances";
+  const helpFor = (id: ChartId | "chances") =>
+    ready && ensemble && id === helpAt ? (
+      <RangeHelp
+        view={ready}
+        ensemble={ensemble}
+        line={shown.models[0]?.key}
+        phone={phone}
+        open={helpOpen}
+        onOpen={setHelpOpen}
+        onChoose={(id) => choose({ ensemble: id })}
+      />
+    ) : null;
   const sliderId = useId();
   const frame: Frame = {
     width,
@@ -1874,7 +1780,7 @@ export function SnowField({
         adjusted: snowWords(ensemble.adjusted?.snowTotal[hour] ?? null),
       }
     : null;
-  const modelsShown = someHidden ? "Models shown" : "All models";
+  const modelsSay = someHidden ? "Models shown say" : "Models say";
   const box = sliderBox(width, hours, THUMB);
 
   const pressAt = (e: PointerEvent<HTMLDivElement>) => {
@@ -1901,10 +1807,9 @@ export function SnowField({
       </StakeCard>
     );
 
-  const linesOff = <p className="field-quiet">Model lines are off.</p>;
   const others = elevationTotals(otherElevations, shown);
   // The average's dotted line shows without the bands, or against the other elevations' lines.
-  const averageShown = !bandsOn || others.length > 0;
+  const averageShown = !ensemble || others.length > 0;
 
   return (
     <>
@@ -1926,9 +1831,9 @@ export function SnowField({
         {ensemble ? (
           <>
             <p>
-              Ensembles run on a coarse grid, about {ENSEMBLE_GRID_KM} km across, so they can miss
-              local mountain effects, such as snow a ridge squeezes out or blocks. The model lines
-              include finer-grid models.
+              The likely range comes from many runs of each model. They use a coarse grid, about{" "}
+              {ENSEMBLE_GRID_KM} km across, so they can miss local mountain effects, such as snow a
+              ridge squeezes out or blocks. The model lines include finer-grid models.
             </p>
             <p>{ANCHOR_NOTE}</p>
           </>
@@ -1937,12 +1842,7 @@ export function SnowField({
       <div className="field-board">
         {shading ? <p className="field-quiet">{shading}</p> : null}
         {probabilities ? (
-          <LayerControls
-            panel={probabilities}
-            choices={choices}
-            ensemble={ensemble}
-            onChange={choose}
-          />
+          <RangeStatus panel={probabilities} ensemble={ensemble} retry={retry} />
         ) : null}
         {/* The hourly charts. The stake row and the model key stick to the top of the screen while
           they scroll past, and let go after the last one (MEDI-282, MEDI-422). The stake is always
@@ -2071,26 +1971,31 @@ export function SnowField({
           {ensemble ? (
             <Row
               className="row-chances"
+              help={helpFor("chances")}
               reading={
                 <>
                   <h3 className="row-heading">Chance of snow by day</h3>
                   <p className="field-quiet">
-                    From the {ensemble.id === COMBINED_ID ? "ensembles" : ensemble.name}. A dash
-                    means
-                    {ensemble.id === COMBINED_ID ? " they don't" : " it doesn't"} cover the whole
-                    day.{span === 14 ? " The numbers are percent." : null}
+                    From {ensemble.name}. A dash means the runs don&apos;t cover the whole day.
+                    {span === 14 ? " The numbers under each row are percent." : null}
                   </p>
                 </>
               }
             >
               {ensemble.adjusted ? <p className="chance-set">Raw</p> : null}
-              <ChanceRows days={ensemble.days} times={hourly.times} short={span === 14} />
+              <ChanceRows
+                days={ensemble.days}
+                times={hourly.times}
+                date={stakeDate}
+                short={span === 14}
+              />
               {ensemble.adjusted ? (
                 <>
                   <p className="chance-set">Adjusted for terrain</p>
                   <ChanceRows
                     days={ensemble.adjusted.days}
                     times={hourly.times}
+                    date={stakeDate}
                     short={span === 14}
                     adjusted
                   />
@@ -2105,54 +2010,48 @@ export function SnowField({
           <GroupRow
             group={group("snow", "Snow total")}
             plot={plot}
+            help={helpFor("snow")}
             reading={
               // The same lines at every hour (MEDI-620): past a model's end its total is a dash.
               <>
-                {linesOn ? <ModelReadings models={read.snow.models} /> : null}
-                {bandsOn && words ? (
-                  <p className={linesOn ? "field-quiet band-reading" : "large-reading"}>
-                    <Held longest={[`Likely ${LONGEST.snowSpan}`]}>
+                <ModelReadings models={read.snow.models} />
+                {words ? (
+                  <p className="field-quiet band-reading">
+                    <Held longest={[`Most likely ${LONGEST.snowSpan}`]}>
                       <LikelyText words={words.snow} />
                     </Held>
                   </p>
                 ) : null}
-                {linesOn ? (
-                  <p className="field-quiet">
-                    <Held
-                      longest={[
-                        averageShown
-                          ? `${modelsShown} ${LONGEST.snowSpan}, average ${LONGEST.snow} (dotted)`
-                          : `${modelsShown} ${LONGEST.snowSpan}`,
-                      ]}
-                    >
-                      {modelsShown} <Shown text={read.snow.range} />
-                      {averageShown ? (
-                        <>
-                          , average <Shown text={read.snow.middle} /> (dotted)
-                        </>
-                      ) : null}
-                    </Held>
-                  </p>
-                ) : null}
-                {linesOn
-                  ? others.map(({ feet, name, values }) => {
-                      const total = values[hour] ?? null;
-                      const text = total === null ? null : length(total, { rounding: "tenths" });
-                      return (
-                        <p key={feet} className="field-quiet">
-                          <Held longest={[`At ${name}, average ${LONGEST.snow} (thin grey)`]}>
-                            At {name}, average <Shown text={text} /> (thin grey)
-                          </Held>
-                        </p>
-                      );
-                    })
-                  : null}
-                {!linesOn && !bandsOn ? linesOff : null}
-                {linesOn ? (
-                  <p className="field-quiet">
-                    <Held longest={LONGEST.snowMath}>{read.snowMath}</Held>
-                  </p>
-                ) : null}
+                <p className="field-quiet">
+                  <Held
+                    longest={[
+                      averageShown
+                        ? `${modelsSay} ${LONGEST.snowSpan}, average ${LONGEST.snow} (dotted)`
+                        : `${modelsSay} ${LONGEST.snowSpan}`,
+                    ]}
+                  >
+                    {modelsSay} <Shown text={read.snow.range} />
+                    {averageShown ? (
+                      <>
+                        , average <Shown text={read.snow.middle} /> (dotted)
+                      </>
+                    ) : null}
+                  </Held>
+                </p>
+                {others.map(({ feet, name, values }) => {
+                  const total = values[hour] ?? null;
+                  const text = total === null ? null : length(total, { rounding: "tenths" });
+                  return (
+                    <p key={feet} className="field-quiet">
+                      <Held longest={[`At ${name}, average ${LONGEST.snow} (thin grey)`]}>
+                        At {name}, average <Shown text={text} /> (thin grey)
+                      </Held>
+                    </p>
+                  );
+                })}
+                <p className="field-quiet">
+                  <Held longest={LONGEST.snowMath}>{read.snowMath}</Held>
+                </p>
               </>
             }
           >
@@ -2162,15 +2061,14 @@ export function SnowField({
               others={others}
               elevation={elevation}
               phone={phone}
-              lines={linesOn}
               bands={snowBands}
-              bandsReady={snowScale}
+              scaleBands={snowScale}
             />
             {card(
               "snow",
               <>
-                {linesOn ? <ModelCard models={read.snow.models} /> : null}
-                {bandsOn && words ? (
+                <ModelCard models={read.snow.models} />
+                {words ? (
                   <strong>
                     <LikelyText words={words.snow} />
                   </strong>
@@ -2181,21 +2079,17 @@ export function SnowField({
 
           {/* The bands behind the adjusted chances (MEDI-633). They open and close with the snow total,
             and the raw bands above stay the main ones. */}
-          {adjustedReady && !closed.includes("snow") ? (
+          {adjustedBands && words && !closed.includes("snow") ? (
             <Row
               plot={plot}
               reading={
                 <>
                   <h3 className="row-heading">Snow total, adjusted for terrain</h3>
-                  {bandsOn && words ? (
-                    <p className="field-quiet band-reading">
-                      <Held longest={[`Likely ${LONGEST.snowSpan}`]}>
-                        <LikelyText words={words.adjusted} />
-                      </Held>
-                    </p>
-                  ) : (
-                    <p className="field-quiet">Chance bands are off.</p>
-                  )}
+                  <p className="field-quiet band-reading">
+                    <Held longest={[`Most likely ${LONGEST.snowSpan}`]}>
+                      <LikelyText words={words.adjusted} />
+                    </Held>
+                  </p>
                   <p className="field-quiet">
                     From the same runs as the adjusted chances of snow by day. The model lines are
                     not adjusted, so they are not drawn here.
@@ -2208,17 +2102,15 @@ export function SnowField({
                 hourly={shown}
                 phone={phone}
                 lines={false}
-                bands={bandsOn ? adjustedReady : null}
-                bandsReady={snowScale}
+                bands={adjustedBands}
+                scaleBands={snowScale}
               />
-              {bandsOn && words
-                ? card(
-                    "snow",
-                    <strong>
-                      <LikelyText words={words.adjusted} />
-                    </strong>,
-                  )
-                : null}
+              {card(
+                "snow",
+                <strong>
+                  <LikelyText words={words.adjusted} />
+                </strong>,
+              )}
             </Row>
           ) : null}
 
@@ -2252,28 +2144,23 @@ export function SnowField({
           <GroupRow
             group={group("temperature", "Temperature")}
             plot={plot}
+            help={helpFor("temperature")}
             reading={
               <>
-                {linesOn ? (
-                  <>
-                    <ModelReadings models={read.temperature.models} unit="°F" />
-                    <p className="field-quiet">
-                      <Held longest={[`${modelsShown} ${LONGEST.temperatureSpan}°F`]}>
-                        {modelsShown} <Shown text={read.temperature.range} unit="°F" />
-                      </Held>
-                    </p>
-                  </>
-                ) : (
-                  linesOff
-                )}
+                <ModelReadings models={read.temperature.models} unit="°F" />
+                <p className="field-quiet">
+                  <Held longest={[`${modelsSay} ${LONGEST.temperatureSpan}°F`]}>
+                    {modelsSay} <Shown text={read.temperature.range} unit="°F" />
+                  </Held>
+                </p>
                 {temperatureBands && words ? (
                   <p className="field-quiet band-reading">
-                    <Held longest={[`Likely ${LONGEST.temperatureBand}°F`]}>
+                    <Held longest={[`Most likely ${LONGEST.temperatureBand}°F`]}>
                       <LikelyText words={words.temperature} unit="°F" />
                     </Held>
                   </p>
                 ) : null}
-                {bandsOn && ready && temperatureNote(ready, ensemble) ? (
+                {ready && ensemble && temperatureNote(ready, ensemble) ? (
                   <p className="field-quiet">{temperatureNote(ready, ensemble)}</p>
                 ) : null}
                 <p className="field-quiet">
@@ -2286,17 +2173,11 @@ export function SnowField({
               </>
             }
           >
-            <TemperatureChart
-              frame={frame}
-              hourly={shown}
-              lines={linesOn}
-              bands={temperatureBands}
-              bandsReady={temperatureReady}
-            />
+            <TemperatureChart frame={frame} hourly={shown} bands={temperatureBands} />
             {card(
               "temperature",
               <>
-                {linesOn ? <ModelCard models={read.temperature.models} unit="°F" /> : null}
+                <ModelCard models={read.temperature.models} unit="°F" />
                 {temperatureBands && words ? (
                   <strong>
                     <LikelyText words={words.temperature} unit="°F" />
@@ -2314,10 +2195,8 @@ export function SnowField({
               <>
                 {!read.freezing.sent ? (
                   <p className="field-quiet">No model sends the freezing level for this point.</p>
-                ) : linesOn ? (
-                  <ModelReadings models={read.freezing.models} />
                 ) : (
-                  linesOff
+                  <ModelReadings models={read.freezing.models} />
                 )}
                 <p className="field-quiet">
                   The height where it is 32°F. Where a line is above the dashed line, rain can reach
@@ -2327,9 +2206,9 @@ export function SnowField({
             }
           >
             {elevation === undefined ? null : (
-              <FreezingChart frame={frame} hourly={shown} elevation={elevation} lines={linesOn} />
+              <FreezingChart frame={frame} hourly={shown} elevation={elevation} />
             )}
-            {elevation !== undefined && linesOn && read.freezing.sent
+            {elevation !== undefined && read.freezing.sent
               ? card("freezing", <ModelCard models={read.freezing.models} />)
               : null}
           </GroupRow>
@@ -2337,6 +2216,7 @@ export function SnowField({
           <GroupRow
             group={group("wind", "Wind gusts")}
             plot={plot}
+            help={helpFor("wind")}
             reading={
               <>
                 <LargeReading text={read.wind.speed} unit=" mph" longest={LONGEST.wind} />
@@ -2345,46 +2225,38 @@ export function SnowField({
                     {headers.wind.note}. {WIND_KEY}
                   </Held>
                 </p>
-                {linesOn && read.wind.gusts.length > 0 ? (
+                {read.wind.gusts.length > 0 ? (
                   <ModelReadings models={read.wind.gusts} unit=" mph" />
                 ) : (
-                  <p className="field-quiet">
-                    {linesOn ? "Gusts not given" : "Model lines are off."}
-                  </p>
+                  <p className="field-quiet">Gusts not given</p>
                 )}
                 {gustNoteText ? <p className="field-quiet">{gustNoteText}</p> : null}
                 {gustBands && words ? (
                   <p className="field-quiet band-reading">
-                    <Held longest={[`Gusts Likely ${LONGEST.gustSpan} mph`]}>
-                      Gusts <LikelyText words={words.gust} unit=" mph" />
+                    <Held longest={[`Gusts most likely ${LONGEST.gustSpan} mph`]}>
+                      <LikelyText lead="Gusts most likely" words={words.gust} unit=" mph" />
                     </Held>
                   </p>
                 ) : null}
-                {bandsOn && ready && gustNote(ready, ensemble) ? (
+                {ready && ensemble && gustNote(ready, ensemble) ? (
                   <p className="field-quiet">{gustNote(ready, ensemble)}</p>
                 ) : null}
               </>
             }
           >
-            <WindChart
-              frame={frame}
-              hourly={shown}
-              lines={linesOn}
-              bands={gustBands}
-              bandsReady={gustReady}
-            />
+            <WindChart frame={frame} hourly={shown} bands={gustBands} />
             {card(
               "wind",
               <>
                 <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
-                {linesOn && read.wind.gusts.length > 0 ? (
+                {read.wind.gusts.length > 0 ? (
                   <ModelCard models={read.wind.gusts} unit=" mph" />
                 ) : (
                   <p>{read.wind.gust.replace(/^g/, "G")}</p>
                 )}
                 {gustBands && words ? (
                   <p>
-                    Gusts <LikelyText words={words.gust} unit=" mph" />
+                    <LikelyText lead="Gusts most likely" words={words.gust} unit=" mph" />
                   </p>
                 ) : null}
               </>,
@@ -2422,16 +2294,16 @@ export function SnowField({
               plot={plot}
               reading={
                 <>
-                  {linesOn ? <ModelReadings models={read.depth.models} /> : linesOff}
+                  <ModelReadings models={read.depth.models} />
                   <p className="field-quiet">
                     Each model&apos;s estimate for its grid square, not a measurement. It can be far
-                    from the depth at this point.
+                    from the depth at this point. Shading: the lowest to the highest model.
                   </p>
                 </>
               }
             >
-              <DepthChart frame={frame} hourly={shown} lines={linesOn} />
-              {linesOn ? card("depth", <ModelCard models={read.depth.models} />) : null}
+              <DepthChart frame={frame} hourly={shown} />
+              {card("depth", <ModelCard models={read.depth.models} />)}
             </GroupRow>
           ) : null}
         </div>

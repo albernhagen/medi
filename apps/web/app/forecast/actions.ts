@@ -1,14 +1,16 @@
 "use server";
-// Entry point: what a press in the forecast page's "Nearby stations and places" section (MEDI-306) or
-// its "Recent avalanches nearby" block (MEDI-693) asks. All run on the Next.js server, which passes
+// Entry point: what a press in the forecast page's "Nearby stations and places" section (MEDI-306),
+// its "Recent avalanches nearby" block (MEDI-693) or "Try again" in its charts (MEDI-654) asks. All run on the Next.js server, which passes
 // the session's token to the API; the browser never calls the API (ADR-0032). `page` is the forecast
-// page's own point, bound by nearby-section.tsx and recent-avalanches-slot.tsx: a signed-out visitor
-// goes to sign in and back to it. Every value comes from the browser, so each is checked before the
+// page's own point, bound by nearby-section.tsx, recent-avalanches-slot.tsx and page.tsx: a signed-out
+// visitor goes to sign in and back to it, except from "Try again", which says the sign-in ended. Every value comes from the browser, so each is checked before the
 // API is called.
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import type { PlaceLookupResult } from "../areas/areas-map";
-import { onForecast } from "./load";
+import { elevationInput } from "../areas/elevations";
+import { onForecast, reloadProbabilities } from "./load";
 import type { SnowDepthResult } from "./measured-depth";
+import type { ProbabilityResult } from "./probabilities";
 import { ACTIVITY_DAYS, recentShown, type RecentShown } from "./recent-avalanches";
 
 function pointFrom(latitude: unknown, longitude: unknown): Coordinates | null {
@@ -60,4 +62,18 @@ export async function recentAvalanchesAction(
     api.getAvalancheActivity(point.coordinates, asked),
   );
   return recentShown(result, asked, zone);
+}
+
+/**
+ * The likely range and the chances for the page's own point and elevation, asked for again after they
+ * failed (MEDI-654): one call for one press. Null when the point or the elevation isn't one.
+ */
+export async function retryProbabilitiesAction(
+  page: LookupInput,
+  elevationFeet: unknown,
+): Promise<ProbabilityResult | null> {
+  const point = parseCoordinates(page);
+  const feet = typeof elevationFeet === "number" ? elevationInput(String(elevationFeet)) : null;
+  if (!point.ok || (elevationFeet !== null && feet === null)) return null;
+  return reloadProbabilities({ latitude: page.latitude, longitude: page.longitude }, feet);
 }

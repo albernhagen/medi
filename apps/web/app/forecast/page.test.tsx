@@ -8,8 +8,9 @@ import { ModelCard, SnowField, StakeCard } from "./charts";
 import { Discussion, leadSection } from "./discussion";
 import { discussionSections, type ApiForecast, type ForecastState } from "./forecast";
 import { ForecastScreen } from "./forecast-screen";
+import { retryProbabilitiesAction } from "./actions";
 import { loadAvalanche, loadDiscussion, loadProbabilities, loadTownForecast } from "./load";
-import { probabilityFailureText } from "./probabilities";
+import { probabilityPanel, type ProbabilityResult } from "./probabilities";
 import ForecastPage, { generateMetadata } from "./page";
 import {
   SAMPLE,
@@ -708,7 +709,7 @@ describe("ForecastPage", () => {
     for (const reading of ["NBM 8.5", "ECMWF 4.6", "GEM 3.5", "GFS 3.1"]) {
       expect(chartsText).toContain(reading);
     }
-    expect(visible(chartsHtml)).toContain("All models 3.0–8.5″, average 4.5″");
+    expect(visible(chartsHtml)).toContain("Models say 3.0–8.5″, average 4.5″");
     expect(chartsText).toContain("3.0 to 8.5 inches");
     for (const reading of ["NBM 32°F", "ECMWF 35°F", "GEM 33°F", "GFS 29°F"]) {
       expect(chartsText).toContain(reading);
@@ -1452,7 +1453,51 @@ describe("ForecastPage and sign-in (ADR-0062)", () => {
       () => loadProbabilities(input.latitude, input.longitude, null),
     );
     expect(result).toEqual({ ok: false, failure: "signed_out" });
-    expect(probabilityFailureText("signed_out")).toMatch(/Reload the page to sign in again/);
+    expect(probabilityPanel(result as ProbabilityResult, [])).toMatchObject({
+      message: expect.stringContaining("Reload the page to sign in again."),
+      canRetry: false,
+    });
+  });
+
+  it.each([
+    ["the place's own elevation", null, null],
+    ["another elevation", 12000, "12000"],
+  ])(
+    "GivenTryAgainAt_%s_WhenPressed_ThenItAsksForThatPointsProbabilitiesOnce (MEDI-654)",
+    async (_, feet, asked) => {
+      const { result, fetch } = await withApi(
+        () => reply({}, 502),
+        () => retryProbabilitiesAction(input, feet),
+      );
+      expect(result).toEqual({ ok: false, failure: "unavailable" });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const url = new URL(fetch.mock.calls[0]![0]);
+      expect(url.pathname).toBe("/weather/probabilities");
+      expect(url.searchParams.get("latitude")).toBe("39.11539");
+      expect(url.searchParams.get("elevationFeet")).toBe(asked);
+    },
+  );
+
+  it("GivenTryAgainWithNoSessionOrARefusedOne_WhenPressed_ThenItSaysTheSignInEndedAndStaysOnThePage (MEDI-654)", async () => {
+    const press = () => retryProbabilitiesAction(input, null);
+    const none = await withApi(() => reply({}), press, null);
+    expect(none.result).toEqual({ ok: false, failure: "signed_out" });
+    expect(none.fetch).not.toHaveBeenCalled();
+    const refused = await withApi(() => reply({ code: "unauthenticated" }, 401), press);
+    expect(refused.result).toEqual({ ok: false, failure: "signed_out" });
+  });
+
+  it.each<[string, { latitude: string; longitude: string }, unknown]>([
+    ["a point that isn't one", { latitude: "x", longitude: "1" }, null],
+    ["an elevation that isn't one", input, "12000"],
+    ["an elevation out of range", input, 99999],
+  ])("GivenTryAgainWith_%s_WhenSent_ThenNothingIsAsked (MEDI-654)", async (_, point, feet) => {
+    const { result, fetch } = await withApi(
+      () => reply({}),
+      () => retryProbabilitiesAction(point, feet),
+    );
+    expect(result).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("GivenASignedInVisitor_WhenThePageOpens_ThenEveryApiCallSendsTheSessionToken", async () => {

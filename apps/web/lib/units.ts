@@ -102,12 +102,12 @@ export function length(inches: number, options: LengthOptions = {}): string {
 
 /**
  * A range with the unit once, after the higher end: "9–15″", "23–38 cm". When both ends write the
- * same, one number: "6″".
+ * same, one number: "6″". A lower end that rounds to zero is a plain 0: "0–0.1″" (MEDI-654).
  */
 export function lengthRange(low: number, high: number, options: LengthOptions = {}): string {
   const l = lengthNumber(low, options);
   const h = lengthNumber(high, options);
-  return (l === h ? h : `${l}–${h}`) + unitSuffix(options);
+  return (l === h ? h : `${Number(l) === 0 ? "0" : l}–${h}`) + unitSuffix(options);
 }
 
 /**

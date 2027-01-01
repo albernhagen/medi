@@ -6,9 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import type { ApiForecast } from "./forecast";
 import { toApiSnowSeason } from "../../lib/medi-api-client";
-import type { ProbabilityPanel } from "./charts";
 import { sampleForecast, sampleProbabilities } from "./sample";
-import { probabilityPanel } from "./forecast-screen";
+import { probabilityPanel, type ProbabilityPanel } from "./probabilities";
 import { sampleSeasonBody, sampleSeasonDays } from "./season-sample";
 import { seasonChart } from "./season-snowpack";
 import { SeasonSnowpackChart } from "./season-snowpack-chart";
@@ -130,8 +129,8 @@ describe("the charts when the page's data is loaded again (MEDI-647)", () => {
     expect(choices()).toEqual(chosen);
   });
 
-  describe("while the new chance bands are on their way", () => {
-    const LOADING = "Loading the chance bands.";
+  describe("while the new likely range is on its way", () => {
+    const LOADING = "Loading the likely range.";
     const text = () => page.container.textContent;
     let arrive: () => void = () => {};
     const later = () => new Promise<void>((resolve) => (arrive = resolve));
@@ -141,10 +140,10 @@ describe("the charts when the page's data is loaded again (MEDI-647)", () => {
       expect(text()).not.toContain(LOADING);
       await show(nextDay(), later());
       expect(text()).toContain(LOADING);
-      expect(text()).not.toContain("Likely");
+      expect(text()).not.toContain("Most likely ");
       await act(async () => arrive());
       expect(text()).not.toContain(LOADING);
-      expect(text()).toContain("Likely");
+      expect(text()).toContain("Most likely ");
     });
 
     it("GivenTheSameHoursAtAnotherElevation_ThenTheOldBandsAreNotDrawnOnThem (MEDI-653)", async () => {
@@ -153,20 +152,20 @@ describe("the charts when the page's data is loaded again (MEDI-647)", () => {
       const before = stake();
       await show(sampleForecast(), later(), 12500);
       expect(text()).toContain(LOADING);
-      expect(text()).not.toContain("Likely");
+      expect(text()).not.toContain("Most likely ");
       // The reader's hour stays.
       expect(stake()).toBe(before);
       await act(async () => arrive());
-      expect(text()).toContain("Likely");
+      expect(text()).toContain("Most likely ");
     });
 
     it("GivenTheSameHours_ThenTheBandsStayUntilTheNewOnesAreIn", async () => {
       await show(today);
       await show(sampleForecast(), later());
       expect(text()).not.toContain(LOADING);
-      expect(text()).toContain("Likely");
+      expect(text()).toContain("Most likely ");
       await act(async () => arrive());
-      expect(text()).toContain("Likely");
+      expect(text()).toContain("Most likely ");
     });
   });
 });

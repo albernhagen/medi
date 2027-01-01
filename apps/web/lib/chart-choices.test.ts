@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   CHOICES_KEY,
   DEFAULT_CHOICES,
+  HELP_SEEN_KEY,
   parseChoices,
   readChoices,
+  readHelpSeen,
   writeChoices,
+  writeHelpSeen,
   type ChoiceStore,
 } from "./chart-choices";
 
@@ -29,31 +32,49 @@ const broken: ChoiceStore = {
 };
 
 describe("chart choices", () => {
-  it("GivenNoSavedChoice_WhenRead_ThenThereIsNoneSoTheDefaultsShowLinesAndBandsFromAllTogether", () => {
+  it("GivenNoSavedChoice_WhenRead_ThenThereIsNoneSoTheDefaultIsAllFamiliesTogether", () => {
     expect(readChoices(memory())).toBeNull();
     expect(readChoices(null)).toBeNull();
-    expect(DEFAULT_CHOICES).toEqual({ lines: true, bands: true, ensemble: null });
+    expect(DEFAULT_CHOICES).toEqual({ ensemble: null });
   });
 
-  it("GivenChoicesWritten_WhenThePageReloads_ThenTheyAreReadBack", () => {
+  it("GivenAChoiceWritten_WhenThePageReloads_ThenItIsReadBack", () => {
     const store = memory();
-    writeChoices(store, { lines: false, bands: true, ensemble: "EcmwfEnsemble" });
+    writeChoices(store, { ensemble: "EcmwfEnsemble" });
     expect(store.data[CHOICES_KEY]).toBeDefined();
-    expect(readChoices(store)).toEqual({ lines: false, bands: true, ensemble: "EcmwfEnsemble" });
+    expect(readChoices(store)).toEqual({ ensemble: "EcmwfEnsemble" });
   });
 
-  it("GivenABadOrPartValue_WhenParsed_ThenEachMissingFieldTakesItsDefault", () => {
-    expect(parseChoices("not json")).toEqual(DEFAULT_CHOICES);
-    expect(parseChoices("[1,2]")).toEqual(DEFAULT_CHOICES);
-    expect(parseChoices('{"bands":false,"ensemble":7}')).toEqual({
-      lines: true,
-      bands: false,
-      ensemble: null,
-    });
+  it("GivenAChoiceStoredWithALayerOff_WhenRead_ThenOnlyTheModelFamilyIsKept (MEDI-654)", () => {
+    const stored = '{"lines":false,"bands":false,"ensemble":"GfsEnsemble"}';
+    expect(readChoices(memory({ [CHOICES_KEY]: stored }))).toEqual({ ensemble: "GfsEnsemble" });
+  });
+
+  it("GivenABadValue_WhenParsed_ThenTheDefaultIsUsed", () => {
+    for (const bad of ["not json", "[1,2]", "null", '{"ensemble":7}']) {
+      expect(parseChoices(bad)).toEqual(DEFAULT_CHOICES);
+    }
   });
 
   it("GivenStorageThrows_WhenReadOrWritten_ThenNothingBreaks", () => {
     expect(readChoices(broken)).toBeNull();
     expect(() => writeChoices(broken, DEFAULT_CHOICES)).not.toThrow();
+  });
+});
+
+describe("the likely range's explainer (MEDI-654)", () => {
+  it("GivenItWasShown_WhenTheDeviceIsAskedAgain_ThenItHasSeenIt", () => {
+    const store = memory();
+    expect(readHelpSeen(store)).toBe(false);
+    writeHelpSeen(store);
+    expect(store.data[HELP_SEEN_KEY]).toBeDefined();
+    expect(readHelpSeen(store)).toBe(true);
+  });
+
+  it("GivenNoStorageOrOneThatThrows_WhenReadOrWritten_ThenItCountsAsNotSeen", () => {
+    for (const store of [null, broken]) {
+      expect(readHelpSeen(store)).toBe(false);
+      expect(() => writeHelpSeen(store)).not.toThrow();
+    }
   });
 });
