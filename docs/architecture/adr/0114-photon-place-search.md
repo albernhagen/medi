@@ -1,6 +1,6 @@
 ---
 title: Place search by name through Photon, behind a places port
-status: proposed
+status: proposed; what comes first in an answer, and what a Photon failure answers, superseded by ADR-0940
 date: 2026-12-29
 ---
 

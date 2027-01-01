@@ -13,6 +13,7 @@ const pass: Place = {
   region: "San Juan County, Colorado, United States",
   latitude: 37.8986,
   longitude: -107.7123,
+  official: false,
 };
 
 const text = (html: string) =>
@@ -33,6 +34,47 @@ describe("SearchResultsView (/search without JavaScript)", () => {
     );
     expect(text(html)).toContain("1 place matches “red mountain”.");
     expect(text(html)).toContain("Red Mountain Passpass, San Juan County, Colorado, United States");
+  });
+
+  const molas: Place = {
+    ...pass,
+    name: "Molas Pass",
+    region: "San Juans, Colorado, United States",
+    latitude: 37.7383,
+    longitude: -107.698,
+    official: true,
+  };
+
+  it("GivenBothKinds_WhenRendered_ThenMediPlacesComeFirstUnderTheirOwnHeading", () => {
+    const html = renderToStaticMarkup(
+      <SearchResultsView query="pass" result={{ ok: true, places: [molas, pass] }} />,
+    );
+    expect(html.match(/<h2>.*?<\/h2>|<a href="[^"]*">/g)).toEqual([
+      "<h2>Medi places</h2>",
+      '<a href="/forecast?latitude=37.7383&amp;longitude=-107.698&amp;name=Molas+Pass">',
+      "<h2>Other map results</h2>",
+      '<a href="/forecast?latitude=37.8986&amp;longitude=-107.7123&amp;name=Red+Mountain+Pass">',
+    ]);
+    expect(text(html)).toContain("2 places match “pass”.");
+  });
+
+  it("GivenOnlyMapResults_WhenRendered_ThenTheyHaveNoHeading", () => {
+    const html = renderToStaticMarkup(
+      <SearchResultsView query="red" result={{ ok: true, places: [pass] }} />,
+    );
+    expect(html).not.toContain("<h2>");
+  });
+
+  it("GivenTheMapCouldNotBeSearched_WhenRendered_ThenTheMapPartSaysSo", () => {
+    const html = renderToStaticMarkup(
+      <SearchResultsView
+        query="molas"
+        result={{ ok: true, places: [molas], mapUnavailable: true }}
+      />,
+    );
+    expect(text(html)).toMatch(
+      /Medi placesMolas Pass.*Other map resultsSearch of the wider map isn't working right now\. Try again in a few minutes\.$/,
+    );
   });
 
   it("GivenNoResultsAFailureOrTheRateLimit_WhenRendered_ThenEachShowsItsOwnSentence", () => {

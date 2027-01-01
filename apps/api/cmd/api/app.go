@@ -72,7 +72,7 @@ type App struct {
 	logger          *slog.Logger
 	locationService location.Service
 	// placesService serves GET /places/search and GET /places/around from Photon, cached per query and per
-	// point (MEDI-283, ADR-0114; MEDI-306, ADR-0206).
+	// point (MEDI-283, ADR-0114; MEDI-306, ADR-0206). A search answers officialPlaces first (ADR-0940).
 	placesService  PlacesService
 	weatherService weather.Service
 	// stationFits holds each point's stored station fit, read by GET /weather/forecast for the adjusted
@@ -442,7 +442,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		router:                router,
 		logger:                logger,
 		locationService:       locationSvc,
-		placesService:         places.NewService(photon.NewClient(logger, cfg.App.UserAgent), usgsElevations{usgs.NewClient(logger, cfg.App.UserAgent)}, time.Now),
+		placesService:         places.NewService(photon.NewClient(logger, cfg.App.UserAgent), usgsElevations{usgs.NewClient(logger, cfg.App.UserAgent)}, officialPlaces, time.Now),
 		cfg:                   cfg,
 		weatherService:        weatherSvc,
 		stationFits:           stationFits,

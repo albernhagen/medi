@@ -2806,17 +2806,34 @@ definitions:
       name:
         example: Red Mountain Pass
         type: string
+      official:
+        description: Official is true for a place on Medi's checked list of well-known
+          places (GET /places/official).
+        example: false
+        type: boolean
+      placeId:
+        description: PlaceID is the official place's ID, such as red-mountain-pass-co.
+          Left out when official is false.
+        example: red-mountain-pass-co
+        type: string
       region:
-        description: Region is the county or district, state or province, and country;
-          empty for typed coordinates.
+        description: |-
+          Region is the county or district, state or province, and country; empty for typed coordinates. An official
+          place has its mountain region in place of the county.
         example: San Juan County, Colorado, United States
         type: string
     type: object
   main.PlaceSearchResponse:
     properties:
+      mapUnavailable:
+        description: MapUnavailable is true when the map couldn't be searched, so
+          the places are the official ones only.
+        example: false
+        type: boolean
       places:
-        description: Places are at most 8, best first. Empty when nothing in the US
-          or Canada matches.
+        description: |-
+          Places are at most 8: the official ones, at most 5, then the map's, each best first. Empty when nothing in
+          the US or Canada matches.
         items:
           $ref: '#/definitions/main.PlaceResult'
         type: array
@@ -6256,10 +6273,14 @@ paths:
       - places
   /places/search:
     get:
-      description: Places in the US and Canada whose name matches q, from Photon (OpenStreetMap
-        data). Peaks, passes, ski areas, towns, trailheads and lakes come before streets
-        and shops. A q that reads as "latitude, longitude" answers that one point
-        without a search. Each normalised query is cached for 24 hours.
+      description: Places in the US and Canada whose name matches q. Official places
+        whose name or other names match come first, at most 5, then the map's, from
+        Photon (OpenStreetMap data), without those that are one of the listed official
+        places. On the map, peaks, passes, ski areas, towns, trailheads and lakes
+        come before streets and shops. A q that reads as "latitude, longitude" answers
+        that one point without a search. Each normalised query is cached for 24 hours.
+        When Photon fails, the official places still come back with mapUnavailable
+        true; with none of those it is 503.
       parameters:
       - description: Place name, 2 to 80 characters, or a latitude and longitude pair
         example: red mountain pass

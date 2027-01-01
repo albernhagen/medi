@@ -12,7 +12,7 @@ A missing value is always `null`, never 0. The unit is in each field's name, exc
 
 Takes a `name`, or a `latitude` and `longitude`.
 
-- **A name** gives the search box's places, at most 8, with their kind and region.
+- **A name** gives the [search box's places](place-search.md), at most 8, with their kind and region: those on Medi's own list first, marked `official`. When the map can't be searched, `unavailable` says so and the official places still come back.
 - **A point** gives its elevation, county and time zone, the peaks, passes and ski areas within 10 miles, and the [official places](official-places.md) within a mile. It never gives a place a person saved. A part that failed is named in `unavailable`.
 
 ### `get_forecast`
