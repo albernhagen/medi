@@ -38,6 +38,9 @@ const (
 	RefreshRenewal = 7 * 24 * time.Hour
 	// MaxLookupsPerMinute caps the grants one process looks up, whoever asks: anyone can send a made-up token.
 	MaxLookupsPerMinute = 120
+	// MaxLookupsPerTokenPerMinute is one token's share of them, so a token sent over and over leaves the rest for
+	// the others. It is the calls /mcp allows one person in a minute.
+	MaxLookupsPerTokenPerMinute = 60
 	// MaxGrantsPerHour caps the codes and tokens one process makes for one person. Each is a document in the
 	// store, and someone with a refresh token could otherwise make them as fast as the lookups allow. Normal use
 	// is one an hour for each connection, and three to connect.
@@ -56,6 +59,8 @@ var (
 	ErrInvalidToken = errors.New("not a valid access token")
 	// ErrBusy means this process reached one of its caps. The caller answers 503.
 	ErrBusy = errors.New("too many sign-in checks right now")
+	// ErrTokenBusy is the ErrBusy of one token that had MaxLookupsPerTokenPerMinute. /mcp answers it with 429.
+	ErrTokenBusy = fmt.Errorf("%w for this token", ErrBusy)
 	// ErrNotFound is the Store's answer when it holds no such grant.
 	ErrNotFound = errors.New("no such grant")
 	// ErrUnavailable means the grants, the invite list or the client's document could not be read. The caller
@@ -146,7 +151,7 @@ type Service struct {
 	store   Store
 	invites InviteChecker
 	now     func() time.Time
-	lookups *ratelimit.Limiter
+	lookups *lookupLimit
 	made    *ratelimit.Limiter
 
 	documents Documents
@@ -162,7 +167,7 @@ func NewService(opts Options) *Service {
 	}
 	return &Service{
 		issuer: opts.Issuer, store: opts.Store, invites: opts.Invites, now: now,
-		lookups:   ratelimit.New(MaxLookupsPerMinute, now),
+		lookups:   &lookupLimit{now: now},
 		made:      ratelimit.NewWindow(MaxGrantsPerHour, time.Hour, now),
 		documents: opts.Documents,
 		clients:   ttlcache.New[client](maxClients),
@@ -458,8 +463,8 @@ func (s *Service) find(ctx context.Context, kind Kind, token string, read func(c
 	if !isTokenShaped(token) {
 		return Grant{}, ErrNotFound
 	}
-	if ok, _ := s.lookups.Allow("lookups"); !ok {
-		return Grant{}, ErrBusy
+	if err := s.lookups.take(sha256.Sum256([]byte(token))); err != nil {
+		return Grant{}, err
 	}
 	grant, err := read(ctx, GrantID(kind, token))
 	switch {

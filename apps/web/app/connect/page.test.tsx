@@ -104,6 +104,8 @@ describe("the consent page", () => {
     answers["/oauth/request"] = () => Response.json({ ...VALID, redirectHost: "localhost:33418" });
     expect(await open()).toContain("localhost:33418 is a program on this computer");
     expect(["localhost", "127.0.0.1:80"].map(isThisComputer)).toEqual([true, true]);
+    // The API refuses an empty port, and the page warns all the same.
+    expect(["localhost:", "127.0.0.1:"].map(isThisComputer)).toEqual([true, true]);
     expect(["localhost.evil.example", "claude.ai"].map(isThisComputer)).toEqual([false, false]);
   });
 

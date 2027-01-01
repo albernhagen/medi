@@ -39,13 +39,13 @@ Made by the API with `crypto/rand`, 256 bits each. Only their SHA-256 is stored,
 - **A code works once.** Reading and deleting it is one transaction. It is taken before the verifier, client and redirect address are checked, so a wrong guess uses it up.
 - **PKCE is required, S256 only**, so a stolen code is no use without the verifier.
 - **The API can't be made to call another host.** The client ID must be a plain https address on `claude.ai` or `claude.com`: no port, user name, query or dot segments.
-- **A code can't be sent elsewhere.** The redirect address must be one the client's document lists, character for character. Only the port may differ, and only for `http://localhost` and `http://127.0.0.1`. A refusal is shown on the page and never redirected.
+- **A code can't be sent elsewhere.** The redirect address must be one the client's document lists, character for character. Only the port may differ, and only for `http://localhost` and `http://127.0.0.1`. An empty port (`localhost:`) is refused, so the consent page's warning about this computer can't be dodged that way. A refusal is shown on the page and never redirected.
 - **The redirect names the issuer** (`iss`), so Claude can tell Medi's answer from another server's.
 - **The client's name is outside text.** The API cuts it to one line of 100 printable characters; the consent page must still show it as text only.
 - **Removing an invite ends access** within 60 seconds. `/mcp` refuses the call, and `POST /oauth/token` makes no token and deletes the refresh token it was sent. An unreadable invite list lets nobody in and deletes nothing.
 - **Nothing secret in logs or errors.** A test runs each step and each failure and searches the log for the code, both tokens, the email and the user ID. The Firestore client's errors never hold a document's address.
 - **Answers with a token are `no-store`**, and a code or token in the address of `POST /oauth/token` is ignored, because addresses end up in request logs.
-- **Caps:** 120 grant lookups a minute per process, whoever asks. Text that can't be a token is refused without one. One process makes at most 30 codes and tokens an hour for one person, so a stolen refresh token can't fill Firestore. A batch (many calls in one body) is refused, so it can't get around the 60 calls a minute.
+- **Caps:** 120 grant lookups a minute per process, whoever asks, of which one token gets at most 60, whether it is sent as an access token, a refresh token or a code. A token over its 60 is refused before the lookup (429 on `/mcp`, 503 on `/oauth/token`). Text that can't be a token is refused without one. One process makes at most 30 codes and tokens an hour for one person, so a stolen refresh token can't fill Firestore. A batch (many calls in one body) is refused, so it can't get around the 60 calls a minute.
 
 In the web server:
 
@@ -61,4 +61,4 @@ In the web server:
 ## Open risks
 
 - [R-MEDI-830](risks/R-MEDI-830.md): a stolen refresh token keeps working, and Medi has no way to end one connection.
-- [R-MEDI-830-2](risks/R-MEDI-830-2.md): callers from many addresses can use up the lookups and stop Claude for everyone for a while.
+- [R-MEDI-830-2](risks/R-MEDI-830-2.md): callers from several addresses, or with several valid tokens, can use up the lookups and stop Claude for everyone for a while.
