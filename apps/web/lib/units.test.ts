@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  distance,
   hasLength,
   length,
   lengthNumber,
@@ -54,6 +55,19 @@ describe("imperial lengths", () => {
   it("GivenTheUnitAlone_ThenTheMarkForAnAxisLabel", () => {
     expect(unitSuffix()).toBe("″");
     expect(lengthNumber(35)).toBe("35");
+  });
+});
+
+describe("distance", () => {
+  it.each([
+    [0.34, "0.3 miles", "0.5 km"],
+    [1, "1 mile", "1.6 km"],
+    [4.24, "4.2 miles", "6.8 km"],
+    [9.96, "10 miles", "16 km"],
+    [50 / 1.609344, "31 miles", "50 km"],
+  ])("Given %s miles_ThenTheUnitsSystemDecidesTheWords", (miles, imperial, metric) => {
+    expect(distance(miles)).toBe(imperial);
+    expect(distance(miles, "metric")).toBe(metric);
   });
 });
 

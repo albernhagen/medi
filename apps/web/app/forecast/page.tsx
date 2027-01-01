@@ -33,6 +33,7 @@ import {
   elevationParam,
   linkNameInput,
   loadAccuracy,
+  loadActivity,
   loadAreaSummary,
   loadAreaVideoSummary,
   loadAvalanche,
@@ -55,6 +56,7 @@ import {
 } from "./load";
 import { asksSnowDepth } from "./measured-depth";
 import { NearbySection } from "./nearby-section";
+import { RecentAvalanchesSlot } from "./recent-avalanches-slot";
 import { RememberForecast } from "./remember-forecast";
 import { asksSnowSeason } from "./season-snowpack";
 import { SeasonSnowpackSlot, SnowpackLineSlot } from "./season-snowpack-section";
@@ -118,6 +120,8 @@ export async function generateMetadata({
 //   is asked for even when the weather forecast failed, so it still shows at the daily limit. The
 //   danger is a short summary on Overview and a section of its own in the Avalanche view, where the
 //   center's words follow it. Every view asks, for today's danger in the sub nav.
+// - The avalanches reported within 50 km, after the center's words, for every US and Canadian point
+//   (MEDI-693). A press on "30 days" makes one more call, for that block alone.
 // - Avalanche Canada's public reports nearby, only for a Canadian point, at the end of the Avalanche
 //   view (MEDI-77). A US point never calls the route.
 // - CAIC's Regional Discussion, inside the center's full text, only once the avalanche forecast says
@@ -210,6 +214,7 @@ export default async function ForecastPage({
       ? loadDiscussion(input.latitude, input.longitude)
       : nws;
   const centerText = shows("avalanche-text") ? avalanche : null;
+  const activity = centerText ? loadActivity(input, state) : null;
   const reports = centerText && asksReports(state) ? loadPublicReports(input, state) : null;
   const caic = centerText ? loadCaicDiscussion(input, state, centerText) : null;
   // The last of Overview's "Right now" readings is the nearest station's.
@@ -281,7 +286,18 @@ export default async function ForecastPage({
     area && ready ? (
       <KeptPage
         parts={[
-          ...[avalanche, town, discussion, video, reports, caic, stations, season, accuracy],
+          ...[
+            avalanche,
+            town,
+            discussion,
+            video,
+            activity,
+            reports,
+            caic,
+            stations,
+            season,
+            accuracy,
+          ],
           ...[probabilities, elevations, nearby?.places, nearby?.zones],
           summarised && loadSummary(summarised.id),
         ]}
@@ -426,6 +442,16 @@ export default async function ForecastPage({
               more={regional(false)}
               moreAlone={regional(true)}
             />
+            {activity && parsed.ok ? (
+              <RecentAvalanchesSlot
+                result={activity}
+                avalanche={centerText}
+                point={{ input, coordinates: parsed.coordinates }}
+                now={now}
+                zone={zone}
+                canadian={canadian}
+              />
+            ) : null}
             {reports ? <AvalancheReportsSlot result={reports} /> : null}
           </>
         ) : null

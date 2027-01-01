@@ -140,6 +140,19 @@ export function speedRange(low: number, high: number): string {
   return wholeRange(low, high);
 }
 
+const KM_PER_MILE = 1.609344;
+
+/**
+ * A distance in words: "4.2 miles", "31 miles", or "6.8 km" in metric. One decimal under 10, whole numbers
+ * from there.
+ */
+export function distance(miles: number, system: UnitSystem = UNIT_SYSTEM): string {
+  const value = system === "imperial" ? miles : miles * KM_PER_MILE;
+  const number = value < 9.95 ? Number(value.toFixed(1)) : Math.round(value);
+  if (system === "metric") return `${number} km`;
+  return `${number} ${number === 1 ? "mile" : "miles"}`;
+}
+
 /** Unit words a screen reader should say for each written unit. */
 const SPOKEN_UNITS: [RegExp, string, string][] = [
   [/″/g, " inch", " inches"],

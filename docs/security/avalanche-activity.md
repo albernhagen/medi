@@ -1,14 +1,15 @@
 # Security: avalanche activity
 
-Covers the stored avalanche reports (MEDI-690, [ADR-0287](../architecture/adr/0287-stored-avalanche-reports.md), [feature](../features/avalanche-activity.md)) and their map (MEDI-692, [ADR-0338](../architecture/adr/0338-avalanche-map-from-season-lists.md)): `apps/api/internal/avalanchelog`, `apps/api/internal/providers/avcan/submissions.go` and `avalancheactivity.go` and `avalanchemap.go` in `apps/api/cmd/api`. CAIC's avalanches, which only some accounts get, are in [caic-regional-discussion.md](caic-regional-discussion.md).
+Covers the stored avalanche reports (MEDI-690, [ADR-0287](../architecture/adr/0287-stored-avalanche-reports.md), [feature](../features/avalanche-activity.md)) and their map (MEDI-692, [ADR-0338](../architecture/adr/0338-avalanche-map-from-season-lists.md)): `apps/api/internal/avalanchelog`, `apps/api/internal/providers/avcan/submissions.go`, `avalancheactivity.go` and `avalanchemap.go` in `apps/api/cmd/api`, and the web app's "Recent avalanches nearby" block (MEDI-693). CAIC's avalanches, which only some accounts get, are in [caic-regional-discussion.md](caic-regional-discussion.md).
 
 ## Entry points
 
-| Entry point                                                | Who can reach it           | Authn/authz                                                                                | Note                                                                    |
-| ---------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `GET /avalanche/activity`, `GET /avalanche/map`            | Signed-in callers          | Firebase ID token for an invited email (ADR-0062), then the per-user rate limit (ADR-0093) | 401 without a valid sign-in; a test checks every route                  |
-| Outbound call to `api.avalanche.ca/min/submissions`        | The API and the digest job | HTTPS, no credentials                                                                      | All of Canada by date; 15-second timeout; 8 MB body cap; 5,000 item cap |
-| `avalancheReports`, `avalancheSources`, `avalancheSeasons` | The API and the digest job | Service account; `firestore.rules` deny every client                                       | The emulator test checks a client's read, write and delete              |
+| Entry point                                                | Who can reach it                      | Authn/authz                                                                                | Note                                                                                                 |
+| ---------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `GET /avalanche/activity`, `GET /avalanche/map`            | Signed-in callers                     | Firebase ID token for an invited email (ADR-0062), then the per-user rate limit (ADR-0093) | 401 without a valid sign-in; a test checks every route                                               |
+| `recentAvalanchesAction` (Next.js server action)           | Anyone who can post to the web server | The session cookie's token, sent to the API; no token goes to sign-in                      | Takes a point, a time zone and 7 or 30 from the browser and checks each; anything else makes no call |
+| Outbound call to `api.avalanche.ca/min/submissions`        | The API and the digest job            | HTTPS, no credentials                                                                      | All of Canada by date; 15-second timeout; 8 MB body cap; 5,000 item cap                              |
+| `avalancheReports`, `avalancheSources`, `avalancheSeasons` | The API and the digest job            | Service account; `firestore.rules` deny every client                                       | The emulator test checks a client's read, write and delete                                           |
 
 ## What is untrusted
 
@@ -17,6 +18,7 @@ Every report is written by a stranger. Its title, region and text can hold HTML,
 ## Mitigations in place
 
 - **The poster.** The username, user ID and photos have no field in the Go types, so they are dropped while decoding. Tests check the records, the answer and the logs. A name a poster types into the text is kept, as on Avalanche Canada's own page.
+- **On the page.** The web server drops a report's title, region and text as it reads the answer, so the block sends none of them to the browser. Its links must be https.
 - **Log lines** hold counts and dates, never a report's text.
 - **Document IDs.** A report's ID must be letters, digits and hyphens before it goes into one.
 - **Sizes.** Titles are cut at 1,000 bytes and texts at 20,000. A report keeps at most 20 avalanches and 20 codes in a list, and 100 bytes of each avalanche's original codes of one kind. The largest report is then about 250 KB of JSON. When a page of reports is over the 1 MB cap on a Firestore answer, the store asks for half as many, so large reports can't make the routes fail.

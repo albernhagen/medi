@@ -571,6 +571,509 @@
           "bearingDegrees": 227
         }
       ]
+    },
+    "/avalanche/activity?days=7": {
+      "days": 7,
+      "radiusKm": 50,
+      "reports": [
+        {
+          "source": "caic",
+          "id": "invented-1",
+          "url": "https://avalanche.state.co.us/invented/1",
+          "date": "2026-12-28",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 2.4,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 2,
+              "relativeSize": null,
+              "trigger": "person",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["NE"],
+              "elevations": ["nearTreeline"]
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-2",
+          "url": "https://avalanche.state.co.us/invented/2",
+          "date": "2026-12-27",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 6.1,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 2.5,
+              "relativeSize": null,
+              "trigger": "natural",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["N"],
+              "elevations": ["nearTreeline"]
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-3",
+          "url": "https://avalanche.state.co.us/invented/3",
+          "date": "2026-12-27",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 11.8,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 1.5,
+              "relativeSize": null,
+              "trigger": "explosive",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["E"],
+              "elevations": ["nearTreeline"]
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-4",
+          "url": "https://avalanche.state.co.us/invented/4",
+          "date": "2026-12-26",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 14.2,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 1,
+              "relativeSize": null,
+              "trigger": "person",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["NE"],
+              "elevations": ["nearTreeline"]
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-5",
+          "url": "https://avalanche.state.co.us/invented/5",
+          "date": "2026-12-25",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 21.7,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 2,
+              "relativeSize": null,
+              "trigger": "natural",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["SW"],
+              "elevations": ["aboveTreeline"]
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-6",
+          "url": "https://avalanche.state.co.us/invented/6",
+          "date": "2026-12-24",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 29.3,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": null,
+              "relativeSize": null,
+              "trigger": "unknown",
+              "type": "slab",
+              "problem": "",
+              "aspects": [],
+              "elevations": []
+            }
+          ]
+        }
+      ],
+      "total": 6,
+      "summary": {
+        "avalanches": 6,
+        "largestSize": 2.5,
+        "personTriggered": 2,
+        "rose": [
+          {
+            "aspect": "N",
+            "elevation": "nearTreeline",
+            "count": 1
+          },
+          {
+            "aspect": "NE",
+            "elevation": "nearTreeline",
+            "count": 2
+          },
+          {
+            "aspect": "E",
+            "elevation": "nearTreeline",
+            "count": 1
+          },
+          {
+            "aspect": "SW",
+            "elevation": "aboveTreeline",
+            "count": 1
+          },
+          {
+            "aspect": "unknown",
+            "elevation": "unknown",
+            "count": 1
+          }
+        ]
+      },
+      "sources": [
+        {
+          "id": "avcan",
+          "name": "Avalanche Canada Mountain Information Network",
+          "url": "https://avalanche.ca/min",
+          "status": "ok",
+          "collectedAt": "2026-12-28T17:50:00Z"
+        },
+        {
+          "id": "caic",
+          "name": "Colorado Avalanche Information Center",
+          "url": "https://avalanche.state.co.us",
+          "status": "stale",
+          "collectedAt": "2026-12-28T12:10:00Z"
+        }
+      ]
+    },
+    "/avalanche/activity?days=30": {
+      "days": 30,
+      "radiusKm": 50,
+      "reports": [
+        {
+          "source": "caic",
+          "id": "invented-1",
+          "url": "https://avalanche.state.co.us/invented/1",
+          "date": "2026-12-28",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 2.4,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 2,
+              "relativeSize": null,
+              "trigger": "person",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["NE"],
+              "elevations": ["nearTreeline"]
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-2",
+          "url": "https://avalanche.state.co.us/invented/2",
+          "date": "2026-12-27",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 6.1,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 2.5,
+              "relativeSize": null,
+              "trigger": "natural",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["N"],
+              "elevations": ["nearTreeline"]
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-3",
+          "url": "https://avalanche.state.co.us/invented/3",
+          "date": "2026-12-27",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 11.8,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 1.5,
+              "relativeSize": null,
+              "trigger": "explosive",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["E"],
+              "elevations": ["nearTreeline"]
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-4",
+          "url": "https://avalanche.state.co.us/invented/4",
+          "date": "2026-12-26",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 14.2,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 1,
+              "relativeSize": null,
+              "trigger": "person",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["NE"],
+              "elevations": ["nearTreeline"]
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-5",
+          "url": "https://avalanche.state.co.us/invented/5",
+          "date": "2026-12-25",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 21.7,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 2,
+              "relativeSize": null,
+              "trigger": "natural",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["SW"],
+              "elevations": ["aboveTreeline"]
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-6",
+          "url": "https://avalanche.state.co.us/invented/6",
+          "date": "2026-12-24",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 29.3,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": null,
+              "relativeSize": null,
+              "trigger": "unknown",
+              "type": "slab",
+              "problem": "",
+              "aspects": [],
+              "elevations": []
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-7",
+          "url": "https://avalanche.state.co.us/invented/7",
+          "date": "2026-12-14",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 8.8,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 3,
+              "relativeSize": null,
+              "trigger": "natural",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["N", "NE"],
+              "elevations": ["aboveTreeline"]
+            }
+          ]
+        },
+        {
+          "source": "caic",
+          "id": "invented-8",
+          "url": "https://avalanche.state.co.us/invented/8",
+          "date": "2026-12-09",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 17.5,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 2,
+              "relativeSize": null,
+              "trigger": "natural",
+              "type": "slab",
+              "problem": "",
+              "aspects": ["E"],
+              "elevations": ["belowTreeline"]
+            }
+          ]
+        }
+      ],
+      "total": 8,
+      "summary": {
+        "avalanches": 8,
+        "largestSize": 3,
+        "personTriggered": 2,
+        "rose": [
+          {
+            "aspect": "N",
+            "elevation": "nearTreeline",
+            "count": 1
+          },
+          {
+            "aspect": "N",
+            "elevation": "aboveTreeline",
+            "count": 1
+          },
+          {
+            "aspect": "NE",
+            "elevation": "nearTreeline",
+            "count": 2
+          },
+          {
+            "aspect": "NE",
+            "elevation": "aboveTreeline",
+            "count": 1
+          },
+          {
+            "aspect": "E",
+            "elevation": "belowTreeline",
+            "count": 1
+          },
+          {
+            "aspect": "E",
+            "elevation": "nearTreeline",
+            "count": 1
+          },
+          {
+            "aspect": "SW",
+            "elevation": "aboveTreeline",
+            "count": 1
+          },
+          {
+            "aspect": "unknown",
+            "elevation": "unknown",
+            "count": 1
+          }
+        ]
+      },
+      "sources": [
+        {
+          "id": "avcan",
+          "name": "Avalanche Canada Mountain Information Network",
+          "url": "https://avalanche.ca/min",
+          "status": "ok",
+          "collectedAt": "2026-12-28T17:50:00Z"
+        },
+        {
+          "id": "caic",
+          "name": "Colorado Avalanche Information Center",
+          "url": "https://avalanche.state.co.us",
+          "status": "stale",
+          "collectedAt": "2026-12-28T12:10:00Z"
+        }
+      ]
     }
   }
 }

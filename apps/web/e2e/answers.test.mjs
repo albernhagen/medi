@@ -53,6 +53,8 @@ describe("the stand-in API's answers", () => {
         client.getNearbyStations(area),
         client.getNearbyPlaces(area),
         client.getSnowSeason(area),
+        client.getAvalancheActivity(area, 7),
+        client.getAvalancheActivity(area, 30),
       ]);
       expect(results.map((result) => result.ok)).toEqual(results.map(() => true));
     }

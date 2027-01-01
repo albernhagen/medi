@@ -355,7 +355,7 @@ export function ZoneMap({
   pins: readonly ZoneMapPin[];
   zones: ZonesResult;
   /** The first view; without it, every pin with room round them. */
-  first?: MapView;
+  first?: MapView | undefined;
   /** Moves the map to put a point in the middle, at the same zoom: once for each new object. */
   centreOn?: Coordinates | null;
   /** Loads the base map's script only once the map nears the screen. */
