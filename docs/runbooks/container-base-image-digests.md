@@ -19,6 +19,17 @@ The Dockerfiles pin each base image by tag and digest (`image:tag@sha256:...`), 
 
 The emulator image comes from one community maintainer (R-MEDI-19 in `docs/security/local-emulators.md`). Before moving it to a new tag, read what changed in its source repository since the pinned one.
 
+## What Dependabot updates
+
+Dependabot (`.github/dependabot.yml`) checks the three Dockerfiles weekly and opens one grouped PR, so the two Go Dockerfiles get the same images. It waits 7 days after a release.
+
+| Update                                                                     | Who                                      |
+| -------------------------------------------------------------------------- | ---------------------------------------- |
+| New digests for `golang`, `distroless` and `node` in the three Dockerfiles | Dependabot                               |
+| A new Go minor or major version (such as `golang:1.26` to `1.27`)          | By hand, together with `apps/api/go.mod` |
+| A new Node major version (such as `node:24` to `26`)                       | By hand, together with `.nvmrc`          |
+| `andreysenov/firebase-tools` and `axllent/mailpit` in `compose.yaml`       | By hand                                  |
+
 ## Trusted certificate authorities
 
 The API image and the test tools' image take `/etc/ssl/certs/ca-certificates.crt`, the list of certificate authorities Go trusts, from their build stage (`golang:1.26-alpine`), not from distroless ([ADR-0359](../architecture/adr/0359-api-trusts-the-build-images-certificate-list.md)).
@@ -32,8 +43,9 @@ Why: distroless carries Debian's list, which can be months behind. The newest `s
 
 ## When
 
-- A base image has a security fix you want, or the Go or Node version moves (`apps/api/go.mod`, `.nvmrc`).
-- The API needs a newer list of certificate authorities (above).
+- The Go or Node version moves (`apps/api/go.mod`, `.nvmrc`).
+- A `compose.yaml` image needs an update.
+- A base image has a security fix, or the API needs a newer list of certificate authorities (above), and you can't wait for Dependabot's weekly PR.
 
 ## Steps
 
