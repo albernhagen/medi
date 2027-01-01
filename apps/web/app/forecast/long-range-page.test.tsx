@@ -102,7 +102,7 @@ describe("the 14-day strip on days 8 to 14", () => {
     expect(shown).toHaveLength(14);
     shown.forEach((card, d) => {
       expect(visible(card)).toContain("2″");
-      expect(card).toMatch(/style="left:[\d.]+%;width:[\d.]+%"/);
+      expect(card).toMatch(/class="day-card-bar-high" style="width:[\d.]+%"/);
       expect(card).toContain('class="snow-type-word"');
       // ECMWF stops at the end of day 10.
       expect(visible(card)).toContain(`${d < 10 ? 2 : 1} of 2 models`);
@@ -404,11 +404,11 @@ describe("the readings as the stake moves (MEDI-620)", () => {
     // Snow total, temperature, freezing level, gusts and depth.
     expect(rows).toHaveLength(5);
     const [snow, temperature, freezing, gusts, depth] = rows;
-    expect(snow).toEqual([expect.stringMatching(/^NBM \d+\.\d″$/), "ECMWF —"]);
-    expect(temperature).toEqual([expect.stringMatching(/^NBM -?\d+°F$/), "ECMWF —"]);
-    expect(freezing).toEqual(["NBM —", "ECMWF —"]);
-    expect(gusts).toEqual([expect.stringMatching(/^NBM \d+ mph$/), "ECMWF —"]);
-    expect(depth).toEqual([expect.stringMatching(/^NBM \d+″$/), "ECMWF —"]);
+    expect(snow).toEqual(["ECMWF —", expect.stringMatching(/^NBM \d+\.\d″$/)]);
+    expect(temperature).toEqual(["ECMWF —", expect.stringMatching(/^NBM -?\d+°F$/)]);
+    expect(freezing).toEqual(["ECMWF —", "NBM —"]);
+    expect(gusts).toEqual(["ECMWF —", expect.stringMatching(/^NBM \d+ mph$/)]);
+    expect(depth).toEqual(["ECMWF —", expect.stringMatching(/^NBM \d+″$/)]);
   });
 
   it("GivenTheStyles_WhenANumberChanges_ThenItsColumnKeepsItsWidthAndItsBlockItsHeight", () => {

@@ -1639,7 +1639,8 @@ button:disabled {
   color: var(--quiet);
 }
 
-/* The range on a fixed 0 to 10 in scale: a thin track in the rule colour, the range in link blue. */
+/* The day's snow from zero, on the scale all the days share: a thin track in the rule colour, solid
+   link blue to the low end and a lighter blue on to the high end. */
 .day-card-bar {
   position: relative;
   display: block;
@@ -1652,9 +1653,16 @@ button:disabled {
   position: absolute;
   top: 0;
   bottom: 0;
-  min-width: 4px;
+  left: 0;
   border-radius: 2px;
   background: var(--link);
+}
+
+/* 70% of the link colour is the lightest round step that keeps 3 to 1 on the track in light. A trace
+   of snow still shows; the solid part has no minimum, so a low end of 0 draws none. */
+.day-card-bar > .day-card-bar-high {
+  min-width: 2px;
+  background: color-mix(in srgb, var(--link) 70%, var(--rule));
 }
 
 .day-card-light,
@@ -3958,6 +3966,11 @@ main.areas {
   padding-left: var(--space-3);
 }
 
+/* Five snow columns fit beside the map on a laptop only with tighter sides (MEDI-766). */
+.areas-table .col-snow {
+  padding-inline: var(--space-1);
+}
+
 .areas-table thead th {
   padding-block: 0;
   vertical-align: bottom;
@@ -4106,6 +4119,11 @@ main.areas {
   white-space: normal;
 }
 
+/* "likely 24–41 cm" is wider than inches: the range may go under "likely" (MEDI-899). */
+.areas-table .likely-wraps {
+  white-space: normal;
+}
+
 /* The snowpack sources' credit under the table (MEDI-475): a licence asks for its statement. */
 .areas-credit {
   margin-top: var(--space-3);
@@ -4213,9 +4231,13 @@ main.areas {
     font-size: var(--text-sm);
   }
 
-  /* A quarter of a 360 px screen is too narrow for "likely 10–18″" or a sorted "Next 24 h" on one line. */
+  /* A fifth of a 360 px screen is too narrow for "likely 10–18″" or a sorted "Next 24 h" on one line. */
   .areas-table .sort-button,
   .areas-table td:is(.col-snow, .col-snowpack) {
+    white-space: normal;
+  }
+
+  .areas-table .likely-wraps > .cell-part {
     white-space: normal;
   }
 
@@ -4228,7 +4250,7 @@ main.areas {
   .areas-table tr {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     padding-left: var(--space-2);
     border-bottom: 1px solid var(--rule);
   }

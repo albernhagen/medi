@@ -495,6 +495,7 @@ func twentyFiveAtTheirLimits(canada bool) []AreaForecast {
 		fc := longForecast()
 		fc.Outlook = outlook(float64(100 + i))
 		fc.Outlook.ThawNote, fc.Outlook.GoodSnow = "Rain possible Thu afternoon", "100″ of dry snow by Wednesday, light wind"
+		fc.Outlook.GoodSnowIn, fc.Outlook.GoodSnowDay = 100, "Wednesday"
 		fc.DangerToday, fc.DangerTomorrow = 3, 3
 		fc.Warning = true
 		fc.Avalanche.Notices = []string{"Avalanche warning", "Avalanche watch", "Special avalanche bulletin"}
@@ -521,6 +522,11 @@ func twentyFiveAtTheirLimits(canada bool) []AreaForecast {
 // and one line names the areas past it. Both parts stay under the mailers' 192 KB
 // (smtpmail.MaxBodyBytes, resendmail.MaxBodyBytes).
 func TestComposeKeepsTwentyFiveAreasAtTheirLimitsUnder100KB(t *testing.T) {
+	t.Run("inches", func(t *testing.T) { keepsUnder100KB(t, compose) })
+	t.Run("metric", func(t *testing.T) { keepsUnder100KB(t, composeMetric) })
+}
+
+func keepsUnder100KB(t *testing.T, compose func(*testing.T, ...AreaForecast) Message) {
 	for _, canada := range []bool{false, true} {
 		msg := compose(t, twentyFiveAtTheirLimits(canada)...)
 		blocks := strings.Count(msg.HTML, `<div id="area-`)
@@ -638,7 +644,7 @@ func TestWeatherLineSaysTheSnowTypeBesideTheSnow(t *testing.T) {
 		{0, 0, "Rain", "Today: no snow (Rain)"},
 		{0, 0.4, "", "Today: 0.0–0.4″ of snow"},
 	} {
-		if got := weatherLine(WeatherDay{Today: true, SnowLowIn: f(c.low), SnowHighIn: f(c.high), SnowType: c.kind}, time.UTC); got != c.want {
+		if got := weatherLine(WeatherDay{Today: true, SnowLowIn: f(c.low), SnowHighIn: f(c.high), SnowType: c.kind}, time.UTC, units{}); got != c.want {
 			t.Errorf("got %q, want %q", got, c.want)
 		}
 	}

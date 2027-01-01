@@ -17,6 +17,8 @@ export interface ApiLikelyRange {
 export interface ApiSnowRange extends ApiLikelyRange {
   /** The models are far apart: the highest is at least twice the lowest and 4 inches above it. */
   modelsSplit: boolean;
+  /** How many models the number rests on: only on the 14-day period, which few models reach (MEDI-766). */
+  models?: number;
 }
 
 /** One day's danger by elevation band: 1 to 5, or null for a band with no rating. */
@@ -35,6 +37,17 @@ export interface ApiGlanceStation {
   newSnow24hInches: number | null;
   depthInches: number | null;
 }
+
+export const WEEKDAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
 
 /** A day's sky words, the forecast page's day cards' own. */
 export const SKY_WORDS = ["Snow", "Rain", "Cloudy", "Partly cloudy", "Sunny"] as const;
@@ -77,6 +90,11 @@ export interface ApiGlanceWeather {
   next24h: ApiSnowRange | null;
   next3d: ApiSnowRange | null;
   next7d: ApiSnowRange | null;
+  /**
+   * To the end of the forecast's 14th day (MEDI-766); null when fewer than 2 models reach it, and
+   * missing from an API before MEDI-766.
+   */
+  next14d?: ApiSnowRange | null;
   /** Today, tomorrow and the day after, in that order; empty when the API sends none. */
   days: ApiGlanceDay[];
 }
@@ -154,8 +172,11 @@ export interface ApiGlance {
    * "failed" when it didn't load; "ok" with one. Null or missing from an API that doesn't say.
    */
   snowpackStatus?: "ok" | "no_station" | "failed" | null;
-  /** Why the next 3 days are good snow (MEDI-636); null or missing when they aren't. */
-  goodSnow?: { reason: string } | null;
+  /**
+   * The next 3 days' snow when they are good snow (MEDI-636): the models' average, before rounding, and
+   * its last day. compare.ts writes the sentence. Null or missing when they aren't.
+   */
+  goodSnow?: { averageInches: number; lastDay: Weekday } | null;
   /** The first rain or thaw at the area in the next 3 days, in a few words; null or missing for none. */
   thawNote?: { text: string } | null;
   /** The higher of today's and tomorrow's avalanche danger, 1 to 5; null or missing when neither is known. */
@@ -188,6 +209,7 @@ export interface ApiGlanceElevation {
   next24h: ApiSnowRange | null;
   next3d: ApiSnowRange | null;
   next7d: ApiSnowRange | null;
+  next14d?: ApiSnowRange | null;
 }
 
 /** The glance, or nothing when the API couldn't be read for this area. */

@@ -5,6 +5,8 @@
 // sentences are in add-place.ts.
 import { unstable_rethrow } from "next/navigation";
 import { useState, useTransition, type RefObject } from "react";
+import { useUnits } from "../../components/account-units";
+import { Measure } from "../../components/measure";
 import {
   NEARBY_UNCONFIRMED,
   placeAbout,
@@ -133,6 +135,7 @@ function Row({
   waits: boolean;
   onAdd: () => void;
 }) {
+  const units = useUnits();
   const settled = answer && answer.status !== "failed" ? SETTLED[answer.status] : null;
   const error =
     answer?.status === "failed"
@@ -144,7 +147,9 @@ function Row({
     <li>
       <div>
         <strong>{place.name}</strong>
-        <p className="note">{placeAbout(place)}</p>
+        <p className="note">
+          <Measure text={placeAbout(place, units)} />
+        </p>
       </div>
       {/* Marked disabled rather than disabled or taken away, so the keyboard keeps its place. */}
       <button

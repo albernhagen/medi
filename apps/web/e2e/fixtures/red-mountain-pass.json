@@ -62,6 +62,13 @@
           "likelyHigh": 16.2,
           "modelsSplit": false
         },
+        "next14d": {
+          "models": 3,
+          "average": 21.7,
+          "likelyLow": 14.3,
+          "likelyHigh": 29.8,
+          "modelsSplit": false
+        },
         "days": [
           {
             "date": "2026-12-28",
@@ -221,6 +228,13 @@
             "likelyLow": 9.5,
             "likelyHigh": 16.2,
             "modelsSplit": false
+          },
+          "next14d": {
+            "models": 3,
+            "average": 21.7,
+            "likelyLow": 14.3,
+            "likelyHigh": 29.8,
+            "modelsSplit": false
           }
         },
         {
@@ -242,6 +256,13 @@
             "average": 15.1,
             "likelyLow": 11.3,
             "likelyHigh": 18.9,
+            "modelsSplit": false
+          },
+          "next14d": {
+            "models": 3,
+            "average": 25.4,
+            "likelyLow": 17,
+            "likelyHigh": 34.6,
             "modelsSplit": false
           }
         }

@@ -248,6 +248,17 @@ describe("getMe", () => {
     expect((calls[0]!.init!.headers as Record<string, string>).authorization).toBe("Bearer tok");
   });
 
+  it.each([
+    ["metric", "metric"],
+    ["imperial", "imperial"],
+    ["Metric", undefined],
+    [undefined, undefined],
+  ])("GivenTheUnits %s_WhenAsking_ThenOnlyOnesMediKnowsAreKept (MEDI-899)", async (units, kept) => {
+    const { fetch } = fakeFetch(() => json({ email: "friend@example.com", units }));
+    const me = await getMe("tok", { baseUrl: base, fetch });
+    expect(me.kind === "signed-in" && me.units).toBe(kept);
+  });
+
   it("GivenEachAnswer_WhenAsking_ThenMapsItToASessionState", async () => {
     const cases: [() => Response | Promise<Response>, string][] = [
       [() => json({ code: "unauthenticated" }, 401), "signed-out"],

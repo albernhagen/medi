@@ -476,6 +476,28 @@ describe("cell words", () => {
     expect(snowCell(snow(6))).toEqual({ average: "6″", likely: null, modelsSplit: false });
   });
 
+  it("GivenThe14DayPeriod_ThenItsCellSaysHowManyModels_AndADashWithoutIt", () => {
+    const next14d = { ...snow(14.5, 9, 21), models: 3 };
+    const cell = { average: "15″", likely: "9–21″", modelsSplit: false, models: "3 models" };
+    expect(mainSnowCell(glance({ next14d }), "next14d")).toEqual(cell);
+    expect(mainSnowCell(glance({ next14d: null, next7d: snow(6) }), "next14d")).toBe("–");
+    // From an API before MEDI-766.
+    expect(mainSnowCell(glance({ next7d: snow(6) }), "next14d")).toBe("–");
+  });
+
+  it("GivenThe14DayPeriods_WhenItsHeadingIsPressed_ThenTheMostSnowFirstAndNoPeriodLast", () => {
+    const sort = nextSort({ key: "area", direction: "ascending" }, "next14d");
+    expect(sort).toEqual({ key: "next14d", direction: "descending" });
+    const two = (average: number) => ({ next14d: { ...snow(average), models: 3 } });
+    const rows = [
+      row("None", glance({ next7d: snow(30) })),
+      row("Less", glance(two(4))),
+      row("Most", glance(two(18))),
+    ];
+    expect(names(sortRows(rows, sort))).toEqual(["Most", "Less", "None"]);
+    expect(names(sortRows(rows, nextSort(sort, "next14d")))).toEqual(["Less", "Most", "None"]);
+  });
+
   it("GivenTheWeatherHasNoNumbers_ThenEachWeatherCellSaysWhy", () => {
     const week = { next7d: snow(6, 4, 8) };
     expect(mainSnowCell(glance(week), "next7d")).toMatchObject({ average: "6″" });
@@ -663,16 +685,16 @@ describe("the Weather and Wind columns (MEDI-641)", () => {
 });
 
 describe("the good-snow tag (MEDI-637)", () => {
-  const goodSnow = { goodSnow: { reason: "9″ of dry snow by Friday, light wind" } };
+  const goodSnow = { goodSnow: { averageInches: 9.2, lastDay: "Friday" as const } };
   const bands = (level: number) => ({ above: level, near: 1, below: null });
 
-  it("GivenAReasonAndDangerBelowHigh_ThenTheReason", () => {
+  it("GivenGoodSnowAndDangerBelowHigh_ThenTheSentence", () => {
     const g = glance({}, { today: bands(3), tomorrow: bands(2) }, { ...goodSnow, rowDanger: 3 });
     expect(goodSnowReason(g)).toBe("9″ of dry snow by Friday, light wind");
     expect(goodSnowReason(glance())).toBeNull();
   });
 
-  it("GivenHighOrExtremeDangerOrAWarning_ThenNoTagEvenIfTheApiSendsAReason", () => {
+  it("GivenHighOrExtremeDangerOrAWarning_ThenNoTagEvenIfTheApiSendsGoodSnow", () => {
     for (const g of [
       glance({}, {}, { ...goodSnow, rowDanger: 4 }),
       glance({}, {}, { ...goodSnow, rowDanger: 5 }),
@@ -683,6 +705,117 @@ describe("the good-snow tag (MEDI-637)", () => {
     ]) {
       expect(goodSnowReason(g)).toBeNull();
     }
+  });
+});
+
+describe("the table's words in metric (MEDI-899)", () => {
+  const likely = (average: number, low: number, high: number) => ({
+    average,
+    likely: { low, high },
+  });
+  const day: ApiGlanceDay = {
+    date: "2026-12-30",
+    highF: likely(21, 18.6, 23.2),
+    lowF: likely(9, 7, 11),
+    sky: "Cloudy",
+    gust: { ...likely(32, 26.4, 37.9), peakHour: 14, windFromDeg: 315 },
+    windMph: likely(11.6, 9, 13),
+    freezingFt: likely(9420, 8960, 9810),
+  };
+  const spoken = (lines: CellLine[]) => lines.map((l) => l.spoken);
+  const shown = (lines: CellLine[]) => lines.map((l) => l.parts.join(" "));
+
+  it("GivenSnow_ThenCentimetresInEveryCellPinAndSentence", () => {
+    const g = glance(
+      { next7d: snow(6, 4, 8) },
+      { today: { above: 2, near: 2, below: 1 } },
+      { goodSnow: { averageInches: 9.2, lastDay: "Friday" } },
+    );
+    expect(mainSnowCell(g, "next7d", "metric")).toMatchObject({
+      average: "15 cm",
+      likely: "10–20 cm",
+    });
+    expect(pinSnowText({ ok: true, glance: g }, "metric")).toBe("15 cm");
+    expect(leadSentence([row("Mesa", g)], "metric")).toBe(
+      "Mesa (15 cm) gets the most snow over 7 days.",
+    );
+    expect(goodSnowReason(g, "metric")).toBe("23 cm of dry snow by Friday, light wind");
+  });
+
+  it("GivenADaysWeather_ThenCelsiusHeardInWords", () => {
+    const lines = weatherLines(day, "metric");
+    expect(shown(lines)).toEqual(["Cloudy", "-6° / -13°", "high likely -7 to -5°"]);
+    // Each may break where a phone's column is too narrow for two numbers below zero.
+    expect(lines.map((l) => l.parts)).toEqual([
+      ["Cloudy"],
+      ["-6° /", "-13°"],
+      ["high likely", "-7 to", "-5°"],
+    ]);
+    expect(spoken(lines)).toEqual([
+      "Cloudy",
+      "high -6 degrees Celsius, low -13 degrees Celsius",
+      "high likely -7 to -5 degrees Celsius",
+    ]);
+  });
+
+  it("GivenADaysWind_ThenKilometresAnHourHeardInWords", () => {
+    const lines = windLines(day, "metric");
+    expect(shown(lines)).toEqual(["gusts 51 km/h NW, 2 PM", "likely 42–61", "wind 19 km/h"]);
+    expect(spoken(lines)).toEqual([
+      "gusts 51 kilometres an hour from the northwest, 2 PM",
+      "likely 42 to 61 kilometres an hour",
+      "wind 19 kilometres an hour",
+    ]);
+  });
+
+  it("GivenAFreezingLevel_ThenMetresToTheNearest50HeardInWords", () => {
+    const lines = freezingLines(day.freezingFt, "metric");
+    expect(shown(lines)).toEqual(["2,850 m", "likely 2,750–3,000"]);
+    expect(spoken(lines)).toEqual(["2,850 metres", "likely 2,750 to 3,000 metres"]);
+  });
+
+  it("GivenElevationsAndAStation_ThenMetresMillimetresAndKilometres", () => {
+    const week = { next24h: null, next3d: null, next7d: snow(20) };
+    const snowpack: ApiGlanceSnowpack = {
+      percentOfNormal: 124,
+      percentReason: null,
+      waterInches: 11.8,
+      normalInches: 9.5,
+      percentOfPeak: 47,
+      date: "2026-12-29",
+      stationName: "Red Mountain Pass",
+      distanceMiles: 0.5,
+      source: { name: "USDA NRCS SNOTEL", url: "", attribution: "" },
+    };
+    const station = {
+      name: "Mesa Lakes",
+      distanceMiles: 2,
+      date: "2026-12-30",
+      newSnow24hInches: 1.4,
+      depthInches: 30,
+    };
+    const g = glance(
+      {},
+      {},
+      {
+        station,
+        snowpack,
+        elevations: [
+          { label: "Pass", feet: 10318, default: true, ...week },
+          // The API's own label for an elevation the user didn't name.
+          { label: "12,500 ft", feet: 12500, ...week },
+        ],
+      },
+    );
+    expect(areaFacts(area("mesa", "Mesa"), g, "metric")).toBe("Pass, 3,145 m, CAIC");
+    expect(subRows(g, "metric").map((r) => r.heading)).toEqual(["3,810 m"]);
+    expect(measuredSnowText(g, "metric")).toBe("4 cm");
+    expect(snowpackCell(g, "metric")).toMatchObject({
+      water: "300 mm water",
+      station: "Red Mountain Pass, 0.8 km",
+    });
+    const none = glance({}, {}, { snowpack: null, snowpackStatus: "no_station" });
+    expect(snowpackCell(none, "metric")).toBe("No station within 80 km");
   });
 });
 
@@ -805,7 +938,10 @@ describe("an area's other elevations (MEDI-637)", () => {
     {
       elevations: [
         elevation("Pass", 11018, own.next7d),
-        elevation("Ski line", 12500, { ...snow(9, 7, 12), modelsSplit: true }),
+        {
+          ...elevation("Ski line", 12500, { ...snow(9, 7, 12), modelsSplit: true }),
+          next14d: { ...snow(16, 11, 24), models: 2 },
+        },
         elevation("9,500 ft", 9500, null),
       ],
     },
@@ -836,6 +972,7 @@ describe("an area's other elevations (MEDI-637)", () => {
       next24h: { average: "3″", likely: "2–4″", modelsSplit: false },
       next3d: "–",
       next7d: { average: "9″", likely: "7–12″", modelsSplit: true },
+      next14d: { average: "16″", likely: "11–24″", modelsSplit: false, models: "2 models" },
       // The API works the days' temperatures and sky out at the default elevation only.
       highToday: [{ parts: ["–"], spoken: "not worked out for this elevation", look: "quiet" }],
       highTomorrow: cells.highToday,
@@ -845,13 +982,16 @@ describe("an area's other elevations (MEDI-637)", () => {
       gustTomorrow: "same",
       gustDayAfter: "same",
     });
-    expect(rows[1]!.cells.find((c) => c.column.key === "next7d")?.cell).toBe("–");
+    for (const key of ["next7d", "next14d"]) {
+      expect(rows[1]!.cells.find((c) => c.column.key === key)?.cell).toBe("–");
+    }
     expect(rows[1]!.week).toBeNull();
   });
 
   it("GivenNoGlanceNoNumbersOrOneElevation_ThenNoSubRows", () => {
     const list = three.elevations!;
-    const blank = list.map((e) => ({ ...e, next24h: null, next3d: null, next7d: null }));
+    const none = { next24h: null, next3d: null, next7d: null, next14d: null };
+    const blank = list.map((e) => ({ ...e, ...none }));
     for (const g of [
       null,
       glance(),

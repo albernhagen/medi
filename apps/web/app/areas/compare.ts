@@ -2,14 +2,24 @@
 // columns, how each sorts, the sort kept on the device, the lead sentence, each cell's words (the
 // weather and wind of three days too, MEDI-641) and the sub-rows of an area's other elevations
 // (MEDI-637).
-// Pure functions only: no React, no fetch, no clock. The numbers come from the glance (MEDI-293).
+// Pure functions only: no React, no fetch, no clock. The numbers come from the glance (MEDI-293) in
+// inches, °F, mph, feet and miles: the sort uses them as they are, and only the words follow `units`
+// (MEDI-899).
 import {
+  distance,
+  elevationUnit,
   length,
   lengthRange,
+  metresToFeet,
   speed,
   speedRange,
+  speedUnit,
+  spokenLengths,
+  spokenTemperature,
   temperature,
   temperatureRange,
+  UNIT_SYSTEM,
+  type UnitSystem,
 } from "../../lib/units";
 import { compassWord } from "../forecast/chart-geometry";
 import { dayName } from "../forecast/forecast";
@@ -34,6 +44,7 @@ export const SORT_KEYS = [
   "next24h",
   "next3d",
   "next7d",
+  "next14d",
   "highToday",
   "highTomorrow",
   "highDayAfter",
@@ -78,11 +89,12 @@ export const COLUMNS: readonly Column[] = [
   { key: "area", label: "Area", group: "area", first: "ascending" },
   { key: "danger", label: "Danger today, tomorrow", group: "safety", first: "descending" },
   { key: "last24h", label: "Last 24 h", group: "snow", first: "descending" },
-  // Its own group on a phone, so the Snow group doesn't get a fifth column (MEDI-475).
+  // Its own group on a phone, so the Snow group doesn't get a sixth column (MEDI-475).
   { key: "snowpack", label: "Snowpack", group: "snowpack", first: "descending" },
   { key: "next24h", label: "Next 24 h", group: "snow", first: "descending" },
   { key: "next3d", label: "3 days", group: "snow", first: "descending" },
   { key: "next7d", label: "7 days", group: "snow", first: "descending" },
+  { key: "next14d", label: "14 days", group: "snow", first: "descending" },
   { key: "highToday", label: "Today", group: "weather", first: "descending", day: 0 },
   { key: "highTomorrow", label: "Tomorrow", group: "weather", first: "descending", day: 1 },
   { key: "highDayAfter", label: DAY_AFTER, group: "weather", first: "descending", day: 2 },
@@ -141,7 +153,7 @@ export function highestDanger(day: ApiBandDangers | null): number | null {
   return levels.length > 0 ? Math.max(...levels) : null;
 }
 
-const SNOW_WINDOWS = ["next24h", "next3d", "next7d"] as const;
+const SNOW_WINDOWS = ["next24h", "next3d", "next7d", "next14d"] as const;
 export type SnowWindow = (typeof SNOW_WINDOWS)[number];
 
 const isSnowWindow = (key: SortKey): key is SnowWindow =>
@@ -149,7 +161,7 @@ const isSnowWindow = (key: SortKey): key is SnowWindow =>
 
 /** The window's snow at the area's default elevation, only when the weather answered. */
 export function windowOf(glance: ApiGlance, key: SnowWindow): ApiSnowRange | null {
-  return glance.weather.status === "ok" ? glance.weather[key] : null;
+  return (glance.weather.status === "ok" && glance.weather[key]) || null;
 }
 
 /** The day a weather or wind column is for, only when the weather answered. */
@@ -182,6 +194,7 @@ export function sortValue(row: CompareRow, key: SortKey): number | string | null
     case "next24h":
     case "next3d":
     case "next7d":
+    case "next14d":
       return windowOf(glance, key)?.average ?? null;
     default: {
       const column = columnOf(key);
@@ -298,7 +311,10 @@ const SNOW_TO_NAME = 0.05;
  * The lead sentence once every row has loaded: the snowiest one or two areas over 7 days, then any
  * area under an avalanche warning. Null while rows load, or when there is nothing to say.
  */
-export function leadSentence(rows: readonly CompareRow[]): string | null {
+export function leadSentence(
+  rows: readonly CompareRow[],
+  units: UnitSystem = UNIT_SYSTEM,
+): string | null {
   if (rows.some((row) => row.result === null)) return null;
   const loaded = rows.flatMap((row) => {
     const glance = glanceOf(row);
@@ -314,7 +330,9 @@ export function leadSentence(rows: readonly CompareRow[]): string | null {
     .slice(0, 2);
   let snow: string | null = null;
   if (snowiest.length > 0) {
-    const named = snowiest.map(({ name, week }) => `${name} (${length(week.average)})`);
+    const named = snowiest.map(
+      ({ name, week }) => `${name} (${length(week.average, { system: units })})`,
+    );
     snow = `${listNames(named)} ${snowiest.length === 1 ? "gets" : "get"} the most snow over 7 days`;
   } else if (withWeek.length > 0) {
     snow = "No area has snow in the next 7 days";
@@ -353,26 +371,37 @@ function weatherProblem(glance: ApiGlance): string | null {
 
 /** A forecast snow cell with numbers; a cell without any is a string, its words or a dash. */
 export interface SnowCell {
-  /** The models' average: "6″", "0.4″" under an inch. */
+  /** The models' average: "6″", "0.4″" under an inch, or "15 cm". */
   average: string;
   /** The 25% to 75% range, "4–8″", or null when the API's was missing. */
   likely: string | null;
   modelsSplit: boolean;
+  /** "3 models", only on the 14-day cell, which rests on fewer than the others. */
+  models?: string;
 }
 
 /** One window's cell at one elevation: its average and likely range, or a dash, never 0, for none. */
-export function snowCell(range: ApiSnowRange | null): SnowCell | string {
+export function snowCell(
+  range: ApiSnowRange | null | undefined,
+  units: UnitSystem = UNIT_SYSTEM,
+): SnowCell | string {
   if (!range) return "–";
+  const system = { system: units };
   return {
-    average: length(range.average),
-    likely: range.likely && lengthRange(range.likely.low, range.likely.high),
+    average: length(range.average, system),
+    likely: range.likely && lengthRange(range.likely.low, range.likely.high, system),
     modelsSplit: range.modelsSplit,
+    ...(range.models === undefined ? {} : { models: `${range.models} models` }),
   };
 }
 
 /** The main row's snow cell, at the area's default elevation, or why the weather has no numbers. */
-export function mainSnowCell(glance: ApiGlance, key: SnowWindow): SnowCell | string {
-  return weatherProblem(glance) ?? snowCell(windowOf(glance, key));
+export function mainSnowCell(
+  glance: ApiGlance,
+  key: SnowWindow,
+  units: UnitSystem = UNIT_SYSTEM,
+): SnowCell | string {
+  return weatherProblem(glance) ?? snowCell(windowOf(glance, key), units);
 }
 
 /** One line of a weather or wind cell. */
@@ -387,7 +416,7 @@ export interface CellLine {
 
 const line = (look: CellLine["look"], parts: readonly string[], spoken?: string): CellLine => ({
   parts,
-  spoken: spoken ?? parts.join(" "),
+  spoken: spokenLengths(spoken ?? parts.join(" ")),
   look,
 });
 
@@ -397,25 +426,42 @@ const missing = (spoken: string): CellLine => line("quiet", ["–"], spoken);
 /** The words a screen reader hears for a range: "19 to 23". */
 const spokenRange = (text: string): string => text.replace("–", " to ");
 
+/**
+ * "-16° / -24°" and "-20 to -13°" as a line's parts. In metric both ends are often below zero, too wide
+ * for a phone's column, so the second may go under the first.
+ */
+const degreeParts = (text: string, units: UnitSystem): string[] =>
+  units === "metric" ? text.split(/(?<= to| \/) /) : [text];
+
 /** One day's weather: the sky, the high and low, and the high's likely range; a dash for each missing. */
-export function weatherLines(day: ApiGlanceDay | null): CellLine[] {
+export function weatherLines(
+  day: ApiGlanceDay | null,
+  units: UnitSystem = UNIT_SYSTEM,
+): CellLine[] {
   const { sky = null, highF = null, lowF = null } = day ?? {};
   if (!sky && !highF && !lowF) return [missing("no data")];
   const lines = [sky ? line("plain", sky.split(" ")) : missing("no sky data")];
   if (!highF && !lowF) return [...lines, missing("no high or low data")];
-  const degrees = (range: ApiLikelyRange | null) => (range ? temperature(range.average) : "–");
+  const degrees = (range: ApiLikelyRange | null) =>
+    range ? temperature(range.average, units) : "–";
   const spoken = (name: string, range: ApiLikelyRange | null) =>
-    range ? `${name} ${degrees(range)}F` : `no ${name} data`;
+    range ? `${name} ${spokenTemperature(degrees(range), units)}` : `no ${name} data`;
   lines.push(
     line(
       "main",
-      [`${degrees(highF)} / ${degrees(lowF)}`],
+      degreeParts(`${degrees(highF)} / ${degrees(lowF)}`, units),
       `${spoken("high", highF)}, ${spoken("low", lowF)}`,
     ),
   );
   if (highF?.likely) {
-    const likely = temperatureRange(highF.likely.low, highF.likely.high);
-    lines.push(line("quiet", ["high likely", likely], `high likely ${spokenRange(likely)}F`));
+    const likely = temperatureRange(highF.likely.low, highF.likely.high, units);
+    lines.push(
+      line(
+        "quiet",
+        ["high likely", ...degreeParts(likely, units)],
+        `high likely ${spokenTemperature(likely, units)}`,
+      ),
+    );
   }
   return lines;
 }
@@ -425,52 +471,69 @@ const compassLetters = (degrees: number): string =>
   compassWord(degrees).replace(/north|south|east|west/g, (word) => word[0]!.toUpperCase());
 
 /** One day's wind: the peak gust with where from and when, its likely range, and the average wind. */
-export function windLines(day: ApiGlanceDay | null): CellLine[] {
+export function windLines(day: ApiGlanceDay | null, units: UnitSystem = UNIT_SYSTEM): CellLine[] {
   const { gust = null, windMph = null } = day ?? {};
   if (!gust && !windMph) return [missing("no data")];
   const lines: CellLine[] = [];
   if (gust) {
     const { windFromDeg: from, peakHour } = gust;
-    const peak = `gusts ${speed(gust.average)}`;
+    const peak = `gusts ${speed(gust.average, units)}`;
     const when = peakHour === null ? null : clockWords(peakHour);
     const details = [from === null ? null : compassLetters(from), when].filter(Boolean).join(", ");
     const spoken = [from === null ? peak : `${peak} from the ${compassWord(from)}`, when];
     lines.push(line("main", details ? [peak, details] : [peak], spoken.filter(Boolean).join(", ")));
     if (gust.likely) {
-      const likely = speedRange(gust.likely.low, gust.likely.high);
-      lines.push(line("quiet", ["likely", likely], `likely ${spokenRange(likely)} mph`));
+      const likely = speedRange(gust.likely.low, gust.likely.high, units);
+      const spokenLikely = `likely ${spokenRange(likely)} ${speedUnit(units)}`;
+      lines.push(line("quiet", ["likely", likely], spokenLikely));
     }
   } else lines.push(missing("no gust data"));
-  lines.push(windMph ? line("quiet", ["wind", speed(windMph.average)]) : missing("no wind data"));
+  lines.push(
+    windMph ? line("quiet", ["wind", speed(windMph.average, units)]) : missing("no wind data"),
+  );
   return lines;
 }
 
-/** Today's highest daytime freezing level over its likely range, to the nearest 100 ft. */
-export function freezingLines(level: ApiLikelyRange | null): CellLine[] {
+/** Today's highest daytime freezing level over its likely range, to the nearest 100 ft or 50 m. */
+export function freezingLines(
+  level: ApiLikelyRange | null,
+  units: UnitSystem = UNIT_SYSTEM,
+): CellLine[] {
   if (!level) return [missing("no data")];
-  const feet = (value: number) => feetText(Math.round(value / 100) * 100);
-  const lines = [line("main", [feet(level.average)])];
+  const step = units === "metric" ? metresToFeet(50) : 100;
+  const height = (feet: number) => feetText(Math.round(feet / step) * step, units);
+  const lines = [line("main", [height(level.average)])];
   if (level.likely) {
-    const ends = new Set([level.likely.low, level.likely.high].map((v) => feet(v).slice(0, -3)));
+    const ends = new Set(
+      [level.likely.low, level.likely.high].map((feet) => height(feet).split(" ")[0]),
+    );
     const likely = [...ends].join("–");
-    lines.push(line("quiet", ["likely", likely], `likely ${spokenRange(likely)} ft`));
+    const spokenLikely = `likely ${spokenRange(likely)} ${elevationUnit(units)}`;
+    lines.push(line("quiet", ["likely", likely], spokenLikely));
   }
   return lines;
 }
 
 /** A main row's cell in a weather or wind column, or why the weather has no numbers. */
-export function dayCell(glance: ApiGlance, column: Column): CellLine[] {
+export function dayCell(
+  glance: ApiGlance,
+  column: Column,
+  units: UnitSystem = UNIT_SYSTEM,
+): CellLine[] {
   const problem = weatherProblem(glance);
   if (problem) return [problem === "–" ? missing("no data") : line("plain", [problem])];
   const day = dayOf(glance, column);
-  if (column.key === "freezingToday") return freezingLines(day?.freezingFt ?? null);
-  return column.group === "wind" ? windLines(day) : weatherLines(day);
+  if (column.key === "freezingToday") return freezingLines(day?.freezingFt ?? null, units);
+  return column.group === "wind" ? windLines(day, units) : weatherLines(day, units);
 }
 
 /** A pin's 7-day snow, the same number as the table's 7-day cell, or "" while there is none to show. */
-export function pinSnowText(result: GlanceResult | undefined): string {
+export function pinSnowText(
+  result: GlanceResult | undefined,
+  units: UnitSystem = UNIT_SYSTEM,
+): string {
   const week = result?.ok ? windowOf(result.glance, "next7d") : null;
-  return week ? length(week.average) : "";
+  return week ? length(week.average, { system: units }) : "";
 }
 
 /** The place in the glance's elevations of the default, which the main row shows (MEDI-652). */
@@ -515,17 +578,21 @@ export interface SubRow {
  * A sub-row's cell. The API works out the days' temperatures and sky at the default elevation only, so
  * those are a dash here; wind and the freezing level are the same at every elevation.
  */
-function subCell(elevation: ApiGlanceElevation, column: Column): SubRow["cells"][number]["cell"] {
-  if (isSnowWindow(column.key)) return snowCell(elevation[column.key]);
+function subCell(
+  elevation: ApiGlanceElevation,
+  column: Column,
+  units: UnitSystem,
+): SubRow["cells"][number]["cell"] {
+  if (isSnowWindow(column.key)) return snowCell(elevation[column.key], units);
   const varies = column.group === "weather" && column.key !== "freezingToday";
   return varies ? [missing("not worked out for this elevation")] : SAME;
 }
 
 /** The rows to show under an area's main row: one per other elevation. */
-export function subRows(glance: ApiGlance | null): SubRow[] {
+export function subRows(glance: ApiGlance | null, units: UnitSystem = UNIT_SYSTEM): SubRow[] {
   return otherElevations(glance).map((e) => ({
-    heading: elevationText(e),
-    cells: COLUMNS.slice(1).map((column) => ({ column, cell: subCell(e, column) })),
+    heading: elevationText(e, units),
+    cells: COLUMNS.slice(1).map((column) => ({ column, cell: subCell(e, column, units) })),
     week: e.next7d,
   }));
 }
@@ -543,9 +610,9 @@ export function weekScale(rows: readonly CompareRow[]): number {
 }
 
 /** The Last 24 h cell: the nearest SNOTEL station's measured new snow, or a dash. */
-export function measuredSnowText(glance: ApiGlance): string {
+export function measuredSnowText(glance: ApiGlance, units: UnitSystem = UNIT_SYSTEM): string {
   const measured = glance.station?.newSnow24hInches;
-  return measured == null ? "–" : length(measured, TENTHS);
+  return measured == null ? "–" : length(measured, { ...TENTHS, system: units });
 }
 
 /** The Snowpack cell's three lines. */
@@ -560,25 +627,29 @@ export interface SnowpackCell {
   station: string;
 }
 
-/** A station's distance: one decimal under 10 miles ("0.5 mi", "4.2 mi"), whole from there ("23 mi"). */
-function milesText(miles: number): string {
+/** A station's distance: one decimal under 10 ("0.5 mi", "4.2 mi"), whole from there ("23 mi", "37 km"). */
+function milesText(miles: number, units: UnitSystem): string {
+  if (units === "metric") return distance(miles, units);
   return miles >= 10 ? `${Math.round(miles)} mi` : `${Number(miles.toFixed(1))} mi`;
 }
 
 /** What the Snowpack cell says with no snowpack (MEDI-816); a dash when the API didn't say why. */
-const NO_SNOWPACK = {
-  no_station: "No station within 50 miles",
+const noSnowpack = (units: UnitSystem) => ({
+  no_station: `No station within ${distance(50, units)}`,
   failed: ROW_FAILED_MESSAGE,
   ok: "–",
-};
+});
 
 /**
  * The Snowpack cell: percent of normal, the water and the station, or the words for why there is
  * none. Never a danger colour: a low snowpack isn't a rating (design.md, Avalanche danger).
  */
-export function snowpackCell(glance: ApiGlance): SnowpackCell | string {
+export function snowpackCell(
+  glance: ApiGlance,
+  units: UnitSystem = UNIT_SYSTEM,
+): SnowpackCell | string {
   const snowpack = glance.snowpack;
-  if (!snowpack) return NO_SNOWPACK[glance.snowpackStatus ?? "ok"];
+  if (!snowpack) return noSnowpack(units)[glance.snowpackStatus ?? "ok"];
   const percent =
     snowpack.percentOfNormal !== null
       ? `${snowpack.percentOfNormal}% of normal`
@@ -588,8 +659,8 @@ export function snowpackCell(glance: ApiGlance): SnowpackCell | string {
   return {
     percent,
     compared: snowpack.percentOfNormal !== null,
-    water: `${length(snowpack.waterInches, { ...TENTHS, kind: "water" })} water`,
-    station: `${snowpack.stationName}, ${milesText(snowpack.distanceMiles)}`,
+    water: `${length(snowpack.waterInches, { ...TENTHS, kind: "water", system: units })} water`,
+    station: `${snowpack.stationName}, ${milesText(snowpack.distanceMiles, units)}`,
   };
 }
 
@@ -606,8 +677,10 @@ export function snowpackSources(
 }
 
 /** "Ski line, 12,500 ft", or "12,500 ft" with no name. */
-function elevationText(elevation: { label: string; feet: number }): string {
-  return [elevationName(elevation), feetText(elevation.feet)].filter(Boolean).join(", ");
+function elevationText(elevation: { label: string; feet: number }, units: UnitSystem): string {
+  return [elevationName(elevation, units), feetText(elevation.feet, units)]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /**
@@ -615,13 +688,17 @@ function elevationText(elevation: { label: string; feet: number }): string {
  * avalanche center, "Pass, 11,018 ft, CAIC". While the glance loads, or when it has no elevations,
  * the default saved with the area. An elevation that isn't known is left out, never 0 ft.
  */
-export function areaFacts(area: ApiArea, glance: ApiGlance | null): string {
+export function areaFacts(
+  area: ApiArea,
+  glance: ApiGlance | null,
+  units: UnitSystem = UNIT_SYSTEM,
+): string {
   const read = glance?.elevations ?? [];
   const index = read.length > 0 ? defaultIndex(read) : savedDefaultIndex(area);
   const main = (read.length > 0 ? read : elevationsOf(area))[index];
   // The place's own elevation is the glance's own number for the point, when it has one.
   const feet = (index === 0 ? glance?.elevationFeet : null) ?? main?.feet ?? 0;
-  const elevation = feet >= 1 ? elevationText({ label: main?.label ?? "", feet }) : "";
+  const elevation = feet >= 1 ? elevationText({ label: main?.label ?? "", feet }, units) : "";
   return [elevation, glance?.avalanche.centerShortName.trim()].filter(Boolean).join(", ");
 }
 
@@ -639,11 +716,12 @@ export function bandLevel(glance: ApiGlance): number | null {
 const HIGH_DANGER = 4;
 
 /**
- * Why the area is good snow, or null. The API sends no reason at High or Extreme danger; the row
- * checks again, so a wrong answer can never show the tag beside such a rating or a warning.
+ * Why the area is good snow, "9″ of dry snow by Friday, light wind", or null. The API sends no good snow
+ * at High or Extreme danger; the row checks again, so a wrong answer can never show the tag beside such
+ * a rating or a warning.
  */
-export function goodSnowReason(glance: ApiGlance): string | null {
-  const { avalanche } = glance;
+export function goodSnowReason(glance: ApiGlance, units: UnitSystem = UNIT_SYSTEM): string | null {
+  const { avalanche, goodSnow } = glance;
   const levels = [
     glance.rowDanger,
     avalanche.level,
@@ -651,7 +729,9 @@ export function goodSnowReason(glance: ApiGlance): string | null {
     highestDanger(avalanche.tomorrow),
   ];
   if (avalanche.warning || levels.some((level) => (level ?? 0) >= HIGH_DANGER)) return null;
-  return glance.goodSnow?.reason ?? null;
+  if (!goodSnow) return null;
+  const snow = length(goodSnow.averageInches, { system: units });
+  return `${snow} of dry snow by ${goodSnow.lastDay}, light wind`;
 }
 
 /**

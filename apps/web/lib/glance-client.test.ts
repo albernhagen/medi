@@ -150,6 +150,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           next24h: { average: 1.9, likely: { low: 1.4, high: 2.3 }, modelsSplit: false },
           next3d: { average: 6.4, likely: { low: 5.2, high: 7.6 }, modelsSplit: true },
           next7d: null,
+          next14d: null,
           days: [],
         },
         avalanche: {
@@ -306,12 +307,16 @@ describe("the fields the table can do without (MEDI-637)", () => {
   it("GivenTheRowsNewFields_WhenRead_ThenEach", () => {
     const glance = toApiGlance({
       ...answer,
-      goodSnow: { reason: "9″ of dry snow by Friday, light wind" },
+      goodSnow: {
+        reason: "9″ of dry snow by Friday, light wind",
+        averageInches: 9.2,
+        lastDay: "Friday",
+      },
       thawNote: { date: "2026-12-31", precipitation: true, text: "Rain possible Thu afternoon" },
       rowDanger: 3,
     });
     expect(glance).toMatchObject({
-      goodSnow: { reason: "9″ of dry snow by Friday, light wind" },
+      goodSnow: { averageInches: 9.2, lastDay: "Friday" },
       thawNote: { text: "Rain possible Thu afternoon" },
       rowDanger: 3,
     });
@@ -320,9 +325,17 @@ describe("the fields the table can do without (MEDI-637)", () => {
   it("GivenAMalformedNewField_WhenRead_ThenOnlyThatPartGoes", () => {
     for (const odd of [
       { goodSnow: true, thawNote: "rain", rowDanger: "3" },
-      { goodSnow: { reason: 9 }, thawNote: { text: null }, rowDanger: 6 },
-      { goodSnow: { reason: " " }, thawNote: { text: "" }, rowDanger: 2.5 },
-      { goodSnow: { reason: "x".repeat(300) }, thawNote: { text: "x".repeat(300) }, rowDanger: 0 },
+      {
+        goodSnow: { averageInches: "9", lastDay: "Friday" },
+        thawNote: { text: null },
+        rowDanger: 6,
+      },
+      { goodSnow: { averageInches: 9, lastDay: "friday" }, thawNote: { text: "" }, rowDanger: 2.5 },
+      {
+        goodSnow: { averageInches: -1, lastDay: "Friday" },
+        thawNote: { text: "x".repeat(300) },
+        rowDanger: 0,
+      },
     ]) {
       const glance = toApiGlance({ ...answer, ...odd });
       expect(glance).toMatchObject({ goodSnow: null, thawNote: null, rowDanger: null });
@@ -353,6 +366,47 @@ describe("the fields the table can do without (MEDI-637)", () => {
       const next3d = { ...sent(6, 5, 7), ...odd, modelsSplit: "yes" };
       const glance = toApiGlance({ ...answer, weather: { ...answer.weather, next3d } });
       expect(glance?.weather.next3d).toEqual({ average: 6, likely: null, modelsSplit: false });
+    }
+  });
+});
+
+describe("the glance's 14-day snow (MEDI-766)", () => {
+  const two = { ...sent(14.5, 9, 21), models: 3 };
+  const read = { average: 14.5, likely: { low: 9, high: 21 }, modelsSplit: false, models: 3 };
+  const withPeriod = (next14d: unknown) =>
+    toApiGlance({
+      ...answer,
+      weather: { ...answer.weather, next14d },
+      elevations: [{ label: "Pass", feet: 11018, next24h: sent(2, 1, 3), next14d }],
+    });
+
+  it("GivenThePeriod_WhenRead_ThenItsNumbersAndHowManyModelsAtEachElevation", () => {
+    const glance = withPeriod(two);
+    expect(glance?.weather.next14d).toEqual(read);
+    expect(glance?.elevations?.[0]?.next14d).toEqual(read);
+    // The other periods don't say how many models they rest on.
+    expect(glance?.weather.next24h).not.toHaveProperty("models");
+  });
+
+  it("GivenItIsLeftOutOrMalformed_WhenRead_ThenNullAndTheRestOfTheRowStays", () => {
+    for (const odd of [
+      undefined,
+      null,
+      "lots",
+      [],
+      { ...two, average: -1 },
+      { ...two, average: "14.5" },
+      { ...two, models: undefined },
+      { ...two, models: "3" },
+      { ...two, models: 2.5 },
+      { ...two, models: 1 },
+    ]) {
+      const glance = withPeriod(odd);
+      expect(glance?.weather.next14d).toBeNull();
+      expect(glance?.elevations?.[0]?.next14d).toBeNull();
+      expect(glance?.weather.next24h?.average).toBe(1.9);
+      expect(glance?.elevations?.[0]?.next24h?.average).toBe(2);
+      expect(glance?.avalanche.status).toBe("rated");
     }
   });
 });
@@ -441,6 +495,7 @@ describe("the glance's elevations (MEDI-350)", () => {
     const read = {
       ...pass,
       next24h: { average: 2, likely: { low: 1, high: 3 }, modelsSplit: false },
+      next14d: null,
     };
     expect(toApiGlance({ ...answer, elevations: [pass, odd] })?.elevations).toEqual([read, read]);
   });
