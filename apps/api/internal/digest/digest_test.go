@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"medi/internal/logtest"
 )
 
 type fakeInvites struct {
@@ -155,7 +157,7 @@ func newTestService(inv Invites, acc Accounts, ar Areas, m Mailer) (*Service, *b
 
 func newTestServiceWith(inv Invites, acc Accounts, ar Areas, m Mailer, sent SentLog, opts Options) (*Service, *bytes.Buffer) {
 	var logs bytes.Buffer
-	return NewService(inv, acc, ar, fakeConditions{}, sent, m, slog.New(slog.NewTextHandler(&logs, nil)), opts), &logs
+	return NewService(inv, acc, ar, fakeConditions{}, sent, m, slog.New(logtest.Handler(&logs)), opts), &logs
 }
 
 var alta = Area{Name: "Alta", PlaceName: "Alta, Utah", Latitude: 40.5884, Longitude: -111.6386}

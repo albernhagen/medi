@@ -17,6 +17,7 @@ import (
 	"medi/internal/areas"
 	"medi/internal/config"
 	"medi/internal/location"
+	"medi/internal/logtest"
 	"medi/internal/providers/openstreetmap"
 	"medi/internal/providers/usgs"
 	"medi/internal/summary"
@@ -290,13 +291,15 @@ func TestSavedPlacesLooksUpEachPointOnce(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	s := &savedPlaces{areas: fakeAreas{{Latitude: 37.9, Longitude: -107.7}, {Latitude: 37.9, Longitude: -107.7}, {Latitude: 40, Longitude: -106}},
-		lookup: lookup, logger: slog.New(slog.NewTextHandler(&logs, nil))}
+		lookup: lookup, logger: slog.New(logtest.Handler(&logs))}
 	places, complete, err := s.Places(context.Background())
 	if err != nil || complete || len(places) != 1 || places[0].State != "Colorado" || calls != 2 {
 		t.Errorf("Places = %v, %v, %d lookups", places, err, calls)
 	}
-	if strings.Contains(logs.String(), "37.9") || strings.Contains(logs.String(), "-106") {
-		t.Errorf("a saved point is in the log: %s", logs.String())
+	for _, point := range []string{"37.9", "-107.7", "40", "-106"} {
+		if strings.Contains(logs.String(), point) {
+			t.Errorf("a saved point (%s) is in the log: %s", point, logs.String())
+		}
 	}
 	first, _ := s.Fingerprint(context.Background())
 	reordered := &savedPlaces{areas: fakeAreas{{Latitude: 40, Longitude: -106}, {Latitude: 37.9, Longitude: -107.7}}}
@@ -327,7 +330,7 @@ func TestSavedPlacesAFailedLookupIsNeverDoneNorInTheLog(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var logs bytes.Buffer
 			s := &savedPlaces{areas: fakeAreas{{Latitude: 37.4833, Longitude: -106.8021}, {Latitude: 37.8989, Longitude: -107.7128}},
-				logger: slog.New(slog.NewTextHandler(&logs, nil)),
+				logger: slog.New(logtest.Handler(&logs)),
 				lookup: func(lat, _ float64) (*openstreetmap.LookupAPIResponse, error) {
 					if lat > 37.5 {
 						return tc.answer, tc.err
@@ -340,7 +343,7 @@ func TestSavedPlacesAFailedLookupIsNeverDoneNorInTheLog(t *testing.T) {
 			}
 			s = &savedPlaces{areas: fakeAreas{{Latitude: 37.8989, Longitude: -107.7128}}, lookup: s.lookup, logger: s.logger}
 			_, complete, err = s.Places(context.Background())
-			if out := fmt.Sprint(logs.String(), err); complete || !strings.Contains(out, tc.reason) || strings.Contains(out, "37.8") || strings.Contains(out, "107.7") {
+			if out := fmt.Sprint(logs.String(), err); complete || !strings.Contains(out, tc.reason) || strings.Contains(out, "37.4") || strings.Contains(out, "106.8") || strings.Contains(out, "37.8") || strings.Contains(out, "107.7") {
 				t.Errorf("complete %v, logs and error = %s; want %q and no point", complete, out, tc.reason)
 			}
 		})
