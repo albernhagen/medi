@@ -376,6 +376,27 @@ test.describe("a press on a tab with a slow API, at 390 px", () => {
     await expect(tab(page, "avalanche")).toBeFocused();
   });
 
+  for (const [view, from] of [
+    ["overview", "charts"],
+    ["avalanche", "overview"],
+  ] as const) {
+    test(`GivenTheWeatherAndAvalancheAreEach3SecondsLate_WhenThe_${view}_TabIsTapped_ThenItsDangerShowsWithinAbout4`, async ({
+      page,
+      context,
+      baseURL,
+    }, testInfo) => {
+      const slow = await openArea({ page, context, baseURL: baseURL! }, `${AREA}&view=${from}`);
+      await slow({ "/weather/forecast": LATE_MS, "/avalanche/forecast": LATE_MS });
+      await tab(page, view).tap();
+      const tapped = Date.now();
+      // One after the other they would take 6 seconds (MEDI-945).
+      const danger = page.locator("#avalanche").getByText("Above treeline").first();
+      await expect(danger).toBeVisible({ timeout: 4_500 });
+      expect(Date.now() - tapped).toBeGreaterThan(LATE_MS - 500);
+      await page.screenshot({ path: testInfo.outputPath(`area-nav-together-${view}-390.png`) });
+    });
+  }
+
   const SUMMARY = "Medi is making the AI summary for this area.";
   for (const [what, route, view, first, waiting] of [
     ["AiSummary", "/areas/red-mountain-pass/summary", "avalanche", "#avalanche-text", SUMMARY],
