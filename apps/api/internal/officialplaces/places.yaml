@@ -8,6 +8,9 @@
 # on its slopes, at or above the base area and usually between base and mid-mountain. `elevationFeet` is the
 # ground height at that point, not the resort's published base elevation. The four benchmark sites have the
 # point config.yaml gives them.
+#
+# The live check accepts an elevation within 300 ft of the looked-up height, so an entry it has not corrected
+# can differ from the ground by that much and may still be a published figure.
 
 # Colorado
 

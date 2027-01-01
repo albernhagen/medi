@@ -54,7 +54,7 @@ With `latitude` and `longitude` it answers only the places within `radiusMiles` 
 | `region`                | The name of one of the state's [mountain regions](mountain-regions.md)                                                                     |
 | `state`, `country`      | One of the nine states and provinces in full, and `US` or `CA`                                                                             |
 
-A ski area's point is on its slopes, at or above the base area and usually between base and mid-mountain. `elevationFeet` is the ground height at that point, not the resort's published base elevation.
+A ski area's point is on its slopes, at or above the base area and usually between base and mid-mountain. `elevationFeet` is the ground height at that point, not the resort's published base elevation. The live check accepts an elevation within 300 ft of the looked-up height, so an entry it has not corrected can differ from the ground by that much and may still be a published figure.
 
 ## Sources, and what was checked on 2026-12-31
 
