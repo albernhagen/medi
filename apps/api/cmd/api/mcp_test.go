@@ -89,6 +89,7 @@ func newMCPFixture(t *testing.T, issuer string) *mcpFixture {
 			}),
 			invites: me,
 			limiter: ratelimit.New(mcpCallsPerMinute, f.clock),
+			now:     f.clock,
 		},
 	}
 	f.app.registerRoutes()
@@ -156,6 +157,17 @@ func (f *mcpFixture) connect(t *testing.T, email string) OAuthTokenResponse {
 	var tokens OAuthTokenResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &tokens); err != nil || w.Code != http.StatusOK {
 		t.Fatalf("token: %d %s", w.Code, w.Body)
+	}
+	return tokens
+}
+
+func (f *mcpFixture) refresh(t *testing.T, refreshToken string) OAuthTokenResponse {
+	t.Helper()
+	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {mcpauthtest.ClientID}, "refresh_token": {refreshToken}}
+	w := f.send(http.MethodPost, "/oauth/token", "", formType, form.Encode())
+	var tokens OAuthTokenResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &tokens); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("refresh: %d %s", w.Code, w.Body)
 	}
 	return tokens
 }
@@ -274,9 +286,11 @@ func TestMCP_GivenTheListOrTheGrantsCantBeRead_Then503AndNobodyIn(t *testing.T) 
 func TestMCP_GivenOneUserOver60CallsAMinute_Then429ForThemOnlyAndTheSiteStillAnswers(t *testing.T) {
 	f := newMCPFixture(t, mcpTestIssuer)
 	f.app.limiter = ratelimit.New(1, f.clock)
-	friend := f.connect(t, "friend@example.com").AccessToken // uses up the site's 1
+	tokens := f.connect(t, "friend@example.com") // uses up the site's 1
+	friend, second := tokens.AccessToken, f.refresh(t, tokens.RefreshToken).AccessToken
+	// Two tokens, so it is the person's limit that is reached and not one token's.
 	for n := range 60 {
-		if w := f.whoami(friend); w.Code != http.StatusOK {
+		if w := f.whoami([]string{friend, second}[n%2]); w.Code != http.StatusOK {
 			t.Fatalf("call %d: %d %s", n+1, w.Code, w.Body)
 		}
 	}
@@ -290,6 +304,24 @@ func TestMCP_GivenOneUserOver60CallsAMinute_Then429ForThemOnlyAndTheSiteStillAns
 	}
 	if w := f.send(http.MethodGet, "/me", f.firebaseToken("friend@example.com"), "", ""); w.Code != http.StatusOK {
 		t.Errorf("GET /me: %d, want 200: calls to /mcp must not count toward the site's limit", w.Code)
+	}
+}
+
+func TestMCP_GivenOneTokenSentFarTooOften_Then429AndOthersAreStillLookedUp(t *testing.T) {
+	f := newMCPFixture(t, mcpTestIssuer)
+	// The person's own limit is out of the way: this is about one token's lookups, and both tokens are one person's.
+	f.app.mcp.limiter = ratelimit.New(1000, f.clock)
+	friend := f.connect(t, "friend@example.com").AccessToken
+	second := f.connect(t, "friend@example.com").AccessToken
+	for range 200 {
+		f.whoami(friend)
+	}
+	w := f.whoami(friend)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), `"rate_limited"`) {
+		t.Errorf("the busy token: %d %s, want 429 rate_limited", w.Code, w.Body)
+	}
+	if w := f.whoami(second); w.Code != http.StatusOK {
+		t.Errorf("another token: %d %s, want 200", w.Code, w.Body)
 	}
 }
 

@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MapZone } from "./areas-map";
+import type { AreaInView } from "./avalanche-layer";
+import {
+  AVALANCHE_LAYER,
+  AVALANCHES_SOURCE,
+  GROUPS_SOURCE,
+  type AvalancheMarks,
+} from "./avalanche-layer-style";
+import { avalanche } from "./avalanche-sample";
 import { keepBaseMap, startBaseMap, type BaseMapHandle } from "./base-map";
 import {
   LAYER,
@@ -19,6 +27,8 @@ class FakeMap {
   data = new Map<string, unknown>();
   removed = false;
   hit: unknown[] = [];
+  /** Whether that is a pin's dot, not only its label. */
+  hitDot = true;
   eased: unknown[] = [];
   touchZoomRotate = { disableRotation: () => {} };
   keyboard = { disableRotation: () => {} };
@@ -42,9 +52,36 @@ class FakeMap {
   getSource(id: string) {
     return { setData: (data: unknown) => this.data.set(id, data) };
   }
+  /** The avalanche or circle under a press, where no pin is. */
+  hitMark: unknown[] = [];
   queryRenderedFeatures(_point: unknown, options: { layers: string[] }) {
+    if (options.layers[0] === AVALANCHE_LAYER.points) return this.hitMark;
+    if (!options.layers.includes(LAYER.pinLabels)) {
+      expect(options.layers).toEqual([LAYER.pins, LAYER.stations]);
+      return this.hitDot ? this.hit : [];
+    }
     expect(options.layers).toEqual([LAYER.pins, LAYER.stations, LAYER.pinLabels]);
     return this.hit;
+  }
+  added: { id: string; before?: string }[] = [];
+  addSource(id: string) {
+    this.added.push({ id });
+  }
+  addLayer({ id }: { id: string }, before: string) {
+    this.added.push({ id, before });
+  }
+  box = { west: -108, south: 37, east: -107, north: 38 };
+  getBounds() {
+    const { west, south, east, north } = this.box;
+    return {
+      getWest: () => west,
+      getSouth: () => south,
+      getEast: () => east,
+      getNorth: () => north,
+    };
+  }
+  getZoom() {
+    return 7;
   }
   getCanvas() {
     return { style: {} };
@@ -269,6 +306,101 @@ describe("startBaseMap with the table (MEDI-322)", () => {
   });
 });
 
+describe("startBaseMap with the Avalanches layer (MEDI-695)", () => {
+  const marks: AvalancheMarks = {
+    avalanches: [avalanche({ id: "x.1", latitude: 37.9, longitude: -107.5 })],
+    circles: [{ id: "group-0", latitude: 37.5, longitude: -107.5, count: 1204 }],
+    chosen: "x.1",
+  };
+  async function startWithLayer() {
+    const heard = {
+      areas: [] as (AreaInView | null)[],
+      avalanches: [] as string[],
+      pins: [] as string[],
+      picked: 0,
+    };
+    const starting = startBaseMap({
+      container: { clientWidth: 420 } as HTMLElement,
+      zones: [],
+      pins: [{ ...pin("a"), does: "mark its row" }],
+      onPick: () => heard.picked++,
+      onPin: (id) => heard.pins.push(id),
+      onAvalanche: (id) => heard.avalanches.push(id),
+      onArea: (area) => heard.areas.push(area),
+    });
+    await vi.waitFor(() => expect(FakeMap.last).toBeDefined());
+    const map = FakeMap.last;
+    map.fire("load");
+    return { heard, map, handle: await starting };
+  }
+  const at = (x: number, y: number) => ({
+    point: { x, y },
+    lngLat: { lat: 40, wrap: () => ({ lng: -105 }) },
+  });
+
+  it("GivenTheMapHasDrawnOrStopped_ThenItTellsWhatIsInView_AndNothingWhileItMoves", async () => {
+    const { heard, map } = await startWithLayer();
+    const first = { west: -108, south: 37, east: -107, north: 38, widthPx: 420 };
+    expect(heard.areas).toEqual([first]);
+    map.fire("movestart");
+    map.fire("move");
+    expect(heard.areas).toEqual([first, null]);
+    map.box = { ...map.box, west: -109 };
+    map.fire("moveend");
+    expect(heard.areas.at(-1)).toEqual({ ...first, west: -109 });
+  });
+
+  it("GivenTheLayerIsNeverOn_ThenNothingIsAdded_AndOnce_ThenUnderThePins", async () => {
+    const { map, handle } = await startWithLayer();
+    handle.setAvalanches(null);
+    expect(map.added).toEqual([]);
+    handle.setAvalanches(marks);
+    handle.setAvalanches({ ...marks, chosen: null });
+    expect(map.added).toEqual([
+      { id: AVALANCHES_SOURCE },
+      { id: GROUPS_SOURCE },
+      { id: AVALANCHE_LAYER.points, before: LAYER.stations },
+      { id: AVALANCHE_LAYER.groups, before: LAYER.stations },
+      { id: AVALANCHE_LAYER.counts, before: LAYER.pinLabels },
+    ]);
+    handle.setAvalanches(null);
+    expect(map.data.get(AVALANCHES_SOURCE)).toMatchObject({ features: [] });
+    expect(map.data.get(GROUPS_SOURCE)).toMatchObject({ features: [] });
+  });
+
+  it("GivenAPressOnAnAvalanche_ThenItIsOpened_AndOnACircle_ThenTheMapComesCloser", async () => {
+    const { heard, map, handle } = await startWithLayer();
+    handle.setAvalanches(marks);
+    map.hitMark = [{ properties: { id: "x.1" } }];
+    map.fire("click", at(50, 10));
+    expect(heard.avalanches).toEqual(["x.1"]);
+    map.hitMark = [{ properties: { id: "group-0" } }];
+    map.fire("click", at(50, 50));
+    expect(map.eased).toEqual([{ center: [-107.5, 37.5], zoom: 9 }]);
+    // A saved area's pin over an avalanche is the one pressed.
+    map.hit = [{ properties: { id: "a" } }];
+    map.fire("click", at(30, 10));
+    expect(heard.pins).toEqual(["a"]);
+    // Under that pin's label, the avalanche is.
+    map.hitDot = false;
+    map.hitMark = [{ properties: { id: "x.1" } }];
+    map.fire("click", at(50, 10));
+    expect(heard).toMatchObject({ pins: ["a"], avalanches: ["x.1", "x.1"], picked: 0 });
+  });
+
+  it("GivenAFingerNearAnAvalancheAndAPin_ThenTheNearestIsPressed", async () => {
+    const { heard, map, handle } = await startWithLayer();
+    handle.setAvalanches(marks);
+    map.press({ pointerType: "touch" });
+    map.fire("click", at(45, 25));
+    map.fire("click", at(35, 25));
+    expect(heard).toMatchObject({ avalanches: ["x.1"], pins: ["a"] });
+    handle.setAvalanches(null);
+    map.fire("click", at(55, 25));
+    expect(heard.picked).toBe(1);
+  });
+});
+
 describe("keepBaseMap", () => {
   function fakeStart() {
     const calls: string[] = [];
@@ -278,6 +410,7 @@ describe("keepBaseMap", () => {
       zoomOut: () => calls.push("out"),
       setPicked: (point) => calls.push(`picked ${point ? point.latitude : "none"}`),
       setAreas: (_zones, pins) => calls.push(`areas ${pins.map((p) => p.id).join(",")}`),
+      setAvalanches: (marks) => calls.push(`avalanches ${marks?.avalanches.length ?? "none"}`),
       centre: (point) => calls.push(`centre ${point.latitude}`),
       remove: () => calls.push("remove"),
     };
@@ -362,6 +495,7 @@ describe("keepBaseMap", () => {
             zoomOut: () => {},
             setPicked: () => {},
             setAreas: () => {},
+            setAvalanches: () => {},
             centre: () => {},
             remove: () => removed.push(name),
           }),

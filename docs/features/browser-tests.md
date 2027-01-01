@@ -45,6 +45,8 @@ The check fails when a screen:
 
 `likely-range.spec.ts` opens Charts with a range that fails, in light and dark at both sizes, and presses Try again twice ([likely range](probability-view.md), MEDI-654). The first retry fails and the second works: each press sends one request, the stake keeps its hour, no text is clipped and nothing scrolls sideways. "How to read this" is open, then closed after a reload. The stand-in API counts calls for sessions that start with `no-range-`. It saves `likely-range` and `likely-range-failed` screenshots.
 
+`avalanche-layer.spec.ts` opens the Areas map from "See on the map" with its [Avalanches layer](areas-map.md) on (MEDI-695), in light and dark at both sizes. It presses a dot, uses a filter, opens and closes the phone's sheet, presses a circle, and counts the requests: one for each view, none while the layer is off. It saves `avalanche-layer` screenshots.
+
 `notifications.spec.ts` turns on notifications, hands the real service worker a push, checks that the browser's caches stay empty, and signs out. The sign-up with a push server, the permission and the drawing of the notification are stand-ins.
 
 `offline-pages.spec.ts` opens Areas and a forecast's views as the installed app, switches the network off and opens the [kept copies](offline-pages.md): the banner, the danger, no danger once the avalanche forecast's time has passed, Medi's page for an address with no copy, and nothing left after sign-out, a session that ended or another account.

@@ -14,7 +14,7 @@ Medi stores the avalanches and field reports people post, in one form for every 
 - **The match:** "4 of 6 match today's persistent slab problem." An avalanche matches when one of its aspects and bands is among the problem's. Only the problem with the most matches is named. The words follow the day the forecast is for ("tomorrow's", or "the forecast's" when it can't be told). There is no match line for an expired forecast, or when none matches.
 - **The newest 5,** each with its size, trigger, aspect, elevation, day, distance and link. "Show all" opens the rest, at most 200. An Avalanche Canada report has no address of its own, so its link says "Source's reports page".
 - **7 or 30 days:** a press loads this block alone. The page opens on 7. A range that loaded is kept until the page's data is loaded again; one that failed is asked for again on the next press.
-- **See on the map** opens the [Areas map](areas-map.md) centred on the point. The avalanches are not on that map yet; its Avalanches layer will read `GET /avalanche/map`.
+- **See on the map** opens the [Areas map](areas-map.md) centred on the point with its Avalanches layer on, which reads `GET /avalanche/map` (MEDI-695).
 - **Credits** link each source. A `stale` source adds "Some reports may be missing" and when it was last read.
 - **Nothing reported:** "No avalanches reported nearby in the last 7 days. Few people report here, so this does not mean none happened." A failure, and the rate limit, show the [standard states](loading-empty-error-states.md). So does an empty answer when no source was ever read.
 - No reporter's title, region or text shows here. Distances are in miles, or kilometres once Medi has a units setting ([units](length-units.md)).
@@ -22,7 +22,7 @@ Medi stores the avalanches and field reports people post, in one form for every 
 
 One in, one out: nothing goes. The public reports below have the reporters' own words, which this block leaves out, and the US link to the center's field reports leads to reports Medi may not show.
 
-The [public reports section](avalanche-canada-reports.md) and the [AI summary](ai-summary.md) look the same, and now read stored reports. They keep working for a day when Avalanche Canada's site is down. Neither ever holds a CAIC record, and no email does.
+Claude can [list the avalanches near a place](claude-avalanche-tools.md). The [public reports section](avalanche-canada-reports.md) and the [AI summary](ai-summary.md) look the same, and now read stored reports. They keep working for a day when Avalanche Canada's site is down. Neither ever holds a CAIC record, and no email does.
 
 ## Near a point
 
@@ -81,8 +81,8 @@ The same request gets the same answer for 5 minutes. A map read starts a collect
 - `avalanchelog/caiclog`: the same for CAIC, over `internal/providers/caic`. Its made-up samples are in `caiclog/caiclogtest`, and `caiclog/caicfeedtest` serves them over HTTP in tests.
 - `avalanchelog/firestorelog`: the store. `avalanchelog/memorylog`: the same in memory, for the `summarize` command and tests. Both pass the contract in `avalanchelogtest`.
 - The page (`apps/web/app/forecast`): `recent-avalanches.ts` has every rule and sentence (the pattern, the match, what the list says) and the port. `getAvalancheActivity` in `lib/medi-api-client.ts` checks the answer and drops the reporters' words. `recent-avalanches-slot.tsx` streams the block in on the server and waits for the avalanche forecast too, for the match. `recent-avalanches-view.tsx` is the client part with the switch, which calls the server action `recentAvalanchesAction`. `aspect-rose.tsx` draws this rose and the forecast's.
-- Readers: the two routes above, and `avalanche.ReportsService` for `GET /avalanche/reports` and the AI summary, which takes only Avalanche Canada's reports.
-- `avalanchelog.Access` goes with every read down to the store's query. Its zero value leaves CAIC out. Only the two routes set it, from `isCAICReader` in `cmd/api/avalanchediscussion.go`.
+- Readers: the two routes above, Claude's `list_nearby_avalanches`, and `avalanche.ReportsService` for `GET /avalanche/reports` and the AI summary, which takes only Avalanche Canada's reports.
+- `avalanchelog.Access` goes with every read down to the store's query. Its zero value leaves CAIC out. Only the two routes and Claude's [`list_nearby_avalanches`](claude-avalanche-tools.md) set it, from `isCAICReader` in `cmd/api/avalanchediscussion.go`.
 
 ## Collecting
 
@@ -186,7 +186,7 @@ CAIC's made-up avalanches, near Berthoud Pass, are in the made-up-data stack onl
 
 In both, the Avalanche view at 51.30, -117.52 shows "2 avalanches reported within 31 miles in the last 7 days", and 30 days adds the older ones. The made-up-data stack's check in CI looks for that line.
 
-**For the map**, the made-up-data stack also has avalanches this season and last, from November 15 to April 30, up to 8 days ago: 4 a day from each source, in British Columbia and Alberta and in Colorado. Ask for all seasons to get groups, and for 30 days in winter to get single ones. CAIC's show for `owner@example.com` without any setting, marked `stale`.
+**For the map**, the made-up-data stack also has avalanches this season and last, from November 15 to April 30, up to 8 days ago: 4 a day from each source, in British Columbia and Alberta and in Colorado. To see them, sign in, open Areas and turn on Avalanches: all seasons gives numbered circles, and 30 days in winter gives single dots. CAIC's show for `owner@example.com` without any setting, marked `stale`.
 
 The [browser tests](browser-tests.md) use their own stand-in API and don't reach this store.
 

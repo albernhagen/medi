@@ -36,6 +36,8 @@ type mcpConnection struct {
 	oauth   *mcpauth.Service
 	invites mcpauth.InviteChecker
 	limiter *ratelimit.Limiter
+	// now is the clock for tools that take dates.
+	now func() time.Time
 }
 
 // newMCPConnection returns nil, and so no route for Claude exists, when there is no Firebase project or
@@ -56,6 +58,7 @@ func newMCPConnection(cfg *config.Config, logger *slog.Logger, client *firestore
 		}),
 		invites: invites,
 		limiter: ratelimit.New(ratelimit.PerInstance(mcpCallsPerMinute, cfg.RateLimit.MaxInstances), time.Now),
+		now:     time.Now,
 	}
 }
 
@@ -100,6 +103,9 @@ func (app *App) requireMCPToken(c *gin.Context) {
 	case errors.Is(err, mcpauth.ErrInvalidToken):
 		c.Header("WWW-Authenticate", challenge+`, error="invalid_token"`)
 		c.AbortWithStatusJSON(http.StatusUnauthorized, ErrorResponse{Error: "connect to Medi first", Code: "unauthenticated"})
+	case errors.Is(err, mcpauth.ErrTokenBusy):
+		c.Header("Retry-After", retryAfterSeconds)
+		c.AbortWithStatusJSON(http.StatusTooManyRequests, ErrorResponse{Error: "too many requests, try again shortly", Code: "rate_limited"})
 	case errors.Is(err, auth.ErrNotInvited):
 		c.AbortWithStatusJSON(http.StatusForbidden, ErrorResponse{Error: "this email is not invited", Code: "not_invited"})
 	default:

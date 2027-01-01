@@ -58,7 +58,7 @@ function Avalanche({ avalanche }: { avalanche: ListedAvalanche }) {
 }
 
 /** "A", "A and B" or "A, B and C", each a link. */
-function Credits({ credits }: { credits: { name: string; url: string }[] }) {
+export function Credits({ credits }: { credits: { name: string; url: string }[] }) {
   if (credits.length === 0) return null;
   return (
     <p className="note quiet">

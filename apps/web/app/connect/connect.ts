@@ -39,4 +39,4 @@ export function cancelAddress(request: OAuthRequest): string {
 }
 
 /** Whether the answer goes to a program on the person's own computer. */
-export const isThisComputer = (host: string) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
+export const isThisComputer = (host: string) => /^(localhost|127\.0\.0\.1)(:\d*)?$/.test(host);

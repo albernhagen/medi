@@ -158,6 +158,92 @@ const COMMON = {
 const forecastFor = ({ point }, now, query) =>
   forecastAnswer(point, now, Number(query.get("elevationFeet") ?? point.elevation));
 
+/** Made-up avalanches round both places: days ago, point, and what the map's card shows. */
+const AVALANCHES = [
+  { ago: 1, at: [37.94, -107.66], size: 2.5, trigger: "person", problem: "persistentSlab" },
+  { ago: 1, at: [37.94, -107.66], size: 1.5, trigger: "person", problem: "stormSlab" },
+  { ago: 2, at: [37.82, -107.82], size: 3, trigger: "natural", problem: "windSlab" },
+  { ago: 3, at: [37.74, -107.62], size: 2, trigger: "explosive", problem: "stormSlab" },
+  { ago: 5, at: [38.05, -107.9], size: null, trigger: "unknown", problem: "" },
+  { ago: 12, at: [37.98, -107.5], size: 4, trigger: "natural", problem: "persistentSlab" },
+  { ago: 20, at: [51.33, -117.56], size: 2, trigger: "natural", problem: "stormSlab" },
+].map(({ ago, at: [latitude, longitude], ...facts }, i) => ({
+  ago,
+  ...facts,
+  id: `report-${i}.1`,
+  source: "caic",
+  reportId: `report-${i}`,
+  url: `https://avalanche.state.co.us/invented/${i}`,
+  latitude,
+  longitude,
+  type: "slab",
+  aspects: [["N"], ["N", "NE"], ["E"]][i % 3],
+  elevations: [["aboveTreeline"], ["nearTreeline"]][i % 2],
+  text: "Made-up report: cracked <b>wide</b> on the third turn.\nNobody caught.",
+}));
+
+const MAP_SOURCES = [
+  ["avcan", "Avalanche Canada Mountain Information Network", "https://avalanche.ca/min"],
+  ["caic", "Colorado Avalanche Information Center", "https://avalanche.state.co.us"],
+];
+
+/** GET /avalanche/map: each avalanche for a range within a season, and groups for more than one. */
+function avalancheMapAnswer(now, query) {
+  const edge = (name) => Number(query.get(name));
+  const today = now.toISOString().slice(0, 10);
+  const wanted = (name, has) => !query.has(name) || has(query.get(name));
+  const found = AVALANCHES.map(({ ago, ...avalanche }) => ({
+    ...avalanche,
+    date: addDays(today, -ago),
+  })).filter(
+    ({ latitude, longitude, date, size, trigger, aspects, elevations }) =>
+      longitude >= edge("west") &&
+      longitude <= edge("east") &&
+      latitude >= edge("south") &&
+      latitude <= edge("north") &&
+      date >= query.get("from") &&
+      date <= query.get("to") &&
+      wanted("size", (least) => size !== null && size >= Number(least)) &&
+      wanted("trigger", (one) => trigger === one) &&
+      wanted("aspect", (one) => aspects.includes(one)) &&
+      wanted("elevation", (one) => elevations.includes(one)) &&
+      wanted("month", (one) => Number(date.slice(5, 7)) === Number(one)),
+  );
+  // As if each had happened a few hundred times since 2010, until the map is close.
+  const grouped = query.get("from") === "2010-10-01" && edge("east") - edge("west") > 2;
+  const times = grouped ? 307 : 1;
+  const count = (items) =>
+    Object.entries(Object.groupBy(items, String)).map(([key, all]) => [key, all.length * times]);
+  const cells = found.flatMap(({ aspects, elevations }) =>
+    aspects.flatMap((aspect) => elevations.map((elevation) => `${aspect} ${elevation}`)),
+  );
+  const sizes = found.flatMap(({ size }) => size ?? []);
+  return {
+    grouped,
+    avalanches: grouped ? [] : found,
+    groups: grouped
+      ? found.map(({ latitude, longitude, size }) => {
+          return { latitude, longitude, count: times, largestSize: size };
+        })
+      : [],
+    summary: {
+      avalanches: found.length * times,
+      largestSize: sizes.length > 0 ? Math.max(...sizes) : null,
+      personTriggered: found.filter(({ trigger }) => trigger === "person").length * times,
+      rose: count(cells).map(([cell, n]) => {
+        const [aspect, elevation] = cell.split(" ");
+        return { aspect, elevation, count: n };
+      }),
+      months: count(found.map(({ date }) => Number(date.slice(5, 7)))).map(([month, n]) => {
+        return { month: Number(month), count: n };
+      }),
+    },
+    sources: MAP_SOURCES.map(([id, name, url]) => {
+      return { id, name, url, status: "ok", collectedAt: now.toISOString() };
+    }),
+  };
+}
+
 /** The routes worked out for one place; its fixture file holds the others. */
 const FOR_PLACE = {
   "/weather/forecast": forecastFor,
@@ -187,6 +273,7 @@ const fixtureKey = (route, query) =>
 export function answerFor({ path, query, token }, now = new Date()) {
   if (path === "/health") return { status: 200, body: { status: "ok" } };
   if (!token) return { status: 401, body: { error: "sign in first", code: "unauthenticated" } };
+  if (path === "/avalanche/map") return { status: 200, body: avalancheMapAnswer(now, query) };
   if (Object.hasOwn(COMMON, path)) return { status: 200, body: COMMON[path]() };
   const { place, route } = placeAndRoute(path, query);
   const body =

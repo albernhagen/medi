@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -59,34 +60,48 @@ func (app *App) handleGetAvalancheDiscussion(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	resp, err := app.regionalDiscussionFor(c.Request.Context(), *input.Latitude, *input.Longitude)
+	switch {
+	case errors.Is(err, errNotCAIC):
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": "not_caic"})
+	case err != nil:
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	default:
+		c.JSON(http.StatusOK, resp)
+	}
+}
+
+// errNotCAIC means avalanche.org doesn't give the point to CAIC.
+var errNotCAIC = errors.New("CAIC does not forecast this point")
+
+// regionalDiscussionFor answers for the signed-in account of ctx, for GET /avalanche/discussion and for
+// Claude's get_regional_discussion. Anyone but a CAIC reader gets link_only, and CAIC is asked nothing. An
+// error is errNotCAIC, or avalanche.ErrInvalidLatitude or ErrInvalidLongitude.
+func (app *App) regionalDiscussionFor(ctx context.Context, latitude, longitude float64) (AvalancheDiscussionResponse, error) {
 	resp := AvalancheDiscussionResponse{
 		Status: "link_only",
 		Source: AvalancheLinkResponse{Name: "Colorado Avalanche Information Center", URL: caicURL},
 	}
-	if !app.isCAICReader(c) {
-		c.JSON(http.StatusOK, resp)
-		return
+	if !app.isCAICReader(ctx) {
+		return resp, nil
 	}
 
 	// Ask CAIC only for a point avalanche.org gives to CAIC. The forecast is usually cached: the
 	// page asked for it first.
-	forecast, err := app.avalancheService.GetForecast(*input.Latitude, *input.Longitude)
+	forecast, err := app.avalancheService.GetForecast(latitude, longitude)
 	switch {
 	case errors.Is(err, avalanche.ErrInvalidLatitude), errors.Is(err, avalanche.ErrInvalidLongitude):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
+		return resp, err
 	case errors.Is(err, avalanche.ErrNoZone), errors.Is(err, avalanche.ErrNoForecast),
 		err == nil && forecast != nil && forecast.Center.Id != caicCenterID:
-		c.JSON(http.StatusNotFound, gin.H{"error": "CAIC does not forecast this point", "code": "not_caic"})
-		return
+		return resp, errNotCAIC
 	case err != nil || forecast == nil:
 		app.logger.Error("failed to check the point's avalanche center for the CAIC discussion", "error", err)
 		resp.Status = "failed"
-		c.JSON(http.StatusOK, resp)
-		return
+		return resp, nil
 	}
 
-	d, err := app.regionalDiscussionService.GetRegionalDiscussion(*input.Latitude, *input.Longitude)
+	d, err := app.regionalDiscussionService.GetRegionalDiscussion(latitude, longitude)
 	switch {
 	case err == nil:
 		resp.Status = "shown"
@@ -94,8 +109,7 @@ func (app *App) handleGetAvalancheDiscussion(c *gin.Context) {
 			Title: d.Title, IssuedAt: d.IssuedAt, ExpiresAt: d.ExpiresAt, Expired: d.Expired, Content: d.Content,
 		}
 	case errors.Is(err, avalanche.ErrInvalidLatitude), errors.Is(err, avalanche.ErrInvalidLongitude):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
+		return resp, err
 	case errors.Is(err, avalanche.ErrDiscussionPaused):
 		resp.Status = "paused"
 	case errors.Is(err, avalanche.ErrNoDiscussion):
@@ -104,18 +118,18 @@ func (app *App) handleGetAvalancheDiscussion(c *gin.Context) {
 		app.logger.Error("failed to get the CAIC regional discussion", "error", err)
 		resp.Status = "failed"
 	}
-	c.JSON(http.StatusOK, resp)
+	return resp, nil
 }
 
 // isCAICReader reports whether the signed-in account reads CAIC's full Regional Discussion and the avalanches
 // reported to CAIC: MEDI_CAIC_OWNEREMAIL names it, or the owner chose it on the Admin page. When the choices can't be read, an account the setting doesn't name
 // gets the link and none of the avalanches.
-func (app *App) isCAICReader(c *gin.Context) bool {
-	user, ok := auth.UserFrom(c.Request.Context())
+func (app *App) isCAICReader(ctx context.Context) bool {
+	user, ok := auth.UserFrom(ctx)
 	if !ok {
 		return false
 	}
-	reads, err := app.invitesService.ReadsCAIC(c.Request.Context(), user.Email)
+	reads, err := app.invitesService.ReadsCAIC(ctx, user.Email)
 	if err != nil {
 		app.logger.Error("could not read who the owner chose as CAIC readers", "error", err)
 	}
@@ -129,7 +143,7 @@ var errNotCAICReader = errors.New("this account can't read CAIC's regional discu
 // is false when none was stored. Any account but a CAIC reader gets errNotCAICReader before the store is
 // read. No route calls it yet: the History view will (MEDI-673).
 func (app *App) savedDiscussion(c *gin.Context, regionID, date string) (saved avalanche.SavedDiscussion, found bool, err error) {
-	if !app.isCAICReader(c) {
+	if !app.isCAICReader(c.Request.Context()) {
 		return avalanche.SavedDiscussion{}, false, errNotCAICReader
 	}
 	return app.discussionHistory.Get(c.Request.Context(), regionID, date)

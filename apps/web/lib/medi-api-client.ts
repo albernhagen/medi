@@ -136,6 +136,15 @@ import type {
   ZoneSourceCredit,
   ZonesResult,
 } from "../app/areas/areas-map";
+import {
+  queryParams,
+  type AvalancheMap,
+  type AvalancheMapQuery,
+  type AvalancheMapResult,
+  type AvalancheMapSource,
+  type MapAvalanche,
+  type MapGroup,
+} from "../app/areas/avalanche-layer";
 import type {
   ElevationRequest,
   ElevationsSource,
@@ -266,6 +275,13 @@ export const ACTIVITY_TIMEOUT_MS = 15_000;
 export const ACTIVITY_MAX_REPORTS = 200;
 // Eight aspects and "unknown", each with three bands and "unknown".
 export const ACTIVITY_MAX_ROSE = 36;
+// The avalanche map's own cap (MEDI-695): a read waits at most 10 seconds for a collection, then reads up
+// to 536 documents.
+export const AVALANCHE_MAP_TIMEOUT_MS = 30_000;
+// The API lists at most 500 avalanches, or 256 groups, and cuts a text at 1,000 bytes with an ellipsis.
+export const AVALANCHE_MAP_MAX = 500;
+export const AVALANCHE_MAP_MAX_GROUPS = 256;
+export const AVALANCHE_MAP_TEXT_MAX_CHARS = 1_003;
 // CAIC's Regional Discussion's own cap: the API may read robots.txt and two answers from CAIC.
 export const CAIC_DISCUSSION_TIMEOUT_MS = 15_000;
 // CAIC's discussions run 1,600 to 2,250 characters; this leaves room and still bounds the page.
@@ -423,6 +439,7 @@ export type MediApiClient = WeatherForecastSource &
   AdminStatusSource &
   BenchmarkScoresSource &
   AvalancheZonesSource &
+  AvalancheMapSource &
   PlaceLookupSource;
 
 /**
@@ -494,7 +511,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     url: URL | undefined,
     name: string,
     wait: number,
-    init: { method?: string; body?: string } = {},
+    init: { method?: string; body?: string; signal?: AbortSignal | undefined } = {},
   ): Promise<Answer> {
     if (!url) return { kind: "none" };
     const callHeaders: Record<string, string> =
@@ -515,9 +532,13 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         headers: callHeaders,
         ...(init.body === undefined ? {} : { body: init.body }),
         cache: "no-store",
-        signal: AbortSignal.timeout(wait),
+        signal: init.signal
+          ? AbortSignal.any([init.signal, AbortSignal.timeout(wait)])
+          : AbortSignal.timeout(wait),
       });
     } catch (error) {
+      // The caller dropped it: nothing failed.
+      if (init.signal?.aborted) return { kind: "none" };
       log(`${name} request failed: ${error instanceof Error ? error.name : "unknown"}`);
       return { kind: "none" };
     }
@@ -832,6 +853,28 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return { ok: false };
       }
       return { ok: true, activity };
+    },
+
+    async getAvalancheMap(
+      query: AvalancheMapQuery,
+      signal?: AbortSignal,
+    ): Promise<AvalancheMapResult> {
+      const name = "avalanche map";
+      const url = apiUrl("/avalanche/map");
+      if (url) url.search = queryParams(query).toString();
+      const answer = await send(url, name, AVALANCHE_MAP_TIMEOUT_MS, { signal });
+      if (answer.kind === "none") return { ok: false };
+      // 400, 503 {"code":"store_unavailable"} and any other failure: the layer says it couldn't load.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const map = toAvalancheMap(answer.body);
+      if (!map) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, map };
     },
 
     async getCaicDiscussion(coordinates: Coordinates): Promise<CaicDiscussionResult> {
@@ -2230,6 +2273,17 @@ function roseCountOf(value: unknown): ApiRoseCount | undefined {
   return { aspect, elevation, count };
 }
 
+/** Every item of a list of at most `max`, or undefined when it isn't one or any item is odd. */
+function everyOf<T>(
+  value: unknown,
+  max: number,
+  of: (item: unknown) => T | undefined,
+): T[] | undefined {
+  if (!Array.isArray(value) || value.length > max) return undefined;
+  const items = value.map(of).filter((item): item is T => item !== undefined);
+  return items.length === value.length ? items : undefined;
+}
+
 function activitySourceOf(value: unknown): ApiActivitySource | undefined {
   if (!isRecord(value)) return undefined;
   const id = shortText(value.id, 40);
@@ -2255,20 +2309,73 @@ export function toApiActivity(body: unknown): ApiActivity | undefined {
   if (avalanches === undefined || largestSize === undefined || personTriggered === undefined) {
     return undefined;
   }
-  const rawRose = body.summary.rose ?? [];
-  if (!Array.isArray(rawRose) || rawRose.length > ACTIVITY_MAX_ROSE) return undefined;
-  const rose: ApiRoseCount[] = [];
-  for (const cell of rawRose) {
-    const count = roseCountOf(cell);
-    if (!count) return undefined;
-    rose.push(count);
-  }
+  const rose = everyOf(body.summary.rose ?? [], ACTIVITY_MAX_ROSE, roseCountOf);
   const sources = listOf(body.sources, activitySourceOf);
-  if (!sources) return undefined;
+  if (!rose || !sources) return undefined;
   const reports = body.reports
     .map(activityReportOf)
     .filter((r): r is ApiActivityReport => r !== undefined);
   return { reports, summary: { avalanches, largestSize, personTriggered, rose }, sources };
+}
+
+function mapAvalancheOf(value: unknown): MapAvalanche | undefined {
+  const avalanche = activityAvalancheOf(value);
+  if (!avalanche || !isRecord(value)) return undefined;
+  const id = shortText(value.id, 120);
+  const source = shortText(value.source, 40);
+  const url = httpsUrl(value.url);
+  const date = shortText(value.date, 20);
+  const point = pointOf(value);
+  const problem = shortText(value.problem ?? "", 40);
+  const text = shortText(value.text ?? "", AVALANCHE_MAP_TEXT_MAX_CHARS);
+  if (!id || source === undefined || !url || !point) return undefined;
+  if (date === undefined || !LOCAL_DATE.test(date)) return undefined;
+  if (problem === undefined || text === undefined) return undefined;
+  return { ...avalanche, ...point, id, source, url, date, problem, text };
+}
+
+function mapGroupOf(value: unknown): MapGroup | undefined {
+  if (!isRecord(value)) return undefined;
+  const point = pointOf(value);
+  const count = countOf(value.count);
+  return point && count ? { ...point, count } : undefined;
+}
+
+function monthCountOf(value: unknown): { month: number; count: number } | undefined {
+  if (!isRecord(value)) return undefined;
+  const month = countOf(value.month);
+  const count = countOf(value.count);
+  if (!month || month > 12 || count === undefined) return undefined;
+  return { month, count };
+}
+
+/**
+ * The API's avalanche map JSON is untrusted input. An avalanche that isn't the expected shape is left
+ * out; its text is a stranger's and stays plain text. Odd groups or counts, or a source without its
+ * credit, make the whole answer undefined, so the map and its counts can't disagree.
+ */
+export function toAvalancheMap(body: unknown): AvalancheMap | undefined {
+  if (!isRecord(body) || !isRecord(body.summary) || typeof body.grouped !== "boolean") {
+    return undefined;
+  }
+  if (!Array.isArray(body.avalanches) || body.avalanches.length > AVALANCHE_MAP_MAX) {
+    return undefined;
+  }
+  const groups = everyOf(body.groups, AVALANCHE_MAP_MAX_GROUPS, mapGroupOf);
+  const avalanches = countOf(body.summary.avalanches);
+  const rose = everyOf(body.summary.rose, ACTIVITY_MAX_ROSE, roseCountOf);
+  const months = everyOf(body.summary.months, 12, monthCountOf);
+  const sources = listOf(body.sources, activitySourceOf);
+  if (!groups || avalanches === undefined || !rose || !months || !sources) return undefined;
+  return {
+    grouped: body.grouped,
+    avalanches: body.avalanches
+      .map(mapAvalancheOf)
+      .filter((a): a is MapAvalanche => a !== undefined),
+    groups,
+    summary: { avalanches, rose, months },
+    sources,
+  };
 }
 
 /** A string no longer than the avalanche text cap, or undefined. */

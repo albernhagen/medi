@@ -73,6 +73,9 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/snow/stations/map", app.handleGetSnowStationsMap)
 	// Snow water against normal and the season's history at the nearest SNOTEL station (MEDI-473)
 	signedIn.GET("/snow/season", app.handleGetSnowSeason)
+	// Snow depth and snow water over an area, as map tiles, and both at a point (MEDI-809, ADR-0348)
+	signedIn.GET("/snow/map/:layer/:z/:x/:y", app.handleGetSnowMapTile)
+	signedIn.GET("/snow/map/point", app.handleGetSnowMapPoint)
 
 	// Everything stored about a point for each day of a range, for area history (MEDI-683, ADR-0290)
 	signedIn.GET("/history", app.handleGetHistory)

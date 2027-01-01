@@ -43,6 +43,7 @@ func newLog(t *testing.T) (*Log, map[string]string) {
 			if _, ok := docs[id]; !ok {
 				w.WriteHeader(http.StatusNotFound)
 			}
+			_, _ = io.WriteString(w, docs[id])
 		case http.MethodDelete:
 			delete(docs, id)
 		}
@@ -58,14 +59,14 @@ func newLog(t *testing.T) (*Log, map[string]string) {
 func TestClaim_GivenManyAtOnce_ThenOneWinsUntilItIsGivenBack(t *testing.T) {
 	log, docs := newLog(t)
 	ctx := context.Background()
-	if sent, err := log.Sent(ctx, key); err != nil || sent {
+	if _, sent, err := log.Sent(ctx, key); err != nil || sent {
 		t.Fatalf("sent before the claim = %v, %v", sent, err)
 	}
 	var won atomic.Int32
 	var wg sync.WaitGroup
 	for range 10 {
 		wg.Go(func() {
-			ok, err := log.Claim(ctx, key)
+			ok, err := log.Claim(ctx, key, 0)
 			if err != nil {
 				t.Error(err)
 			}
@@ -78,7 +79,7 @@ func TestClaim_GivenManyAtOnce_ThenOneWinsUntilItIsGivenBack(t *testing.T) {
 	if won.Load() != 1 {
 		t.Fatalf("%d claims won, want 1", won.Load())
 	}
-	if sent, err := log.Sent(ctx, key); err != nil || !sent {
+	if _, sent, err := log.Sent(ctx, key); err != nil || !sent {
 		t.Errorf("sent after the claim = %v, %v", sent, err)
 	}
 	var stored struct{ Fields map[string]map[string]string }
@@ -92,8 +93,28 @@ func TestClaim_GivenManyAtOnce_ThenOneWinsUntilItIsGivenBack(t *testing.T) {
 	if err := log.Release(ctx, key); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := log.Claim(ctx, key); err != nil || !ok {
+	if ok, err := log.Claim(ctx, key, 0); err != nil || !ok {
 		t.Errorf("after a release: %v, %v", ok, err)
+	}
+}
+
+func TestSent_GivenASnowAlertsClaim_ThenItGivesBackTheSnowItTold(t *testing.T) {
+	log, docs := newLog(t)
+	ctx := context.Background()
+	snow := key
+	snow.Alert, snow.Event = alerts.Snow, "2026-12-30/1"
+	if ok, err := log.Claim(ctx, snow, 62); err != nil || !ok {
+		t.Fatalf("claim = %v, %v", ok, err)
+	}
+	if ok, err := log.Claim(ctx, snow, 95); err != nil || ok {
+		t.Errorf("a second claim = %v, %v", ok, err)
+	}
+	if tenths, sent, err := log.Sent(ctx, snow); err != nil || !sent || tenths != 62 {
+		t.Errorf("sent = %d, %v, %v, want 62 tenths", tenths, sent, err)
+	}
+	docs[DocumentID(snow)] = "not JSON"
+	if _, _, err := log.Sent(ctx, snow); err == nil {
+		t.Error("a record that can't be read gave no error")
 	}
 }
 
