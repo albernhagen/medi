@@ -13,9 +13,10 @@ import (
 // maxActivityReports caps the reports in one answer. The total and the summary count them all.
 const maxActivityReports = 200
 
-// AvalancheLog is Medi's stored avalanche reports near a point. avalanchelog.Service satisfies it.
+// AvalancheLog is Medi's stored avalanche reports, near a point or on a map. avalanchelog.Service satisfies it.
 type AvalancheLog interface {
 	Near(ctx context.Context, latitude, longitude float64, days int, access avalanchelog.Access) (avalanchelog.Found, error)
+	Map(ctx context.Context, q avalanchelog.MapQuery, access avalanchelog.Access) (avalanchelog.MapAnswer, error)
 }
 
 // GetAvalancheActivityInput defines the query parameters for avalanche activity
@@ -134,7 +135,7 @@ func (app *App) handleGetAvalancheActivity(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
 		return
 	}
-	// The only place that gives access to CAIC's reports (ADR-0327).
+	// Only this route and the map's give access to CAIC's reports (ADR-0327, ADR-0338).
 	access := avalanchelog.Access{CAIC: app.isCAICReader(c)}
 	found, err := app.avalancheLog.Near(c.Request.Context(), *input.Latitude, *input.Longitude, input.Days, access)
 	if err != nil {
@@ -146,22 +147,10 @@ func (app *App) handleGetAvalancheActivity(c *gin.Context) {
 }
 
 func toAvalancheActivityResponse(found avalanchelog.Found, days int) AvalancheActivityResponse {
-	summary := avalanchelog.Summarise(found.Reports)
 	resp := AvalancheActivityResponse{
 		Days: days, RadiusKm: avalanchelog.RadiusKm, Total: len(found.Reports),
-		Reports: []ActivityReportResponse{}, Sources: []ActivitySourceResponse{},
-		Summary: ActivitySummaryResponse{Avalanches: summary.Avalanches, LargestSize: summary.LargestSize,
-			PersonTriggered: summary.PersonTriggered, Rose: []ActivityRoseResponse{}},
-	}
-	for _, cell := range summary.Rose {
-		resp.Summary.Rose = append(resp.Summary.Rose, ActivityRoseResponse(cell))
-	}
-	for _, credit := range found.Credits {
-		source := ActivitySourceResponse{ID: credit.ID, Name: credit.Name, URL: credit.URL, Status: credit.Status}
-		if !credit.CollectedAt.IsZero() {
-			source.CollectedAt = &credit.CollectedAt
-		}
-		resp.Sources = append(resp.Sources, source)
+		Reports: []ActivityReportResponse{}, Sources: toActivitySources(found.Credits),
+		Summary: toActivitySummary(avalanchelog.Summarise(found.Reports)),
 	}
 	for _, r := range found.Reports[:min(len(found.Reports), maxActivityReports)] {
 		item := ActivityReportResponse{
@@ -177,6 +166,27 @@ func toAvalancheActivityResponse(found avalanchelog.Found, days int) AvalancheAc
 			})
 		}
 		resp.Reports = append(resp.Reports, item)
+	}
+	return resp
+}
+
+func toActivitySummary(summary avalanchelog.Summary) ActivitySummaryResponse {
+	resp := ActivitySummaryResponse{Avalanches: summary.Avalanches, LargestSize: summary.LargestSize,
+		PersonTriggered: summary.PersonTriggered, Rose: []ActivityRoseResponse{}}
+	for _, cell := range summary.Rose {
+		resp.Rose = append(resp.Rose, ActivityRoseResponse(cell))
+	}
+	return resp
+}
+
+func toActivitySources(credits []avalanchelog.Credit) []ActivitySourceResponse {
+	resp := []ActivitySourceResponse{}
+	for _, credit := range credits {
+		source := ActivitySourceResponse{ID: credit.ID, Name: credit.Name, URL: credit.URL, Status: credit.Status}
+		if !credit.CollectedAt.IsZero() {
+			source.CollectedAt = &credit.CollectedAt
+		}
+		resp = append(resp, source)
 	}
 	return resp
 }

@@ -27,8 +27,9 @@ var ErrBlocked = errors.New("the source asked not to be read")
 // shift as reports arrive, so a report is known by its ID only.
 type PagedSource interface {
 	Info() Info
-	// Covers reports whether a point is so near the source's area that its reports may be within RadiusKm.
-	Covers(latitude, longitude float64) bool
+	// Covers reports whether any point of a box is so near the source's area that its reports may be within
+	// RadiusKm of it.
+	Covers(box Box) bool
 	// Allowed returns ErrBlocked when the source's robots.txt disallows Page, and another error when that
 	// can't be told. Every collection asks it first.
 	Allowed(ctx context.Context) error
@@ -94,7 +95,7 @@ func (s *Service) collectPages(ctx context.Context, source PagedSource, lease st
 		}) {
 			return errNoPlace
 		}
-		if err := s.storePage(ctx, id, page, stored, started); err != nil {
+		if err := s.storePage(ctx, id, lease, page, stored, started); err != nil {
 			return err
 		}
 		if (met || last == recentPages) && !s.update(id, lease, func(st *State) {
@@ -135,7 +136,7 @@ func (s *Service) readOlderPages(ctx context.Context, source PagedSource, lease 
 		last = max(place, last+1)
 		page, stored, err := s.askPage(ctx, source, last)
 		if err == nil {
-			err = s.storePage(ctx, id, page, stored, started)
+			err = s.storePage(ctx, id, lease, page, stored, started)
 		}
 		if err != nil {
 			return fmt.Errorf("page %d: %w", last, err)
@@ -202,8 +203,8 @@ func (s *Service) askPage(ctx context.Context, source PagedSource, number int) (
 
 // storePage stores what is new or changed on a page. A stored report that the source now gives in a form
 // Medi leaves out, such as one no longer approved, is hidden.
-func (s *Service) storePage(ctx context.Context, id string, page Page, stored map[string]Mark, now time.Time) error {
-	if err := s.store.Save(ctx, changed(page.Reports, stored, now)); err != nil {
+func (s *Service) storePage(ctx context.Context, id, lease string, page Page, stored map[string]Mark, now time.Time) error {
+	if err := s.save(ctx, id, lease, changed(page.Reports, stored, now)); err != nil {
 		return err
 	}
 	usable := make(map[string]bool, len(page.Reports))
@@ -216,7 +217,7 @@ func (s *Service) storePage(ctx context.Context, id string, page Page, stored ma
 			gone = append(gone, sourceID)
 		}
 	}
-	return s.store.MarkRemoved(ctx, id, gone, now)
+	return s.markRemoved(ctx, id, lease, gone, now)
 }
 
 // block writes down that the source refused Medi, whoever has the lease by now.

@@ -6,6 +6,7 @@ import process from "node:process";
 import { setTimeout as wait } from "node:timers/promises";
 import { URL } from "node:url";
 import { answerFor } from "./answers.mjs";
+import { claudeAnswerFor } from "./claude-answers.mjs";
 
 const HOST = "127.0.0.1";
 const port = Number(process.argv[2]);
@@ -34,11 +35,13 @@ const rangeAsks = new Map();
 /** Devices signed up for notifications, by token. None is ever sent one. */
 const devices = new Map();
 
-async function readJson(request) {
+async function readText(request) {
   let text = "";
   for await (const chunk of request) text += chunk;
-  return JSON.parse(text);
+  return text;
 }
+
+const readJson = async (request) => JSON.parse(await readText(request));
 
 async function answerDevices(request, path, token) {
   const own = devices.get(token) ?? [];
@@ -107,6 +110,12 @@ function withDefaults({ status, body }, token) {
 }
 
 async function answer(request, path, query, token) {
+  if (path === "/mcp" || path.startsWith("/oauth/")) {
+    const { method, headers } = request;
+    const body = await readText(request);
+    const found = claudeAnswerFor({ method, path, query, token, cookie: headers.cookie, body });
+    if (found) return found;
+  }
   const [, area] = /^\/areas\/([^/]+)$/.exec(path) ?? [];
   if (request.method === "PATCH" && area && token) return saveDefault(request, token, area);
   const [, id] = /^\/areas\/([^/]+)\/alert-choices$/.exec(path) ?? [];
@@ -135,10 +144,14 @@ async function answer(request, path, query, token) {
 const server = createServer(async (request, response) => {
   const { pathname, searchParams } = new URL(request.url, `http://${HOST}`);
   const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
-  const { status, body } = await answer(request, pathname, searchParams, token);
+  const { status, body, headers = {} } = await answer(request, pathname, searchParams, token);
   // A page asked for something with no fixture: its section would show as failed in the screenshot.
   if (status >= 300) process.stderr.write(`${status} ${request.method} ${pathname}\n`);
-  response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+  response.writeHead(status, {
+    "content-type": "application/json",
+    "cache-control": "no-store",
+    ...headers,
+  });
   response.end(body && JSON.stringify(body));
 });
 

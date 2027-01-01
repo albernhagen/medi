@@ -369,6 +369,7 @@ describe("the order inside the other views", () => {
       "<h3>Avoid</h3>",
       "Watch: ",
       '<section id="avalanche-text"',
+      '<section id="recent-avalanches"',
       '<section class="avalanche-reports"',
     ]);
   });

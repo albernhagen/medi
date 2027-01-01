@@ -64,6 +64,8 @@ func TestEmulator_ServesTheSamplesAndDeniesClients(t *testing.T) {
 	for _, name := range []string{
 		client.Name(firestorelog.ReportCollection, "avcan_"+found.Reports[0].SourceID),
 		client.Name(firestorelog.StateCollection, "avcan"),
+		client.Name(firestorelog.SeasonCollection, "avcan_2026"),
+		client.Name(firestorelog.SeasonCollection, "caic_2026"),
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodPatch, http.MethodDelete} {
 			req, err := http.NewRequest(method, "http://"+host+"/v1/"+name, strings.NewReader(`{"fields":{}}`))

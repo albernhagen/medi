@@ -239,7 +239,9 @@ describe("where they show", () => {
         <main />
       </AppShell>,
     );
-    expect(html).toContain('<div class="shell-foot-inner"><i>switch</i><i>entry</i></div>');
+    expect(html).toContain(
+      '<div class="shell-foot-inner"><i>switch</i><i>entry</i><a class="foot-link"',
+    );
   });
 });
 

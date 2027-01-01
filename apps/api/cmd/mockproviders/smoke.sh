@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks a running made-up-data stack (docs/features/mock-data.md): signs a test account in, opens the Areas and
-# forecast pages, reads the two stored seasons from the history route, runs the video job and the digest once, and
-# fails if any outside call had no stand-in. CI's compose-smoke job runs it. Needs curl, jq and sha256sum.
+# forecast pages, reads the two stored seasons from the history route and the avalanches of the map, runs the video
+# job and the digest once, and fails if any outside call had no stand-in. CI's compose-smoke job runs it. Needs curl, jq and sha256sum.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 
@@ -39,7 +39,8 @@ page "$us" "Red Mountain Pass"
 page "$us&view=discussion" "Made-up discussion for testing"
 page "$us&view=avalanche" "Made-up forecast for testing"
 page "$canada" "Rogers Pass"
-page "$canada&view=avalanche" "Made-up forecast for testing" "Sample: storm slab on the ridge" "Heavy snowfall is expected"
+page "$canada&view=avalanche" "Made-up forecast for testing" "Sample: storm slab on the ridge" \
+  "2 avalanches reported within 31 miles in the last 7 days" "Heavy snowfall is expected"
 for view in snowpack history; do
   page "$us&view=$view" "Red Mountain Pass"
   page "$canada&view=$view" "Rogers Pass"
@@ -67,6 +68,17 @@ seasonal() {
 }
 seasonal "latitude=37.8986&longitude=-107.7123" "Red Mountain Pass" 0
 seasonal "latitude=51.3009&longitude=-117.5195" "Rogers Pass" 43
+
+# on_map <what> <query> <check>: checks GET /avalanche/map for western Canada and the US, over every season. The
+# account doesn't read CAIC's avalanches, which the store has too.
+on_map() {
+  curl -fsS --max-time 60 -H "Authorization: Bearer $token" \
+    "http://localhost:8080/avalanche/map?west=-125&south=36&east=-101&north=56&from=2010-10-01&to=$(date -u +%F)$2" |
+    jq -e "([.sources[].id] == [\"avcan\"]) and ($3)" >/dev/null || fail "the avalanche map does not show $1"
+  echo "smoke: the avalanche map shows $1"
+}
+on_map "groups" "" '.grouped and (.groups | length > 0) and .avalanches == [] and .summary.avalanches > 500'
+on_map "single avalanches" "&month=2" '(.grouped | not) and (.avalanches | length >= 100) and .groups == []'
 
 # The scheduled runs would race the ones below.
 "${compose[@]}" stop digest-cron

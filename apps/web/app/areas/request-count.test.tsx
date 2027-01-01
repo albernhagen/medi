@@ -179,7 +179,10 @@ describe("API requests per page and action (MEDI-487)", () => {
     ["overview", ["GET /areas/a1/summary", "GET /snow/season", "GET /snow/stations"]],
     ["charts", ["GET /weather/probabilities"]],
     ["discussion", ["GET /weather/discussion"]],
-    ["avalanche", ["GET /areas/a1/summary", "GET /avalanche/discussion"]],
+    [
+      "avalanche",
+      ["GET /areas/a1/summary", "GET /avalanche/activity", "GET /avalanche/discussion"],
+    ],
     [
       "snowpack",
       ["GET /avalanche/zones", "GET /places/around", "GET /snow/season", "GET /snow/stations"],

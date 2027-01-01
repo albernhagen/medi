@@ -10,6 +10,7 @@ Every snow, water and snow depth value Medi shows carries its unit in one form (
 - The email's plain-text part writes a straight double quote: 35". Its HTML part uses the double prime.
 - Feet (elevation), mph and °F are unchanged. The Areas table's temperatures and wind come from the same formatter, in °F and mph only (MEDI-641).
 - Metric is ready in the formatter but not offered yet: centimetres with a space (89 cm, 23–38 cm) and millimetres for water (11 mm), rounded to one decimal under 1 and whole numbers above.
+- The recent avalanches' distances (MEDI-693) come from the same formatter, in miles or, with metric, kilometres. Other distances are in miles only.
 - What a metric switch still needs beyond the formatter: temperatures, wind and elevations have no metric form yet; chart scales are picked as round inch values, so in metric their tick labels convert correctly (10 in reads 25 cm) but are not round numbers; the 14-day strip's bar is a fixed 0 to 10 inch scale; and the chance thresholds are 1, 6 and 12 inches. A metric setting should give each of these round metric values. The email's Go formatter writes inches only.
 
 ## Architecture

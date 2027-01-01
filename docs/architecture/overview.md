@@ -60,6 +60,7 @@ flowchart LR
   user -->|Areas map tiles, ADR-0169| tiles[OpenFreeMap tiles.openfreemap.org]
   user -->|Areas map terrain, ADR-0180| terrain[Terrain Tiles on AWS elevation-tiles-prod.s3.amazonaws.com]
   web -->|MEDI_API_URL, :8080| api[api: Go API]
+  claudeapp[Claude, for a person who connected it] -->|/mcp and its sign-in, passed on to the API, ADR-0343| web
   api -->|HTTPS, User-Agent| providers[USGS, OpenStreetMap, Open-Meteo, NWS, Environment Canada, avalanche.org, Avalanche Canada, CAIC, SNOTEL, BC snow stations, Photon]
   api -->|HTTPS, signing keys| google[Google certificates for Firebase ID tokens]
   api -->|summaries, API key| claude[Claude Messages API]
@@ -93,7 +94,7 @@ Solid lines exist today. Dotted lines are the developer's own access to the tool
 
 For testing, `compose.mock.yaml` adds a proxy that answers for every outside provider with made-up data, and a step that adds test accounts to the emulators. `web`, `api` and the commands run unchanged ([ADR-0285](adr/0285-mock-data-comes-from-a-proxy.md)).
 
-Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers. `apps/web` is the Next.js web portal (App Router). All of it needs sign-in but the marketing page at `/welcome` ([ADR-0243](adr/0243-public-marketing-page.md)). The installed app keeps copies of the last pages it loaded on the person's own device, for when there is no connection ([ADR-0334](adr/0334-kept-pages-on-the-device.md)); nothing else of Medi's data is stored outside its servers.
+Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers. `apps/web` is the Next.js web portal (App Router). All of it needs sign-in but the marketing page at `/welcome` ([ADR-0243](adr/0243-public-marketing-page.md)) and the five addresses Claude calls, which it passes on to the API ([ADR-0343](adr/0343-connect-claude-through-the-web-server.md)). The installed app keeps copies of the last pages it loaded on the person's own device, for when there is no connection ([ADR-0334](adr/0334-kept-pages-on-the-device.md)); nothing else of Medi's data is stored outside its servers.
 
 How each part works is in [`components/`](components/), one short file per area of the system, such as `daily-email.md` or `avalanche.md`.
 

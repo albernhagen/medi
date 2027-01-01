@@ -1,15 +1,17 @@
 "use server";
-// Entry point: what a press on the forecast page asks: "Nearby stations and places" (MEDI-306) and
-// "Try again" for the likely range (MEDI-654). Each runs on the Next.js server, which passes the
-// session's token to the API; the browser never calls the API (ADR-0032). `page` is the forecast
-// page's own point, bound by nearby-section.tsx and page.tsx: a signed-out visitor goes to sign in and
-// back to it. Every value comes from the browser, so each is checked before the API is called.
+// Entry point: what a press on the forecast page asks: "Nearby stations and places" (MEDI-306), the
+// "Recent avalanches nearby" block (MEDI-693) and "Try again" for the likely range (MEDI-654). Each
+// runs on the Next.js server, which passes the session's token to the API; the browser never calls
+// the API (ADR-0032). `page` is the forecast page's own point, bound by nearby-section.tsx,
+// recent-avalanches-slot.tsx and page.tsx: a signed-out visitor goes to sign in and back to it.
+// Every value comes from the browser, so each is checked before the API is called.
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import type { PlaceLookupResult } from "../areas/areas-map";
 import { elevationInput } from "../areas/elevations";
 import { onForecast } from "./load";
 import type { SnowDepthResult } from "./measured-depth";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
+import { ACTIVITY_DAYS, recentShown, type RecentShown } from "./recent-avalanches";
 
 function pointFrom(latitude: unknown, longitude: unknown): Coordinates | null {
   const point = parseCoordinates({
@@ -55,4 +57,22 @@ export async function likelyRangeAction(
   const elevation = elevationFeet === null ? null : elevationInput(String(elevationFeet));
   if (elevationFeet !== null && elevation === null) return { ok: false, failure: "unavailable" };
   return onForecast(page, (api) => lookUpProbabilities(page, api, elevation));
+}
+
+/**
+ * The avalanches reported near the page's own point over the days pressed, 7 or 30 (MEDI-693): one
+ * call for one press. It sends back only what the block shows, never a reporter's words.
+ */
+export async function recentAvalanchesAction(
+  page: LookupInput,
+  zone: string,
+  days: unknown,
+): Promise<RecentShown> {
+  const point = parseCoordinates(page);
+  const asked = ACTIVITY_DAYS.find((d) => d === days);
+  if (!point.ok || !asked) return { kind: "failed" };
+  const result = await onForecast(page, (api) =>
+    api.getAvalancheActivity(point.coordinates, asked),
+  );
+  return recentShown(result, asked, zone);
 }

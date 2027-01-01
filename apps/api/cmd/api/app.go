@@ -28,6 +28,7 @@ import (
 	"medi/internal/history"
 	"medi/internal/invites"
 	"medi/internal/location"
+	"medi/internal/officialplaces"
 	"medi/internal/placeregistry"
 	"medi/internal/placeregistry/firestoreplaces"
 	"medi/internal/places"
@@ -89,8 +90,9 @@ type App struct {
 	// avalancheZonesService serves GET /avalanche/zones: one shared copy of avalanche.org's zone
 	// map, refreshed at most every 30 minutes (MEDI-284).
 	avalancheZonesService avalanche.ZonesService
-	// avalancheLog serves GET /avalanche/activity from the stored reports of every source (MEDI-690,
-	// ADR-0287). A read collects a source again when its last collection is more than 30 minutes old.
+	// avalancheLog serves GET /avalanche/activity and GET /avalanche/map from the stored reports of every
+	// source (MEDI-690, ADR-0287; MEDI-692, ADR-0338). A read collects a source again when its last collection
+	// is more than 30 minutes old.
 	avalancheLog AvalancheLog
 	// reportsService serves GET /avalanche/reports from Avalanche Canada's reports in avalancheLog (MEDI-77).
 	reportsService avalanche.ReportsService
@@ -134,6 +136,8 @@ type App struct {
 	// nearbyPlacesService serves GET /places/nearby from the shared places in Firestore (MEDI-347,
 	// ADR-0135). It makes no outside call.
 	nearbyPlacesService NearbyPlacesService
+	// officialPlaces serves GET /places/official from the list built into the binary (MEDI-840, ADR-0336).
+	officialPlaces *officialplaces.List
 	// regionalDiscussionService reads CAIC's Regional Discussion for GET /avalanche/discussion
 	// (MEDI-84, ADR-0068). It asks CAIC only for an account isCAICReader lets through.
 	regionalDiscussionService avalanche.RegionalDiscussionService
@@ -366,6 +370,11 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	officialPlaces, err := officialplaces.Load()
+	if err != nil {
+		return nil, err
+	}
+
 	locationSvc := location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget)
 	registry := placeregistry.NewService(firestoreplaces.New(fsClient), time.Now)
 	areasSvc := newAreasService(fsClient, registry, areaLocator{locations: locationSvc})
@@ -412,6 +421,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		meService:             meSvc,
 		areasService:          areasSvc,
 		nearbyPlacesService:   registry,
+		officialPlaces:        officialPlaces,
 		router:                router,
 		logger:                logger,
 		locationService:       locationSvc,

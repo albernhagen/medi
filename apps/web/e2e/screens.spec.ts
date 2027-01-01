@@ -44,12 +44,43 @@ const ALERTS = {
   tallControls: true,
 } as const;
 
+// The consent page (MEDI-831), for Claude's website and for an app on this computer.
+const connectPath = (redirectUri: string) =>
+  `/connect?${new URLSearchParams({
+    response_type: "code",
+    client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+    redirect_uri: redirectUri,
+    code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+    code_challenge_method: "S256",
+    resource: "http://127.0.0.1:3100/mcp",
+    state: "state-1",
+  })}`;
+const CONNECT = {
+  path: connectPath("https://claude.ai/api/mcp/auth_callback"),
+  heading: "Connect Claude to Medi",
+  maps: 0,
+  tallControls: true,
+} as const;
+const CONNECT_APP = { ...CONNECT, path: connectPath("http://localhost:33418/callback") };
+const CONNECT_CLAUDE = {
+  path: "/connect-claude",
+  heading: "Connect Claude",
+  maps: 0,
+  tallControls: true,
+} as const;
+
 const SCREENS: Screen[] = [
   { name: "sign-in", path: "/sign-in", heading: "Sign in", maps: 0, signedOut: true },
   { name: "areas", ...AREAS },
   { name: "forecast-us", ...US_FORECAST },
   { name: "forecast-canada", ...CANADIAN_FORECAST },
   { name: "alerts", ...ALERTS },
+  { name: "connect", ...CONNECT },
+  { name: "connect-app", ...CONNECT_APP },
+  { name: "connect-claude", ...CONNECT_CLAUDE },
+  { name: "connect-dark", ...CONNECT, dark: true },
+  { name: "connect-app-dark", ...CONNECT_APP, dark: true },
+  { name: "connect-claude-dark", ...CONNECT_CLAUDE, dark: true },
   { name: "areas-dark", ...AREAS, dark: true },
   { name: "alerts-dark", ...ALERTS, dark: true },
   { name: "forecast-us-dark", ...US_FORECAST, dark: true },

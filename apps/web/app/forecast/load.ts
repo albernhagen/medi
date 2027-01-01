@@ -31,6 +31,7 @@ import {
 import type { ElevationForecast } from "./by-elevation";
 import { lookUpAvalanche, type AvalancheResult } from "./avalanche-forecast";
 import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
+import { lookUpActivity, type ActivityResult } from "./recent-avalanches";
 import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
 import { accuracyEnabled, lookUpAccuracy, type AccuracyResult } from "./forecast-accuracy";
 import { lookUpSnowSeason, type SnowSeasonResult } from "./season-snowpack";
@@ -286,6 +287,22 @@ export function loadPublicReports(
 ): Promise<PublicReportsResult | null> {
   return signedIn(point, (api) => lookUpReports(state, api)).catch(
     (error: unknown): PublicReportsResult => {
+      unstable_rethrow(error);
+      return { ok: false };
+    },
+  );
+}
+
+/**
+ * The avalanches reported near the point in the last 7 days (MEDI-693), asked for apart from the
+ * forecast. It rejects only with the redirect to sign-in.
+ */
+export function loadActivity(
+  point: LookupInput,
+  state: ForecastState,
+): Promise<ActivityResult | null> {
+  return signedIn(point, (api) => lookUpActivity(state, api)).catch(
+    (error: unknown): ActivityResult => {
       unstable_rethrow(error);
       return { ok: false };
     },
