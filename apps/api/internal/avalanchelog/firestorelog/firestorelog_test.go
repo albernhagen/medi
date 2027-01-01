@@ -35,6 +35,10 @@ type fakeFirestore struct {
 	begun    map[string]int
 	status   int
 	requests []string
+	// reads counts the documents Firestore would bill: each one found, and each one asked for that isn't there.
+	reads int
+	// failReports refuses the commits that write reports, and dropReports takes them and forgets the reports.
+	failReports, dropReports bool
 }
 
 func newFake(t *testing.T) (*fakeFirestore, *firestorelog.Store) {
@@ -70,6 +74,7 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Documents []string }
 		_ = json.Unmarshal(body, &in)
 		var out []map[string]any
+		f.reads += len(in.Documents)
 		for _, name := range in.Documents {
 			if doc, ok := f.docs[name]; ok {
 				out = append(out, map[string]any{"found": map[string]any{"name": name, "fields": doc}})
@@ -96,6 +101,7 @@ func (f *fakeFirestore) commit(w http.ResponseWriter, body []byte) {
 				Fields raw
 			}
 			UpdateMask *struct{ FieldPaths []string }
+			Delete     string
 		}
 	}
 	_ = json.Unmarshal(body, &in)
@@ -108,6 +114,19 @@ func (f *fakeFirestore) commit(w http.ResponseWriter, body []byte) {
 		return
 	}
 	for _, write := range in.Writes {
+		if write.Delete != "" {
+			delete(f.docs, write.Delete)
+			continue
+		}
+		if strings.Contains(write.Update.Name, "/"+firestorelog.ReportCollection+"/") {
+			if f.failReports {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if f.dropReports {
+				continue
+			}
+		}
 		if write.UpdateMask == nil {
 			f.docs[write.Update.Name] = write.Update.Fields
 			continue
@@ -192,6 +211,7 @@ func (f *fakeFirestore) runQuery(w http.ResponseWriter, body []byte) {
 			break
 		}
 	}
+	f.reads += max(1, len(out))
 	// Firestore indents its answers.
 	answer := json.NewEncoder(w)
 	answer.SetIndent("", "  ")
@@ -294,8 +314,11 @@ func TestStore_GivenAnErrorStatusOrABadID_ThenAnError(t *testing.T) {
 	_, nearErr := store.Near(ctx, avalanchelogtest.Box, "2026-12-19", "2026-12-26", avalanchelog.Access{})
 	_, marksErr := store.Marks(ctx, "avcan", "2026-12-19", "2026-12-26")
 	_, stateErr := store.State(ctx, "avcan")
+	_, _, seasonErr := store.Season(ctx, "avcan", 2026, avalanchelog.Access{})
+	_, detailsErr := store.Details(ctx, "avcan", []string{"a"}, avalanchelog.Access{})
+	_, indexErr := store.IndexSeason(ctx, "avcan", 2026)
 	for name, err := range map[string]error{
-		"Near": nearErr, "Marks": marksErr, "State": stateErr,
+		"Near": nearErr, "Marks": marksErr, "State": stateErr, "Season": seasonErr, "Details": detailsErr, "IndexSeason": indexErr,
 		"Save":        store.Save(ctx, []avalanchelog.Report{avalanchelogtest.Report("avcan", "a", "2026-12-24")}),
 		"MarkRemoved": store.MarkRemoved(ctx, "avcan", []string{"a"}, avalanchelogtest.At),
 		"UpdateState": store.UpdateState(ctx, "avcan", func(s avalanchelog.State) (avalanchelog.State, bool) { return s, true }),
