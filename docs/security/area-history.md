@@ -26,4 +26,4 @@ Covers `GET /history` (MEDI-683, [ADR-0290](../architecture/adr/0290-area-histor
 
 - [R-MEDI-683](risks/R-MEDI-683.md): one client can use up the day's reads for everyone.
 - [R-MEDI-683-2](risks/R-MEDI-683-2.md): a signed-in person can learn where some account saved an area, and when it was opened.
-- [R-MEDI-683-3](risks/R-MEDI-683-3.md): the Firestore queries are tested on a fake only.
+- [R-MEDI-683-3](risks/R-MEDI-683-3.md): the Firestore queries are tested on a fake and, in CI, on the emulator, not on the real Firestore.

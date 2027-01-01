@@ -1,4 +1,4 @@
-.PHONY: build test test-coverage lint staticcheck clean tools
+.PHONY: build test test-coverage test-emulator lint staticcheck clean tools
 
 # staticcheck version, pinned so local runs and CI agree.
 STATICCHECK_VERSION := 2026.2.2
@@ -16,6 +16,17 @@ test:
 test-coverage:
 	@go test ./... -coverprofile=coverage.out
 	@go tool cover -html=coverage.out
+
+# Run the tests that need the Firestore emulator (docker compose up -d --wait firebase-emulators), as CI
+# does. They are the ones named TestEmulator_, and the first command fails on one that isn't; the other
+# integration tests call outside services. HTTP calls off this machine go to a closed port, so they fail.
+# -count=1 because Go would reuse a pass from before a change to the emulator or firestore.rules.
+test-emulator:
+	@! grep -rl --include='*_test.go' 'Getenv("FIRESTORE_EMULATOR_HOST")' . | xargs grep -n '^func Test' | grep -v 'func TestEmulator_' \
+		|| (echo "name these tests TestEmulator_..., or CI won't run them"; exit 1)
+	@FIRESTORE_EMULATOR_HOST=$${FIRESTORE_EMULATOR_HOST:-127.0.0.1:8081} go test -tags integration -count=1 -timeout 2m -run '^TestEmulator_' \
+		-exec 'env HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9' \
+		$$(grep -rl --include='*_test.go' '^func TestEmulator_' . | xargs -n1 dirname | sort -u)
 
 # Run staticcheck, without and with the integration tag (downloads the pinned version on first run)
 staticcheck:
