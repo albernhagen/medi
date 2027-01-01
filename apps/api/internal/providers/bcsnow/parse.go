@@ -72,8 +72,8 @@ type table struct {
 	// localDays is each station's readings of each day in snowpack.BCDayZone, by date (MEDI-682). It is
 	// empty for Precipitation, which no history reads.
 	localDays map[string]map[string]localDay
-	// hourly is each station's readings of the whole file, oldest first, to check depths against. Only SnowWater
-	// has it.
+	// hourly is each station's readings of the whole file, oldest first, to check depths against. Only SnowWater has
+	// it (ADR-0934).
 	hourly map[string][]hourValue
 	// firstFullDay is the first day in snowpack.BCDayZone the file covers from midnight on; empty when it has
 	// no row.

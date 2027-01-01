@@ -535,3 +535,30 @@ func TestReadings_ADepthLessThanItsWaterIsLeftOut(t *testing.T) {
 		t.Errorf("temperature = %v (given %v), want 23", v, ok)
 	}
 }
+
+// The water a depth is checked against: which hour's, and how far away it may be (MEDI-934).
+func TestImpossibleDepth_WhichWaterItComparesWith(t *testing.T) {
+	at := time.Date(2026, 12, 31, 4, 0, 0, 0, time.UTC)
+	water := func(hours int, inches float32) hourValue {
+		return hourValue{hour: hourOf(at.Add(time.Duration(hours) * time.Hour)), value: inches}
+	}
+	for _, c := range []struct {
+		name  string
+		depth float64
+		water []hourValue
+		want  bool
+	}{
+		{"3 hours before", 3.5, []hourValue{water(-3, 23.2)}, true},
+		{"3 hours after", 3.5, []hourValue{water(3, 23.2)}, true},
+		{"4 hours before", 3.5, []hourValue{water(-4, 23.2)}, false},
+		{"4 hours after", 3.5, []hourValue{water(4, 23.2)}, false},
+		{"only a later one", 3.5, []hourValue{water(1, 23.2)}, true},
+		{"a later one that is closer", 3.5, []hourValue{water(-3, 1), water(1, 23.2)}, true},
+		{"two as close, the earlier at 2 in", 0.4, []hourValue{water(-1, 2), water(1, 1)}, true},
+		{"two as close, the earlier under 2 in", 0.4, []hourValue{water(-1, 1), water(1, 23.2)}, false},
+	} {
+		if got := impossibleDepth(c.depth, at, c.water); got != c.want {
+			t.Errorf("%s: impossibleDepth = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
