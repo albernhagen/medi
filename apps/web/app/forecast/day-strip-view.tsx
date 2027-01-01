@@ -1,9 +1,8 @@
 // The 14 days (MEDI-298, MEDI-707; docs/features/day-strip.md). The rules are in day-strip.ts; this only
 // draws the days, each a link to the hourly charts with the snow stake on it. They are cards above
 // 700 px and rows on a phone: the same markup, laid out by overview.css.
-import type { CSSProperties } from "react";
 import { Measure } from "../../components/measure";
-import { STRIP_NOTE, type DayCard } from "./day-strip";
+import { barNote, barTop, STRIP_NOTE, type DayCard } from "./day-strip";
 import { Held } from "./held";
 import { HowToRead } from "./how-to-read";
 import { LIGHT_WORDS, lightDetail, LONGEST_DAY_LIGHT } from "./light";
@@ -27,11 +26,15 @@ function Temps({ card }: { card: DayCard }) {
   );
 }
 
+// From zero: lighter to the highest model, with the solid part to the lowest drawn over it.
 function Bar({ bar }: { bar: DayCard["bar"] }) {
   return (
     <span className="day-card-bar" aria-hidden="true">
       {bar ? (
-        <span style={{ left: `${bar.from}%`, width: `${bar.to - bar.from}%` } as CSSProperties} />
+        <>
+          <span className="day-card-bar-high" style={{ width: `${bar.high}%` }} />
+          <span className="day-card-bar-low" style={{ width: `${bar.low}%` }} />
+        </>
       ) : null}
     </span>
   );
@@ -121,6 +124,9 @@ export function DayStrip({
       <h2 id="day-strip-heading">14 days, day by day</h2>
       <HowToRead>
         <p>{STRIP_NOTE}</p>
+        <p>
+          <Measure text={barNote(barTop(cards.map((c) => c.snow)))} />
+        </p>
       </HowToRead>
       {sun ? <p className="note quiet sun-times">{sun}</p> : null}
       <ol className="day-cards">

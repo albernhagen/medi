@@ -2,7 +2,7 @@
 // with the snow range, sky, high and low, peak gust and how many models reach the day. Pure rules
 // only: no React and no clock. The page passes `now` to find today.
 
-import { lengthRange } from "../../lib/units";
+import { length, lengthRange } from "../../lib/units";
 import { forecastLight, type DayLight } from "./light";
 import { NO_SNOW_BELOW, snowType, type SnowType } from "./snow-math";
 import {
@@ -20,8 +20,10 @@ import {
 
 /** Days the strip shows at most. */
 export const STRIP_DAYS = 14;
-/** The snow bar's fixed scale: 0 to this many inches, so days compare at a glance. */
-export const BAR_TOP_INCHES = 10;
+/** The snow bars' scale never tops out lower than this, so a small week doesn't look big. */
+export const BAR_MIN_TOP_INCHES = 10;
+/** The scale's top is rounded up to a whole number of these. */
+export const BAR_TOP_STEP_INCHES = 5;
 /** Hours of one kind of precipitation that make it the day's sky word. */
 export const WET_HOURS = 3;
 
@@ -39,8 +41,8 @@ export interface DayCard {
   snow: Spread;
   /** "5–9″", "0.4–2″", "6″" or "No snow". */
   snowText: string;
-  /** The range on the 0 to 10 in scale, in percent of the bar; null for "No snow". */
-  bar: { from: number; to: number } | null;
+  /** The range's ends in percent of the scale every day shares; null for "No snow". */
+  bar: { low: number; high: number } | null;
   /**
    * What kind of snow it is in one word, and its numbers (MEDI-426); null for too little snow and no
    * rain.
@@ -119,11 +121,25 @@ export function snowRangeText(snow: Spread): string {
   return lengthRange(snow.low, snow.high);
 }
 
-/** The range as percent of the 0 to 10 in bar, capped at its end; null for "No snow". */
-export function snowBar(snow: Spread): { from: number; to: number } | null {
+/** The one top, in inches, of the bars of the days shown: their largest high end, rounded up. */
+export function barTop(snows: Spread[]): number {
+  const most = Math.max(BAR_MIN_TOP_INCHES, ...snows.map((s) => s.high));
+  return Math.ceil(most / BAR_TOP_STEP_INCHES) * BAR_TOP_STEP_INCHES;
+}
+
+/** The range's ends as percent of a bar from 0 to `top` inches; null for "No snow". */
+export function snowBar(snow: Spread, top: number): { low: number; high: number } | null {
   if (snow.high < NO_SNOW_BELOW) return null;
-  const at = (v: number) => (Math.min(Math.max(v, 0), BAR_TOP_INCHES) / BAR_TOP_INCHES) * 100;
-  return { from: at(snow.low), to: at(snow.high) };
+  const at = (v: number) => (Math.min(Math.max(v, 0), top) / top) * 100;
+  return { low: at(snow.low), high: at(snow.high) };
+}
+
+/** What "How to read this" says the bar is. */
+export function barNote(top: number): string {
+  return (
+    "The bar is that day's snow: solid to the lowest model, lighter to the highest. " +
+    `Every day is on the same scale, 0 to ${length(top)}.`
+  );
 }
 
 function middleOf(values: Value[]): Value {
@@ -146,7 +162,8 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
   const series = new Map(toModelSeries(forecast).map((m) => [m.id, m]));
   const codes = forecast.conditions?.weatherCode;
   const light = forecastLight(forecast).days;
-  return forecast.daily.dates.slice(0, STRIP_DAYS).flatMap((date, d): DayCard[] => {
+  const days = forecast.daily.dates.slice(0, STRIP_DAYS);
+  const cards = days.flatMap((date, d): Omit<DayCard, "bar">[] => {
     const covering = daily.filter(
       (m) => m.partial[d] === false && typeof m.snowfall[d] === "number",
     );
@@ -173,7 +190,6 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
         dayWords: `${name}, ${month} ${day}`,
         snow,
         snowText: snowRangeText(snow),
-        bar: snowBar(snow),
         type: snowType(
           covering.map((m) => ({
             snow: m.snowfall[d]!,
@@ -191,6 +207,8 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
       },
     ];
   });
+  const top = barTop(cards.map((c) => c.snow));
+  return cards.map((card) => ({ ...card, bar: snowBar(card.snow, top) }));
 }
 
 /** "2026-02-19T06:58:00-07:00" reads "6:58 AM": the local time as sent, in the point's zone. */

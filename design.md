@@ -99,7 +99,8 @@ The day's answer in about three phone screens. A part with no data is left out, 
 - On the ground, above a 1 px rule. A quiet note under the heading says why later ranges narrow, with today's sunrise and sunset.
 - Each day has the shared button outline (1 px rule border, 6 px radius, at least 44 px tall), not a raised card: no fill and no shadow. Pressing anywhere on it moves the stake, except on the snow type word, which is a button of its own. The stake's day has a 2 px border in the link colour and `aria-pressed`.
 - 7 across above 1000 px, 5 to 1000 px, 3 to 700 px, 2 at 480 px and narrower.
-- In order: weekday and date, the snow range at the day range size, a 4 px bar of the range in the link colour on a rule-coloured track from 0 to 10″, the snow type word, the sky word, the light ("Flat light, 80% cloud", the word in ink and the rest in quiet text, MEDI-661), high and low, peak gust, and "N of M models" in quiet text.
+- In order: weekday and date, the snow range at the day range size, a 4 px bar of the range on a rule-coloured track, the snow type word, the sky word, the light ("Flat light, 80% cloud", the word in ink and the rest in quiet text, MEDI-661), high and low, peak gust, and "N of M models" in quiet text.
+- **The bar** grows from zero: solid link colour to the lowest model, then the link colour mixed 70% with the rule colour to the highest (3 to 1 against the track in both themes). "No snow" is the empty track. Every day shown is on one scale, from 0 to the largest high end among them rounded up to 5″, and at least 10″. It is the same on a phone's row. "How to read this" says what it is and names the top. Screen readers skip it; the range text says it.
 
 **Snow field rows**
 

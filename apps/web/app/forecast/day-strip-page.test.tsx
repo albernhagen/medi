@@ -41,7 +41,7 @@ describe("the 14-day strip on the forecast page", () => {
     expect(html.indexOf('class="next-storm"')).toBeLessThan(html.indexOf('class="day-strip"'));
     // What explains it is closed, above the days; the sun's times stay in view.
     expect(strip(html)).toMatch(
-      /<h2 [^>]*>[^<]*<\/h2><details class="how-to-read"><summary>How to read this<\/summary><div class="how-to-read-body"><p>Later days have fewer models, so their range narrows because models drop out, not because they agree\.<\/p><\/div><\/details><p class="note quiet sun-times">Today the sun rises at 7:02 AM and sets at 5:48 PM\.<\/p><ol/,
+      /<h2 [^>]*>[^<]*<\/h2><details class="how-to-read"><summary>How to read this<\/summary><div class="how-to-read-body"><p>Later days have fewer models, so their range narrows because models drop out, not because they agree\.<\/p><p><span aria-hidden="true">The bar is [^<]*0 to 10″\.<\/span><span class="visually-hidden">The bar is [^<]*0 to 10 inches\.<\/span><\/p><\/div><\/details><p class="note quiet sun-times">Today the sun rises at 7:02 AM and sets at 5:48 PM\.<\/p><ol/,
     );
   });
 
@@ -53,11 +53,20 @@ describe("the 14-day strip on the forecast page", () => {
     expect(text).toContain("Feb 20");
     expect(text).toContain(card.snowText);
     expect(friday).toContain('class="day-card-bar"');
-    expect(friday).toMatch(/style="left:[\d.]+%;width:[\d.]+%"/);
+    expect(friday).toContain(
+      `<span class="day-card-bar-high" style="width:${card.bar!.high}%"></span>` +
+        `<span class="day-card-bar-low" style="width:${card.bar!.low}%"></span>`,
+    );
     expect(text).toContain("Snow.");
     expect(text).toContain(`High ${Math.round(card.highF!)}°F, low ${Math.round(card.lowF!)}°F.`);
     expect(text).toContain(`Gusts ${Math.round(card.gustMph!)} mph`);
     expect(text).toContain(`${card.models} of ${card.of} models`);
+  });
+
+  it("GivenADayWithNoSnow_WhenShown_ThenItsTrackIsEmpty", () => {
+    const sunday = cards(html).find((c) => c.includes("Sunday, February 22"))!;
+    expect(plain(sunday)).toContain("No snow");
+    expect(sunday).toContain('<span class="day-card-bar" aria-hidden="true"></span>');
   });
 
   it("GivenASnowyDay_WhenShown_ThenTheCardHasTheSnowTypeInAButtonOfItsOwnAndNoRatioOrWater", () => {
@@ -150,6 +159,8 @@ describe("the strip's layout", () => {
     );
     expect(rule("", ".forecast .day-card-light", phone)).toContain("contain: inline-size");
     expect(rule("", ".day-card")).toContain("overflow-wrap: anywhere");
+    // A phone's row draws the same bar: nothing there restyles or hides it.
+    expect(phone).not.toContain("day-card-bar");
   });
 
   // Overview is held to 1,600 px at 1280 px wide (MEDI-707), and a line of their own would break that.

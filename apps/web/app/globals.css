@@ -1544,7 +1544,9 @@ button:disabled {
   color: var(--quiet);
 }
 
-/* The range on a fixed 0 to 10 in scale: a thin track in the rule colour, the range in link blue. */
+/* The day's snow from zero on a scale every day shares: a thin track in the rule colour, link blue to
+   the lowest model and a lighter blue to the highest. The lighter one is 3 to 1 against the track in
+   both themes (tokens.test.ts). */
 .day-card-bar {
   position: relative;
   display: block;
@@ -1557,8 +1559,16 @@ button:disabled {
   position: absolute;
   top: 0;
   bottom: 0;
-  min-width: 4px;
+  left: 0;
   border-radius: 2px;
+}
+
+.day-card-bar-high {
+  min-width: 4px;
+  background: color-mix(in srgb, var(--link) 70%, var(--rule));
+}
+
+.day-card-bar-low {
   background: var(--link);
 }
 

@@ -66,4 +66,32 @@ describe("design tokens", () => {
     expect(used.filter((name) => !defined.has(name))).toEqual([]);
     expect(css).not.toMatch(/-var\(/);
   });
+
+  // The lighter part of the 14 days' snow bar is a mix of two tokens (design.md, 14 days).
+  it("keeps the snow bar's lighter part 3 to 1 against its track in both themes", () => {
+    const [, share] =
+      /\.day-card-bar-high \{[^}]*color-mix\(in srgb, var\(--link\) (\d+)%, var\(--rule\)\)/.exec(
+        css,
+      )!;
+    const luminance = (rgb: number[]) => {
+      const [r, g, b] = rgb.map((v) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    for (const theme of [":root {", ':root[data-theme="dark"]']) {
+      const tokens = tokensAfter(theme);
+      const rgb = (name: string) => {
+        const hex = tokens.find((t) => t.startsWith(`--${name}:`))!.split("#")[1]!;
+        return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      };
+      const rule = rgb("rule");
+      const part = rgb("link").map(
+        (v, i) => (v * Number(share) + rule[i]! * (100 - Number(share))) / 100,
+      );
+      const [light, dark] = [luminance(part), luminance(rule)].sort((a, b) => b - a);
+      expect((light! + 0.05) / (dark! + 0.05), theme).toBeGreaterThanOrEqual(3);
+    }
+  });
 });
