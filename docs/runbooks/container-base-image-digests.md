@@ -21,7 +21,7 @@ The emulator image comes from one community maintainer (R-MEDI-19 in `docs/secur
 
 ## Trusted certificate authorities
 
-The API image and the test tools' image take `/etc/ssl/certs/ca-certificates.crt`, the list of certificate authorities Go trusts, from their build stage (`golang:1.26-alpine`), not from distroless ([ADR-0359](../architecture/adr/0359-api-trusts-the-build-images-certificate-list.md)).
+The API image and the test tools' image take `/etc/ssl/certs/ca-certificates.crt`, the list of certificate authorities Go trusts, from their build stage (`golang:1.26-alpine`), not from distroless ([ADR-0382](../architecture/adr/0382-api-trusts-the-build-images-certificate-list.md)).
 
 Why: distroless carries Debian's list, which can be months behind. The newest `static-debian12` and `static-debian13` images lacked the root "SwissSign RSA TLS Root CA 2022 - 1" (MEDI-917). The certificate of `www.env.gov.bc.ca`, British Columbia's snow readings, leads to that root, so every reading failed in production. Tests and laptops use their own, newer list and don't show this.
 
