@@ -81,7 +81,10 @@ func newAdminStatus(cfg *config.Config, client *firestorerest.Client, logger *sl
 // @Failure      403            {object}  ErrorResponse  "not_owner, or not_invited"
 // @Router       /admin/status [get]
 func (app *App) handleGetAdminStatus(c *gin.Context) {
-	status := app.adminStatus.Read(c.Request.Context())
+	c.JSON(http.StatusOK, newAdminStatusResponse(app.adminStatus.Read(c.Request.Context())))
+}
+
+func newAdminStatusResponse(status adminstatus.Status) AdminStatusResponse {
 	body := AdminStatusResponse{Jobs: make([]JobStatus, len(status.Jobs)), Caps: make([]CapStatus, len(status.Caps)), DayEndsAt: status.DayEndsAt}
 	for i, j := range status.Jobs {
 		body.Jobs[i] = JobStatus{Job: string(j.Job), State: string(j.State), Late: j.Late}
@@ -95,5 +98,5 @@ func (app *App) handleGetAdminStatus(c *gin.Context) {
 			body.Caps[i].Used = &l.Used
 		}
 	}
-	c.JSON(http.StatusOK, body)
+	return body
 }

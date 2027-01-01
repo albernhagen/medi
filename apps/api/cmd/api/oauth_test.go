@@ -93,8 +93,11 @@ func TestOAuth_GivenTheSDKsOwnClient_ThenItConnectsCallsWhoamiAndRefreshes(t *te
 	whoami := false
 	for _, tool := range tools.Tools {
 		whoami = whoami || tool.Name == "whoami"
-		if !tool.Annotations.ReadOnlyHint {
-			t.Errorf("%s is not marked as only reading", tool.Name)
+		// save_area is the one tool that changes anything, and it only adds.
+		if a := tool.Annotations; a.ReadOnlyHint == (tool.Name == "save_area") {
+			t.Errorf("%s: read-only is %v", tool.Name, a.ReadOnlyHint)
+		} else if !a.ReadOnlyHint && (a.DestructiveHint == nil || *a.DestructiveHint) {
+			t.Errorf("%s is marked as one that can destroy something", tool.Name)
 		}
 	}
 	if !whoami {

@@ -4,6 +4,8 @@ MEDI-609, [ADR-0258](../architecture/adr/0258-each-daily-job-records-its-last-ru
 
 ## Product
 
+The owner can also ask Claude for these jobs and caps, without the invite list ([Claude's area tools](claude-area-tools.md)).
+
 The owner's Admin page (`/admin`, [who sees it](invites.md)) has a Status section under Invites. It says in words whether three of Medi's daily jobs work and how close Medi is to four of its daily caps, so the owner needn't wait for an alert email or open Google Cloud.
 
 **Daily jobs:** the morning email, the forecast check ([forecast records](forecast-records.md)) and Chris Tomer's video. Each line is one of:

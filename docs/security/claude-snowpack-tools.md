@@ -15,7 +15,7 @@ Covers `get_snowpack`, `get_snow_season` and `list_snow_stations` on `/mcp` (`ap
 - **The sources' caches and daily caps hold.** The tools call the services the site calls, so a station already read in the last hour costs nothing.
 - **One slow or broken source can't hold or stop the API.** `get_snowpack` answers within 25 seconds, and a panic in one of its lookups becomes that place's failure.
 - **A source's own error text goes only to the log.** Claude gets one of a few fixed sentences.
-- **Station names are outside text** from government sources. They are returned as plain data fields, and no tool can write or change anything.
+- **Station names are outside text** from government sources. They are returned as plain data fields, and none of these tools can write or change anything.
 
 ## Open risks
 
