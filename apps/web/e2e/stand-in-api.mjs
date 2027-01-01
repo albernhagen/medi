@@ -25,6 +25,12 @@ const NO_ELEVATIONS = "no-elevations";
 /** This token gets the avalanche forecast late, so a test sees the page before the rating. */
 const SLOW_DANGER = { token: "slow-danger", ms: 2_500 };
 
+/** The likely range fails the first two times for each token that starts with this, and takes a moment. */
+const FAILING_RANGE = { token: "failing-range", times: 2, ms: 1_500 };
+
+/** How often each of those tokens has asked. */
+const rangeAsks = new Map();
+
 /** Devices signed up for notifications, by token. None is ever sent one. */
 const devices = new Map();
 
@@ -112,6 +118,14 @@ async function answer(request, path, query, token) {
   if (token === SLOW_DANGER.token && path === "/avalanche/forecast") await wait(SLOW_DANGER.ms);
   if (token === NO_ELEVATIONS && path === "/weather/forecast" && query.has("elevationFeet")) {
     return { status: 503, body: { error: "try again", code: "forecast_unavailable" } };
+  }
+  if (token?.startsWith(FAILING_RANGE.token) && path === "/weather/probabilities") {
+    const asked = (rangeAsks.get(token) ?? 0) + 1;
+    rangeAsks.set(token, asked);
+    await wait(FAILING_RANGE.ms);
+    if (asked <= FAILING_RANGE.times) {
+      return { status: 502, body: { error: "try again", code: "probabilities_unavailable" } };
+    }
   }
   const found = answerFor({ path, query, token });
   if (path === "/areas" && found.status === 200) return withDefaults(found, token);

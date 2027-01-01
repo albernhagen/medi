@@ -1,9 +1,11 @@
-// Domain for the chance bands on the snow field (MEDI-91, MEDI-300): turns the API's
+// Domain for the likely range on the snow field (MEDI-91, MEDI-300): turns the API's
 // GET /weather/probabilities answer into one view per ensemble, the bands the charts draw, the
 // chance rows and the words the readings show. Pure functions only: no React, no fetch, no clock.
+// A reader never sees "ensemble", "chance bands" or "percentile" (MEDI-654): in text an ensemble is a
+// model family, and its members are runs.
 
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
-import type { RateLimited } from "../../lib/rate-limit";
+import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
 import { length, lengthRange } from "../../lib/units";
 import { dayName, listWords, type ForecastFailure } from "./forecast";
 import { factorText } from "./terrain-adjustment";
@@ -129,10 +131,21 @@ export async function lookUpProbabilities(
  * the bands.
  */
 export const BANDS = {
-  outer: { low: "p10", high: "p90", words: "8 in 10 runs fall in the wide band." },
-  inner: { low: "p25", high: "p75", words: "Half fall in the bright band." },
-  middle: { at: "p50" },
+  outer: { low: "p10", high: "p90", words: "Possible: 8 in 10 runs" },
+  inner: { low: "p25", high: "p75", words: "Most likely: half of the runs land here" },
+  middle: { at: "p50", words: "Middle run" },
 } as const;
+
+/** The key's words for the lines drawn over the bands. */
+export const LINES_WORDS = "Each model's main forecast";
+
+/**
+ * What the bands are, under the first chart that draws them (MEDI-654). `runs` is the answer's
+ * combined member count. Inner is the bright band and outer the wide one (design.md).
+ */
+export function rangeExplainer(runs: number): string {
+  return `Each weather model is run 30 to 50 times, each with a slightly different start. Medi collects ${runs} of those runs. The bright band is where half of them land and the wide band where 8 in 10 land. A narrow band means the runs agree. A wide one means the storm could still go either way.`;
+}
 
 /** The snow amounts the chance rows list, in inches, as the API sends them. */
 export const SNOW_THRESHOLDS = [1, 6, 12] as const;
@@ -142,10 +155,13 @@ export const ENSEMBLE_GRID_KM = 25;
 
 /** What the snow bands and chances are (MEDI-853): the limits are the API's, in ensemble.go. */
 export const ANCHOR_NOTE =
-  "So the snow bands and chances use members (an ensemble's runs) anchored to their parent model, the single model the ensemble comes from. Each day, Medi multiplies the water in all of an ensemble's runs by one number, from 0.5 to 2.5, to bring their average to the parent's. The parent sets the amount and the runs show the spread. On a day with almost no water, or past the end of the parent's run, the runs count as they are.";
+  "So for snow, Medi ties each model's runs to its main forecast. Each day, it multiplies the water in all of them by one number, from 0.5 to 2.5, to bring their average to the main forecast's. The main forecast sets the amount and the runs show the spread. On a day with almost no water, or past the end of the main forecast, the runs count as they are.";
 
 /** The id of the choice that mixes every ensemble's runs. */
 export const COMBINED_ID = "combined";
+
+/** That choice's words in the picker. */
+export const ALL_FAMILIES = "All model families";
 
 // --- What the page draws ---
 
@@ -183,11 +199,11 @@ export interface ChanceDay {
 export interface EnsembleView {
   /** COMBINED_ID, or the API's model id, such as "GfsEnsemble". */
   id: string;
-  /** The API's name, such as "GFS ensemble"; "All models" for all together. */
+  /** The model family, "GFS" for the API's "GFS ensemble"; "All models" for all together. */
   name: string;
-  /** The select's words: "All five ensembles together", or "GFS ensemble, 31 runs". */
+  /** The select's words: "All model families", or "GFS, 31 runs". */
   label: string;
-  /** The line under the key: "From all five ensembles together, 82 runs." */
+  /** The line under the key: "From all model families, 82 runs." */
   source: string;
   members: number;
   /** One per hour of the snow field, lined up by local time; null when no member has a value. */
@@ -208,7 +224,7 @@ export interface EnsembleView {
 export interface ProbabilityView {
   /** All together first, then each ensemble in the API's order. */
   ensembles: EnsembleView[];
-  /** The names of the ensembles that send gusts, such as "GFS ensemble". */
+  /** The names of the ensembles that send gusts, such as "GFS". */
   gustNames: string[];
   /** The names of the ensembles that send temperature. */
   temperatureNames: string[];
@@ -231,13 +247,9 @@ function hourKey(time: string): string {
   return time.slice(0, 16) + time.slice(16).replace(/^:\d{2}(\.\d+)?/, "");
 }
 
-const COUNT_WORDS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
-
-/** "All five ensembles together", from the number of ensembles the API sent, never a fixed count. */
-export function combinedLabel(count: number): string {
-  if (count === 2) return "Both ensembles together";
-  if (count < 2) return "All ensembles together";
-  return `All ${COUNT_WORDS[count] ?? String(count)} ensembles together`;
+/** The model family's name, without the API's word for its runs: "GFS ensemble" is "GFS". */
+export function familyName(apiName: string): string {
+  return apiName.replace(/\s*\bensembles?\b/gi, "").trim();
 }
 
 /** The chance at each threshold, in order; null where no member covers the day. */
@@ -257,13 +269,13 @@ function adjustmentNote(
   const factors = factored.map((m) => m.adjustmentFactor!);
   const low = factorText(Math.min(...factors));
   const high = factorText(Math.max(...factors));
-  const range = low === high ? `× ${low}` : `× ${low} to ${high} by ensemble`;
+  const range = low === high ? `× ${low}` : `× ${low} to ${high} by model family`;
   const sentences = [
     `Adjusted for terrain: before snow is worked out, each run's water is multiplied by its model's factor (${range}), from ${stationName}.`,
     "A factor compares the water that snow station measured with what the model forecast.",
   ];
   if (unfactored.length > 0) {
-    const names = listWords(unfactored.map((m) => `the ${m.name}`));
+    const names = listWords(unfactored.map((m) => familyName(m.name)));
     const whose = unfactored.length === 1 ? "its" : "their";
     sentences.push(`No factor for ${names}, so ${whose} runs are not adjusted.`);
   }
@@ -322,11 +334,12 @@ export function toProbabilityView(api: ApiProbabilities, times: string[]): Proba
     label: string,
     source: string,
   ): EnsembleView => {
+    const name = familyName(model.name);
     const gust = line(model.hourly.gust);
     const temperature = line(model.hourly.temperature ?? []);
     return {
       id,
-      name: model.name,
+      name,
       label,
       source,
       members: model.members,
@@ -350,21 +363,21 @@ export function toProbabilityView(api: ApiProbabilities, times: string[]): Proba
         api.adjustment &&
         model.adjustmentFactor === undefined &&
         api.models.some((m) => m.adjustmentFactor !== undefined)
-          ? `No terrain adjustment is available for the ${model.name}.`
+          ? `No terrain adjustment is available for the ${name} runs.`
           : "",
     };
   };
-  const together = combinedLabel(api.models.length);
   const ensembles = [
     ensemble(
       api.combined,
       COMBINED_ID,
-      together,
-      `From ${together.toLowerCase()}, ${runs(api.combined.members)}.`,
+      ALL_FAMILIES,
+      `From all model families, ${runs(api.combined.members)}.`,
     ),
-    ...api.models.map((m) =>
-      ensemble(m, m.id, `${m.name}, ${runs(m.members)}`, `From the ${m.name}, ${runs(m.members)}.`),
-    ),
+    ...api.models.map((m) => {
+      const label = `${familyName(m.name)}, ${runs(m.members)}`;
+      return ensemble(m, m.id, label, `From ${label}.`);
+    }),
   ];
   const namesWith = (has: (e: EnsembleView) => boolean) =>
     ensembles
@@ -388,32 +401,30 @@ export function pickEnsemble(view: ProbabilityView, id: string | null): Ensemble
  * when only some send gusts. Empty when every ensemble behind the bands sends gusts.
  */
 export function gustNote(view: ProbabilityView, ensemble: EnsembleView): string {
-  return sentNote(view, ensemble, "gusts", "Gust", ensemble.hasGust, view.gustNames);
+  return sentNote(view, ensemble, "gusts", ensemble.hasGust, view.gustNames);
 }
 
 /** The same line on the temperature row (MEDI-854). */
 export function temperatureNote(view: ProbabilityView, ensemble: EnsembleView): string {
   const { hasTemperature } = ensemble;
-  const names = view.temperatureNames;
-  return sentNote(view, ensemble, "temperature", "Temperature", hasTemperature, names);
+  return sentNote(view, ensemble, "temperature", hasTemperature, view.temperatureNames);
 }
 
 function sentNote(
   view: ProbabilityView,
   ensemble: EnsembleView,
   what: string,
-  bands: string,
   has: boolean,
   names: string[],
 ): string {
   if (!has) {
     return ensemble.id === COMBINED_ID
-      ? `No ensemble sends ${what} here, so this row has no bands.`
-      : `The ${ensemble.name} sends no ${what}, so this row has no bands.`;
+      ? `No model's runs give ${what} here, so this row has no likely range.`
+      : `The ${ensemble.name} runs give no ${what}, so this row has no likely range.`;
   }
   if (ensemble.id !== COMBINED_ID) return "";
   if (names.length >= view.ensembles.length - 1) return "";
-  return `${bands} bands come from the ${listWords(names)} only.`;
+  return `The likely range for ${what} comes from the ${listWords(names)} runs only.`;
 }
 
 /** One row of the chance rows: a threshold and a cell for each day the charts show. */
@@ -441,7 +452,7 @@ export function chanceRows(
 
 /**
  * A band at one hour in words: "3.1 to 7.0" likely, "1.0 to 9.2" possible, "5.0" the median. Snow
- * carries its unit: "3.1–7.0″".
+ * carries its unit, and a zero is a bare 0: "3.1–7.0″", "0–0.1″".
  */
 export interface BandWords {
   likely: string;
@@ -465,12 +476,12 @@ export function bandWords(
   };
 }
 
-const SNOW_TENTHS = { rounding: "tenths" } as const;
+const SNOW_READING = { rounding: "reading" } as const;
 export const snowWords = (band: Band | null) =>
   bandWords(
     band,
-    (v) => length(v, SNOW_TENTHS),
-    (low, high) => lengthRange(low, high, SNOW_TENTHS),
+    (v) => length(v, SNOW_READING),
+    (low, high) => lengthRange(low, high, SNOW_READING),
   );
 /** Gusts in whole mph and temperatures in whole °F: "18 to 27", "-5 to 3". */
 const wholeWords = (band: Band | null) => bandWords(band, (v) => String(Math.round(v)));
@@ -487,19 +498,24 @@ export function chanceText(chance: number | null): string | null {
   return `${Math.round(chance)}%`;
 }
 
-/** Why the chance bands aren't there, in one plain sentence with what to do next. */
+/** What every failure starts with; a "Try again" button follows it (MEDI-654). */
+const RANGE_FAILED = "Couldn't load the likely range.";
+
+/** Why the likely range isn't there, with the reason when the page knows one. */
 export function probabilityFailureText(
-  failure: ForecastFailure | "out_of_step" | "signed_out",
+  failure: ForecastFailure | "out_of_step" | "signed_out" | RateLimited,
 ): string {
-  switch (failure) {
-    case "daily_limit":
-      return "Medi has used all of today's weather data calls, so the chance bands didn't load. Try again tomorrow. The model lines still show.";
-    case "signed_out":
-      return "Your sign-in ended before the chance bands loaded. Reload the page to sign in again. The model lines still show.";
-    case "out_of_step":
-      return "The chance bands didn't line up with this forecast's hours, so Medi isn't showing them. Try again in a few minutes. The model lines still show.";
-    case "not_covered":
-    case "unavailable":
-      return "Medi couldn't load the chance bands. Try again in a few minutes. The model lines still show.";
-  }
+  const reason =
+    typeof failure === "string"
+      ? FAILURE_REASONS[failure]
+      : tooManyRequestsText(failure.retryAfterSeconds);
+  return [RANGE_FAILED, reason, "The model lines still show."].filter(Boolean).join(" ");
 }
+
+const FAILURE_REASONS: Record<ForecastFailure | "out_of_step" | "signed_out", string> = {
+  daily_limit: "Medi has used all of today's weather data calls. Try again tomorrow.",
+  signed_out: "Your sign-in ended. Reload the page to sign in again.",
+  out_of_step: "It didn't line up with this forecast's hours. Try again in a few minutes.",
+  not_covered: "",
+  unavailable: "",
+};

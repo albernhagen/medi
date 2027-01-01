@@ -7,9 +7,7 @@ import {
   TooManyRequestsState,
 } from "../../components/states";
 import { Cell, Measure } from "../../components/measure";
-import { tooManyRequestsText } from "../../lib/rate-limit";
 import { SnowField, type ProbabilityPanel } from "./charts";
-import { chancesTime, type Dated } from "./freshness";
 import { FreshnessLine } from "./freshness-line";
 import "./freshness.css";
 import type { ElevationLine } from "./elevation-lines";
@@ -31,7 +29,8 @@ import { MoreForecasts, SourceLine } from "./sources-view";
 import { StakeLinkProvider } from "./stake-link";
 import { ViewLink } from "./view-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
-import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
+import type { ProbabilityResult } from "./probabilities";
+import { probabilityPanel } from "./probability-panel";
 import { RANGES } from "./hour-by-hour";
 import { daysSpan, WATER_LABEL, WATER_NOTE } from "./snow-math";
 import { SnowTypeWord } from "./snow-type-word";
@@ -286,29 +285,6 @@ function Ask({
 }
 
 /**
- * The probability view for the field, or why it isn't there. The chances have a time of their own only
- * when it is over an hour from the forecast's (MEDI-756).
- */
-export function probabilityPanel(
-  result: ProbabilityResult | null,
-  times: string[],
-  forecastAt: Dated | null = null,
-  zone = "UTC",
-): ProbabilityPanel {
-  if (!result) return { status: "failed", message: probabilityFailureText("unavailable") };
-  if (!result.ok && result.failure === "rate_limited") {
-    const message = `${tooManyRequestsText(result.retryAfterSeconds)} The model lines still show.`;
-    return { status: "failed", message };
-  }
-  if (!result.ok) return { status: "failed", message: probabilityFailureText(result.failure) };
-  const view = toProbabilityView(result.probabilities, times);
-  const at = chancesTime(result.probabilities.fetchedAt ?? null, forecastAt, zone);
-  return view
-    ? { status: "ready", view, at }
-    : { status: "failed", message: probabilityFailureText("out_of_step") };
-}
-
-/**
  * The stake's first hour: the last hour of the snowiest of the first 3 days, the shortest range, so
  * it is inside whichever range the reader has chosen (MEDI-301). A day chosen in another view comes
  * first (MEDI-706).
@@ -320,16 +296,17 @@ function fieldStart(view: ForecastView, day: string | null): number {
 
 /**
  * The snow field. With probabilities on the way, the model lines show at once and the same field
- * turns on its chance bands and chance rows when they arrive. Without them there are no band
+ * turns on its likely range and chance rows when they arrive. Without them there are no range
  * controls.
  */
 function FieldSlot({
   view,
   day,
   panel,
+  retryRange,
   elevationSwitch,
   otherElevations,
-}: Pick<Parts, "elevationSwitch" | "otherElevations"> & {
+}: Pick<Parts, "elevationSwitch" | "otherElevations" | "retryRange"> & {
   view: ForecastView;
   /** The day chosen in another view, or null. */
   day: string | null;
@@ -353,6 +330,8 @@ function FieldSlot({
       key={view.coordinates}
       {...field}
       panel={panel}
+      retryRange={retryRange}
+      zone={view.timeZone}
       otherElevations={otherElevations}
     />
   );
@@ -384,6 +363,8 @@ interface Parts {
   videoSummary?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
+  /** Asks for the probabilities again, for a press on "Try again" (MEDI-654). */
+  retryRange?: (() => Promise<ProbabilityResult | null>) | undefined;
   rightNowSnow?: ReactNode;
   /** The nearest station's reading, for the time under the readings; null when it isn't asked for. */
   rightNowStation?: Promise<StationReadingResult | null> | null;
@@ -414,6 +395,7 @@ export function LiveForecast({
   videoSummary,
   sources,
   probabilities,
+  retryRange,
   rightNowSnow,
   rightNowStation = null,
 }: Parts & {
@@ -624,6 +606,7 @@ export function LiveForecast({
                   view={view}
                   day={chosen}
                   panel={panel}
+                  retryRange={retryRange}
                   elevationSwitch={elevationSwitch}
                   otherElevations={otherElevations}
                 />
@@ -726,7 +709,8 @@ export function LiveForecast({
  * - `aiSummary`, `snowpackLine` and `rightNowSnow` (Overview): a saved area's AI summary (MEDI-186),
  *   the season's percent of normal (MEDI-476) and the snow on the ground (MEDI-299), with
  *   `rightNowStation` for that reading's time (MEDI-756).
- * - `probabilities` (Charts): the ensemble answer the snow field waits for on its own.
+ * - `probabilities` (Charts): the ensemble answer the snow field waits for on its own, and
+ *   `retryRange`, which asks for it again.
  * - `nearby` and `seasonSnowpack` (Snowpack): the stations and places (MEDI-306), and the season.
  * - `accuracy` (History): the forecast accuracy table (MEDI-346).
  * Every view has `sources`, the streamed lines in Sources for what it asked for (MEDI-425), and the

@@ -35,6 +35,8 @@ The check fails when a screen:
 
 `by-elevation.spec.ts` opens Charts for an area with two and with three elevations (MEDI-653), at both sizes: the elevations are side by side, nothing scrolls sideways, and the buttons are 44 px. It presses the switch and the table, makes another elevation the default and reloads, and checks the page when neither the save nor the other forecast works. Each test has a made-up session of its own, because the stand-in API keeps a session's default. It saves `by-elevation` and `by-elevation-dark` screenshots.
 
+`likely-range.spec.ts` opens Charts with the likely range failing twice (MEDI-654), at both sizes in light and dark: "Try again" asks once a press, the words and the explainer show, nothing is cut off or scrolls sideways, and on a phone the explainer starts closed on the second visit. It saves `likely-range-failed`, `likely-range-controls` and `likely-range-snow` screenshots.
+
 `alerts-back.spec.ts` also changes an alert, opens a forecast and presses the browser's Back button: the Alerts page must show the saved change, and the next save must keep it.
 
 `notifications.spec.ts` turns on notifications, hands the real service worker a push, checks that the browser's caches stay empty, and signs out. The sign-up with a push server, the permission and the drawing of the notification are stand-ins.

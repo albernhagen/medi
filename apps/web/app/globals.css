@@ -40,7 +40,7 @@
   --model-gfs: #ff74bd;
   --model-icon: #d4b0ff;
 
-  /* Ensemble percentile bands on the field (MEDI-91, design.md: Ensemble percentiles). The band
+  /* The likely range's bands on the field (MEDI-91, design.md: The likely range's bands). The band
      edges are BANDS in app/forecast/probabilities.ts; change both together. */
   --band-outer: #80a8f2;
   --band-inner: #d2e1fc;
@@ -1730,7 +1730,7 @@ button:disabled {
   stroke-linecap: round;
 }
 
-/* Over the chance bands, a rim of the field colour keeps the two white lines readable (MEDI-854). */
+/* Over the likely range's bands, a rim of the field colour keeps the two white lines readable (MEDI-854). */
 .plot .feels-like.rim {
   stroke: var(--field);
   stroke-width: 5;
@@ -1759,7 +1759,7 @@ button:disabled {
   stroke-linejoin: round;
 }
 
-/* A rim of the field colour, so both read over the pale chance bands. */
+/* A rim of the field colour, so both read over the pale bands. */
 .plot .other-elevation-rim {
   stroke: var(--field);
   stroke-width: 4;
@@ -1931,13 +1931,14 @@ button:disabled {
 }
 
 .swatch.band-middle {
+  width: 20px;
   height: 4px;
   border-radius: 0;
   background: var(--band-middle);
   outline: 1px solid var(--on-field);
 }
 
-/* Under the model key (MEDI-300): the "Model lines" and "Chance bands from" checkboxes, the
+/* Under the model key (MEDI-300): the "Model lines" and "Show the likely range" checkboxes, the
    ensemble select and the key to the bands. Everything wraps, so 360 px never scrolls sideways. */
 .layer-controls {
   display: flex;
@@ -2013,6 +2014,41 @@ button:disabled {
 .layer-controls > .field-quiet {
   flex-basis: 100%;
   margin: 0;
+}
+
+/* After a failed likely range (MEDI-654): quiet, not hidden, while its retry runs. */
+.range-retry {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--on-field-quiet);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--on-field);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.range-retry[aria-disabled="true"] {
+  color: var(--on-field-quiet);
+  cursor: default;
+}
+
+.chart-column {
+  min-width: 0;
+}
+
+/* What the likely range is, under its first chart above 700 px. */
+.range-explainer {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 90ch;
+  margin-top: var(--space-3);
+}
+
+.forecast .range-explainer :is(h4, p) {
+  margin: 0;
+  font-size: var(--text-sm);
 }
 
 /* Each day's chance of 1, 6 and 12 inches, three rows under the day band. Each cell is as wide

@@ -4,9 +4,10 @@ Covers `GET /weather/probabilities` in the Go API (MEDI-89): `apps/api/cmd/api/p
 
 ## Entry points
 
-| Entry point                  | Who can reach it             | Authn/authz                    | Note                                                                                                        |
-| ---------------------------- | ---------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `GET /weather/probabilities` | Anyone who can reach the API | None (the API has no auth yet) | Two query numbers; each call can make a USGS, an OpenStreetMap and two ensemble calls (63.7 weighted calls) |
+| Entry point                                           | Who can reach it                      | Authn/authz                                                      | Note                                                                                                                                 |
+| ----------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /weather/probabilities`                          | Anyone who can reach the API          | None (the API has no auth yet)                                   | Two query numbers; each call can make a USGS, an OpenStreetMap and two ensemble calls (63.7 weighted calls)                          |
+| `likelyRangeAction` (Next.js server action, MEDI-654) | Anyone who can post to the web server | Session cookie's token sent to the API; no token goes to sign-in | "Try again" on the forecast page: takes a point and an elevation from the browser; Next.js checks the Origin header against the host |
 
 ## Mitigations in place
 
@@ -17,6 +18,7 @@ Covers `GET /weather/probabilities` in the Go API (MEDI-89): `apps/api/cmd/api/p
 - The web portal (MEDI-91) calls the route from the Next.js server only, never from the browser (ADR-0032), with a 20-second timeout. `toApiProbabilities` (`apps/web/lib/medi-api-client.ts`) treats the answer as untrusted: it keeps only the numbers, dates and model names the page shows, checks each one's type, that percentiles are in order, that chances are 0 to 100, and that no answer has more than 384 hours. Anything else is "unavailable" and the page keeps its models view. Model names render as React text, never as HTML.
 - The route also reads the point's full forecast for its snow ratios ([ADR-0109](../architecture/adr/0109-snow-depth-from-model-water-and-snow-ratio.md)), temperatures and parent models' water ([ADR-0330](../architecture/adr/0330-ensemble-members-anchored-to-their-parent-model.md)), through the weather service and the shared forecast cache, only after the ensemble answers. The page has just asked for that forecast, so this is normally free; for an uncached point it adds the forecast's three calls (10.1 weighted calls) from the same budget. A failed forecast never fails the route: it answers with raw members and a ratio of 12.
 - A page view makes one more API call than before. The API's hourly cache and shared daily cap bound what that costs in Open-Meteo calls (R-MEDI-89 still applies).
+- **Try again (MEDI-654)** makes one API call a press and none by itself. The web page ignores presses while one runs; someone who posts to the action directly is held by the API's per-account request limit ([rate-limit.md](../features/rate-limit.md)) and the daily cap above, as with reloading the page. The action checks the point and that the elevation is a whole number of feet in range before it calls the API, and returns only what the page already gets.
 
 ## Open risks
 

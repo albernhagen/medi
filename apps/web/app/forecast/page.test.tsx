@@ -708,7 +708,7 @@ describe("ForecastPage", () => {
     for (const reading of ["NBM 8.5", "ECMWF 4.6", "GEM 3.5", "GFS 3.1"]) {
       expect(chartsText).toContain(reading);
     }
-    expect(visible(chartsHtml)).toContain("All models 3.0–8.5″, average 4.5″");
+    expect(visible(chartsHtml)).toContain("Models say 3.0–8.5″, average 4.5″");
     expect(chartsText).toContain("3.0 to 8.5 inches");
     for (const reading of ["NBM 32°F", "ECMWF 35°F", "GEM 33°F", "GFS 29°F"]) {
       expect(chartsText).toContain(reading);

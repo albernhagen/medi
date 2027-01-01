@@ -45,6 +45,11 @@ describe("imperial lengths", () => {
     expect(lengthRange(9.2, 14.6)).toBe("9–15″");
     expect(lengthRange(0.4, 1.6)).toBe("0.4–2″");
     expect(lengthRange(0.7, 7.9, { rounding: "tenths" })).toBe("0.7–7.9″");
+    // Beside a chart a zero is bare, and anything that rounds to it.
+    expect(lengthRange(0, 0.9, { rounding: "reading" })).toBe("0–0.9″");
+    expect(lengthRange(0.04, 0.05, { rounding: "reading" })).toBe("0–0.1″");
+    expect(lengthRange(0, 0.04, { rounding: "reading" })).toBe("0″");
+    expect(lengthRange(3, 7.04, { rounding: "reading" })).toBe("3.0–7.0″");
   });
 
   it("GivenARangeWhoseEndsRoundAlike_ThenOneNumber", () => {

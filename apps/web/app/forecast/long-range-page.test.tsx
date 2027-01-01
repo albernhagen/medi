@@ -6,9 +6,10 @@ import { describe, expect, it, vi } from "vitest";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { DayStrip } from "./day-strip-view";
 import type { ApiForecast, HourlyForecast, Value } from "./forecast";
-import { ForecastScreen, probabilityPanel } from "./forecast-screen";
+import { ForecastScreen } from "./forecast-screen";
 import { LIGHTS } from "./light";
 import { addDays } from "./long-range";
+import { probabilityPanel } from "./probability-panel";
 import { sampleForecast, sampleProbabilities } from "./sample";
 import { buildForecastView } from "./view";
 
@@ -179,7 +180,7 @@ describe("the hourly charts on days 8 to 14", () => {
     }
   });
 
-  it("GivenTheEnsembles_WhenTheSnowTotalChartShows_ThenTheChanceBandsStillRunToDayFourteen", () => {
+  it("GivenTheEnsembles_WhenTheSnowTotalChartShows_ThenTheLikelyRangeStillRunsToDayFourteen", () => {
     const html = field(ready, 30);
     expect(lastX(row(html, "Snow total"), "band-outer")).toBeGreaterThan(xAt(html, 13 * 24));
   });
@@ -205,7 +206,7 @@ describe("the hourly charts on days 8 to 14", () => {
     // 0.1″ an hour for 205 hours.
     expect(snow).toMatch(/NBM\s*20\.5″/);
     expect(snow).toMatch(/ECMWF\s*20\.5″/);
-    expect(snow).toContain("Likely 20.5″");
+    expect(snow).toContain("Most likely 20.5″");
     expect(snow).toContain("Lowest to highest model");
     expect(snow).toContain("average of the models: 0.01″");
     // The stake's card on the chart has the same totals.

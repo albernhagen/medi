@@ -1,13 +1,15 @@
 "use server";
-// Entry point: what a press in the forecast page's "Nearby stations and places" section asks
-// (MEDI-306). Both run on the Next.js server, which passes the session's token to the API; the
-// browser never calls the API (ADR-0032). `page` is the forecast page's own point, bound by
-// nearby-section.tsx: a signed-out visitor goes to sign in and back to it. Every value comes from
-// the browser, so each point is checked before the API is called.
+// Entry point: what a press on the forecast page asks: "Nearby stations and places" (MEDI-306) and
+// "Try again" for the likely range (MEDI-654). Each runs on the Next.js server, which passes the
+// session's token to the API; the browser never calls the API (ADR-0032). `page` is the forecast
+// page's own point, bound by nearby-section.tsx and page.tsx: a signed-out visitor goes to sign in and
+// back to it. Every value comes from the browser, so each is checked before the API is called.
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import type { PlaceLookupResult } from "../areas/areas-map";
+import { elevationInput } from "../areas/elevations";
 import { onForecast } from "./load";
 import type { SnowDepthResult } from "./measured-depth";
+import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 
 function pointFrom(latitude: unknown, longitude: unknown): Coordinates | null {
   const point = parseCoordinates({
@@ -40,4 +42,17 @@ export async function lookUpNearbyAction(
   const point = pointFrom(latitude, longitude);
   if (!point) return { ok: false, failure: "unavailable" };
   return onForecast(page, (api) => api.lookupPlace(point));
+}
+
+/**
+ * The likely range again, for the page's point at the elevation it shows (null is the place's own).
+ * One press makes one call, under the same limits as the page's own.
+ */
+export async function likelyRangeAction(
+  page: LookupInput,
+  elevationFeet: unknown,
+): Promise<ProbabilityResult | null> {
+  const elevation = elevationFeet === null ? null : elevationInput(String(elevationFeet));
+  if (elevationFeet !== null && elevation === null) return { ok: false, failure: "unavailable" };
+  return onForecast(page, (api) => lookUpProbabilities(page, api, elevation));
 }

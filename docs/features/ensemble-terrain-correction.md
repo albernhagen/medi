@@ -1,6 +1,6 @@
 # Terrain-adjusted snow chances and bands
 
-Mountain forecasts give too little water, so the chance of 6 or 12 inches reads low. When a nearby snow station gives the models a factor, the forecast page shows adjusted chances under the raw ones (MEDI-339, [ADR-0219](../architecture/adr/0219-terrain-adjusted-snow-chances.md)), and the chance bands adjusted the same way (MEDI-633, [ADR-0266](../architecture/adr/0266-adjusted-chance-bands.md)). Until the API stores station factors every answer has none, so nothing on the page changes yet.
+Mountain forecasts give too little water, so the chance of 6 or 12 inches reads low. When a nearby snow station gives the models a factor, the forecast page shows adjusted chances under the raw ones (MEDI-339, [ADR-0219](../architecture/adr/0219-terrain-adjusted-snow-chances.md)), and the likely range adjusted the same way (MEDI-633, [ADR-0266](../architecture/adr/0266-adjusted-chance-bands.md)). Until the API stores station factors every answer has none, so nothing on the page changes yet.
 
 One in, one out: this adds no screen, link, setting, store or endpoint. Nothing goes, because the adjusted chances and bands only mean something next to the raw ones.
 
@@ -10,9 +10,9 @@ One in, one out: this adds no screen, link, setting, store or endpoint. Nothing 
 
 - **Where:** "Chance of snow by day". The three raw rows (1, 6 and 12 inches) are labelled "Raw", then three more rows are labelled "Adjusted for terrain". Adjusted numbers are not bold, so raw stays the main figure.
 - **Explanation,** under the adjusted rows: before snow is worked out, each run's water is multiplied by its model's factor; the factor or their range; the station; and which ensembles have none.
-- **Adjusted bands:** a chart headed "Snow total, adjusted for terrain", right under "Snow total" and on the same scale. It draws the chosen ensemble's adjusted bands and gives their likely range at the stake. The model lines are not adjusted, so they stay on the raw chart. It opens and closes with "Snow total". With "Chance bands from" off it stays in place and says "Chance bands are off."
+- **Adjusted bands:** a chart headed "Snow total, adjusted for terrain", right under "Snow total" and on the same scale. It draws the chosen ensemble's adjusted bands and gives their likely range at the stake. The model lines are not adjusted, so they stay on the raw chart. It opens and closes with "Snow total". With "Show the likely range" off it stays in place and says "The likely range is off."
 - The adjusted chances and bands come from the same runs, so they agree. The page shows both or neither.
-- **One ensemble chosen with no factor,** while others have one: the raw rows and bands, and "No terrain adjustment is available for the GEM ensemble."
+- **One ensemble chosen with no factor,** while others have one: the raw rows and bands, and "No terrain adjustment is available for the GEM runs."
 - **No factor at all,** or the fit can't be read: the raw rows and bands alone, as before.
 - Not adjusted: gusts, the day cards, the model lines, the AI summary and the daily email.
 

@@ -25,11 +25,12 @@ export type LengthKind = "snow" | "water";
  * How an inch value is rounded, as each place on the page already does:
  * - "people": one decimal under 1, whole numbers from there ("0.4", "6").
  * - "tenths": always one decimal ("3.1").
+ * - "reading": one decimal, but a zero is a bare "0", for a range beside a chart ("0–0.9").
  * - "hundredths": always two decimals, for water ("0.11").
  * - "whole": whole numbers ("44").
  * Metric always rounds the "people" way, after converting.
  */
-export type Rounding = "people" | "tenths" | "hundredths" | "whole";
+export type Rounding = "people" | "tenths" | "reading" | "hundredths" | "whole";
 
 export type LengthOptions = {
   system?: UnitSystem;
@@ -53,6 +54,8 @@ function rounded(value: number, rounding: Rounding): string {
       return peopleNumber(value);
     case "tenths":
       return value.toFixed(1);
+    case "reading":
+      return Math.abs(value) < 0.05 ? "0" : value.toFixed(1);
     case "hundredths":
       return value.toFixed(2);
     case "whole":

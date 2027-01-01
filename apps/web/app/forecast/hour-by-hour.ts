@@ -71,6 +71,27 @@ export function writeRange(store: ChoiceStore | null, days: RangeDays): void {
   }
 }
 
+/** Set once a phone has shown what the likely range is, which starts closed from then on (MEDI-654). */
+export const EXPLAINED_KEY = "medi.rangeExplained";
+
+/** Whether this device has shown it; false when storage throws, so it starts open. */
+export function readExplained(store: ChoiceStore | null): boolean {
+  try {
+    return Boolean(store?.getItem(EXPLAINED_KEY));
+  } catch {
+    return false;
+  }
+}
+
+/** Remembers that it was shown; when storage is missing or throws, it starts open next time too. */
+export function writeExplained(store: ChoiceStore | null): void {
+  try {
+    store?.setItem(EXPLAINED_KEY, "1");
+  } catch {
+    // Nothing to do: it still opens and closes.
+  }
+}
+
 /** The chart groups that open and close, in page order (MEDI-303). */
 export const CHART_IDS = [
   "snow",
