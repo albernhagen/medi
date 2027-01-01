@@ -54,7 +54,7 @@ const MESA = { latitude: 39.05, longitude: -108.06 };
 const ROGERS = { latitude: 51.3, longitude: -117.5 };
 const areas = [area("a1", "Mesa Lakes", MESA), area("a2", "Rogers Pass", ROGERS)];
 
-const page = (saved: readonly ApiArea[]): ReactNode => (
+const page = (saved: readonly ApiArea[], around?: Coordinates): ReactNode => (
   <AreasView
     result={{ ok: true, areas: [...saved] }}
     glances={{}}
@@ -63,6 +63,7 @@ const page = (saved: readonly ApiArea[]): ReactNode => (
       <AreasMap
         pins={saved.map(({ id, name, latitude, longitude }) => ({ id, name, latitude, longitude }))}
         zones={{ ok: false }}
+        around={around}
         lookup={async () => ({ ok: false, failure: "unavailable" })}
         save={async (state: SaveAreaState) => state}
       />
@@ -156,6 +157,32 @@ describe("the Areas map and table together (MEDI-322)", () => {
     expect(row("Alta")).toBeDefined();
     expect(base.centred).toHaveLength(1);
     expect(marked().rows).toEqual(["Rogers Pass"]);
+  });
+});
+
+describe("an address with a point, from a forecast's See on the map (MEDI-693)", () => {
+  const POINT = { latitude: 39.8, longitude: -105.78 };
+  const openAt = async (around?: Coordinates) => {
+    await act(async () => root.render(null));
+    await act(async () => root.render(page(areas, around)));
+  };
+
+  it("GivenThePoint_WhenThePageOpens_ThenTheMapIsCentredOnItAndNotOnTheAreas", async () => {
+    await openAt(POINT);
+    expect(shownView()).toBe(viewBox(initialView([POINT])));
+    await openAt();
+    expect(shownView()).toBe(viewBox(initialView(areas)));
+  });
+
+  it("GivenAPhone_WhenThePageOpens_ThenItShowsTheMapAndListStillWorks", async () => {
+    const view = () =>
+      find("views", (n) => n.attributes.has("data-view")).attributes.get("data-view");
+    await openAt(POINT);
+    expect(view()).toBe("map");
+    await press(find("List", (n) => n.nodeName === "button" && n.textContent === "List"));
+    expect(view()).toBe("list");
+    await openAt();
+    expect(view()).toBe("list");
   });
 });
 

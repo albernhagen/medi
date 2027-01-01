@@ -39,7 +39,8 @@ page "$us" "Red Mountain Pass"
 page "$us&view=discussion" "Made-up discussion for testing"
 page "$us&view=avalanche" "Made-up forecast for testing"
 page "$canada" "Rogers Pass"
-page "$canada&view=avalanche" "Made-up forecast for testing" "Sample: storm slab on the ridge" "Heavy snowfall is expected"
+page "$canada&view=avalanche" "Made-up forecast for testing" "Sample: storm slab on the ridge" \
+  "2 avalanches reported within 31 miles in the last 7 days" "Heavy snowfall is expected"
 for view in snowpack history; do
   page "$us&view=$view" "Red Mountain Pass"
   page "$canada&view=$view" "Rogers Pass"

@@ -10,6 +10,8 @@
 // /areas-table.
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { parseCoordinates } from "../../lib/coordinates";
+import { pointInput, type SearchParams } from "../forecast/load";
 import { KeptPage } from "../shell/kept-page";
 import { StreamedDailyLimitNotice } from "./area-glance";
 import { AreasMapLoading, AreasMapSlot } from "./areas-map-slot";
@@ -19,7 +21,11 @@ import { areaGlances, avalancheZones, withAreas } from "./load";
 
 export const metadata: Metadata = { title: "Areas | Medi" };
 
-export default async function AreasPage() {
+/** An address with a point, from a forecast's "See on the map" (MEDI-693), opens the map centred on it. */
+export default async function AreasPage({
+  searchParams,
+}: { searchParams?: Promise<SearchParams> } = {}) {
+  const point = parseCoordinates(pointInput((await searchParams) ?? {}));
   // One zones request per page load, asked for alongside the list; it never rejects.
   const zones = avalancheZones();
   const result = await withAreas((api) => api.listAreas());
@@ -38,7 +44,12 @@ export default async function AreasPage() {
         notice={<StreamedDailyLimitNotice glances={[...glances.values()]} />}
         map={
           <Suspense fallback={<AreasMapLoading />}>
-            <AreasMapSlot result={result} zones={zones} glances={byArea} />
+            <AreasMapSlot
+              result={result}
+              zones={zones}
+              glances={byArea}
+              around={point.ok ? point.coordinates : undefined}
+            />
           </Suspense>
         }
       />

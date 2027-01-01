@@ -743,6 +743,87 @@
           "bearingDegrees": 235
         }
       ]
+    },
+    "/avalanche/activity?days=7": {
+      "days": 7,
+      "radiusKm": 50,
+      "reports": [],
+      "total": 0,
+      "summary": {
+        "avalanches": 0,
+        "largestSize": null,
+        "personTriggered": 0,
+        "rose": []
+      },
+      "sources": [
+        {
+          "id": "avcan",
+          "name": "Avalanche Canada Mountain Information Network",
+          "url": "https://avalanche.ca/min",
+          "status": "ok",
+          "collectedAt": "2026-12-28T17:50:00Z"
+        }
+      ]
+    },
+    "/avalanche/activity?days=30": {
+      "days": 30,
+      "radiusKm": 50,
+      "reports": [
+        {
+          "source": "avcan",
+          "id": "report-1",
+          "url": "https://avalanche.ca/min",
+          "date": "2026-12-16",
+          "latitude": 0,
+          "longitude": 0,
+          "distanceMiles": 0.3,
+          "title": "Made-up report",
+          "region": "Made-up region",
+          "text": "Invented for the browser tests.",
+          "sawAvalanche": true,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": [
+            {
+              "size": 1,
+              "relativeSize": null,
+              "trigger": "natural",
+              "type": "slab",
+              "problem": "stormSlab",
+              "aspects": ["W", "NW"],
+              "elevations": ["belowTreeline"]
+            }
+          ]
+        }
+      ],
+      "total": 1,
+      "summary": {
+        "avalanches": 1,
+        "largestSize": 1,
+        "personTriggered": 0,
+        "rose": [
+          {
+            "aspect": "W",
+            "elevation": "belowTreeline",
+            "count": 1
+          },
+          {
+            "aspect": "NW",
+            "elevation": "belowTreeline",
+            "count": 1
+          }
+        ]
+      },
+      "sources": [
+        {
+          "id": "avcan",
+          "name": "Avalanche Canada Mountain Information Network",
+          "url": "https://avalanche.ca/min",
+          "status": "ok",
+          "collectedAt": "2026-12-28T17:50:00Z"
+        }
+      ]
     }
   }
 }

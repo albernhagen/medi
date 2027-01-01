@@ -3,12 +3,12 @@
 // Each pin carries its area's name and 7-day snow range; choosing one marks its table row, and
 // choosing a row marks its pin and centres the map (MEDI-322, area-choice.tsx). A phone doesn't show
 // the table with the map, so the marked pin has a card that leads back to its row (MEDI-649).
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Measure } from "../../components/measure";
 import type { Coordinates } from "../../lib/coordinates";
 import { useAreaChoice } from "./area-choice";
 import { areaForecastPath } from "./areas";
-import { MAP_ID, type ZonesResult } from "./areas-map";
+import { initialView, MAP_ID, type ZonesResult } from "./areas-map";
 import { pinSnowText } from "./compare";
 import { useLoadedGlances, type Glances } from "./loaded-glances";
 import type { ZoneMapPin } from "./map-style";
@@ -62,6 +62,7 @@ export function AreasMap({
   pins,
   zones,
   glances = {},
+  around,
   lookup,
   save,
 }: {
@@ -69,10 +70,16 @@ export function AreasMap({
   zones: ZonesResult;
   /** The table's own glances by area id: each pin's snow range shows once its row's has loaded. */
   glances?: Glances;
+  /** Opens the map on this point and the zones round it, and a phone on its map (MEDI-693). */
+  around?: Coordinates | undefined;
   lookup: Lookup;
   save: SaveAction;
 }) {
-  const { choice, choose } = useAreaChoice();
+  const { choice, choose, show } = useAreaChoice();
+  const [first] = useState(() => around && initialView([around]));
+  useEffect(() => {
+    if (first) show("map");
+  }, [first, show]);
   const loaded = useLoadedGlances(glances);
   const areaPins = useMemo<ZoneMapPin[]>(
     () =>
@@ -125,6 +132,7 @@ export function AreasMap({
       status={chosen ? `${chosen.name} is marked on the map and in the table.` : null}
       pins={areaPins}
       zones={zones}
+      first={first}
       centreOn={centreOn}
       onPin={(id) => choose({ id, by: "map" })}
       lookup={lookup}
