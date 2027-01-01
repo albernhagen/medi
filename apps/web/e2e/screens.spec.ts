@@ -215,7 +215,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         .click();
       await expect.soft(page.getByRole("columnheader"), name).toHaveText(["Area▲", ...headings]);
       await expectNoSidewaysScroll(page, name);
-      const table = await page.locator(".areas-table-wrap").evaluate((wrap) => ({
+      const table = await page.locator(".areas-table-wrap:visible").evaluate((wrap) => ({
         content: wrap.scrollWidth,
         box: wrap.clientWidth,
       }));

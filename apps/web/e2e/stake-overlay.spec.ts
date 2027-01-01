@@ -20,8 +20,8 @@ async function open(page: Page, query = "") {
   await expect(page.getByText(/^Loading\b/)).toHaveCount(0);
 }
 
-const hours = (page: Page) => page.locator(".field-hours");
-const plots = (page: Page) => page.locator(".field-hours .plot.interactive");
+const hours = (page: Page) => page.locator(".field-hours:visible");
+const plots = (page: Page) => hours(page).locator(".plot.interactive");
 const slider = (page: Page) => page.getByRole("slider", { name: "Snow stake hour" });
 const release = (page: Page) => page.getByRole("button", { name: "Release the pinned time" });
 
@@ -40,7 +40,7 @@ async function expectStake(page: Page, drawn: boolean) {
   }).toPass({ timeout: 5_000 });
   // What always shows.
   await expect(slider(page)).toBeVisible();
-  await expect(page.locator(".stake-time")).toBeVisible();
+  await expect(page.locator(".stake-time:visible")).toBeVisible();
 }
 
 /** A point on a chart, as shares of its width and height, with the chart in the middle of the screen. */
@@ -191,10 +191,10 @@ test.describe("with a mouse at 1280 px", () => {
     page,
   }) => {
     await page.goto(`${AREA}&view=snowpack`);
-    const plot = page.locator(".season-plot");
+    const plot = page.locator(".season-plot:visible");
     await plot.scrollIntoViewIfNeeded();
-    const marker = page.locator(".season-marker");
-    const date = page.locator(".season-reading .stake-value");
+    const marker = page.locator(".season-plot:visible .season-marker");
+    const date = page.locator(".season-reading:visible .stake-value");
     await expect(marker).toBeHidden();
     const newest = await date.innerText();
     await plot.hover({ position: { x: 100, y: 100 } });
