@@ -1,12 +1,12 @@
 # Claude daily call cap and cost log
 
-Medi sends at most `MEDI_ANTHROPIC_DAILYCAP` requests to Claude per UTC day (default 40), across every API instance and restart. That keeps Claude spend at most about $4.30 a month on `claude-haiku-5-5`, under the brief's $5 (output limit: [ADR-0108](../architecture/adr/0108-more-room-for-the-claude-answer.md)). Decision: [ADR-0079](../architecture/adr/0079-claude-daily-cap-in-firestore.md), which replaces the in-memory count of [ADR-0075](../architecture/adr/0075-claude-summarizer-over-rest.md).
+Medi sends at most `MEDI_ANTHROPIC_DAILYCAP` requests to Claude per UTC day (default 40), across every API instance and restart. That keeps Claude spend at most about $4.70 a month on `claude-haiku-5-5`, under the brief's $5 (output limits: 3,072 tokens in [ADR-0108](../architecture/adr/0108-more-room-for-the-claude-answer.md), and 5,120 for the video summaries in [ADR-0971](../architecture/adr/0971-video-summaries-as-structured-output-and-retries.md)). Decision: [ADR-0079](../architecture/adr/0079-claude-daily-cap-in-firestore.md), which replaces the in-memory count of [ADR-0075](../architecture/adr/0075-claude-summarizer-over-rest.md).
 
 ## Product
 
 - Once the day's requests reach the cap, no summary is written until midnight UTC. The summarizer returns `summary.ErrLimitReached`, whose message says "daily limit reached", so the page can show a plain message instead of a summary. No route calls the summarizer yet; the endpoint ticket (MEDI-185) connects the count and this setting, and the page shows that message.
 - `cmd/summarize`, run by hand, has its own count: one request and its retry per run, not in the day's count.
-- Summaries of Chris Tomer's video use at most 15 of the day's requests ([ADR-0189](../architecture/adr/0189-video-summaries-per-county.md)).
+- Summaries of Chris Tomer's video use at most 15 of the day's requests ([ADR-0189](../architecture/adr/0189-video-summaries-per-county.md)). On a later day than the video's, the job asks again about a county refused before only while fewer than 5 of them are used.
 - Summaries the daily email makes before it is sent use at most 20 ([ADR-0313](../architecture/adr/0313-digest-makes-missing-summaries.md), [daily digest](daily-digest.md#summaries)). On a day when the video and the email both use their whole share, 5 are left for page views.
 - A retry after a failed request counts as a request.
 - A restart, a deploy or a second Cloud Run instance does not reset the count.
@@ -28,21 +28,22 @@ Each request Claude answers with HTTP 200 logs one line at info level:
 level=INFO msg="Claude call" component=anthropic-client model=claude-haiku-5-5 input_tokens=18250 output_tokens=412 stop_reason=end_turn calls_today=7 daily_cap=40
 ```
 
-| Field           | Meaning                                                                  |
-| --------------- | ------------------------------------------------------------------------ |
-| `model`         | The model the request named (`MEDI_ANTHROPIC_MODEL`)                     |
-| `input_tokens`  | Input tokens Claude billed for the request                               |
-| `output_tokens` | Output tokens Claude billed, thinking included                           |
-| `stop_reason`   | Why the answer ended; only `end_turn` and `stop_sequence` give a summary |
-| `calls_today`   | The day's count, this request included, across every instance            |
-| `daily_cap`     | `MEDI_ANTHROPIC_DAILYCAP`                                                |
+| Field           | Meaning                                                                    |
+| --------------- | -------------------------------------------------------------------------- |
+| `model`         | The model the request named (`MEDI_ANTHROPIC_MODEL`)                       |
+| `input_tokens`  | Input tokens Claude billed for the request                                 |
+| `output_tokens` | Output tokens Claude billed, thinking included                             |
+| `stop_reason`   | Why the answer ended; only `end_turn` and `stop_sequence` give a whole one |
+| `calls_today`   | The day's count, this request included, across every instance              |
+| `daily_cap`     | `MEDI_ANTHROPIC_DAILYCAP`                                                  |
 
 Cost per request is `input_tokens` times the model's input price plus `output_tokens` times its output price; for `claude-haiku-5-5`, $0.10 and $0.50 per million tokens. The line never holds the prompt, the answer or the key.
 
 Other lines:
 
 - `msg="Claude answered with an error"` (warn): `status`, `reason`, `model`, `calls_today`. `reason` is Anthropic's error type in fixed words, and says when the account has no credit left. Claude billed no tokens.
-- `msg="Claude request not made: daily limit reached"` (warn): `calls_today`, `daily_cap`. When a feature's own share is used up, `calls_today` is that share's count (15 for the video, 20 for the email).
+- `msg="Claude request not made: daily limit reached"` (warn): `calls_today`, `daily_cap`. When a feature's own share is used up, `calls_today` is that share's count (15 for the video, 5 for its late retries, 20 for the email).
+- `msg="Claude's answer was cut off at its output limit"` (warn): `max_tokens`, `model`. It holds nothing of the answer.
 - `msg="Claude request not made: the daily call count could not be read"` (error): the Firestore error, without its URL.
 
 ## How it works

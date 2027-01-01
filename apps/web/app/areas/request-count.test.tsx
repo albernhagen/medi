@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AreasTablePage from "../areas-table/page";
-import { mapPlacesAction, retryProbabilitiesAction } from "../forecast/actions";
+import { historyAction, mapPlacesAction, retryProbabilitiesAction } from "../forecast/actions";
 import { GET as snowPointRoute } from "../forecast/maps/point/route";
 import { GET as snowTileRoute } from "../forecast/maps/snow/[layer]/[z]/[x]/[y]/route";
 import { GET as mapStationsRoute } from "../forecast/maps/stations/route";
@@ -210,7 +210,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     ["snowpack", ["GET /places/around", "GET /snow/season", "GET /snow/stations"]],
     // The browser asks for the rest of the map: the next test.
     ["maps", ["GET /avalanche/zones"]],
-    ["history", ["GET /weather/accuracy"]],
+    ["history", ["GET /history", "GET /weather/accuracy"]],
   ])(
     "GivenASavedUsCaicArea_WhenIts_%s_ViewOpens_ThenAsksOnlyForWhatItShowsEachOnce",
     async (view, own) => {
@@ -247,7 +247,9 @@ describe("API requests per page and action (MEDI-487)", () => {
     await streamed(
       await ForecastPage({ searchParams: Promise.resolve({ ...point, view: "history" }) }),
     );
-    expect(api.calls.sort()).toEqual([...EVERY_VIEW, "GET /weather/accuracy"].sort());
+    expect(api.calls.sort()).toEqual(
+      [...EVERY_VIEW, "GET /history", "GET /weather/accuracy"].sort(),
+    );
   });
 
   it("GivenAnAreaWithThreeElevations_WhenChartsOpens_ThenEachForecastIsAskedForOnce_NoMoreThanOverview (MEDI-653)", async () => {
@@ -259,6 +261,12 @@ describe("API requests per page and action (MEDI-487)", () => {
     api.calls.length = 0;
     const overview = await forecastLoad({ ...point, area: "a1" });
     expect(overview).toHaveLength(FORECAST_PAGE_REQUESTS);
+  });
+
+  it("GivenHistory_WhenSeasonIsPressed_ThenOneRequestAndThePageIsNotLoadedAgain (MEDI-701)", async () => {
+    await historyAction(point, "America/Denver", "season");
+    expect(api.calls).toEqual(["GET /history"]);
+    expect(revalidated).toEqual([]);
   });
 
   it("GivenTryAgainForTheLikelyRange_WhenPressed_ThenOneRequestAndThePageIsNotLoadedAgain (MEDI-654)", async () => {
@@ -339,22 +347,14 @@ describe("API requests per page and action (MEDI-487)", () => {
     ]);
   });
 
-  it("GivenNoAreas_WhenAreasOpens_ThenFourRequests_AndThreeForTheSearch (MEDI-845)", async () => {
+  it("GivenNoAreas_WhenAreasOpens_ThenFourRequests_AndTheSameForTheSearchsMap (MEDI-845, MEDI-847)", async () => {
+    const four = ["GET /areas", "GET /avalanche/zones", "GET /me", "GET /places/official"];
     const calls = await areasLoad();
-    expect(calls.sort()).toEqual([
-      "GET /areas",
-      "GET /avalanche/zones",
-      "GET /me",
-      "GET /places/official",
-    ]);
+    expect(calls.sort()).toEqual(four);
     const before = api.calls.length;
     newRequest();
     await loaded(await AreasPage({ searchParams: Promise.resolve({ place: "custom" }) }));
-    expect(api.calls.slice(before).sort()).toEqual([
-      "GET /areas",
-      "GET /avalanche/zones",
-      "GET /me",
-    ]);
+    expect(api.calls.slice(before).sort()).toEqual(four);
   });
 
   it("GivenASaveThenTheMostNearbyPlacesAdded_ThenFourteenRequests (MEDI-846)", async () => {
@@ -404,21 +404,22 @@ describe("API requests per page and action (MEDI-487)", () => {
     }
   });
 
-  it("GivenTwentyFiveAreas_WhenAreasOpens_ThenTheListOneGlanceEachWhoIsSignedInAndTheZones", async () => {
+  it("GivenTwentyFiveAreas_WhenAreasOpens_ThenTheListOneGlanceEachWhoIsSignedInTheZonesAndTheOfficialPlaces", async () => {
     for (let i = 0; i < 25; i++) api.save(`Area ${i + 1}`);
     const calls = await areasLoad();
     expect(calls.filter((c) => c === "GET /areas")).toHaveLength(1);
     expect(calls.filter((c) => c.endsWith("/glance"))).toHaveLength(25);
     expect(calls.filter((c) => c === "GET /me")).toHaveLength(1);
     expect(calls.filter((c) => c === "GET /avalanche/zones")).toHaveLength(1);
-    expect(calls).toHaveLength(28);
+    expect(calls.filter((c) => c === "GET /places/official")).toHaveLength(1);
+    expect(calls).toHaveLength(29);
   });
 
   it("GivenTwentyFiveAreas_WhenAreasOpensWithoutJavaScript_ThenTheTablePageAsksTwentySeven", async () => {
     for (let i = 0; i < 25; i++) api.save(`Area ${i + 1}`);
     const before = api.calls.length;
     await loaded(await AreasTablePage());
-    // The list, one glance per area and the owner check; with /areas itself, 55.
+    // The list, one glance per area and the owner check; with /areas itself, 56.
     expect(api.calls.slice(before)).toHaveLength(27);
     expect(api.calls.slice(before).filter((c) => c === "GET /me")).toHaveLength(1);
   });

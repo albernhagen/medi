@@ -2,7 +2,6 @@
 import { viewNamed } from "./area-view";
 import { showsAvalanche } from "./avalanche-forecast";
 import { discussionShown, type ForecastState } from "./forecast";
-import { asksAccuracy } from "./forecast-accuracy";
 import type { AreaView } from "./page-sections";
 
 /** A view with a tab. `has` is a promise while only a slow answer can say if the point has it. */
@@ -31,7 +30,6 @@ const late = (has: Promise<boolean>) => has.catch(() => false);
  */
 export function areaTabs(
   state: ForecastState,
-  accuracyOn: boolean,
   { discussion: answer, savedArea }: Forecasters,
 ): AreaTab[] {
   if (state.status === "form") return [];
@@ -46,7 +44,8 @@ export function areaTabs(
   if (ready) tabs.push({ view: "snowpack", has: true });
   // It needs only the point, so it shows while the weather forecast is failing too (MEDI-811).
   if (showsAvalanche(state)) tabs.push({ view: "maps", has: true });
-  if (accuracyOn && asksAccuracy(state)) tabs.push({ view: "history", has: true });
+  // Its days are on the point's own calendar, and the forecast says the time zone (MEDI-701).
+  if (ready) tabs.push({ view: "history", has: true });
   return tabs;
 }
 

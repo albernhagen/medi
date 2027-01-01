@@ -53,6 +53,8 @@ The check fails when a screen:
 
 `recent-avalanches.spec.ts` opens the Avalanche view, in light and dark at both sizes, and presses 30 days in [Recent reports nearby](avalanche-activity.md) (MEDI-693, MEDI-764): only that block changes, and nothing scrolls sideways. It opens a report with "Show more", and checks that a Canadian point's public reports show once. It also follows "See on the map" to the area's Maps tab. It saves `recent-avalanches` screenshots.
 
+`history.spec.ts` opens the [History section](area-history-section.md) from the sub nav, in light and dark at both sizes (MEDI-701), and presses 30 days and Season. The address must keep the range over a reload, another view and Back. Nothing may scroll sideways, no date label may touch another or leave the panel, and the numbers show only where a day is wide enough. It saves `history` screenshots.
+
 `avalanche-layer.spec.ts` opens the Areas map at a point's address with its [Avalanches layer](areas-map.md) on (MEDI-695), in light and dark at both sizes. It presses a dot, uses a filter, opens and closes the phone's sheet, presses a circle, and counts the requests: one for each view, none while the layer is off. It saves `avalanche-layer` screenshots.
 
 `notifications.spec.ts` turns on notifications, hands the real service worker a push, checks that the browser's caches stay empty, and signs out. The sign-up with a push server, the permission and the drawing of the notification are stand-ins.
@@ -62,6 +64,8 @@ The check fails when a screen:
 `install-note.spec.ts` opens Areas at 360 by 640 on a touch screen, in light and dark (MEDI-752): the [install note](install-as-app.md) is below the table and nothing scrolls sideways; Dismiss removes it, focuses the heading without going back to the top, and it stays away after a reload. It saves `install-note` screenshots.
 
 `official-places.spec.ts` opens Areas as a user with no areas (MEDI-845), in light and dark at both sizes: the [official places](official-places-picker.md) from the API's own file, the filter, which must send no request, and the Save sheet from a row and from a pin. The sheet must say "Official Medi place" there, and "Custom place" for a spot pressed on the map. Nothing may scroll sideways and every control must be 44 px tall. It also follows "Somewhere else?" and back, opens the page when the list doesn't load, and uses the list with no WebGL. The made-up sessions `no-areas` and `no-areas-no-list` have no areas. It saves `first-area` screenshots.
+
+`custom-areas.spec.ts` opens Areas and both areas' pages (MEDI-847), in light and dark at both sizes: the custom area has its "Custom" tag in the table and the heading, the one on an official place has none, and nothing scrolls sideways, also with a 60-letter name. On the map it presses an official place's open dot, on the base map and on the plain map, and its card must open with Open forecast and Save. It saves `custom-row`, `custom-heading`, `official-dots` and `official-card` screenshots.
 
 `place-search.spec.ts` types in the header's [search box](place-search.md) and opens `/search` (MEDI-844), in light and dark at both sizes: "Medi places" and "Other map results" each label their own places, the arrow keys cross from one to the other with the highlighted place in sight, and Enter opens the official place's own point. For the made-up session `no-map-search` the map can't be searched, and the page must say so. It saves `place-search` screenshots.
 

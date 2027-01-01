@@ -272,21 +272,25 @@ func build(s settings, cfg *config.Config, e endpoints) (tasks, error) {
 				adminstatus.Run{FinishedAt: time.Now(), Worked: worked}, s.logger)
 		},
 	}
-	claude := anthropic.NewClient(s.logger, anthropic.Options{
-		APIKey: cfg.Anthropic.APIKey, Model: cfg.Anthropic.Model, DailyCap: cfg.Anthropic.DailyCap,
-		Counter: summary.CallShare{
-			Own:    firestorecalls.NewIn(client, firestorevideosummaries.CallCollection),
-			Shared: firestorecalls.New(client),
-			Max:    videosummary.MaxDailyCalls,
-		},
-		UserAgent: cfg.App.UserAgent, BaseURL: e.claude,
-	})
-	if claude.Configured() {
+	claudeWith := func(maxCalls int) *anthropic.Client {
+		return anthropic.NewClient(s.logger, anthropic.Options{
+			APIKey: cfg.Anthropic.APIKey, Model: cfg.Anthropic.Model, DailyCap: cfg.Anthropic.DailyCap,
+			Counter: summary.CallShare{
+				Own:    firestorecalls.NewIn(client, firestorevideosummaries.CallCollection),
+				Shared: firestorecalls.New(client),
+				Max:    maxCalls,
+			},
+			UserAgent: cfg.App.UserAgent, BaseURL: e.claude,
+		})
+	}
+	if claude := claudeWith(videosummary.MaxDailyCalls); claude.Configured() {
 		// The client logs the point of a failed lookup, so it gets no logger: savedPlaces logs the reason.
 		places := openstreetmap.NewClient(slog.New(slog.DiscardHandler), cfg.App.UserAgent)
 		saved := &savedPlaces{areas: firestoreareas.New(client), lookup: places.Lookup,
 			pause: lookupPause, logger: s.logger}
 		service := videosummary.NewService(videos, firestorevideosummaries.New(client), videosummary.NewWriter(claude, s.logger), time.Now)
+		// Both count in the same daily count; this one stops at a lower number.
+		service.RetryLateWith(videosummary.NewWriter(claudeWith(videosummary.MaxLateRetryCalls), s.logger))
 		work.summaries = func(ctx context.Context) (videosummary.Report, error) {
 			return service.Cover(ctx, saved)
 		}

@@ -24,6 +24,15 @@
   min-width: 0;
 }
 
+/* The name, then the tag of an area on a place of the user's own, under it when the name is long. */
+.area-head-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
 .area-head-top > button {
   flex: none;
 }

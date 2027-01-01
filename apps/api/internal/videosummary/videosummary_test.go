@@ -882,6 +882,8 @@ func TestSystemPrompt_TellsTheRules(t *testing.T) {
 		"He never says county names",
 		"Name the mountain range or the corner of the state",
 		"An empty field is better than a line that only says something is missing",
+		"Every amount of snow has its unit right beside it",
+		"add the unit only when the transcript makes clear which he means; otherwise leave that amount out",
 		"an amount for another place follows",
 		"One system gets one entry",
 		"go together in one last entry",

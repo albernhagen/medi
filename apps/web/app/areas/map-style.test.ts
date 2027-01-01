@@ -156,21 +156,28 @@ describe("buildMapStyle", () => {
     });
   });
 
+  it("GivenOfficialPlaces_WhenBuilt_ThenTheyHaveNoName (MEDI-847)", () => {
+    const labels = style.layers.find((l) => l.id === LAYER.pinLabels)!;
+    expect(labels.filter).toEqual(["!", ["==", ["get", "mark"], "official"]]);
+  });
+
   it("GivenPins_WhenBuilt_ThenTheChosenOneIsLargerWithALinkColourRing", () => {
     const circles = style.layers.find((l) => l.id === LAYER.pins)!;
     const place = ["==", ["get", "mark"], "place"];
+    const official = ["==", ["get", "mark"], "official"];
+    const open = ["any", place, official];
     expect(circles.paint).toEqual({
-      "circle-radius": ["case", ["get", "chosen"], 8, place, 4, 6],
-      "circle-color": ["case", place, colours.halo, colours.pin],
+      "circle-radius": ["case", ["get", "chosen"], 8, place, 4, official, 3, 6],
+      "circle-color": ["case", open, colours.halo, colours.pin],
       "circle-stroke-color": [
         "case",
         ["get", "chosen"],
         colours.picked,
-        place,
+        open,
         colours.pin,
         colours.halo,
       ],
-      "circle-stroke-width": ["case", ["get", "chosen"], 4, 2],
+      "circle-stroke-width": ["case", ["get", "chosen"], 4, official, 1.5, 2],
     });
   });
 

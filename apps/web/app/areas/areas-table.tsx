@@ -19,7 +19,7 @@ import { noNewSince } from "../../lib/no-new-forecast";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { spokenLengths } from "../../lib/units";
 import { useAreaChoice } from "./area-choice";
-import { areaForecastPath, type ApiArea } from "./areas";
+import { areaForecastPath, isCustom, type ApiArea } from "./areas";
 import { MAP_ID } from "./areas-map";
 import {
   areaFacts,
@@ -65,6 +65,7 @@ import {
   type SortKey,
   type SubRow,
 } from "./compare";
+import { CustomTag } from "./custom-tag";
 import {
   dangerLine,
   DANGER_WORDS,
@@ -410,7 +411,13 @@ function AreaCell({
       ) : null}
       <Lines>
         <a className="area-name" href={areaForecastPath(area)}>
-          {area.name}
+          {isCustom(area) ? (
+            <>
+              <span className="tagged-name">{area.name}</span> <CustomTag />
+            </>
+          ) : (
+            area.name
+          )}
         </a>
         {facts ? (
           <Quiet>

@@ -6,6 +6,7 @@ import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
+import { sampleHistoryBody } from "../app/forecast/history-sample.ts";
 import { BC_PARTS, sampleSeasonBody, sampleSeasonDays } from "../app/forecast/season-sample.ts";
 import { addDays, forecastAnswer, probabilitiesAnswer, todayIn } from "./recorded-weather.mjs";
 
@@ -62,6 +63,12 @@ function seasonAnswer({ timeZone, point }, now) {
     },
     ...(point.countryCode === "ca" ? BC_PARTS : {}),
   });
+}
+
+/** GET /history: the unit tests' made-up season, as if today were its last day. */
+function historyAnswer({ timeZone, point }, now, query) {
+  const days = { from: query.get("from"), to: query.get("to") };
+  return sampleHistoryBody(days, point.countryCode, todayIn(timeZone, now));
 }
 
 /** GET /weather/discussion: a real one from the Grand Junction office, issued 3 hours ago. */
@@ -394,6 +401,7 @@ const FOR_PLACE = {
     place.point.countryCode === "us" ? discussionAnswer(now) : undefined,
   "/snow/season": (place, now) => seasonAnswer(place, now),
   "/snow/stations/map": (place, now) => mapStationsAnswer(place, now),
+  "/history": historyAnswer,
 };
 
 /** The place a request is about, by its area id or its point, and the route it asks for. */

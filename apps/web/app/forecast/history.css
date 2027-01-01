@@ -1,0 +1,219 @@
+/* "History" in the area page's History view (MEDI-701, design.md: History). One panel on the field colour:
+   every strip has a column for each day, `--days` of them, so all share one time axis. Desktop first;
+   phones are 700 px and narrower. */
+
+.history > p {
+  max-width: 70ch;
+  margin: 0;
+}
+
+.history-field {
+  --history-gap: 2px;
+  --history-empty: color-mix(in srgb, var(--on-field) 45%, var(--field));
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--field);
+  color: var(--on-field);
+}
+
+/* A season's days are a few pixels wide, so they touch. */
+.history-field.season {
+  --history-gap: 0px;
+}
+
+.history-field .row-heading {
+  margin-top: var(--space-2);
+}
+
+.history-row {
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: center;
+}
+
+.history-name {
+  font-size: var(--text-sm);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.history-days {
+  display: grid;
+  grid-template-columns: repeat(var(--days), minmax(0, 1fr));
+  column-gap: var(--history-gap);
+  min-width: 0;
+}
+
+/* --- The days' labels. --- */
+
+.history-axis {
+  color: var(--on-field-quiet);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.history-tick,
+.history-day-name {
+  display: grid;
+  grid-row: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.history-day-name {
+  justify-items: center;
+}
+
+.history-tick {
+  justify-content: start;
+  padding-left: var(--space-1);
+  border-left: 1px solid var(--on-field-quiet);
+}
+
+/* No room to its right: the label ends at its day. */
+.history-tick.late {
+  justify-content: end;
+  padding: 0 var(--space-1) 0 0;
+  border-right: 1px solid var(--on-field-quiet);
+  border-left: 0;
+}
+
+/* --- The danger strip. --- */
+
+.history-cell {
+  container-type: inline-size;
+  display: grid;
+  place-items: center;
+  height: 28px;
+  color: var(--on-danger);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+:is(.history-cell, .history-swatch):is(.danger-swatch-4, .danger-swatch-5) {
+  color: var(--on-danger-dark);
+}
+
+/* Black on the dark panel: white lines above and under it, which a few pixels' width can still hold. */
+:is(.history-cell, .history-swatch).danger-swatch-5 {
+  outline: 0;
+  box-shadow:
+    inset 0 2px var(--on-field),
+    inset 0 -2px var(--on-field);
+}
+
+.history-empty {
+  border: 1px solid var(--history-empty);
+}
+
+/* Empty days in a row are one outline, so their sides don't read as a fill. */
+.season .history-empty + .history-empty {
+  border-left: 0;
+}
+
+.season .history-empty:has(+ .history-empty) {
+  border-right: 0;
+}
+
+/* The number only where it fits. */
+.history-level {
+  display: none;
+}
+
+@container (min-width: 26px) {
+  .history-level {
+    display: block;
+  }
+}
+
+/* --- The problems strip: whiter means more likely. --- */
+
+.history-bar {
+  grid-row: 1;
+  height: 14px;
+}
+
+.history-likelihood-0 {
+  background: color-mix(in srgb, var(--on-field) 36%, var(--field));
+}
+
+.history-likelihood-1 {
+  background: color-mix(in srgb, var(--on-field) 48%, var(--field));
+}
+
+.history-likelihood-2 {
+  background: color-mix(in srgb, var(--on-field) 72%, var(--field));
+}
+
+.history-likelihood-3,
+.history-likelihood-4 {
+  background: var(--on-field);
+}
+
+.history-likelihood-none {
+  border: 1px solid var(--on-field-quiet);
+}
+
+/* --- The legend. --- */
+
+.history-legend {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.history-legend ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.history-swatch {
+  box-sizing: border-box;
+  width: 24px;
+  height: 20px;
+  color: var(--on-danger);
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+.history-legend .history-bar {
+  width: 24px;
+}
+
+@media (max-width: 700px) {
+  .history-field {
+    padding-inline: var(--space-3);
+  }
+
+  .history-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .history-axis .history-name {
+    display: none;
+  }
+
+  /* Where a late label would run into the one before it. */
+  .history-tick.late {
+    border: 0;
+  }
+
+  .history-tick.late > span {
+    display: none;
+  }
+}

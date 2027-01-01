@@ -43,9 +43,13 @@ const MaxAge = 7 * 24 * time.Hour
 // MaxPerRun caps the summaries one Cover call writes.
 const MaxPerRun = 10
 
-// maxFailures is how many tries with no usable answer a county gets for one video, each of at most two
-// requests. After that it counts as nothing to show, so it can't use up the day's requests.
+// maxFailures is how many tries with no usable answer a county gets for one video in a row, each of at most two
+// requests. After that it counts as nothing to show, and only Cover asks again, retryWait after the last try.
 const maxFailures = 2
+
+// retryWait is how long Cover leaves a county alone after maxFailures or more tries. It asks again until there is a
+// newer video (ADR-0971).
+const retryWait = 3 * time.Hour
 
 // failureWait is how long Get waits after a request that made no summary before it asks again for the
 // same county.
@@ -77,8 +81,13 @@ func Current(v videoforecast.Video, now time.Time) bool { return now.Sub(v.Publi
 // CurrentFormat is the version of Content that new summaries are stored with. A stored summary of any other
 // version is written again, and its text shows until then, so raise it when the fields, their meaning or what
 // SystemPrompt asks for change. 0 is the one paragraph of MEDI-408, which had no version (ADR-0273); 3 cut
-// filler and repeats from what 2 asked for; 4 added the region and RestOfState (ADR-0321).
-const CurrentFormat = 4
+// filler and repeats from what 2 asked for; 4 added the region and RestOfState (ADR-0321); 5 asks for a unit
+// beside every snow amount (MEDI-985).
+const CurrentFormat = 5
+
+// regionFormat is the first format whose text is for a county's whole mountain region, so another county there
+// may show it (ADR-0975).
+const regionFormat = 4
 
 // Content is what one video says for one place, in plain text. Any field may be empty; with all of them empty
 // the video says nothing for the place.
@@ -128,18 +137,34 @@ type Summary struct {
 	FailedBefore int
 	// Earlier is this video's text in an earlier format, kept while Content is empty (ADR-0952).
 	Earlier Content
+	// EarlierFormat is the format Earlier was written in; 0 when Earlier is empty or its format wasn't stored.
+	EarlierFormat int
 }
 
 // text is what can be shown of the summary, in the newest format there is.
 func (s Summary) text() Content {
-	if s.empty() {
-		return s.Earlier
-	}
-	return s.Content
+	text, _ := s.textAndFormat()
+	return text
 }
 
-// settled is false while another request may still give a summary.
+// textAndFormat is text and the format it was written in.
+func (s Summary) textAndFormat() (Content, int) {
+	if s.empty() {
+		return s.Earlier, s.EarlierFormat
+	}
+	return s.Content, s.Format
+}
+
+// settled is false while another request may still give a summary. Cover asks again for a settled one that is due.
 func (s Summary) settled() bool { return s.Failures == 0 || s.Failures >= maxFailures }
+
+// refused reports whether the last try gave no usable answer, in the format that is written now.
+func (s Summary) refused() bool { return s.Format == CurrentFormat && s.Failures > 0 }
+
+// due reports whether Cover may ask again about a county that had maxFailures tries.
+func (s Summary) due(now time.Time) bool {
+	return s.refused() && s.Failures >= maxFailures && now.Sub(s.MadeAt) >= retryWait
+}
 
 // Store keeps summaries by Key, and which saved areas each video was last written for.
 type Store interface {
@@ -179,7 +204,9 @@ type Service struct {
 	transcripts Transcripts
 	store       Store
 	writer      *Writer
-	now         func() time.Time
+	// late, when set, asks about counties refused before, on a UTC day after the video's (MaxLateRetryCalls).
+	late *Writer
+	now  func() time.Time
 
 	// writing lets one summary be written at a time in this process, so two areas of a county that open
 	// together make one request.
@@ -199,6 +226,10 @@ func NewService(transcripts Transcripts, store Store, writer *Writer, now func()
 		writing: make(chan struct{}, 1), failed: map[string]failure{}}
 }
 
+// RetryLateWith sets the Writer for counties refused before, on a UTC day after the one the video came out on. Its
+// daily limit is MaxLateRetryCalls, so these retries leave requests for the next video. Call it before Cover.
+func (s *Service) RetryLateWith(w *Writer) { s.late = w }
+
 // Get returns what is stored to show for p (pick), at once. Only when nothing is, it asks Claude for the newest
 // video's summary, unless that video is over MaxAge old. After a request that made no summary it makes no other
 // for that place for failureWait. An error with a Newest video is about making a summary: nothing is stored for
@@ -212,7 +243,7 @@ func (s *Service) Get(ctx context.Context, p Place) (Shown, error) {
 	if err != nil || !ok {
 		return out, err
 	}
-	stored, _, err := s.ensure(ctx, t, p)
+	stored, _, err := s.ensure(ctx, t, p, false)
 	if err != nil {
 		return out, err
 	}
@@ -229,16 +260,17 @@ type Report struct {
 	Stored int
 	// Failed gave an answer that can't be used; the others went on.
 	Failed int
-	// Skipped were left for the next run or for when the area is opened, past MaxPerRun.
+	// Skipped were left for the next run or for when the area is opened: past MaxPerRun, or refused before with no
+	// request left for a retry.
 	Skipped int
 	// Unchanged means an earlier run wrote this video for the same saved areas, so nothing was looked up.
 	Unchanged bool
 }
 
-// Cover writes the newest video's missing summaries for the saved areas, at most MaxPerRun of them. A
-// place whose answer can't be used is counted and passed over. It stops when Claude or the store fails,
-// so an outage costs one request a run. It looks up no place without a current video, or when an earlier
-// run covered the same areas.
+// Cover writes the newest video's missing summaries for the saved areas, at most MaxPerRun of them: first the
+// places never refused, then the others, the longest waiting first. A place whose answer can't be used is counted
+// and passed over. It stops when Claude or the store fails, so an outage costs one request a run. It looks up no
+// place without a current video, or when an earlier run covered the same areas and no refused place is due.
 func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 	var r Report
 	t, ok, err := newest(ctx, s.transcripts, s.now())
@@ -256,29 +288,36 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 		return r, fmt.Errorf("read which areas the video covers: %w", err)
 	}
 	if covered == fingerprint {
-		r.Unchanged = true
-		return r, nil
+		stored, err := s.ofVideo(ctx, t.Video.ID)
+		if err != nil {
+			return r, err
+		}
+		if now := s.now(); !slices.ContainsFunc(stored, func(o Summary) bool { return o.due(now) }) {
+			r.Unchanged = true
+			return r, nil
+		}
 	}
 	places, complete, err := saved.Places(ctx)
 	if err != nil {
 		return r, err
 	}
-	seen := map[string]bool{}
+	places, refused, err := s.inOrder(ctx, t.Video.ID, places)
+	if err != nil {
+		return r, err
+	}
 	var none []answered // believed to be not covered
 	for _, p := range places {
-		key := Key(t.Video.ID, p)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
 		if r.Written+r.Failed >= MaxPerRun {
 			r.Skipped++
 			continue
 		}
-		got, wrote, err := s.ensure(ctx, t, p)
+		got, wrote, err := s.ensure(ctx, t, p, true)
 		switch {
 		case unusable(err):
 			r.Failed++
+		case refused[p] && errors.Is(err, summary.ErrLimitReached):
+			// The limit for retries may be a lower one, so this is no reason to stop the run.
+			r.Skipped++
 		case err != nil:
 			return r, err
 		case wrote:
@@ -322,6 +361,29 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 	return r, nil
 }
 
+// inOrder returns the places, each key once, in the order Cover asks about them, and which were refused before.
+func (s *Service) inOrder(ctx context.Context, videoID string, places []Place) (ordered []Place, refused map[Place]bool, err error) {
+	var keys []string
+	for _, p := range places {
+		if key := Key(videoID, p); !slices.Contains(keys, key) {
+			keys, ordered = append(keys, key), append(ordered, p)
+		}
+	}
+	stored, err := s.store.Find(ctx, keys)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the stored video summaries: %w", err)
+	}
+	// The zero time, for a place never refused, comes first.
+	tried, refused := map[Place]time.Time{}, map[Place]bool{}
+	for i, p := range ordered {
+		if o := stored[keys[i]]; o.refused() {
+			tried[p], refused[p] = o.MadeAt, true
+		}
+	}
+	slices.SortStableFunc(ordered, func(a, b Place) int { return tried[a].Compare(tried[b]) })
+	return ordered, refused, nil
+}
+
 // answered is a stored summary, and whether this run wrote it.
 type answered struct {
 	Summary
@@ -353,7 +415,7 @@ const refusedOutcome = "refused"
 func before(s Summary) string {
 	switch {
 	case s.Failures > 0:
-		return "given up on before"
+		return "refused before"
 	case s.empty():
 		return "not covered before"
 	}
@@ -385,10 +447,13 @@ func ruleOf(err error) string {
 }
 
 // ensure returns the stored summary in CurrentFormat, or writes and stores it. wrote is true for a new one.
-// Text in an earlier format stays in Earlier until there is new text.
-func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Place) (out Summary, wrote bool, err error) {
+// Text in an earlier format stays in Earlier until there is new text. retry asks again about a place that is due.
+func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Place, retry bool) (out Summary, wrote bool, err error) {
 	key := Key(t.Video.ID, p)
-	if out, err := read(ctx, s.store, key); err != nil || out.Format == CurrentFormat && out.settled() {
+	done := func(o Summary) bool {
+		return o.Format == CurrentFormat && o.settled() && !(retry && o.due(s.now()))
+	}
+	if out, err := read(ctx, s.store, key); err != nil || done(out) {
 		return out, false, err
 	}
 	select {
@@ -399,17 +464,23 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 	}
 	// Another request may have stored it while this one waited.
 	out, err = read(ctx, s.store, key)
-	if err != nil || out.Format == CurrentFormat && out.settled() {
+	if err != nil || done(out) {
 		return out, false, err
 	}
-	failures, earlier := 0, out.text()
+	failures := 0
+	earlier, earlierFormat := out.textAndFormat()
 	if out.Format == CurrentFormat {
 		failures = out.Failures
 	}
 	if cause := s.recentFailure(key); cause != nil {
 		return Summary{}, false, cause
 	}
-	content, failed, err := s.writer.Write(ctx, t, p)
+	writer := s.writer
+	// His next video is due on the days after this one, and its counties come before these.
+	if day := 24 * time.Hour; s.late != nil && failures > 0 && s.now().UTC().Truncate(day).After(t.Video.PublishedAt.UTC().Truncate(day)) {
+		writer = s.late
+	}
+	content, failed, err := writer.Write(ctx, t, p)
 	out = Summary{VideoID: t.Video.ID, Place: p, Content: content, Format: CurrentFormat, MadeAt: s.now().UTC().Truncate(time.Second)}
 	if err == nil && content.empty() {
 		var all []Summary
@@ -419,7 +490,9 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 		}
 	}
 	if out.empty() {
-		out.Earlier = earlier
+		if !earlier.empty() {
+			out.Earlier, out.EarlierFormat = earlier, earlierFormat
+		}
 	}
 	if err != nil {
 		if ctx.Err() == nil {

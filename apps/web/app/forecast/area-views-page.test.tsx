@@ -139,11 +139,12 @@ describe("the area page's views", () => {
     expect(html).not.toContain("view=weather");
   });
 
-  it("GivenTheAccuracyIsSwitchedOff_ThenThereIsNoHistoryTabOrView", async () => {
+  it("GivenTheAccuracyIsSwitchedOff_ThenTheHistoryViewHasOnlyTheHistory (MEDI-701)", async () => {
     vi.stubEnv("MEDI_ACCURACY_ENABLED", "");
     const html = await open({ view: "history" });
-    expect(plain(nav(html))).not.toContain("History");
-    expect(html).toContain('<section id="snow"');
+    expect(plain(nav(html))).toContain("History");
+    expect(html).toContain('<section id="history"');
+    expect(html).not.toContain("forecast-accuracy");
   });
 
   it("GivenADayChosenOnTheStake_ThenOverviewMarksItAndTheChartsOpenOnIt", async () => {
@@ -268,6 +269,19 @@ describe("the header", () => {
     expect(top).not.toContain("Save this area");
   });
 
+  it("GivenACustomArea_ThenATagBesideItsName_AndNoneOnAnOfficialPlaceOrAnUnsavedOne (MEDI-847)", async () => {
+    saved = [{ ...MESA_LAKES, official: false, placeId: "" }];
+    expect(head(await open({ area: "a1" }))).toContain(
+      '<h1>Mesa Lakes</h1><span class="custom-tag" title="Only you see this place">Custom</span>',
+    );
+    saved = [{ ...MESA_LAKES, official: true, placeId: "mesa-lakes-co" }];
+    const official = head(await open({ area: "a1" }));
+    expect(official).toContain("<h1>Mesa Lakes</h1>");
+    expect(official).not.toContain("custom-tag");
+    saved = [];
+    expect(head(await open({}))).not.toContain("custom-tag");
+  });
+
   it("GivenAPlaceThatIsntSaved_ThenSaveAndNoManage", async () => {
     const top = head(await open({}));
     expect(top).toContain("Save this area");
@@ -293,7 +307,7 @@ describe("Sources and the loading state", () => {
     address.query = new URLSearchParams({ ...point, name: "Wolf Creek Pass", view: "avalanche" });
     const html = renderToStaticMarkup(<Loading />);
     expect(html).toContain("<h1>Wolf Creek Pass</h1>");
-    expect(plain(nav(html))).toBe("OverviewChartsAvalancheDiscussionSnowpackMaps");
+    expect(plain(nav(html))).toBe("OverviewChartsAvalancheDiscussionSnowpackMapsHistory");
     // The danger's place is held, so the names after it don't move when the page comes (MEDI-757).
     expect(nav(html)).toContain('<span class="area-nav-danger"></span>');
     expect(nav(html)).not.toContain("area-nav-held");
