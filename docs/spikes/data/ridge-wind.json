@@ -1,0 +1,338 @@
+{
+  "about": "Each model's wind against ridge weather stations (MEDI-905), written by scripts/ridge-wind-data/fetch.mjs. Errors are forecast minus station, in mph. What each field means: docs/runbooks/ridge-wind-data.md.",
+  "sources": [
+    "https://historical-forecast-api.open-meteo.com/v1/forecast",
+    "https://api.open-meteo.com/v1/forecast",
+    "https://api.weather.gov"
+  ],
+  "windyMph": 25,
+  "dates": ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30"],
+  "statistics": [],
+  "runs": [
+    {
+      "fetchedAt": "2027-01-01T03:27:37.606Z",
+      "dates": ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30"],
+      "weightedCalls": 56.4,
+      "weightedCallCap": 150,
+      "costs": {
+        "gfsOnly": {
+          "models": ["gfs_seamless"],
+          "variables": 12,
+          "days": 14,
+          "expected": 1.2,
+          "measured": 1.2
+        },
+        "everyModelWithWindAtHeight": {
+          "models": [
+            "ecmwf_aifs025_single",
+            "gfs_seamless",
+            "ncep_aigfs025",
+            "gem_seamless",
+            "icon_seamless",
+            "ncep_rrfs_conus",
+            "ecmwf_ifs025"
+          ],
+          "variables": 12,
+          "days": 14,
+          "expected": 8.4,
+          "measured": 8.4
+        }
+      },
+      "sites": [
+        {
+          "id": "red-mountain-pass",
+          "name": "Red Mountain Pass, CO",
+          "elevationFeet": 11017,
+          "stationsMissing": true,
+          "stations": [],
+          "stationsWithoutWind": [],
+          "models": [
+            {
+              "model": "ncep_nbm_conus",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [],
+              "heightLevelsHpa": []
+            },
+            {
+              "model": "ecmwf_ifs",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [],
+              "heightLevelsHpa": []
+            },
+            {
+              "model": "ecmwf_aifs025_single",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            },
+            {
+              "model": "gfs_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 750, 700, 650, 600],
+              "heightLevelsHpa": [850, 800, 750, 700, 650, 600]
+            },
+            {
+              "model": "ncep_aigfs025",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            },
+            {
+              "model": "gem_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 750, 700, 650, 600],
+              "heightLevelsHpa": [850, 800, 750, 700, 650, 600]
+            },
+            {
+              "model": "icon_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 700, 600],
+              "heightLevelsHpa": [850, 800, 700, 600]
+            },
+            {
+              "model": "ncep_rrfs_conus",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 750, 700, 650, 600],
+              "heightLevelsHpa": [850, 800, 750, 700, 650, 600]
+            },
+            {
+              "model": "ecmwf_ifs025",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            }
+          ]
+        },
+        {
+          "id": "alta",
+          "name": "Alta, UT",
+          "elevationFeet": 8530,
+          "stationsMissing": true,
+          "stations": [],
+          "stationsWithoutWind": [],
+          "models": [
+            {
+              "model": "ncep_nbm_conus",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [],
+              "heightLevelsHpa": []
+            },
+            {
+              "model": "ecmwf_ifs",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [],
+              "heightLevelsHpa": []
+            },
+            {
+              "model": "ecmwf_aifs025_single",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            },
+            {
+              "model": "gfs_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 750, 700, 650, 600],
+              "heightLevelsHpa": [850, 800, 750, 700, 650, 600]
+            },
+            {
+              "model": "ncep_aigfs025",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            },
+            {
+              "model": "gem_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 750, 700, 650, 600],
+              "heightLevelsHpa": [850, 800, 750, 700, 650, 600]
+            },
+            {
+              "model": "icon_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 700, 600],
+              "heightLevelsHpa": [850, 800, 700, 600]
+            },
+            {
+              "model": "ncep_rrfs_conus",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 750, 700, 650, 600],
+              "heightLevelsHpa": [850, 800, 750, 700, 650, 600]
+            },
+            {
+              "model": "ecmwf_ifs025",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            }
+          ]
+        },
+        {
+          "id": "jackson-hole",
+          "name": "Jackson Hole, WY",
+          "elevationFeet": 8366,
+          "stationsMissing": true,
+          "stations": [],
+          "stationsWithoutWind": [],
+          "models": [
+            {
+              "model": "ncep_nbm_conus",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [],
+              "heightLevelsHpa": []
+            },
+            {
+              "model": "ecmwf_ifs",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [],
+              "heightLevelsHpa": []
+            },
+            {
+              "model": "ecmwf_aifs025_single",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            },
+            {
+              "model": "gfs_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 750, 700, 650, 600],
+              "heightLevelsHpa": [850, 800, 750, 700, 650, 600]
+            },
+            {
+              "model": "ncep_aigfs025",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            },
+            {
+              "model": "gem_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 750, 700, 650, 600],
+              "heightLevelsHpa": [850, 800, 750, 700, 650, 600]
+            },
+            {
+              "model": "icon_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 700, 600],
+              "heightLevelsHpa": [850, 800, 700, 600]
+            },
+            {
+              "model": "ncep_rrfs_conus",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 750, 700, 650, 600],
+              "heightLevelsHpa": [850, 800, 750, 700, 650, 600]
+            },
+            {
+              "model": "ecmwf_ifs025",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            }
+          ]
+        },
+        {
+          "id": "rogers-pass",
+          "name": "Rogers Pass, BC",
+          "elevationFeet": 4364,
+          "stationsMissing": true,
+          "stations": [],
+          "stationsWithoutWind": [],
+          "models": [
+            {
+              "model": "ncep_nbm_conus",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [],
+              "heightLevelsHpa": []
+            },
+            {
+              "model": "ecmwf_ifs",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [],
+              "heightLevelsHpa": []
+            },
+            {
+              "model": "ecmwf_aifs025_single",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            },
+            {
+              "model": "gfs_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 750, 700, 650, 600],
+              "heightLevelsHpa": [850, 800, 750, 700, 650, 600]
+            },
+            {
+              "model": "ncep_aigfs025",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            },
+            {
+              "model": "gem_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 750, 700, 650, 600],
+              "heightLevelsHpa": [850, 800, 750, 700, 650, 600]
+            },
+            {
+              "model": "icon_seamless",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 800, 700, 600],
+              "heightLevelsHpa": [850, 800, 700, 600]
+            },
+            {
+              "model": "ncep_rrfs_conus",
+              "missing": true,
+              "tenMeterWind": false,
+              "windLevelsHpa": [],
+              "heightLevelsHpa": []
+            },
+            {
+              "model": "ecmwf_ifs025",
+              "missing": false,
+              "tenMeterWind": true,
+              "windLevelsHpa": [850, 700, 600],
+              "heightLevelsHpa": [850, 700, 600]
+            }
+          ]
+        }
+      ],
+      "statistics": []
+    }
+  ]
+}
