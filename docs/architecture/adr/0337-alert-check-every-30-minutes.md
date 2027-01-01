@@ -1,6 +1,6 @@
 ---
 title: In prod a job of its own checks for alerts every 30 minutes, and the digest stops doing it
-status: proposed
+status: proposed; its email after failed runs only extended by ADR-0358 (also after 2 hours with no successful run)
 date: 2026-12-31
 ---
 

@@ -12,55 +12,55 @@ One in, one out: the first screen replaces the three steps with their Back, Skip
 
 From top to bottom:
 
-1. **Name**, filled in with the place's name. "Only you see this name." The area gets the name in this field. Until the user types, it follows the place chosen below. A looked-up name is cut at its first comma ("Red Mountain Pass", not the full address), and so is the shared place's label under "Forecast for". A name the user picked or typed is never cut, and coordinates stay whole.
+1. **Name**, filled in with the place's name. "Only you see this name." The area gets the name in this field. Until the user types, it follows the place chosen below. A looked-up name is cut at its first comma ("Red Mountain Pass", not the full address), and so is the official place's label under "Forecast for". A name the user picked or typed is never cut, and coordinates stay whole.
 2. **Forecast for**, only when there is a real choice (next section).
 3. **Elevations to forecast:** the place's own as a fixed line, then a ticked checkbox, "Also 12,807 ft, 1,500 ft higher", when that is at most 20,500 ft. Unticked, the area follows only the place's own. Labels, other heights and a third elevation are in [Edit elevations](forecast-elevations.md) on the area's page.
 
-**Which place is saved.** Medi keeps one list of [places any user saved](place-registry.md), called shared places. Reusing one gives the area that place's point and elevation.
+**Which place is saved.** Medi has a checked list of [official places](official-places.md), such as Wolf Creek Pass. Using one gives the area that place's point and elevation. Any other point is saved as the user's own place, which [no other user sees](place-registry.md).
 
-| The user…                                    | A shared place…                       | Medi…                               |
+| The user…                                    | An official place…                    | Medi…                               |
 | -------------------------------------------- | ------------------------------------- | ----------------------------------- |
 | picked a place by name (search, nearby list) | of that name within 1 mile            | uses it                             |
 | picked a place by name                       | of another name, closer than 0.1 mile | uses it, and keeps the picked name  |
 | pressed a point on a map                     | closer than 0.1 mile                  | uses it                             |
 | pressed a point on a map                     | 0.1 to 1 mile away                    | asks, with the nearest chosen first |
-| either                                       | none of these                         | saves a new place                   |
+| either                                       | none of these                         | saves the user's own place          |
 
 It asks because the two can differ in elevation: "Berthoud Pass, 11,307 ft" (0.3 mi from your pin. Best when you mean the pass itself.) or "Your pin, 10,940 ft" (Best when the spot sits higher or lower than the pass.). A forecast opened with no name in its link, such as from "Use my location", counts as a point pressed on a map.
 
 **After Save area** the sheet stays open and shows the saved screen (next section). Otherwise:
 
-- A refusal says why above the buttons, and the screen stays as it was. A shared place the user already saved is refused by name, so it can't be saved twice.
+- A refusal says why above the buttons, and the screen stays as it was. An official place the user already saved is refused by name, so it can't be saved twice.
 - With no clear answer the area may have been saved, so the screen offers only the Areas page.
 
 ### The saved screen
 
 From top to bottom:
 
-1. A check mark and "Berthoud Pass is saved", then "It's on your Areas page and in tomorrow's morning email." When Medi couldn't confirm the typed name, a sentence says so and where to check it.
+1. A check mark and "Berthoud Pass is saved", then "It's on your Areas page and in tomorrow's morning email."
 2. **Add nearby places too?** The ski areas, passes and peaks within 10 miles, ski areas first, then passes and peaks, each nearest first. The sheet lists at most 8; the API sends at most 5 today. Each row has the name, then "Peak, 12,493 ft, 0.9 mi away", and Add. OpenStreetMap and Photon are credited under the list.
 3. **Done**, or "Done, 3 areas saved" once extras are added. It opens the first area's forecast page. Escape or closing the sheet does the same, also while an Add is running; Medi finishes that save.
 
 The confirmation and Done never wait for the list. While it loads, when it is empty and when it fails, there is no word of it.
 
-**Add** saves that place at once as an area of its own, at its own elevation. One runs at a time; the other buttons wait. Medi uses the nearest shared place within 1 mile that the user doesn't have, or else saves a new place. "Already has it" means an area at that point, on a shared place closer than 0.1 mile, or of the same name on one within 1 mile. The button and its row then say what happened. Done counts only the added ones.
+**Add** saves that place at once as an area of its own, at its own elevation. One runs at a time; the other buttons wait. Medi uses the nearest official place within 1 mile that the user doesn't have, or else saves the place as the user's own. "Already has it" means an area at that point, on an official place closer than 0.1 mile, or of the same name on one within 1 mile. The button and its row then say what happened. Done counts only the added ones.
 
-| Outcome                                    | Button                    | Under the row                                            |
-| ------------------------------------------ | ------------------------- | -------------------------------------------------------- |
-| Saving                                     | "Adding…"                 |                                                          |
-| Saved                                      | a check, "Added"          |                                                          |
-| Saved on a shared place of another name    | a check, "Added"          | "Saved as US 550, 11,018 ft, 0.8 mi from Trico Peak."    |
-| The user already has it; nothing was saved | a check, "Already saved"  |                                                          |
-| Refused, such as at 25 areas               | "Add", to press again     | The reason                                               |
-| The user's areas couldn't be read          | "Add", to press again     | Medi couldn't check, so it saved nothing                 |
-| No clear answer, so it may be saved        | "Not confirmed", now idle | To look on the Areas page first, so it isn't saved twice |
+| Outcome                                    | Button                    | Under the row                                                    |
+| ------------------------------------------ | ------------------------- | ---------------------------------------------------------------- |
+| Saving                                     | "Adding…"                 |                                                                  |
+| Saved                                      | a check, "Added"          |                                                                  |
+| Saved on an official place of another name | a check, "Added"          | "Saved as Red Mountain Pass, 11,017 ft, 0.8 mi from Trico Peak." |
+| The user already has it; nothing was saved | a check, "Already saved"  |                                                                  |
+| Refused, such as at 25 areas               | "Add", to press again     | The reason                                                       |
+| The user's areas couldn't be read          | "Add", to press again     | Medi couldn't check, so it saved nothing                         |
+| No clear answer, so it may be saved        | "Not confirmed", now idle | To look on the Areas page first, so it isn't saved twice         |
 
 **When data is late or doesn't load,** Save area still works:
 
 | Missing                                  | What happens                                                                              |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Anything still loading                   | One quiet line says so. Save area saves what the screen shows                             |
-| The shared places                        | The point is saved as a new place under the name in the field                             |
+| The official places                      | The point is saved as the user's own place under the name in the field                    |
 | The elevation                            | The elevations are left out with no error, and the area follows the place's own elevation |
 | The pin's elevation, with a choice shown | "Your pin" shows without one                                                              |
 
@@ -72,15 +72,16 @@ To check it: `docker compose up --build`, sign in, open a forecast that isn't sa
 
 ## Architecture
 
-- **Domain** (`apps/web/app/areas/add-place.ts`): the `SharedPlacesSource` port, which shared place to use and whether to ask (`placeToSave`), the words of the choice (`forecastForChoices`), the elevation rows, the check on what the browser sent (`readAddPlace`, `readNearby`), the save (`addPlace`), and the nearby places: which to offer (`nearbyChoices`), their line (`placeAbout`) and Add's save (`addNearby`).
-- **Short names (MEDI-723):** `shortPlaceName` in `areas.ts` is the one rule, also used by the forecast heading. The stored names don't change, so saving on a shared place with a long name adds the rename below.
-- **The name on a shared place:** the API names an area saved with a `placeId` after that place, so `addPlace` renames the area right after when the user's name is another.
+- **Domain** (`apps/web/app/areas/add-place.ts`): the `SharedPlacesSource` port for the official places near a point (the code calls them shared places), which one to use and whether to ask (`placeToSave`), the words of the choice (`forecastForChoices`), the elevation rows, the check on what the browser sent (`readAddPlace`, `readNearby`), the save (`addPlace`), and the nearby places: which to offer (`nearbyChoices`), their line (`placeAbout`) and Add's save (`addNearby`).
+- **Short names (MEDI-723):** `shortPlaceName` in `areas.ts` is the one rule, also used by the forecast heading. The stored names don't change.
+- **The name:** the API keeps the name in the field, also on an official place (MEDI-842).
+- **Already saved:** `savedOn` finds the user's area by its `placeId`, or at the same point. The API refuses a second save of an official place too.
 - **Sheet** (`add-place-sheet.tsx`): a client component on a native `<dialog>`, which keeps focus inside and gives it back to the button. It moves focus to the heading as it opens and once the area is saved, and to the name when that is refused.
 - **Saved screen** (`saved-place.tsx`): the confirmation, the rows and Done. A button that can't be pressed is marked `aria-disabled` and stays in place, so the keyboard keeps its place. The credit is shared with the forecast page (`forecast/places-credit.tsx`).
 - **Openers** (`save-area-form.tsx`): `useAddPlaceSheet` stops the form's post and opens the sheet, for `SaveAreaForm` and the maps' and list's `SaveButton`. `picked` tells the sheet that the user chose the place by its name.
 - **Server actions** (`actions.ts`): `sharedPlacesAction` (`GET /places/nearby`), `lookupPlaceAction` (`GET /location/forecast-point`, only when the pin itself can be saved), `addPlaceAction`, then `placesAroundAction` (`GET /places/around`) and `addNearbyAction`. The nearby places are asked for after the save, because Next.js sends one server action at a time. The two saves refresh no page: that would turn the page's Save into Rename and take the sheet away. For the same reason `proxy.ts` keeps Next.js from rendering the page again when it renews the session during an action. Done loads the forecast page as a whole. A signed-out user goes to sign in and back to the point's forecast.
-- **Adapter** (`apps/web/lib/medi-api-client.ts`): `getSharedPlaces` (10 seconds; one odd place makes the answer unreadable), `createArea` with `placeId` and `elevations`, and `renameArea`.
+- **Adapter** (`apps/web/lib/medi-api-client.ts`): `getSharedPlaces` (10 seconds; one odd place makes the answer unreadable), and `createArea` with `placeId` and `elevations`.
 - **Requests:** 4 to 6 with the nearby list, 3 for each Add, then the 6 of the new area's [Overview](area-views.md) ([rate limit](rate-limit.md)).
 - Tests: `add-place.test.ts`, `add-place-sheet.test.tsx` (presses, on a stand-in for the DOM), `page.test.tsx`, `request-count.test.tsx`, `lib/session-renewal.test.ts`, `lib/shared-places-client.test.ts`, `lib/areas-client.test.ts`.
 - The "Save this area" screen was checked in headless Firefox at 360 and 1280 px in both themes with a fake API: nothing scrolled sideways, and every control was at least 44 px tall. The saved screen was checked the same way, with a long name, an added place and a refusal; Done and Escape both opened the first area's forecast.
-- Decisions: [ADR-0241](../architecture/adr/0241-save-on-one-screen.md) for the Save screen, [ADR-0248](../architecture/adr/0248-nearby-places-are-added-one-at-a-time-after-the-save.md) for the saved screen. What a new shared place is called: [ADR-0217](../architecture/adr/0217-shared-places-take-the-lookups-name.md). Security: [adding a place](../security/add-a-place.md).
+- Decisions: [ADR-0241](../architecture/adr/0241-save-on-one-screen.md) for the Save screen, [ADR-0248](../architecture/adr/0248-nearby-places-are-added-one-at-a-time-after-the-save.md) for the saved screen. Official places and the user's own: [ADR-0355](../architecture/adr/0355-places-are-official-or-private.md). Security: [adding a place](../security/add-a-place.md).

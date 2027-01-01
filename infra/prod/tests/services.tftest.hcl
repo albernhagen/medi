@@ -59,7 +59,7 @@ run "foundation" {
       "medi-anthropic-api-key/api", "medi-anthropic-api-key/digest", "medi-anthropic-api-key/video-forecast",
       "medi-caic-owner-email/api", "medi-caic-owner-email/digest",
       "medi-resend-api-key/api", "medi-resend-api-key/digest", "medi-google-client-secret/web",
-      "medi-push-private-key/api", "medi-push-private-key/digest",
+      "medi-push-private-key/api",
       "medi-resend-api-key/alert-check", "medi-push-private-key/alert-check",
       "medi-gemini-api-key/video-forecast", "medi-youtube-api-key/video-forecast",
     ])
@@ -360,6 +360,18 @@ run "the_alert_job_runs_all_day_with_only_its_two_keys" {
   assert {
     condition     = google_monitoring_alert_policy.alert_check[0].conditions[0].condition_threshold[0].threshold_value == 2 && google_monitoring_alert_policy.alert_check[0].conditions[0].condition_threshold[0].aggregations[0].alignment_period == "4800s"
     error_message = "3 failures in 80 minutes, which hold at most 3 runs, must send an email, and fewer must not."
+  }
+  assert {
+    condition = (
+      google_monitoring_alert_policy.alert_check[0].combiner == "OR" &&
+      google_monitoring_alert_policy.alert_check[0].conditions[1].condition_absent[0].duration == "7200s" &&
+      google_monitoring_alert_policy.alert_check[0].conditions[1].condition_absent[0].filter == "resource.type = \"cloud_run_job\" AND resource.labels.job_name = \"medi-alerts\" AND metric.type = \"run.googleapis.com/job/completed_execution_count\" AND metric.labels.result = \"succeeded\""
+    )
+    error_message = "2 hours with no successful run of the alert job must send an email on its own."
+  }
+  assert {
+    condition     = strcontains(google_monitoring_alert_policy.alert_check[0].documentation[0].content, "The spending stop also causes this email")
+    error_message = "The email must say that the spending stop causes it too."
   }
   assert {
     condition     = local.digest_settings.env["MEDI_DIGEST_ALERTS"] == "off"

@@ -14,8 +14,7 @@ import (
 	"medi/internal/areas/areastest"
 	"medi/internal/auth/authtest"
 	"medi/internal/location"
-	"medi/internal/placeregistry"
-	"medi/internal/placeregistry/placeregistrytest"
+	"medi/internal/officialplaces"
 	"medi/internal/types"
 )
 
@@ -35,23 +34,28 @@ func (areasLocator) GetForecastPoint(lat, lon float64) (*types.ForecastPoint, er
 	return &types.ForecastPoint{Location: types.LocationInfo{Name: "Grand Mesa"}, Elevation: types.NewElevationFromFeet(10000)}, nil
 }
 
-func newAreasTestApp(t *testing.T) (*App, *areastest.Store) {
-	t.Helper()
-	app, store, _ := newAreasTestAppWithPlaces(t)
-	return app, store
+// downLocator is the location service when it can't answer.
+type downLocator struct{}
+
+func (downLocator) GetForecastPoint(float64, float64) (*types.ForecastPoint, error) {
+	return nil, errors.New("usgs down")
 }
 
-// newAreasTestAppWithPlaces wires the real place registry over an in-memory store, as app.go does.
-func newAreasTestAppWithPlaces(t *testing.T) (*App, *areastest.Store, *placeregistrytest.Store) {
+// newAreasTestApp wires the areas service over an in-memory store and the real list of official places, as
+// app.go does.
+func newAreasTestApp(t *testing.T) (*App, *areastest.Store) {
 	t.Helper()
 	app := newMeTestAppWithInvites(t, authtest.Keys{}, authtest.NewInvites("friend@example.com", "other@example.com"))
-	store, placeStore := areastest.NewStore(), placeregistrytest.NewStore()
+	list, err := officialplaces.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := areastest.NewStore()
 	now := meNow
 	clock := func() time.Time { now = now.Add(time.Second); return now }
-	registry := placeregistry.NewService(placeStore, clock)
-	app.areasService = areas.NewService(store, registryPlaces{registry: registry}, areaLocator{locations: areasLocator{}}, clock)
-	app.nearbyPlacesService = registry
-	return app, store, placeStore
+	app.officialPlaces = list
+	app.areasService = areas.NewService(store, officialAreaPlaces{list: list}, areaLocator{locations: areasLocator{}}, clock)
+	return app, store
 }
 
 // tokenFor is a valid token for the user ID, with an invited email.
@@ -276,95 +280,121 @@ func TestAreas_GivenTheStoreFails_Then503AreasUnavailable(t *testing.T) {
 	}
 }
 
-func TestPostAreas_GivenAPlaceID_Then201WithThePlacesNamePointAndElevation(t *testing.T) {
-	app, store, places := newAreasTestAppWithPlaces(t)
-	pass := places.Add(placeregistry.Place{Name: "Red Mountain Pass", Kind: "pass", Latitude: 37.8986, Longitude: -107.7123, ElevationFeet: 11018})
-	w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"placeId":"`+pass.ID+`","name":"ignored","latitude":1,"longitude":1}`)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("status = %d, body %s", w.Code, w.Body)
-	}
-	a := decodeArea(t, w)
-	if a.PlaceID != pass.ID || a.Name != "Red Mountain Pass" || a.Latitude != 37.8986 || a.Longitude != -107.7123 || a.ElevationFeet != 11018 {
-		t.Errorf("area = %+v", a)
-	}
-	if len(places.Places) != 1 || len(store.Users["uid-1"]) != 1 {
-		t.Errorf("places = %d, areas = %d", len(places.Places), len(store.Users["uid-1"]))
+func TestPostAreas_GivenAnOfficialPlaceID_Then201AtItsPointAndElevationAndOfficial(t *testing.T) {
+	for body, name := range map[string]string{
+		`{"placeId":"wolf-creek-pass-co","name":"Our pass","latitude":1,"longitude":1}`: "Our pass",
+		`{"placeId":"wolf-creek-pass-co"}`:                                              "Wolf Creek Pass",
+	} {
+		app, store := newAreasTestApp(t)
+		pass, _ := app.officialPlaces.Get("wolf-creek-pass-co")
+		w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), body)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("status = %d, body %s", w.Code, w.Body)
+		}
+		a := decodeArea(t, w)
+		if !a.Official || a.PlaceID != pass.ID || a.Name != name || a.Latitude != pass.Latitude || a.Longitude != pass.Longitude || a.ElevationFeet != pass.ElevationFeet {
+			t.Errorf("area = %+v, want it on %+v", a, pass)
+		}
+		if len(store.Users["uid-1"]) != 1 {
+			t.Errorf("areas = %d", len(store.Users["uid-1"]))
+		}
 	}
 }
 
-func TestPostAreas_GivenNoPlaceID_ThenASharedPlaceNamedByTheLookupIsMadeAndLinked(t *testing.T) {
-	app, _, places := newAreasTestAppWithPlaces(t)
-	w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"name":"Mesa Lakes","kind":"lake","latitude":39.11539,"longitude":-107.6584}`)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("status = %d, body %s", w.Code, w.Body)
+// A place a user makes, even at an official place's point and by its name, reaches no other user: every route
+// that answers places or areas gives uid-2 the same with and without it.
+func TestPostAreas_GivenNoPlaceID_ThenACustomPlaceNoRouteAnswersToAnotherUser(t *testing.T) {
+	app, _ := newAreasTestApp(t)
+	paths := []string{"/places/nearby?latitude=39.11539&longitude=-107.6584", "/places/official",
+		"/places/official?latitude=39.11539&longitude=-107.6584&radiusMiles=100", "/areas", "/areas/alert-choices"}
+	answers := func() (all []string) {
+		for _, path := range paths {
+			w := areasRequest(app, http.MethodGet, path, tokenFor("uid-2"), "")
+			if w.Code != http.StatusOK {
+				t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+			}
+			all = append(all, w.Body.String())
+		}
+		return all
 	}
+	before := answers()
+	w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"name":"Mom's cabin","latitude":39.11539,"longitude":-107.6584}`)
 	a := decodeArea(t, w)
-	p, ok := places.Places[a.PlaceID]
-	if !ok || a.Name != "Mesa Lakes" || p.Name != "Grand Mesa" || p.Kind != "lake" || p.Latitude != 39.11539 || p.Longitude != -107.6584 || p.ElevationFeet != 10000 || a.ElevationFeet != 10000 {
-		t.Errorf("area = %+v, place = %+v", a, p)
+	if w.Code != http.StatusCreated || a.Official || a.PlaceID != "" || a.Name != "Mom's cabin" || a.Latitude != 39.11539 || a.Longitude != -107.6584 || a.ElevationFeet != 10000 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	for i, after := range answers() {
+		if after != before[i] || strings.Contains(after, "cabin") {
+			t.Errorf("%s changed for another user: %s", paths[i], after)
+		}
+	}
+	for _, path := range []string{"/areas/" + a.ID + "/glance", "/areas/" + a.ID + "/elevations/suggested", "/areas/" + a.ID + "/summary"} {
+		if w := areasRequest(app, http.MethodGet, path, tokenFor("uid-2"), ""); w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", path, w.Code)
+		}
+	}
+	// Nor can another user save it by an ID.
+	if w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-2"), `{"placeId":"`+a.ID+`"}`); errorCode(t, w) != errorCodePlaceNotFound {
+		t.Errorf("saved by its ID: %d %s", w.Code, w.Body)
 	}
 }
 
 func TestPostAreas_GivenAPlaceIDThatDoesNotExist_Then400AndNothingSaved(t *testing.T) {
-	app, store, places := newAreasTestAppWithPlaces(t)
-	for _, id := range []string{"P0000000000000000099", "../../users/uid-2"} {
+	app, store := newAreasTestApp(t)
+	for _, id := range []string{"no-such-pass-co", "P0000000000000000099", "../../users/uid-2"} {
 		w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"placeId":"`+id+`","name":"Mesa","latitude":39,"longitude":-107}`)
 		if w.Code != http.StatusBadRequest || errorCode(t, w) != errorCodePlaceNotFound {
 			t.Errorf("%q: status = %d, body %s", id, w.Code, w.Body)
 		}
 	}
-	if len(store.Users["uid-1"]) != 0 || places.Creates != 0 {
-		t.Errorf("saved areas %v, places created %d", store.Users, places.Creates)
+	if len(store.Users["uid-1"]) != 0 {
+		t.Errorf("saved areas %v", store.Users)
 	}
 }
 
-func TestPostAreas_GivenAnUnknownKind_Then400InvalidKindAndNothingSaved(t *testing.T) {
-	app, store, places := newAreasTestAppWithPlaces(t)
-	w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"name":"Mesa","kind":"volcano","latitude":39,"longitude":-107}`)
-	if w.Code != http.StatusBadRequest || errorCode(t, w) != errorCodeInvalidKind {
+func TestPostAreas_GivenAnOfficialPlaceTheUserHas_Then409NamingTheirArea(t *testing.T) {
+	app, store := newAreasTestApp(t)
+	areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"placeId":"wolf-creek-pass-co","name":"Our pass"}`)
+	w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"placeId":"wolf-creek-pass-co"}`)
+	if w.Code != http.StatusConflict || errorCode(t, w) != errorCodePlaceSaved || !strings.Contains(w.Body.String(), "Our pass") {
 		t.Errorf("status = %d, body %s", w.Code, w.Body)
 	}
-	if len(store.Users["uid-1"]) != 0 || places.Creates != 0 {
-		t.Errorf("saved areas %v, places created %d", store.Users, places.Creates)
+	if len(store.Users["uid-1"]) != 1 {
+		t.Errorf("areas = %d, want 1", len(store.Users["uid-1"]))
+	}
+	if w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-2"), `{"placeId":"wolf-creek-pass-co"}`); w.Code != http.StatusCreated {
+		t.Errorf("another user: %d %s", w.Code, w.Body)
 	}
 }
 
-func TestPatchAndDeleteAreas_GivenAnAreaOnASharedPlace_ThenThePlaceIsUnchanged(t *testing.T) {
-	app, _, places := newAreasTestAppWithPlaces(t)
-	pass := places.Add(placeregistry.Place{Name: "Red Mountain Pass", Kind: "pass", Latitude: 37.8986, Longitude: -107.7123, ElevationFeet: 11018})
-	a := decodeArea(t, areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"placeId":"`+pass.ID+`"}`))
-	w := areasRequest(app, http.MethodPatch, "/areas/"+a.ID, tokenFor("uid-1"), `{"name":"My pass"}`)
-	if w.Code != http.StatusOK || decodeArea(t, w).Name != "My pass" {
-		t.Fatalf("rename: %d %s", w.Code, w.Body)
+func TestGetAreas_GivenAreasSavedBeforeOfficialPlaces_ThenOfficialByNameWithinAMileElseCustom(t *testing.T) {
+	app, store := newAreasTestApp(t)
+	old := func(id, name string, lat, lon float64) areas.Area {
+		return areas.Area{ID: id, Name: name, Latitude: lat, Longitude: lon, ElevationFeet: 10900, ElevationKnown: true, CreatedAt: meNow}
 	}
-	if got := places.Places[pass.ID]; got != pass {
-		t.Errorf("after rename place = %+v, want %+v", got, pass)
-	}
-	if w := areasRequest(app, http.MethodDelete, "/areas/"+a.ID, tokenFor("uid-1"), ""); w.Code != http.StatusNoContent {
-		t.Fatalf("delete: %d %s", w.Code, w.Body)
-	}
-	if got, ok := places.Places[pass.ID]; !ok || got != pass {
-		t.Errorf("after delete place = %+v, %v", got, ok)
-	}
-}
-
-func TestGetAreas_GivenAnAreaSavedBeforePlaces_ThenItIsLinkedToAPlaceNamedByTheLookup(t *testing.T) {
-	app, store, places := newAreasTestAppWithPlaces(t)
 	store.Users["uid-1"] = map[string]areas.Area{
-		"A0000000000000000001": {ID: "A0000000000000000001", Name: "Old area", Latitude: 39, Longitude: -107, CreatedAt: meNow},
+		"A1": old("A1", "Red Mountain Pass", 37.8986, -107.7123),
+		"A2": old("A2", "US 550", 37.8986, -107.7123),
+		"A3": old("A3", "Skyway", 39.05, -108.07), // what Grand Mesa is also called
+		"A4": old("A4", "Red Mountain Pass", 39, -107),
 	}
-	w := areasRequest(app, http.MethodGet, "/areas", tokenFor("uid-1"), "")
 	var body AreasResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body.Areas) != 1 {
+	w := areasRequest(app, http.MethodGet, "/areas", tokenFor("uid-1"), "")
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body.Areas) != 4 {
 		t.Fatalf("status = %d, body %s", w.Code, w.Body)
 	}
-	got := body.Areas[0]
-	p, ok := places.Places[got.PlaceID]
-	if !ok || p.Name != "Grand Mesa" || got.Name != "Old area" || p.Latitude != 39 || p.Longitude != -107 || got.ElevationFeet != 10000 {
-		t.Errorf("area = %+v, place = %+v", got, p)
+	for i, placeID := range []string{"red-mountain-pass-co", "", "grand-mesa-co", ""} {
+		got := body.Areas[i]
+		was := store.Users["uid-1"][got.ID]
+		if got.PlaceID != placeID || got.Official != (placeID != "") || was.PlaceID != placeID || was.Link == areas.LinkUndecided {
+			t.Errorf("%s: %+v, stored %+v; want place %q", got.ID, got, was, placeID)
+		}
+		if got.Name != was.Name || got.Latitude != was.Latitude || got.ElevationFeet != 10900 {
+			t.Errorf("%s moved or was renamed: %+v", got.ID, got)
+		}
 	}
-	if store.Users["uid-1"]["A0000000000000000001"].PlaceID != got.PlaceID {
-		t.Error("the link was not saved")
+	if body.Areas[0].Name != "Red Mountain Pass" || body.Areas[2].Name != "Skyway" || body.Areas[2].Latitude != 39.05 {
+		t.Errorf("areas = %+v, want their own names and points", body.Areas)
 	}
 }
 
@@ -467,7 +497,7 @@ func TestPatchAreas_GivenADefaultElevation_ThenStoredForThatUserAndReturnedLater
 	const body = `{"name":"Mesa","latitude":39.1,"longitude":-107.6,"elevations":[{"label":"Lake"},{"label":"Ridge","feet":11500}]}`
 	mine := decodeArea(t, areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), body))
 	theirs := decodeArea(t, areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-2"), body))
-	if mine.DefaultElevationFeet == nil || *mine.DefaultElevationFeet != 10000 || mine.PlaceID != theirs.PlaceID {
+	if mine.DefaultElevationFeet == nil || *mine.DefaultElevationFeet != 10000 || *theirs.DefaultElevationFeet != 10000 {
 		t.Fatalf("new area = %+v, want the place's own as the default", mine)
 	}
 	listed := func(uid string) float64 {
@@ -510,11 +540,11 @@ func TestPatchAreas_GivenADefaultElevation_ThenStoredForThatUserAndReturnedLater
 	}
 }
 
-func TestPatchAreas_GivenADefaultForAnotherUsersNoSessionOrAnUnlinkedArea_ThenRefused(t *testing.T) {
-	app, store, places := newAreasTestAppWithPlaces(t)
+func TestPatchAreas_GivenADefaultForAnotherUsersNoSessionOrAnUnknownElevation_ThenRefused(t *testing.T) {
+	app, store := newAreasTestApp(t)
+	app.areasService = areas.NewService(store, officialAreaPlaces{list: app.officialPlaces}, areaLocator{locations: downLocator{}}, nil)
 	const id, body = "A0000000000000000001", `{"defaultElevationFeet":10000}`
 	store.Users["uid-1"] = map[string]areas.Area{id: {ID: id, Name: "Old area", Latitude: 39, Longitude: -107, CreatedAt: meNow}}
-	places.Err = errors.New("places are down")
 	for _, c := range []struct {
 		name, token string
 		status      int
@@ -522,13 +552,13 @@ func TestPatchAreas_GivenADefaultForAnotherUsersNoSessionOrAnUnlinkedArea_ThenRe
 	}{
 		{"no session", "", http.StatusUnauthorized, "unauthenticated"},
 		{"another user", tokenFor("uid-2"), http.StatusNotFound, errorCodeAreaNotFound},
-		{"not linked", tokenFor("uid-1"), http.StatusConflict, errorCodeNoOwnElevation},
+		{"no own elevation", tokenFor("uid-1"), http.StatusConflict, errorCodeNoOwnElevation},
 	} {
 		if w := areasRequest(app, http.MethodPatch, "/areas/"+id, c.token, body); w.Code != c.status || errorCode(t, w) != c.code {
 			t.Errorf("%s: %d %s, want %d %s", c.name, w.Code, w.Body, c.status, c.code)
 		}
 	}
 	if w := areasRequest(app, http.MethodGet, "/areas", tokenFor("uid-1"), ""); !strings.Contains(w.Body.String(), `"defaultElevationFeet":null`) {
-		t.Errorf("unlinked area = %s, want a null default", w.Body)
+		t.Errorf("area = %s, want a null default", w.Body)
 	}
 }

@@ -1,12 +1,13 @@
 // Package firestoreareas is the adapter for areas.Store (MEDI-96, ADR-0067, ADR-0069): each area is the
 // Firestore document users/{uid}/areas/{areaId}, holding name, latitude, longitude, placeName,
-// createdAt and, from MEDI-347, placeId (the shared place, ADR-0135) and elevationFeet, and from MEDI-348
-// elevations (an array of maps with label and feet), from MEDI-652 defaultElevationFeet when the user
-// chose a default other than the place's own elevation, and from MEDI-582 alertChoices (a map from alert
-// type to a map with the email, phone, level and inches the user changed, ADR-0250). It calls Firestore's
-// REST API through internal/firestorerest.
+// createdAt and elevationFeet, from MEDI-842 official (whether the area is on an official place, ADR-0355) and
+// then placeId (that place's ID), from MEDI-348 elevations (an array of maps with label and feet), from
+// MEDI-652 defaultElevationFeet when the user chose a default other than the place's own elevation, and from
+// MEDI-582 alertChoices (a map from alert type to a map with the email, phone, level and inches the user
+// changed, ADR-0250). A document without official was saved before MEDI-842: its placeId, if any, is an old
+// shared place's, which nothing reads. It calls Firestore's REST API through internal/firestorerest.
 //
-// Create counts the user's areas and writes the new one in one transaction. The transaction also
+// Create checks the user's areas and writes the new one in one transaction. The transaction also
 // reads and writes the user's document (users/{uid}, field areasChangedAt), so two creates at
 // once for one user always conflict: Firestore refuses one commit (409 ABORTED), and its retry
 // sees the other's area. That holds whether or not a list read in a transaction locks the
@@ -187,6 +188,7 @@ type document struct {
 
 func stringValue(s string) value  { return value{StringValue: &s} }
 func doubleValue(f float64) value { return value{DoubleValue: &f} }
+func boolValue(b bool) value      { return value{BooleanValue: &b} }
 func integerValue(i int) value {
 	s := strconv.Itoa(i)
 	return value{IntegerValue: &s}
@@ -228,8 +230,13 @@ func fields(a areas.Area) map[string]value {
 		"placeName": stringValue(a.PlaceName),
 		"createdAt": timestampValue(a.CreatedAt),
 	}
-	if a.PlaceID != "" {
+	if a.Link != areas.LinkUndecided {
+		f["official"] = boolValue(a.Link == areas.LinkOfficial)
+	}
+	if a.Link == areas.LinkOfficial {
 		f["placeId"] = stringValue(a.PlaceID)
+	}
+	if a.ElevationKnown {
 		f["elevationFeet"] = doubleValue(a.ElevationFeet)
 	}
 	if len(a.Elevations) > 0 {
@@ -262,13 +269,15 @@ func toArea(d document) (areas.Area, error) {
 	if p := d.Fields["placeName"].StringValue; p != nil {
 		a.PlaceName = *p
 	}
-	// Areas saved before MEDI-347 have no place yet; areas.Service links them on read.
-	if p := d.Fields["placeId"].StringValue; p != nil {
-		a.PlaceID = *p
+	// Areas saved before MEDI-842 have no official field; areas.Service decides them on read. Their placeId, an
+	// old shared place's, is left out.
+	if official := d.Fields["official"].BooleanValue; official != nil {
+		a.Link = areas.LinkCustom
+		if p := d.Fields["placeId"].StringValue; *official && p != nil {
+			a.Link, a.PlaceID = areas.LinkOfficial, *p
+		}
 	}
-	if e, ok := d.Fields["elevationFeet"].number(); ok {
-		a.ElevationFeet = e
-	}
+	a.ElevationFeet, a.ElevationKnown = d.Fields["elevationFeet"].number()
 	// Areas saved before MEDI-348 have none; areas.Service fills in the place's own on read.
 	a.Elevations = d.Fields["elevations"].elevations()
 	if feet, ok := d.Fields["defaultElevationFeet"].number(); ok {
@@ -430,7 +439,8 @@ func (s *Store) Get(ctx context.Context, userID, areaID string) (areas.Area, err
 	return toArea(d)
 }
 
-// Create saves the area under a new ID unless the user has max areas already.
+// Create saves the area under a new ID unless the user has max areas already, or one on the same official
+// place.
 func (s *Store) Create(ctx context.Context, userID string, area areas.Area, max int) (areas.Area, error) {
 	if err := checkIDs(userID); err != nil {
 		return areas.Area{}, err
@@ -444,11 +454,23 @@ func (s *Store) Create(ctx context.Context, userID string, area areas.Area, max 
 		if err := s.readUser(ctx, userID, tx.ID); err != nil {
 			return nil, err
 		}
-		count, err := s.countAreas(ctx, userID, tx.ID, max)
+		docs, err := s.queryAreas(ctx, userID, tx.ID, map[string]any{
+			"select": map[string]any{"fields": []map[string]any{{"fieldPath": "name"}, {"fieldPath": "official"}, {"fieldPath": "placeId"}}},
+			"limit":  max,
+		})
 		if err != nil {
 			return nil, err
 		}
-		if count >= max {
+		for _, d := range docs {
+			if area.Link == areas.LinkOfficial && onPlace(d, area.PlaceID) {
+				saved := &areas.PlaceSavedError{}
+				if name := d.Fields["name"].StringValue; name != nil {
+					saved.AreaName = *name
+				}
+				return nil, saved
+			}
+		}
+		if len(docs) >= max {
 			return nil, areas.ErrLimitReached
 		}
 		return []firestorerest.Write{
@@ -485,13 +507,10 @@ func (s *Store) readUser(ctx context.Context, userID, transaction string) error 
 	return err
 }
 
-// countAreas counts the user's areas in the transaction, stopping at max.
-func (s *Store) countAreas(ctx context.Context, userID, transaction string, max int) (int, error) {
-	docs, err := s.queryAreas(ctx, userID, transaction, map[string]any{
-		"select": map[string]any{"fields": []map[string]any{{"fieldPath": "__name__"}}},
-		"limit":  max,
-	})
-	return len(docs), err
+// onPlace reports whether an area document is on the official place.
+func onPlace(d document, placeID string) bool {
+	official, id := d.Fields["official"].BooleanValue, d.Fields["placeId"].StringValue
+	return official != nil && *official && id != nil && *id == placeID
 }
 
 // queryAreas reads the user's area documents in the transaction. query holds what the caller adds to the
@@ -550,16 +569,18 @@ func (s *Store) Rename(ctx context.Context, userID, areaID, name string) (areas.
 	return s.patch(ctx, userID, areaID, map[string]value{"name": stringValue(name)})
 }
 
-// LinkPlace sets the area's placeId and elevationFeet. The area must exist, so a missing one is
-// ErrNotFound.
-func (s *Store) LinkPlace(ctx context.Context, userID, areaID, placeID string, elevationFeet float64) (areas.Area, error) {
+// SetPlace sets the area's official, placeId and elevationFeet, and removes placeId for a custom area. The area
+// must exist, so a missing one is ErrNotFound.
+func (s *Store) SetPlace(ctx context.Context, userID, areaID, placeID string, elevationFeet float64) (areas.Area, error) {
 	if err := checkIDs(userID, areaID); err != nil {
 		return areas.Area{}, err
 	}
-	return s.patch(ctx, userID, areaID, map[string]value{
-		"placeId":       stringValue(placeID),
-		"elevationFeet": doubleValue(elevationFeet),
-	})
+	set := map[string]value{"official": boolValue(placeID != ""), "elevationFeet": doubleValue(elevationFeet)}
+	if placeID == "" {
+		return s.patch(ctx, userID, areaID, set, "placeId")
+	}
+	set["placeId"] = stringValue(placeID)
+	return s.patch(ctx, userID, areaID, set)
 }
 
 // SetElevations replaces the area's elevations, and removes its default elevation in the same write when

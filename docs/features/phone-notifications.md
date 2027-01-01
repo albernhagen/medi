@@ -99,7 +99,7 @@ Each send asks the invite list, reads the device, counts the notification, then 
 | `MEDI_PUSH_PRIVATEKEY` | A P-256 private key in PEM (PKCS#8 or SEC 1). Empty: the API logs one warning and the routes answer 503. Unreadable: the API doesn't start |
 | `MEDI_PUBLIC_URL`      | Medi's https address. Required with a key: a notification opens it, and push servers get it as Medi's contact                              |
 
-In production the first deploy makes the key and keeps it in Secret Manager, for the API and the digest job ([ADR-0283](../architecture/adr/0283-the-deploy-makes-the-push-signing-key-once.md)). Later deploys leave it alone. [Replacing it](../runbooks/replace-push-key.md) stops notifications to each device until its owner next opens Medi there.
+In production the first deploy makes the key and keeps it in Secret Manager, for the API and the alert job (`medi-alerts`) ([ADR-0283](../architecture/adr/0283-the-deploy-makes-the-push-signing-key-once.md), [ADR-0337](../architecture/adr/0337-alert-check-every-30-minutes.md)). The digest job cannot read it. Later deploys leave it alone. [Replacing it](../runbooks/replace-push-key.md) stops notifications to each device until its owner next opens Medi there.
 
 ## Try it locally
 

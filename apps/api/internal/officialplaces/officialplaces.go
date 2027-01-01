@@ -2,8 +2,7 @@
 // sledding zones, with their official names and points (MEDI-840, ADR-0336). places.yaml is the list, built
 // into the binary, and changes only by pull request.
 //
-// It is not the shared place registry (internal/placeregistry), which holds the points users save. Nothing in
-// this file makes a network call; check.go holds the rules for comparing an entry with live lookups, behind a
+// They are the only places Medi offers to every user: a place a user makes is theirs alone (ADR-0355). Nothing in this file makes a network call; check.go holds the rules for comparing an entry with live lookups, behind a
 // port.
 package officialplaces
 
@@ -29,6 +28,9 @@ const (
 	DefaultRadiusMiles = 25.0
 	// MaxRadiusMiles is the furthest it may be told to look.
 	MaxRadiusMiles = 100.0
+	// NearbyMiles is how far GET /places/nearby looks round a point, and MaxNearby the most places it answers.
+	NearbyMiles = 1.0
+	MaxNearby   = 5
 	// MaxPlaces caps the list: every answer without a point holds all of it, and one run of the checking
 	// command asks free public services about each entry.
 	MaxPlaces = 500
@@ -182,7 +184,7 @@ func validate(places []Place) error {
 	return errors.Join(errs...)
 }
 
-// validName reports a name that the shared place registry would keep as it is.
+// validName reports a name that placeregistry.NormaliseName keeps as it is.
 func validName(name string) bool {
 	kept, err := placeregistry.NormaliseName(name)
 	return err == nil && kept == name
@@ -213,4 +215,35 @@ func (l *List) Near(latitude, longitude, miles float64) ([]Nearby, error) {
 	}
 	slices.SortStableFunc(near, func(a, b Nearby) int { return cmp.Compare(a.DistanceMiles, b.DistanceMiles) })
 	return near, nil
+}
+
+// Nearby returns the MaxNearby nearest places within NearbyMiles of a point, nearest first, or
+// ErrInvalidPoint.
+func (l *List) Nearby(latitude, longitude float64) ([]Nearby, error) {
+	near, err := l.Near(latitude, longitude, NearbyMiles)
+	return near[:min(len(near), MaxNearby)], err
+}
+
+// Get returns the place with the ID, or false for none.
+func (l *List) Get(id string) (Place, bool) {
+	i := slices.IndexFunc(l.places, func(p Place) bool { return p.ID == id })
+	if i < 0 {
+		return Place{}, false
+	}
+	return l.places[i], true
+}
+
+// Named returns the nearest place within MatchMiles of a point whose name, or one of its other names, is the
+// name, or false for none. Case and punctuation don't count, and "Mt." is "Mount". Unlike sameName it must be
+// the whole name: "Wolf Creek Pass parking" is somewhere of the user's own.
+func (l *List) Named(name string, latitude, longitude float64) (Place, bool) {
+	// A point out of range is near no place.
+	near, _ := l.Near(latitude, longitude, MatchMiles)
+	want := words(name)
+	for _, p := range near {
+		if want != "" && (words(p.Name) == want || slices.ContainsFunc(p.AlsoCalled, func(n string) bool { return words(n) == want })) {
+			return p.Place, true
+		}
+	}
+	return Place{}, false
 }

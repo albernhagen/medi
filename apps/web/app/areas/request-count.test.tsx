@@ -76,8 +76,6 @@ function countingApi(overrides: Record<string, () => Promise<Response>> = {}) {
         id: `a${stored.length + 1}`,
         placeName: "",
         ...body,
-        // As in the API, an area on a shared place takes that place's name.
-        ...(body.placeId ? { name: "US 160" } : {}),
         createdAt: "2026-12-26T09:00:00Z",
       });
       return reply(stored.at(-1), 201);
@@ -256,7 +254,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(revalidated).toHaveLength(1);
   });
 
-  it("GivenTheAddPlaceSheet_WhenItSavesASharedPlaceUnderATypedName_ThenFiveRequests", async () => {
+  it("GivenTheAddPlaceSheet_WhenItSavesASharedPlaceUnderATypedName_ThenFourRequests", async () => {
     const at = { latitude: 39.11539, longitude: -107.6584 };
     const before = api.calls.length;
     // The most the screen sends: the pin's elevation too, when it asks which place is meant.
@@ -276,7 +274,6 @@ describe("API requests per page and action (MEDI-487)", () => {
       "GET /location/forecast-point",
       "GET /areas",
       "POST /areas",
-      "PATCH /areas/a1",
     ]);
   });
 
@@ -297,7 +294,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     ]);
     for (const i of [1, 2, 3, 4, 5]) {
       const start = api.calls.length;
-      const place = { name: `Peak ${i}`, kind: "peak" as const, latitude: 39 + i / 10 };
+      const place = { name: `Peak ${i}`, latitude: 39 + i / 10 };
       expect(await addNearbyAction({ ...place, longitude: -107 })).toEqual({ status: "added" });
       expect(api.calls.slice(start)).toEqual(["GET /areas", "GET /places/nearby", "POST /areas"]);
     }
