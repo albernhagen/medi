@@ -233,6 +233,8 @@ func (c *Collector) collect(ctx context.Context, source named, due func(State) b
 		}
 		tried := c.opts.Schedule[id].Tried(started, state.memory())
 		state.TriedAt, state.Tries = tried.TriedAt, tried.Tries
+		// A failed one until the newest reports are in, so that a collection that is killed is tried again.
+		state.FailedAt = started
 		return true
 	})
 	if !claimed {

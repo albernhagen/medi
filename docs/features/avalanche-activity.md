@@ -108,7 +108,7 @@ The same request gets the same answer for 5 minutes. Like the other route, it re
 **Reads never collect** (MEDI-913, [ADR-0939](../architecture/adr/0939-avalanche-reports-are-collected-once-a-day.md)). The pages, the map, Claude, the AI summary and the email answer from Firestore. The [alerts job](avalanche-alerts.md), which runs at 10 and 40 minutes past each hour, collects once its alerts are sent:
 
 - **The schedule** is the table in `apps/api/internal/readschedule/readschedule.go`, one line for each thing Medi reads. Both sources' reports are first tried at 5:10 AM in Denver, before the 6 AM email, and read once a day.
-- **If it fails,** the next run tries again, at most 3 tries a day, and then waits for the next day. Tries also count when the process dies. When only one of CAIC's two feeds fails, the collection counts as failed and both are read again.
+- **If it fails,** the next run tries again, at most 3 tries a day, and then waits for the next day. Tries also count when the process dies, and one that dies before the newest reports are in (for CAIC, of both feeds) is a failed try. When only one of CAIC's two feeds fails, the collection counts as failed and both are read again.
 - **If no run started at 5:10,** a later one that day makes up for it.
 - **Time.** All collections of a run have 2 minutes, inside the job's 4. They can't delay an alert or change the job's exit code. When the alerts took all 4 minutes, nothing is asked, and it isn't a try.
 

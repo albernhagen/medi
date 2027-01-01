@@ -58,10 +58,13 @@ func TestCollect_GivenAFailure_ThenTheNextRunTriesAgainAtMostThreeTimesADay(t *t
 		breakIt func(*pagedSetup)
 		want    string
 	}{
-		"robots.txt fails":        {func(p *pagedSetup) { p.feed.robots = errors.New("HTTP 503") }, "26 12:10, 26 12:40, 26 13:10, 27 12:10"},
-		"the avalanches fail":     {func(p *pagedSetup) { p.feed.fail[1] = errors.New("HTTP 500") }, "26 12:10, 26 12:40, 26 13:10, 27 12:10"},
-		"the field reports fail":  {func(p *pagedSetup) { p.feed.field.fail[1] = errors.New("HTTP 500") }, "26 12:10, 26 12:40, 26 13:10, 27 12:10"},
-		"every process is killed": {func(p *pagedSetup) { p.opts.Sleep = func(context.Context, time.Duration) error { panic("gone") } }, "26 12:10, 26 12:40, 26 13:10, 27 12:10"},
+		"robots.txt fails":       {func(p *pagedSetup) { p.feed.robots = errors.New("HTTP 503") }, "26 12:10, 26 12:40, 26 13:10, 27 12:10"},
+		"the avalanches fail":    {func(p *pagedSetup) { p.feed.fail[1] = errors.New("HTTP 500") }, "26 12:10, 26 12:40, 26 13:10, 27 12:10"},
+		"the field reports fail": {func(p *pagedSetup) { p.feed.field.fail[1] = errors.New("HTTP 500") }, "26 12:10, 26 12:40, 26 13:10, 27 12:10"},
+		// The avalanches are stored by then.
+		"killed at the field reports": {func(p *pagedSetup) { p.feed.field.fail[1] = errKilled }, "26 12:10, 26 12:40, 26 13:10, 27 12:10"},
+		"killed at an older page":     {func(p *pagedSetup) { p.feed.field.fail[5] = errKilled }, "26 12:10, 27 12:10"},
+		"every process is killed":     {func(p *pagedSetup) { p.opts.Sleep = func(context.Context, time.Duration) error { panic("gone") } }, "26 12:10, 26 12:40, 26 13:10, 27 12:10"},
 		// Only the history waits for the next day: the newest reports are in.
 		"an older page fails": {func(p *pagedSetup) { p.feed.field.fail[5] = errors.New("HTTP 500") }, "26 12:10, 27 12:10"},
 	} {

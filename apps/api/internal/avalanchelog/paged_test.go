@@ -19,6 +19,9 @@ import (
 	"medi/internal/avalanchelog/memorylog"
 )
 
+// errKilled in fakePages.fail ends the collection where it is, as a killed process does.
+var errKilled = errors.New("killed")
+
 // fakePages is one list of CAIC's, or its feed with both: its reports newest first, 100 a page.
 type fakePages struct {
 	// field is the list of field reports, 50 a page. Nil means there is none this season.
@@ -59,7 +62,9 @@ func (f *fakePages) Page(_ context.Context, number int) (avalanchelog.Page, erro
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, number)
-	if err := f.fail[number]; err != nil {
+	if err := f.fail[number]; errors.Is(err, errKilled) {
+		panic(err)
+	} else if err != nil {
 		return avalanchelog.Page{}, err
 	}
 	if f.empty[number] {

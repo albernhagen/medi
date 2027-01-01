@@ -59,7 +59,8 @@ type Publisher struct {
 type State struct {
 	// CollectedAt is when the last successful collection started; zero when there was none.
 	CollectedAt time.Time
-	// FailedAt is when the last collection failed; zero when it worked.
+	// FailedAt is when the last collection failed, or started if it hasn't read the newest reports yet or was
+	// killed before that; zero when it read them.
 	FailedAt time.Time
 	// BackfilledTo is the oldest day the backfill has read (YYYY-MM-DD), empty before its first request.
 	// BackfillVersion is the backfillVersion it was read with.

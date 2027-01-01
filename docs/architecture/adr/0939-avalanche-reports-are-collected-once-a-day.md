@@ -22,7 +22,7 @@ The alerts job already runs at 10 and 40 minutes past every hour, with access to
 - **Two entries now,** CAIC's reports and Avalanche Canada's: from 5:10 AM America/Denver until the end of the day, once, at most 3 tries. 5:10 AM is before the 6 AM email. The long window lets a later run make up for one that never started.
 - **The alerts job collects, after its alerts are sent.** It gives the collections 2 minutes inside its own 4. Nothing they do changes its exit code.
 - **What was read is kept in the source's state document,** `avalancheSources/{source}`. It gains `triedAt` and `tries`. A try is counted in the same transaction that takes the lease, before the first request, so a process that dies has used one.
-- **A collection in which either of CAIC's feeds fails is a failed one.** The next run reads both again. Before, the other feed's success was enough, because the next collection was 30 minutes away.
+- **A collection in which either of CAIC's feeds fails is a failed one,** and so is one that is killed before both are in. The next run reads both again. Before, the other feed's success was enough, because the next collection was 30 minutes away.
 - **A refusal is as before:** nothing more is asked until a person clears `blockedAt`.
 - **Reads can't collect.** `avalanchelog` is split: `Service` reads the store and gets no client, and `Collector` has the clients. Only `cmd/alerts` may build a `Collector`; a test checks it.
 - **`ok` means read in the last 26 hours:** a day, and 2 hours for the next day's tries. Every place that shows the reports says when they were read.

@@ -106,6 +106,10 @@ func (c *Collector) collectPaged(ctx context.Context, source PagedSource, lease 
 		c.opts.Logger.Error("field report collection failed; serving what is stored", "source", id, "error", reportsErr)
 		c.update(reports.state, lease, func(st *State) { st.FailedAt = c.opts.Now() })
 	}
+	// Both are in. What fails from here on is history, which waits for the next day.
+	if err == nil && reportsErr == nil {
+		c.update(id, lease, func(st *State) { st.FailedAt = time.Time{} })
+	}
 	// The field reports first: they go back months, and the avalanches many years.
 	for _, next := range []struct {
 		pagedList
@@ -123,6 +127,15 @@ func (c *Collector) collectPaged(ctx context.Context, source PagedSource, lease 
 		}
 	}
 	return errors.Join(err, reportsErr)
+}
+
+// read notes that the newest pages of a list were read by a collection that started then. The source's own
+// FailedAt stays until both lists are in (collectPaged), so a collection that ends in between is tried again.
+func (l pagedList) read(st *State, started time.Time) {
+	st.CollectedAt = started
+	if l.state != l.source {
+		st.FailedAt = time.Time{}
+	}
 }
 
 // readNewestPages reads the first page again, and further ones until it meets a report that was stored before.
@@ -144,7 +157,7 @@ func (c *Collector) readNewestPages(ctx context.Context, list pagedList, lease s
 		}
 		if page.empty() {
 			c.opts.Logger.Warn("an avalanche page is empty; the next collection asks for it again", "source", list.state, "page", last)
-			if !c.update(list.state, lease, func(st *State) { st.CollectedAt, st.FailedAt = started, time.Time{} }) {
+			if !c.update(list.state, lease, func(st *State) { list.read(st, started) }) {
 				return place{}, errNoPlace
 			}
 			return place{}, nil
@@ -172,7 +185,7 @@ func (c *Collector) readNewestPages(ctx context.Context, list pagedList, lease s
 				st.GapPage, st.GapSince, st.GapEmptyAt, st.GapTo = before.GapPage, before.GapSince, before.GapEmptyAt, before.GapTo
 				st.BackfillPage = max(st.BackfillPage, 1)
 			}
-			st.CollectedAt, st.FailedAt = started, time.Time{}
+			list.read(st, started)
 			state = *st
 		}) {
 			return place{}, errNoPlace
