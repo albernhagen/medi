@@ -42,15 +42,22 @@ func TestClient_Integration(t *testing.T) {
 }
 
 // TestDailySeason_Integration checks that the depth, water and temperature files start on October 1, so a
-// station's whole season can be shown by day (MEDI-682).
+// station's whole season can be shown by day (MEDI-682). Water and temperature are checked on 2A06P, Mount
+// Revelstoke. The province's depth file has no depth for that station, so depth is checked on 1A01P, Yellowhead
+// Lake (MEDI-894).
 func TestDailySeason_Integration(t *testing.T) {
 	c := NewClient(slog.New(slog.NewTextHandler(os.Stderr, nil)), "medi-integration-test")
-	got, err := c.DailySeason("2A06P")
+	revelstoke, err := c.DailySeason("2A06P")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%d days; depth from %s, water from %s, temperature from %s", len(got.Days), got.DepthFrom, got.WaterFrom, got.TempFrom)
-	for _, from := range []string{got.DepthFrom, got.WaterFrom, got.TempFrom} {
+	yellowhead, err := c.DailySeason("1A01P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("2A06P: %d days, water from %s, temperature from %s; 1A01P: %d days, depth from %s",
+		len(revelstoke.Days), revelstoke.WaterFrom, revelstoke.TempFrom, len(yellowhead.Days), yellowhead.DepthFrom)
+	for _, from := range []string{yellowhead.DepthFrom, revelstoke.WaterFrom, revelstoke.TempFrom} {
 		if !strings.HasSuffix(from, "-10-01") {
 			t.Errorf("a file starts on %q, want October 1", from)
 		}

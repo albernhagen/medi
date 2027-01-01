@@ -334,6 +334,34 @@ func TestDailySeason_GivesEachLocalDaysDepthWaterAndTemperatures(t *testing.T) {
 	}
 }
 
+// testdata/nodepth holds the start of the province's depth file, cut, which has no column for 2A06P (see its
+// README).
+func TestDailySeason_AStationWithNoDepthColumnHasWaterAndTemperaturesOnly(t *testing.T) {
+	now := time.Date(2026, 10, 1, 2, 0, 0, 0, time.UTC)
+	src := newSource(t)
+	src.dir = "testdata/nodepth/"
+	c := testClient(src, &now)
+	got, err := c.DailySeason("2A06P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DepthFrom != "" || got.WaterFrom != "2026-10-01" || got.TempFrom != "2026-10-01" {
+		t.Errorf("held from %q, %q, %q; want no depth, then 2026-10-01 twice", got.DepthFrom, got.WaterFrom, got.TempFrom)
+	}
+	// Both rows are on September 30 in British Columbia. 12 mm is 0.5 in.
+	if d := got.Days["2026-09-30"]; d.DepthIn != nil || d.WaterIn == nil || *d.WaterIn != 0.5 {
+		t.Errorf("September 30 = %+v, want 0.5 in of water and no depth", d)
+	}
+	// A station with a column in the same file has its depth, and a measured 0 stays 0.
+	other, err := c.DailySeason("1A01P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := other.Days["2026-09-30"]; other.DepthFrom != "2026-10-01" || d.DepthIn == nil || *d.DepthIn != 0 {
+		t.Errorf("Yellowhead Lake = %+v, want a depth of 0 from 2026-10-01", other)
+	}
+}
+
 func TestDailySeason_FailsWhenAFileFails(t *testing.T) {
 	now := time.Date(2026, 10, 4, 8, 30, 0, 0, time.UTC)
 	src := seasonSource(t)
