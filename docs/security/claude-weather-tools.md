@@ -13,7 +13,7 @@ Covers `find_place`, `get_forecast`, `get_snow_chances`, `get_weather_warnings` 
 ## Mitigations in place
 
 - **Claude can't use up the day's forecasts.** Every Open-Meteo call for a tool spends from one share, a quarter of the API's cap, counted in Firestore. A refusal there never stops a page's call.
-- **Input is small and checked.** At most 10 places, 3 for chances. Coordinates, elevations, dates and numbers of days out of range are refused. A name is only repeated in the answer, cut to 100 characters.
+- **Input is small and checked.** At most 10 places, 3 for chances. Coordinates, elevations, dates, numbers of days and a radius out of range are refused, and so is a state the list of official places doesn't cover. A name is only repeated in the answer, cut to 100 characters.
 - **Outside words are data.** Place names, warnings and discussions lose their invisible characters, which could hide instructions. They come back in fields that name their source, and no weather tool can change anything.
 - **Saved places stay private.** `find_place` returns only public places: map lookups and Medi's checked list of [official places](official-places.md). It never reads a place a person saved.
 - **A source's own error text goes only to the log.** Claude gets one of a few fixed sentences.

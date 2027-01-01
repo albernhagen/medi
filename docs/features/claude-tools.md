@@ -8,29 +8,29 @@ One in, one out: nothing goes. The one tool this added, `get_estimated_snow`, re
 
 ### Every tool
 
-| Tool                      | Who gets it  | What it gives                                                                                                      |
-| ------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `whoami`                  | everyone     | The connected account ([connection](mcp-connection.md))                                                            |
-| `find_place`              | everyone     | Places by name, or what is at a point ([weather tools](claude-weather-tools.md))                                   |
-| `get_forecast`            | everyone     | The forecast for up to 10 places and 14 days ([weather tools](claude-weather-tools.md))                            |
-| `get_snow_chances`        | everyone     | The odds of snow amounts and strong gusts ([weather tools](claude-weather-tools.md))                               |
-| `get_weather_warnings`    | everyone     | Warnings in force at a place ([weather tools](claude-weather-tools.md))                                            |
-| `get_forecast_discussion` | everyone     | What the local forecasters wrote ([weather tools](claude-weather-tools.md))                                        |
-| `get_snowpack`            | everyone     | Percent of normal and depth at the nearest station, up to 10 places ([snowpack tools](claude-snowpack-tools.md))   |
-| `get_snow_season`         | everyone     | One place's season against normal and past years ([snowpack tools](claude-snowpack-tools.md))                      |
-| `list_snow_stations`      | everyone     | The stations round a place with their readings ([snowpack tools](claude-snowpack-tools.md))                        |
-| `get_estimated_snow`      | everyone     | NOAA's estimate of depth and water at up to 10 places, station or not ([snowpack tools](claude-snowpack-tools.md)) |
-| `get_avalanche_forecast`  | everyone     | The center's forecast for up to 10 places ([avalanche tools](claude-avalanche-tools.md))                           |
-| `list_avalanche_danger`   | everyone     | Every zone's rating in a region ([avalanche tools](claude-avalanche-tools.md))                                     |
-| `list_nearby_avalanches`  | everyone     | What slid near a place in the last 30 days ([avalanche tools](claude-avalanche-tools.md))                          |
-| `get_regional_discussion` | everyone     | CAIC's Regional Discussion ([avalanche tools](claude-avalanche-tools.md))                                          |
-| `list_areas`              | everyone     | The person's own saved areas ([area tools](claude-area-tools.md))                                                  |
-| `compare_areas`           | everyone     | The Areas table for those areas ([area tools](claude-area-tools.md))                                               |
-| `save_area`               | everyone     | Adds an area. The only tool that changes anything ([area tools](claude-area-tools.md))                             |
-| `get_area_summary`        | everyone     | The stored AI summary and Chris Tomer's part ([area tools](claude-area-tools.md))                                  |
-| `get_area_history`        | everyone     | What Medi stored for past days ([area tools](claude-area-tools.md))                                                |
-| `get_forecast_scores`     | everyone     | How close each model has been ([area tools](claude-area-tools.md))                                                 |
-| `get_admin_status`        | Medi's owner | The Admin page's jobs and caps. Nobody else's Claude knows that it exists ([area tools](claude-area-tools.md))     |
+| Tool                      | Who gets it  | What it gives                                                                                                                       |
+| ------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `whoami`                  | everyone     | The connected account ([connection](mcp-connection.md))                                                                             |
+| `find_place`              | everyone     | Places by name, what is at a point, or the well-known places in a state or round a point ([weather tools](claude-weather-tools.md)) |
+| `get_forecast`            | everyone     | The forecast for up to 10 places and 14 days ([weather tools](claude-weather-tools.md))                                             |
+| `get_snow_chances`        | everyone     | The odds of snow amounts and strong gusts ([weather tools](claude-weather-tools.md))                                                |
+| `get_weather_warnings`    | everyone     | Warnings in force at a place ([weather tools](claude-weather-tools.md))                                                             |
+| `get_forecast_discussion` | everyone     | What the local forecasters wrote ([weather tools](claude-weather-tools.md))                                                         |
+| `get_snowpack`            | everyone     | Percent of normal and depth at the nearest station, up to 10 places ([snowpack tools](claude-snowpack-tools.md))                    |
+| `get_snow_season`         | everyone     | One place's season against normal and past years ([snowpack tools](claude-snowpack-tools.md))                                       |
+| `list_snow_stations`      | everyone     | The stations round a place with their readings ([snowpack tools](claude-snowpack-tools.md))                                         |
+| `get_estimated_snow`      | everyone     | NOAA's estimate of depth and water at up to 10 places, station or not ([snowpack tools](claude-snowpack-tools.md))                  |
+| `get_avalanche_forecast`  | everyone     | The center's forecast for up to 10 places ([avalanche tools](claude-avalanche-tools.md))                                            |
+| `list_avalanche_danger`   | everyone     | Every zone's rating in a region ([avalanche tools](claude-avalanche-tools.md))                                                      |
+| `list_nearby_avalanches`  | everyone     | What slid near a place in the last 30 days ([avalanche tools](claude-avalanche-tools.md))                                           |
+| `get_regional_discussion` | everyone     | CAIC's Regional Discussion ([avalanche tools](claude-avalanche-tools.md))                                                           |
+| `list_areas`              | everyone     | The person's own saved areas ([area tools](claude-area-tools.md))                                                                   |
+| `compare_areas`           | everyone     | The Areas table for those areas ([area tools](claude-area-tools.md))                                                                |
+| `save_area`               | everyone     | Adds an area. The only tool that changes anything ([area tools](claude-area-tools.md))                                              |
+| `get_area_summary`        | everyone     | The stored AI summary and Chris Tomer's part ([area tools](claude-area-tools.md))                                                   |
+| `get_area_history`        | everyone     | What Medi stored for past days ([area tools](claude-area-tools.md))                                                                 |
+| `get_forecast_scores`     | everyone     | How close each model has been ([area tools](claude-area-tools.md))                                                                  |
+| `get_admin_status`        | Medi's owner | The Admin page's jobs and caps. Nobody else's Claude knows that it exists ([area tools](claude-area-tools.md))                      |
 
 ### What each account sees
 

@@ -20,7 +20,7 @@
     "GET /weather/town-forecast": { "tools": ["get_forecast_discussion", "get_weather_warnings"] },
     "GET /weather/alerts": { "tools": ["get_weather_warnings"] },
 
-    "GET /snow/depth": { "tools": ["list_snow_stations"] },
+    "GET /snow/depth": { "tools": ["list_snow_stations", "get_area_history"] },
     "GET /snow/stations": { "tools": ["list_snow_stations"] },
     "GET /snow/stations/map": { "tools": ["list_snow_stations"] },
     "GET /snow/season": { "tools": ["get_snowpack", "get_snow_season"] },

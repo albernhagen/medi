@@ -60,6 +60,8 @@ var (
 	ErrInvalidTile = errors.New("no such tile")
 	// ErrInvalidPoint means the latitude or longitude is out of range.
 	ErrInvalidPoint = errors.New("latitude must be -90 to 90 and longitude -180 to 180")
+	// ErrDailyCap is what a Source returns when the day's calls are used up; none is made until the next UTC day.
+	ErrDailyCap = errors.New("reached the daily cap of calls to NOAA's snow service")
 )
 
 // Tile is one square of a standard web map: at zoom z the world is 2^z tiles wide and high, and x and y count

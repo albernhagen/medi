@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"medi/internal/location"
+	"medi/internal/officialplaces"
 	"medi/internal/places"
 	"medi/internal/types"
 
@@ -22,14 +23,17 @@ type findPlaceInput struct {
 	Name      string   `json:"name,omitempty" jsonschema:"a name to search for, 2 to 80 characters, such as Rogers Pass; give this or a point, not both"`
 	Latitude  *float64 `json:"latitude,omitempty" jsonschema:"decimal degrees, -90 to 90; give it with longitude to get what is at and round a point"`
 	Longitude *float64 `json:"longitude,omitempty" jsonschema:"decimal degrees, -180 to 180"`
+	// RadiusMiles and State reach all of GET /places/official.
+	RadiusMiles *float64 `json:"radiusMiles,omitempty" jsonschema:"with a point: how far to look for places on Medi's checked list, above 0 and at most 100; 1 when left out"`
+	State       string   `json:"state,omitempty" jsonschema:"on its own: a state or province, such as Utah or BC, to list every place on Medi's checked list there"`
 }
 
 type findPlaceResult struct {
 	Places []PlaceResult   `json:"places,omitempty" jsonschema:"the places that match the name, at most 8: those on Medi's own checked list first (official is true), then the map's; several can share a name, so check the region"`
 	Point  *findPlacePoint `json:"point,omitempty" jsonschema:"the point itself"`
-	// Around and Official are GET /places/around's and GET /places/nearby's.
+	// Around is GET /places/around's. Official is GET /places/official's, or GET /places/nearby's without a radius or a state.
 	Around   []PlaceAround       `json:"namedPlaces,omitempty" jsonschema:"peaks, passes and ski areas within 10 miles of the point, nearest first, at most 5"`
-	Official []findPlaceOfficial `json:"officialPlaces,omitempty" jsonschema:"places on Medi's own checked list of well-known places within a mile of the point, nearest first, at most 5"`
+	Official []findPlaceOfficial `json:"officialPlaces,omitempty" jsonschema:"places on Medi's own checked list of well-known places: all in the state, or those round the point, nearest first (within a mile and at most 5 without radiusMiles)"`
 	// Unavailable says what an empty or missing list can't.
 	Unavailable []string `json:"unavailable,omitempty" jsonschema:"what could not be looked up this time"`
 	Note        string   `json:"note,omitempty"`
@@ -49,12 +53,20 @@ type findPlacePoint struct {
 }
 
 type findPlaceOfficial struct {
-	Name          string  `json:"name"`
-	Kind          string  `json:"kind"`
-	Latitude      float64 `json:"latitude"`
-	Longitude     float64 `json:"longitude"`
-	ElevationFeet float64 `json:"elevationFeet"`
-	DistanceMiles float64 `json:"distanceMiles"`
+	Name          string   `json:"name"`
+	AlsoCalled    []string `json:"alsoCalled,omitempty"`
+	Kind          string   `json:"kind"`
+	Latitude      float64  `json:"latitude"`
+	Longitude     float64  `json:"longitude"`
+	ElevationFeet float64  `json:"elevationFeet"`
+	Region        string   `json:"region" jsonschema:"the mountain range it is in"`
+	State         string   `json:"state"`
+	DistanceMiles *float64 `json:"distanceMiles,omitempty" jsonschema:"from the point, in a straight line"`
+}
+
+func newFindPlaceOfficial(p officialplaces.Place) findPlaceOfficial {
+	return findPlaceOfficial{Name: p.Name, AlsoCalled: p.AlsoCalled, Kind: p.Kind, Latitude: p.Latitude, Longitude: p.Longitude,
+		ElevationFeet: p.ElevationFeet, Region: p.Region, State: p.State}
 }
 
 func init() {
@@ -63,6 +75,7 @@ func init() {
 			Name:  "find_place",
 			Title: "Find a place",
 			Description: "Finds places in the US and Canada by name (peaks, passes, ski areas, towns, trailheads and lakes), or says what is at a point: its elevation, county and time zone, and the named places round it. " +
+				"It also lists the well-known places on Medi's own checked list in a state, or within up to 100 miles of a point. " +
 				"Use it first when you have only a name: Medi's other tools take the latitude and longitude it returns. When several places match the name, ask which one is meant unless the region makes it clear.",
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(bool)},
 		}, app.mcpFindPlace)
@@ -71,14 +84,20 @@ func init() {
 
 func (app *App) mcpFindPlace(ctx context.Context, _ *mcp.CallToolRequest, in findPlaceInput) (*mcp.CallToolResult, findPlaceResult, error) {
 	none := findPlaceResult{}
-	named := strings.TrimSpace(in.Name) != ""
+	named, inState := strings.TrimSpace(in.Name) != "", strings.TrimSpace(in.State) != ""
 	switch {
 	case (in.Latitude == nil) != (in.Longitude == nil):
 		return nil, none, errors.New("give both latitude and longitude")
+	case in.RadiusMiles != nil && in.Latitude == nil:
+		return nil, none, errors.New("radiusMiles needs a latitude and longitude")
+	case inState && (named || in.Latitude != nil):
+		return nil, none, errors.New("give state on its own, without a name or a point")
+	case inState:
+		return app.officialPlacesIn(in.State)
 	case named == (in.Latitude != nil):
-		return nil, none, errors.New("give a name, or a latitude and longitude, and not both")
+		return nil, none, errors.New("give a name, or a latitude and longitude, and not both; or give a state")
 	case !named:
-		return app.placesAtPoint(ctx, *in.Latitude, *in.Longitude)
+		return app.placesAtPoint(ctx, *in.Latitude, *in.Longitude, in.RadiusMiles)
 	}
 	found, err := app.placesService.Search(in.Name, places.MaxResults)
 	if errors.Is(err, places.ErrInvalidQuery) {
@@ -102,9 +121,26 @@ func (app *App) mcpFindPlace(ctx context.Context, _ *mcp.CallToolRequest, in fin
 	return nil, out, nil
 }
 
+// officialPlacesIn lists the official places of a state, as the site's list of places to pick from does.
+func (app *App) officialPlacesIn(state string) (*mcp.CallToolResult, findPlaceResult, error) {
+	found, err := app.officialPlaces.InState(state)
+	if err != nil {
+		return nil, findPlaceResult{}, err
+	}
+	out := findPlaceResult{Source: findPlaceSource}
+	for _, p := range found {
+		out.Official = append(out.Official, newFindPlaceOfficial(p))
+	}
+	return nil, out, nil
+}
+
 // placesAtPoint looks up the point and the named places at once, and adds the official places, which are built
-// into the binary. A lookup that fails is named in Unavailable and never hides the others.
-func (app *App) placesAtPoint(ctx context.Context, latitude, longitude float64) (*mcp.CallToolResult, findPlaceResult, error) {
+// into the binary: those within radiusMiles, or GET /places/nearby's when it is nil. A lookup that fails is named
+// in Unavailable and never hides the others.
+func (app *App) placesAtPoint(ctx context.Context, latitude, longitude float64, radiusMiles *float64) (*mcp.CallToolResult, findPlaceResult, error) {
+	if radiusMiles != nil && !officialplaces.ValidRadius(*radiusMiles) {
+		return nil, findPlaceResult{}, officialplaces.ErrInvalidRadius
+	}
 	ctx, cancel := context.WithTimeout(ctx, snowToolWait)
 	defer cancel()
 	var (
@@ -124,6 +160,9 @@ func (app *App) placesAtPoint(ctx context.Context, latitude, longitude float64) 
 	wg.Wait()
 	// It fails only for a point out of range.
 	official, officialErr := app.officialPlaces.Nearby(latitude, longitude)
+	if radiusMiles != nil {
+		official, officialErr = app.officialPlaces.Near(latitude, longitude, *radiusMiles)
+	}
 
 	switch {
 	case errors.Is(pointErr, location.ErrInvalidLatitude), errors.Is(pointErr, location.ErrInvalidLongitude):
@@ -157,8 +196,12 @@ func (app *App) placesAtPoint(ctx context.Context, latitude, longitude float64) 
 		out.Around = append(out.Around, PlaceAround(p))
 	}
 	for _, p := range official {
-		out.Official = append(out.Official, findPlaceOfficial{Name: p.Name, Kind: p.Kind, Latitude: p.Latitude, Longitude: p.Longitude,
-			ElevationFeet: p.ElevationFeet, DistanceMiles: round2(p.DistanceMiles)})
+		place := newFindPlaceOfficial(p.Place)
+		place.DistanceMiles = new(round2(p.DistanceMiles))
+		out.Official = append(out.Official, place)
+	}
+	if radiusMiles != nil && len(official) == 0 {
+		out.Note = "No place on Medi's checked list is that close to the point. The list holds only well-known places, so others may be there."
 	}
 	return nil, out, nil
 }

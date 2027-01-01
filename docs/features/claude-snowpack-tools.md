@@ -39,7 +39,7 @@ Takes one place and `maxMiles`, up to 50 and 50 when left out. It lists the stat
 Takes `places` as `get_snowpack` does. For each it gives the snow depth and the water in it from NOAA's daily analysis, the numbers of [`GET /snow/map/point`](snow-map.md), with the time each is for. It is an estimate for a cell of about 1 km, not a reading, and the description tells Claude to say so.
 
 - **`status`** is `ok`, `no_data` or `failed`. `no_data` is a place outside the lower 48 states and southern Canada, or at sea. 0 means no snow.
-- **`reason`** says in words why a number is `null`.
+- **`reason`** says in words why a number is `null`. When the day's calls to NOAA are used up, it says that they start again at 00:00 UTC.
 
 ### Long answers
 

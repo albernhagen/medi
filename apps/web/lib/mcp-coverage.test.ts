@@ -7,8 +7,12 @@ import { describe, expect, it } from "vitest";
 const TABLE = "apps/api/cmd/api/testdata/mcp-coverage.json";
 const WEB = new URL("../", import.meta.url);
 const SKIPPED_FOLDERS = ["node_modules", ".next", "e2e", "scripts", "public"];
-/** Tests, made-up data and test stand-ins: no page a person uses gets them. */
-const NOT_A_PAGE = /\.test\.|sample|fake-/;
+/**
+ * Tests, made-up data, test stand-ins and type declarations: no page a person uses gets them. Next.js writes
+ * next-env.d.ts, with a link to its manual, when the app is type-checked or built.
+ */
+const NOT_A_PAGE = /\.test\.|sample|fake-|\.d\.ts$/;
+const isPageCode = (file: string) => /\.tsx?$/.test(file) && !NOT_A_PAGE.test(file);
 
 const { hosts } = JSON.parse(readFileSync(new URL(`../../${TABLE}`, WEB), "utf8")) as {
   hosts: Record<string, unknown>;
@@ -30,7 +34,7 @@ function hostsOfThePages(): Map<string, string[]> {
     );
   });
   for (const file of files) {
-    if (!/\.tsx?$/.test(file) || NOT_A_PAGE.test(file)) continue;
+    if (!isPageCode(file)) continue;
     for (const host of new Set(hostsIn(readFileSync(new URL(file, WEB), "utf8")))) {
       found.set(host, [...(found.get(host) ?? []), file]);
     }
@@ -55,6 +59,11 @@ describe("Claude's view of what the pages get without the API", () => {
 
   it("GivenTheTable_WhenNoPageNamesAHostAnyMore_ThenItsEntryGoes", () => {
     expect(Object.keys(hosts).filter((host) => !found.has(host))).toEqual([]);
+  });
+
+  it("GivenAFileNoPageIsMadeFrom_WhenTheCodeIsRead_ThenItIsSkipped", () => {
+    const files = ["app/page.tsx", "lib/csp.ts", "next-env.d.ts", "app/page.test.tsx", "app/a.css"];
+    expect(files.filter(isPageCode)).toEqual(["app/page.tsx", "lib/csp.ts"]);
   });
 
   it("GivenAnAddressInText_WhenItsHostIsRead_ThenWithoutPathPortOrFullStop", () => {

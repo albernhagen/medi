@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,7 +14,7 @@ import (
 )
 
 // estimateSource is snowSource with an answer for each whole degree of latitude: no data at 54, only a depth
-// at 40, and a failure at 41.
+// at 40, a failure at 41, and the day's calls used up at 42.
 type estimateSource struct{ snowSource }
 
 func (s *estimateSource) Inches(ctx context.Context, layer snowmap.Layer, latitude, longitude float64) (*float64, error) {
@@ -22,6 +23,8 @@ func (s *estimateSource) Inches(ctx context.Context, layer snowmap.Layer, latitu
 		return nil, nil
 	case 41:
 		return nil, errors.New("status 500 <html>")
+	case 42:
+		return nil, fmt.Errorf("NOAA's snow service, /identify: %w (5000)", snowmap.ErrDailyCap)
 	case 40:
 		if layer == snowmap.Water {
 			return nil, nil
@@ -77,6 +80,18 @@ func TestGetEstimatedSnow_GivenPlacesItCantDo_ThenNullWithAReasonAndTheOthersSti
 		if !strings.Contains(reason, want.reason) || (reason == "") != (want.reason == "") || strings.Contains(reason, "html") {
 			t.Errorf("place %d: reason = %q, want %q", i, reason, want.reason)
 		}
+	}
+}
+
+func TestGetEstimatedSnow_GivenTheDaysCallsAreUsedUp_ThenItSaysWhenTheyStartAgain(t *testing.T) {
+	got, failed := estimateTools(t).call(t, "get_estimated_snow", `{"places":[{"latitude":42.1,"longitude":-106}]}`)
+	if failed != "" {
+		t.Fatal(failed)
+	}
+	place := toolPlaces(t, got)[0]
+	wantFields(t, place, map[string]any{"status": "failed", "depthInches": nil, "waterInches": nil})
+	if reason, _ := place["reason"].(string); !strings.Contains(reason, "until 00:00 UTC") || strings.Contains(reason, "in a minute") || strings.Contains(reason, "identify") {
+		t.Errorf("reason = %q, want that the day's calls are used up until 00:00 UTC", reason)
 	}
 }
 

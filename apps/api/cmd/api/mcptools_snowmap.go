@@ -67,6 +67,9 @@ func (app *App) newEstimatedSnowPlace(place snowToolPlace, point snowmap.Point, 
 	case errors.Is(err, snowmap.ErrInvalidPoint):
 		out.Status, out.Reason = snowPlaceFailed, err.Error()
 		return out
+	case errors.Is(err, snowmap.ErrDailyCap):
+		out.Status, out.Reason = snowPlaceFailed, "Medi has used up its calls to NOAA's snow service for today. Places it hasn't looked up already fail until 00:00 UTC, so don't ask again before then."
+		return out
 	case err != nil:
 		// Without the point, as on the site's route.
 		app.logger.Error("a snow estimate for Claude failed", "error", err)

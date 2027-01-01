@@ -235,7 +235,7 @@ func TestClient_StopsAtTheDailyCapUntilTheNextUTCDay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := ask(); !errors.Is(err, ErrDailyCap) || len(*sent) != DailyCallCap {
+	if err := ask(); !errors.Is(err, snowmap.ErrDailyCap) || len(*sent) != DailyCallCap {
 		t.Errorf("err %v after %d requests, want ErrDailyCap after %d", err, len(*sent), DailyCallCap)
 	}
 	now = now.Add(time.Minute)
