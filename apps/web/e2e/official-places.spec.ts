@@ -1,7 +1,7 @@
 // The first-area screen in a real browser (MEDI-845): the official places' list, filter and map, the
 // Save sheet from a row and from a pin, and the way to any other place, at 360 and 1280 px in light
 // and dark.
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { SESSION_COOKIE } from "../app/sign-in/session";
@@ -9,6 +9,9 @@ import { keepInside } from "./outside-hosts";
 import { scrollToMap } from "./scroll-to-map";
 
 const SCREENSHOTS = join(import.meta.dirname, "..", "e2e-screenshots");
+// The file the stand-in API answers the official places from. Each place starts with "- id:".
+const PLACES_FILE = join(import.meta.dirname, "../../api/internal/officialplaces/places.yaml");
+const LISTED = (readFileSync(PLACES_FILE, "utf8").match(/^- id:/gm) ?? []).length;
 
 const filter = (page: Page) => page.getByRole("textbox", { name: "Filter by name" });
 const row = (page: Page, name: RegExp) =>
@@ -173,7 +176,7 @@ test("GivenNoWebGl_WhenAreasOpens_ThenTheListWorksAndTabPassesThePinsBy", async 
   await expect(frame).toHaveCount(1);
   expect(await scrollToMap(frame)).toBe(true);
   await expect(frame).toHaveAttribute("data-base", "failed");
-  await expect(frame.locator("svg [role=button]")).toHaveCount(287);
+  await expect(frame.locator("svg [role=button]")).toHaveCount(LISTED);
   await expect(frame.locator('svg [role=button][tabindex="0"]')).toHaveCount(0);
   await filter(page).fill("alta");
   await row(page, /^Alta /)
