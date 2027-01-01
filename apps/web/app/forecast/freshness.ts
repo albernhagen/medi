@@ -18,6 +18,8 @@ export const OLD_AFTER_HOURS = {
   snotelStation: 30,
   /** British Columbia's snow stations. */
   bcStation: 6,
+  /** NOAA's snow analysis is daily, so "Old:" means the next one is late (MEDI-811). */
+  snowMap: 30,
   aiSummary: 24,
   video: 36,
 } as const;

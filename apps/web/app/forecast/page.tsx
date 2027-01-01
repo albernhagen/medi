@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { parseCoordinates } from "../../lib/coordinates";
 import { setDefaultElevationAction } from "../areas/actions";
-import { savedAt, shownArea } from "../areas/areas";
+import { areaCoordinates, savedAt, shownArea } from "../areas/areas";
 import {
   chosenElevation,
   elevationNote,
@@ -55,6 +55,7 @@ import {
   requireSession,
   type SearchParams,
 } from "./load";
+import { MapsSection } from "./maps-section";
 import { asksSnowDepth } from "./measured-depth";
 import { NearbySection } from "./nearby-section";
 import { RecentAvalanchesSlot } from "./recent-avalanches-slot";
@@ -71,10 +72,11 @@ import {
   discussionLinks,
   seasonCredit,
   seasonLinks,
+  SNOW_MAP_LINKS,
   stationLinks,
   townLinks,
 } from "./sources";
-import { SourceLineSlot } from "./sources-view";
+import { SourceLine, SourceLineSlot } from "./sources-view";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { countryUnknown, hasOfficeWords, isCanadian } from "./town-forecast";
 import { videoSummaryFor } from "./video-summary";
@@ -108,7 +110,7 @@ export async function generateMetadata({
 // awaited first, because it says which of the other calls the point needs; each of those streams
 // into its own part of the page, so a slow or failed one never holds up or hides the forecast. Only an
 // address that names Discussion or Tomer waits, when just the answer can say if the point has that
-// view. The page shows one of seven views (MEDI-706, ADR-0262) and makes only the calls that view and
+// view. The page shows one of eight views (MEDI-706, ADR-0262) and makes only the calls that view and
 // the sub nav need (ADR-0315):
 // - The NWS discussion, for every point but a Canadian one, which NWS doesn't cover. Only the
 //   Discussion view asks for a US point.
@@ -135,8 +137,10 @@ export async function generateMetadata({
 //   shows (MEDI-349). A saved area gets Manage there instead, with Edit elevations, Rename and
 //   Delete (MEDI-317, MEDI-706). When the areas can't be read, the page offers neither.
 // - "Nearby stations and places" (MEDI-306): the snow stations, the
-//   named places, the avalanche zones and the saved areas, each streamed into its own part. A
-//   station's 30-day depth is asked for only when its row is pressed.
+//   named places and the saved areas, each streamed into its own part. A station's 30-day depth is asked
+//   for only when its row is pressed.
+// - In the Maps view the avalanche zones (MEDI-811). The map itself asks Medi's web server for NOAA's snow
+//   and the stations once it shows.
 // - This season's snow water against normal at the nearest station with a normal, for a US or a
 //   Canadian point (MEDI-476). One answer gives Overview's percent of normal, the "Snowpack this
 //   season" section and its line in Sources.
@@ -223,8 +227,9 @@ export default async function ForecastPage({
   const stations = ready && (shows("nearby") || rightNow) ? loadNearbyStations(input, state) : null;
   const nearby =
     saved && stations && shows("nearby")
-      ? { stations, places: loadNearbyPlaces(input, state), zones: loadZones(input), areas: saved }
+      ? { stations, places: loadNearbyPlaces(input, state), areas: saved }
       : null;
+  const zones = saved && shows("maps") ? loadZones(input) : null;
   const station = rightNow && stations ? stations.then(nearestReading) : null;
   const season =
     asksSnowSeason(state) && (shown === "overview" || shows("season-snowpack"))
@@ -299,7 +304,7 @@ export default async function ForecastPage({
             season,
             accuracy,
           ],
-          ...[probabilities, elevations, nearby?.places, nearby?.zones],
+          ...[probabilities, elevations, nearby?.places, zones],
           summarised && loadSummary(summarised.id),
         ]}
         facts={{
@@ -385,13 +390,32 @@ export default async function ForecastPage({
         nearby && parsed.ok && ready ? (
           <NearbySection
             answers={nearby}
+            query={query}
             point={{
               input,
-              coordinates: parsed.coordinates,
-              name: headingName(state.forecast.point, givenName),
               elevationFeet: ownElevation,
               zone,
             }}
+          />
+        ) : null
+      }
+      maps={
+        zones && saved && avalanche && parsed.ok ? (
+          <MapsSection
+            answers={{ zones, areas: saved }}
+            avalanche={avalanche}
+            place={{
+              input,
+              coordinates: parsed.coordinates,
+              name: ready
+                ? headingName(state.forecast.point, givenName)
+                : (givenName ?? areaCoordinates(parsed.coordinates)),
+              zone,
+              countryCode: ready ? state.forecast.point.countryCode : "",
+              state: ready ? state.forecast.point.state : "",
+            }}
+            query={query}
+            loadedAt={now.toISOString()}
           />
         ) : null
       }
@@ -496,6 +520,7 @@ export default async function ForecastPage({
               )}
             />
           ) : null}
+          {shows("maps") ? <SourceLine lead="Snow map" links={SNOW_MAP_LINKS} /> : null}
           {season ? (
             <SourceLineSlot
               lead="Season snowpack"

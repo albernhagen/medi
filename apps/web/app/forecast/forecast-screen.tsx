@@ -377,6 +377,7 @@ interface Parts {
   snowpackLine?: ReactNode;
   nearby?: ReactNode;
   seasonSnowpack?: ReactNode;
+  maps?: ReactNode;
   accuracy?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
@@ -409,6 +410,7 @@ export function LiveForecast({
   snowpackLine,
   nearby,
   seasonSnowpack,
+  maps,
   accuracy,
   alerts,
   avalanche,
@@ -629,11 +631,12 @@ export function LiveForecast({
           </StakeLinkProvider>
         ) : null}
 
-        {modelTable || seasonSnowpack || nearby || accuracy ? (
+        {modelTable || seasonSnowpack || nearby || maps || accuracy ? (
           <div className="forecast-wrap forecast-lower">
             {modelTable}
             {seasonSnowpack}
             {nearby}
+            {maps}
             {accuracy}
           </div>
         ) : null}
@@ -728,6 +731,7 @@ export function LiveForecast({
  * - `probabilities` (Charts): the ensemble answer the snow field waits for on its own, and
  *   `retryProbabilities`, which asks for it again.
  * - `nearby` and `seasonSnowpack` (Snowpack): the stations and places (MEDI-306), and the season.
+ * - `maps` (Maps): the area's map, which shows without a forecast too (MEDI-811).
  * - `accuracy` (History): the forecast accuracy table (MEDI-346).
  * Every view has `sources`, the streamed lines in Sources for what it asked for (MEDI-425), and the
  * header: `givenName` is the saved area's name or the link's (see headingName), `manage` a saved
@@ -764,7 +768,10 @@ export function ForecastScreen({
   const { elevationSwitch, byElevation } = parts;
   const words = { avalancheText, discussion, videoSummary };
   const elevations = { elevationSwitch, byElevation };
-  const streamed = { nav, dataAge, ...elevations, alerts, avalanche, ...words, sources };
+  const streamed = {
+    ...{ nav, dataAge, ...elevations, alerts, avalanche, ...words, sources },
+    lower: parts.maps,
+  };
   switch (state.status) {
     case "form":
       return (
@@ -785,12 +792,13 @@ export function ForecastScreen({
     case "ready": {
       const view = buildForecastView(state.forecast, now, givenName);
       if (!view.hasData) {
-        const { nearby, seasonSnowpack, accuracy } = parts;
+        const { nearby, seasonSnowpack, maps, accuracy } = parts;
         const lower =
-          nearby || seasonSnowpack || accuracy ? (
+          nearby || seasonSnowpack || maps || accuracy ? (
             <>
               {seasonSnowpack}
               {nearby}
+              {maps}
               {accuracy}
             </>
           ) : null;

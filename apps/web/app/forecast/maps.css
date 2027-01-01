@@ -1,0 +1,246 @@
+/* The area page's Maps view (MEDI-811, design.md: Maps). The map's own styles are in globals.css, and the
+   joined row of background buttons is the elevation switch's (by-elevation.css). */
+
+.maps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.maps .areas-map {
+  grid-template-columns: minmax(0, 1fr);
+  margin-block: 0;
+}
+
+.maps .map-frame,
+.maps .map-frame-loading {
+  height: 560px;
+}
+
+/* One finger scrolls the page past the plain map too; sideways it still drags the map. */
+.maps .map-frame svg {
+  touch-action: pan-y;
+}
+
+.maps .map-card {
+  scroll-margin-block: 80px;
+}
+
+.maps-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-6);
+  min-width: 0;
+}
+
+.maps-controls .elevation-switch button {
+  min-height: 44px;
+}
+
+.maps-controls .elevation-switch button:disabled {
+  border-color: var(--rule);
+  color: var(--quiet);
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+
+.maps-show {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Floated, a legend takes its place in the row. */
+.maps-show legend {
+  float: left;
+  padding: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.maps-show label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.maps-show input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  margin: 0;
+  accent-color: var(--link);
+}
+
+.maps-snow-off {
+  flex-basis: 100%;
+  font-weight: 600;
+}
+
+/* NOAA's colours as on the map: at the same strength, over its light ground in both themes. */
+.maps-key {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 640px;
+}
+
+.maps-key-steps {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.maps-key-steps li {
+  min-width: 0;
+}
+
+.maps-key-colour {
+  display: block;
+  height: 16px;
+  background: var(--map-ground);
+}
+
+.maps-key-colour span {
+  display: block;
+  height: 100%;
+  opacity: 0.72;
+}
+
+.maps-key-number {
+  display: block;
+}
+
+.maps-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.maps-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.maps-card-snow {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.maps-facts {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.maps-facts div {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.maps-facts dt {
+  color: var(--quiet);
+}
+
+.maps-facts dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.maps-stations summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.maps-stations ul,
+.maps-other ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.maps-stations li {
+  border-bottom: 1px solid var(--rule);
+}
+
+.maps-stations li button {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.maps-stations li .quiet {
+  font-weight: 400;
+}
+
+.maps-other ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
+}
+
+.maps-other li {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+@media (max-width: 700px) {
+  .maps .map-frame,
+  .maps .map-frame-loading {
+    height: 440px;
+    margin-inline: calc(-1 * var(--space-4));
+  }
+
+  .maps .base-map,
+  .maps .map-frame svg,
+  .maps .map-frame-loading {
+    border-inline: 0;
+    border-radius: 0;
+  }
+
+  .maps-controls .elevation-switch {
+    flex: 1 1 100%;
+  }
+
+  .maps-controls .elevation-switch-label {
+    display: none;
+  }
+
+  .maps-controls .elevation-switch-buttons {
+    flex: 1 1 auto;
+  }
+
+  .maps-controls .elevation-switch button {
+    padding-inline: var(--space-2);
+  }
+}

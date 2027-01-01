@@ -118,7 +118,7 @@ function touches(page: Page) {
     const markers = [...frame.querySelectorAll('.map-area[role="button"]')].map((marker) => {
       const box = marker.querySelector(".map-pin")!.getBoundingClientRect();
       return {
-        name: marker.getAttribute("aria-label")!.split(",")[0]!,
+        name: marker.getAttribute("aria-label")!.split(/[,:]/)[0]!,
         station: marker.querySelector("rect") !== null,
         x: box.left + box.width / 2,
         y: box.top + box.height / 2,
@@ -144,36 +144,33 @@ function touches(page: Page) {
 }
 
 for (const map of ["ready", "failed"] as const) {
-  test(`GivenTheNearbyMapIs_${map}_WhenAMarkerIsTouched20PxAway_ThenItIsSelected`, async ({
+  test(`GivenTheMapsViewsMapIs_${map}_WhenAMarkerIsTouched20PxAway_ThenItIsSelected`, async ({
     page,
     context,
   }) => {
-    // A press on a station scrolls to its row at once.
-    await page.emulateMedia({ reducedMotion: "reduce" });
     // Without its style the base map gives up and the plain map stays.
     if (map === "failed") await context.route(BASE_STYLE_URL, (route) => route.abort());
-    await page.goto(`${US}&view=snowpack`);
+    await page.goto(`${US}&view=maps&show=stations-places`);
     await settled(page);
     const frame = page.locator("#nearby-map .map-frame:visible");
     const show = () => frame.evaluate((box) => box.scrollIntoView({ block: "center" }));
     await show();
     await expect(frame).toHaveAttribute("data-base", map);
     const markers = await touches(page);
-    expect(markers.filter((m) => m.station)).toHaveLength(3);
+    expect(markers.filter((m) => m.station)).toHaveLength(4);
     expect(markers.filter((m) => !m.station).length).toBeGreaterThan(0);
     for (const [i, { name, station }] of markers.entries()) {
       await show();
       const { spot } = (await touches(page))[i]!;
       await page.touchscreen.tap(spot.x, spot.y);
-      if (station) {
-        await expect.soft(page.locator(".station-row:focus"), name).toContainText(name);
-      } else {
-        await expect.soft(page.locator(".map-card-name"), name).toHaveText(name);
-      }
-      await expect.soft(page.locator(".map-card")).toHaveCount(station ? 0 : 1);
-      if (!station) await page.getByRole("button", { name: "Close" }).tap();
+      await expect.soft(page.locator(".map-card-name"), name).toContainText(name);
+      await expect.soft(page.locator(".map-card")).toHaveCount(1);
+      if (station) await expect.soft(page.locator(".maps-facts")).toBeVisible();
+      const close = page.getByRole("button", { name: "Close" });
+      // The area's own card is the one that shows when no other does, and has nothing to close.
+      if (await close.isVisible()) await close.tap();
+      // Two quick taps close together are the map's double tap, which zooms in.
+      await page.waitForTimeout(600);
     }
-    // The page scrolled to the row under the finger, which must not press it too.
-    await expect.soft(page.locator('.station-name[aria-expanded="true"]')).toHaveCount(0);
   });
 }

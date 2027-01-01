@@ -25,7 +25,7 @@ interface Screen {
 }
 
 const AREAS = { path: "/areas", heading: "Areas", maps: 1 };
-// These open the area page's first view, Overview. Its map is in the Snowpack view (MEDI-706).
+// These open the area page's first view, Overview. Its map is in the Maps view (MEDI-811).
 const US_FORECAST = {
   path: "/forecast?latitude=37.8989&longitude=-107.7128",
   heading: "Red Mountain Pass",
@@ -36,6 +36,7 @@ const CANADIAN_FORECAST = {
   heading: "Rogers Pass",
   maps: 0,
 };
+const MAPS = { ...US_FORECAST, path: `${US_FORECAST.path}&view=maps`, maps: 1 };
 // The Alerts page with one area open, so its checkboxes and choices show (MEDI-585).
 const ALERTS = {
   path: "/notifications?area=red-mountain-pass",
@@ -74,6 +75,8 @@ const SCREENS: Screen[] = [
   { name: "areas", ...AREAS },
   { name: "forecast-us", ...US_FORECAST },
   { name: "forecast-canada", ...CANADIAN_FORECAST },
+  { name: "maps", ...MAPS },
+  { name: "maps-dark", ...MAPS, dark: true },
   { name: "alerts", ...ALERTS },
   { name: "connect", ...CONNECT },
   { name: "connect-app", ...CONNECT_APP },

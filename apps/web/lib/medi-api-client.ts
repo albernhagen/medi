@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /snow/map/{layer}/{z}/{x}/{y}, GET /snow/map/point, GET /snow/stations/map, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiConditions,
@@ -19,6 +19,16 @@ import type {
 } from "../app/forecast/forecast";
 import { SNOW_RATIO_SOURCES, WATER_ADJUSTMENT_STATUSES } from "../app/forecast/forecast";
 import { httpsUrl } from "./https-url";
+import type {
+  MapStation,
+  MapStations,
+  MapStationsResult,
+  SnowMapSource,
+  SnowPoint,
+  SnowPointResult,
+  SnowTile,
+  SnowTileResult,
+} from "../app/forecast/maps";
 import type {
   ApiChance,
   ApiDaySnowfall,
@@ -321,6 +331,12 @@ export const SNOW_WATER_MAX_INCHES = 500;
 export const SNOW_STATIONS_TIMEOUT_MS = 15_000;
 // The deepest SNOTEL readings are a few hundred inches; more is not a reading.
 export const SNOW_DEPTH_MAX_INCHES = 1_000;
+/** The API waits up to 12 seconds for NOAA's snow map (docs/features/snow-map.md). */
+export const SNOW_MAP_TIMEOUT_MS = 15_000;
+/** A tile's most bytes: the API's own limit for NOAA's picture. */
+export const SNOW_TILE_MAX_BYTES = 4 * 1024 * 1024;
+/** The API sends at most 60 stations for the map; a longer list isn't its answer. */
+export const MAP_STATIONS_MAX = 100;
 /** The API sends at most 3 stations, and at most 3 that didn't answer from each of 2 networks. */
 export const NEARBY_STATIONS_MAX = 6;
 /** Farther from 0 than any air temperature in the US or Canada, in degrees F. */
@@ -441,6 +457,7 @@ export type MediApiClient = WeatherForecastSource &
   SnowDepthSource &
   SnowSeasonSource &
   SnowStationsSource &
+  SnowMapSource &
   NearbyPlacesSource &
   SharedPlacesSource &
   OfficialPlacesSource &
@@ -529,7 +546,13 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     url: URL | undefined,
     name: string,
     wait: number,
-    init: { method?: string; body?: string; signal?: AbortSignal | undefined } = {},
+    init: {
+      method?: string;
+      body?: string;
+      signal?: AbortSignal | undefined;
+      /** Reads a body that isn't JSON. */
+      read?: (response: Response) => Promise<unknown>;
+    } = {},
   ): Promise<Answer> {
     if (!url) return { kind: "none" };
     const callHeaders: Record<string, string> =
@@ -578,9 +601,10 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     // DELETE answers 204 with no body.
     if (response.status === 204) return { kind: "body", body: null };
     try {
-      return { kind: "body", body: await response.json() };
+      return { kind: "body", body: await (init.read ?? ((r) => r.json()))(response) };
     } catch {
-      log(`${name} returned a body that is not JSON`);
+      if (init.signal?.aborted) return { kind: "none" };
+      log(`${name} returned a body that ${init.read ? "can't be read" : "is not JSON"}`);
       return { kind: "none" };
     }
   }
@@ -692,6 +716,14 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     return { ok: true, places };
   }
 
+  /** The API URL for `path` at a point. */
+  function pointUrl(path: string, { latitude, longitude }: Coordinates): URL | undefined {
+    const url = apiUrl(path);
+    url?.searchParams.set("latitude", String(latitude));
+    url?.searchParams.set("longitude", String(longitude));
+    return url;
+  }
+
   /** GET `path` for the point, at `elevationFeet` when it is given (MEDI-350). */
   function get(
     path: string,
@@ -700,9 +732,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     wait: number,
     elevationFeet: number | null = null,
   ) {
-    const url = apiUrl(path);
-    url?.searchParams.set("latitude", String(coordinates.latitude));
-    url?.searchParams.set("longitude", String(coordinates.longitude));
+    const url = pointUrl(path, coordinates);
     if (elevationFeet !== null && Number.isFinite(elevationFeet)) {
       url?.searchParams.set("elevationFeet", String(Math.round(elevationFeet)));
     }
@@ -985,6 +1015,62 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return rateLimited(answer) ?? { ok: false };
       }
       const stations = toNearbyStations(answer.body);
+      if (!stations) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, ...stations };
+    },
+
+    async getSnowTile(tile: SnowTile, signal?: AbortSignal): Promise<SnowTileResult> {
+      const name = "snow map tile";
+      const { layer, z, x, y } = tile;
+      const url = apiUrl(`/snow/map/${layer}/${z}/${x}/${y}`);
+      const read = (response: Response) => response.arrayBuffer();
+      const answer = await send(url, name, SNOW_MAP_TIMEOUT_MS, { signal, read });
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const picture = answer.body as ArrayBuffer;
+      if (!isPng(picture)) {
+        log(`${name} returned something that isn't a picture`);
+        return { ok: false };
+      }
+      return { ok: true, picture };
+    },
+
+    async getSnowPoint(coordinates: Coordinates, signal?: AbortSignal): Promise<SnowPointResult> {
+      const name = "snow at a point";
+      const url = pointUrl("/snow/map/point", coordinates);
+      const answer = await send(url, name, SNOW_MAP_TIMEOUT_MS, { signal });
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const snow = toSnowPoint(answer.body);
+      if (!snow) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, snow };
+    },
+
+    async getMapStations(
+      coordinates: Coordinates,
+      signal?: AbortSignal,
+    ): Promise<MapStationsResult> {
+      const name = "snow stations for the map";
+      const url = pointUrl("/snow/stations/map", coordinates);
+      const answer = await send(url, name, snowStationsTimeoutMs, { signal });
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const stations = toMapStations(answer.body);
       if (!stations) {
         log(`${name} returned an unexpected shape`);
         return { ok: false };
@@ -3322,6 +3408,93 @@ function nearbyStationOf(value: unknown): NearbyStation | undefined {
   };
 }
 
+const PNG_START = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** Whether a tile's body is a PNG of a size the API sends: anything else never reaches the browser. */
+function isPng(body: ArrayBuffer): boolean {
+  if (body.byteLength > SNOW_TILE_MAX_BYTES || body.byteLength < PNG_START.length) return false;
+  const start = new Uint8Array(body, 0, PNG_START.length);
+  return PNG_START.every((byte, i) => start[i] === byte);
+}
+
+/**
+ * GET /snow/map/point, untrusted. A null is no data at the point and stays null; a field that isn't there,
+ * or an odd number, makes the answer unreadable (undefined), so neither reads as the other.
+ */
+export function toSnowPoint(body: unknown): SnowPoint | undefined {
+  if (!isRecord(body)) return undefined;
+  if (body.depthInches === undefined || body.waterInches === undefined) return undefined;
+  const depthInches = snowOrNull(body.depthInches);
+  const waterInches = snowOrNull(body.waterInches);
+  const depthValidAt = instantOrNull(body.depthValidAt);
+  const waterValidAt = instantOrNull(body.waterValidAt);
+  if (depthInches === undefined || waterInches === undefined) return undefined;
+  if (depthValidAt === null || waterValidAt === null) return undefined;
+  return { depthInches, waterInches, depthValidAt, waterValidAt };
+}
+
+function mapStationOf(value: unknown): MapStation | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = shortText(value.id, 40);
+  const name = shortText(value.name)?.trim();
+  const { network } = value;
+  if (network !== "SNOTEL" && network !== "BC snow station") return undefined;
+  const url = httpsUrl(value.url);
+  const point = pointOf(value);
+  const elevationFeet = value.elevationFeet == null ? null : finite(value.elevationFeet);
+  const distanceMiles = amount(value.distanceMiles);
+  const date = text(value.date);
+  if (!id || !name || !url || !onNetworkSite(url, network) || !point || !isDay(date)) {
+    return undefined;
+  }
+  const depthInches = snowOrNull(value.depthInches);
+  const newSnow24hInches = snowOrNull(value.newSnow24hInches);
+  const water = value.waterInches == null ? null : waterInches(value.waterInches);
+  if (elevationFeet === undefined || distanceMiles === undefined) return undefined;
+  if (depthInches === undefined || newSnow24hInches === undefined || water === undefined) {
+    return undefined;
+  }
+  return {
+    ...{ id, network, name, ...point, elevationFeet, distanceMiles, url, date },
+    ...{ depthInches, newSnow24hInches, waterInches: water },
+  };
+}
+
+/** GET /snow/stations/map, untrusted: one odd station makes the whole answer unreadable, as for the table. */
+export function toMapStations(body: unknown): MapStations | undefined {
+  if (!isRecord(body) || !Array.isArray(body.stations)) return undefined;
+  if (body.stations.length > MAP_STATIONS_MAX) return undefined;
+  const stations = listOf(body.stations, mapStationOf);
+  const sources = stationSourcesOf(body.sources);
+  if (!stations || !sources) return undefined;
+  return { stations, ...creditsOf(sources, stations) };
+}
+
+interface StationSource {
+  network: string;
+  attribution: string;
+  failed: boolean;
+}
+
+function stationSourcesOf(value: unknown): StationSource[] | undefined {
+  return listOf(value ?? [], (source) => {
+    if (!isRecord(source)) return undefined;
+    const attribution = shortText(source.attribution ?? "", 400);
+    if (attribution === undefined) return undefined;
+    return { network: text(source.network), attribution, failed: source.status === "failed" };
+  });
+}
+
+/** Whether a source failed, and the licences' statements: each only with a station of its own shown. */
+function creditsOf(sources: StationSource[], stations: readonly { network: string }[]) {
+  return {
+    sourceFailed: sources.some((s) => s.failed),
+    attributions: sources
+      .filter((s) => s.attribution && stations.some((station) => station.network === s.network))
+      .map((s) => s.attribution),
+  };
+}
+
 /**
  * GET /snow/stations, which is untrusted input. An empty list is no station in range. A missing
  * list, or one station with an odd name, link, place or reading, makes the whole answer unreadable
@@ -3334,23 +3507,10 @@ export function toNearbyStations(body: unknown): NearbyStations | undefined {
   const unavailable = listOf(body.unavailable ?? [], (station) =>
     isRecord(station) ? shortText(station.name)?.trim() || undefined : undefined,
   );
-  const sources = listOf(body.sources ?? [], (source) => {
-    if (!isRecord(source)) return undefined;
-    const attribution = shortText(source.attribution ?? "", 400);
-    if (attribution === undefined) return undefined;
-    return { network: text(source.network), attribution, failed: source.status === "failed" };
-  });
+  const sources = stationSourcesOf(body.sources);
   if (!stations || !unavailable || !sources) return undefined;
   if (unavailable.length > NEARBY_STATIONS_MAX) return undefined;
-  return {
-    stations,
-    unavailable,
-    sourceFailed: sources.some((s) => s.failed),
-    // A licence's statement goes with its stations, so only when one of them shows.
-    attributions: sources
-      .filter((s) => s.attribution && stations.some((station) => station.network === s.network))
-      .map((s) => s.attribution),
-  };
+  return { stations, unavailable, ...creditsOf(sources, stations) };
 }
 
 function nearbyPlaceOf(value: unknown): NearbyPlace | undefined {

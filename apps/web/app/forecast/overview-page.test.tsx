@@ -372,9 +372,8 @@ describe("the order inside the other views", () => {
     ]);
   });
 
-  it("GivenSnowpack_ThenTheSeasonTheStationsThenTheMapAndPlaces", async () => {
+  it("GivenSnowpack_ThenTheSeasonTheStationsTheLinkToMapsAndPlaces", async () => {
     const html = await open("snowpack", {
-      "/avalanche/zones": () => reply({ type: "FeatureCollection", features: [], sources: [] }),
       "/places/around": () => reply({ places: [] }),
     });
     expectOrder(html, [
@@ -382,7 +381,7 @@ describe("the order inside the other views", () => {
       '<section id="nearby"',
       "<h3>Snow stations</h3>",
       "Invented Mesa",
-      'id="nearby-map',
+      "#maps",
       "<h3>Places</h3>",
     ]);
   });

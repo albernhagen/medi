@@ -1,5 +1,6 @@
 // The browser tests' stand-in for the Go API: `node e2e/stand-in-api.mjs <port>`, started by
 // playwright.config.ts. It listens on this machine only, reads files in this repo and calls nothing.
+import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import process from "node:process";
@@ -37,6 +38,12 @@ const delays = new Map();
 const RANGE_FAILS_ONCE = "range-fails-once-";
 const DAILY_LIMIT = "daily-limit-";
 const rangeFailed = new Set();
+
+/** A token such as "snow-map-502-…" gets that status from both snow map routes (MEDI-811). */
+const snowMapRefusal = (status) =>
+  status === "429"
+    ? { error: "slow down", code: "rate_limited" }
+    : { error: "NOAA's snow service failed", code: "source_failed" };
 
 /** Devices signed up for notifications, by token. None is ever sent one. */
 const devices = new Map();
@@ -136,6 +143,8 @@ async function answer(request, path, query, token) {
   if (request.method !== "GET") {
     return { status: 405, body: { error: "GET only", code: "get_only" } };
   }
+  const snowMap = path.startsWith("/snow/map/") && /^snow-map-(\d{3})-/.exec(token ?? "");
+  if (snowMap) return { status: Number(snowMap[1]), body: snowMapRefusal(snowMap[1]) };
   if (token === SLOW_DANGER.token && path === "/avalanche/forecast") await wait(SLOW_DANGER.ms);
   if (token === NO_ELEVATIONS && path === "/weather/forecast" && query.has("elevationFeet")) {
     return { status: 503, body: { error: "try again", code: "forecast_unavailable" } };
@@ -162,12 +171,13 @@ const server = createServer(async (request, response) => {
   const { status, body, headers = {} } = await answer(request, pathname, searchParams, token);
   // A page asked for something with no fixture: its section would show as failed in the screenshot.
   if (status >= 300) process.stderr.write(`${status} ${request.method} ${pathname}\n`);
+  const picture = Buffer.isBuffer(body);
   response.writeHead(status, {
-    "content-type": "application/json",
+    "content-type": picture ? "image/png" : "application/json",
     "cache-control": "no-store",
     ...headers,
   });
-  response.end(body && JSON.stringify(body));
+  response.end(picture ? body : body && JSON.stringify(body));
 });
 
 server.listen(port, HOST);

@@ -184,18 +184,13 @@ export function initialView(points: readonly Coordinates[]): MapView {
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, width: clampWidth(width) };
 }
 
-/** The narrowest a view round one point opens, in degrees of longitude: about 16 miles at 38° north. */
-const AROUND_DEGREES = 0.3;
+/** The earth's way round at the equator, in miles. */
+const EQUATOR_MILES = 24_901;
 
-/** The first view round one point (MEDI-306): the point in the middle, and every other in view. */
-export function viewAround(point: Coordinates, others: readonly Coordinates[]): MapView {
-  const centre = project(point);
-  const reach = others
-    .map(project)
-    .map((p) => Math.max(...[p.x - centre.x, p.y - centre.y].map(Math.abs)));
-  // Room past the farthest one for its label.
-  const width = Math.max(...reach.map((r) => r * 2 * 1.3), (WORLD / 360) * AROUND_DEGREES);
-  return { ...centre, width: clampWidth(width) };
+/** A view with a point in the middle, this many miles from side to side at that latitude (MEDI-811). */
+export function viewAcross(point: Coordinates, miles: number): MapView {
+  const around = EQUATOR_MILES * Math.cos((point.latitude * Math.PI) / 180);
+  return { ...project(point), width: clampWidth((miles / around) * WORLD) };
 }
 
 /** A view's square as a `[[west, south], [east, north]]` box, for the base map. */

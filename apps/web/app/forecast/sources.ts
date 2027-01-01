@@ -202,6 +202,11 @@ export function avalancheLinks(result: AvalancheResult | null): SourceLink[] {
   ]);
 }
 
+/** What the Maps view's snow is drawn from (MEDI-811). Its stations credit themselves under the map. */
+export const SNOW_MAP_LINKS = kept([
+  sourceLink("NOAA's daily snow analysis", "https://www.nohrsc.noaa.gov/nsa/"),
+]);
+
 /** CAIC's Regional Discussion, for a point whose avalanche forecast is CAIC's. */
 export function caicLinks(result: CaicDiscussionResult | null): SourceLink[] {
   if (result === null) return [];

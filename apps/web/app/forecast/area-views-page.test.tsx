@@ -8,7 +8,7 @@ import { AREA_VIEWS, PAGE_SECTIONS, type AreaView } from "./page-sections";
 import { sampleAvalancheBody, sampleForecast } from "./sample";
 import { sampleSeasonBody } from "./season-sample";
 
-// The area page's seven views (MEDI-706, MEDI-757), rendered as the server does, over a stand-in for the API.
+// The area page's eight views (MEDI-706, MEDI-757, MEDI-811), rendered as the server does, over a stand-in for the API.
 
 const address = vi.hoisted(() => ({ query: null as URLSearchParams | null }));
 vi.mock("next/headers", () => ({
@@ -50,6 +50,7 @@ const MESA_LAKES = {
 };
 let saved: object[] = [];
 let avalanche: () => Promise<Response> = () => reply(sampleAvalancheBody());
+let forecast: () => Promise<Response> = () => reply(sampleForecast());
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   vi.stubEnv("MEDI_API_URL", "http://api:8080");
@@ -57,6 +58,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   saved = [];
   avalanche = () => reply(sampleAvalancheBody());
+  forecast = () => reply(sampleForecast());
 });
 afterEach(() => {
   address.query = null;
@@ -76,7 +78,7 @@ async function open(params: Record<string, string>, render = streamed): Promise<
       const { pathname } = new URL(url);
       if (pathname === "/areas") return reply({ areas: saved });
       if (pathname === "/areas/a1/video-summary") return reply(VIDEO);
-      if (pathname === "/weather/forecast") return reply(sampleForecast());
+      if (pathname === "/weather/forecast") return forecast();
       if (pathname === "/avalanche/forecast") return avalanche();
       if (pathname === "/snow/season") return reply(sampleSeasonBody());
       return reply({ code: "source_failed" }, 502);
@@ -137,6 +139,15 @@ describe("the area page's views", () => {
     expect(html).toContain('<section id="by-model"');
     expect(plain(nav(html))).toMatch(/^OverviewChartsAvalanche/);
     expect(html).not.toContain("view=weather");
+  });
+
+  it("GivenTheWeatherForecastFails_ThenMapsStillShowsTheAreasMap (MEDI-811)", async () => {
+    saved = [MESA_LAKES];
+    forecast = () => reply({ code: "daily_limit" }, 503);
+    const html = await open({ area: "a1", view: "maps" });
+    expect(html).toContain('<section id="maps"');
+    expect(html).toContain("Map of Mesa Lakes with");
+    expect(plain(html)).toContain("Colorado Avalanche Information Center");
   });
 
   it("GivenTheAccuracyIsSwitchedOff_ThenThereIsNoHistoryTabOrView", async () => {
@@ -289,7 +300,7 @@ describe("Sources and the loading state", () => {
     address.query = new URLSearchParams({ ...point, name: "Wolf Creek Pass", view: "avalanche" });
     const html = renderToStaticMarkup(<Loading />);
     expect(html).toContain("<h1>Wolf Creek Pass</h1>");
-    expect(plain(nav(html))).toBe("OverviewChartsAvalancheDiscussionSnowpack");
+    expect(plain(nav(html))).toBe("OverviewChartsAvalancheDiscussionSnowpackMaps");
     // The danger's place is held, so the names after it don't move when the page comes (MEDI-757).
     expect(nav(html)).toContain('<span class="area-nav-danger"></span>');
     expect(nav(html)).not.toContain("area-nav-held");

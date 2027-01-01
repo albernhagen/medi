@@ -8,10 +8,11 @@ import {
   type AvalancheMarks,
 } from "./avalanche-layer-style";
 import { avalanche } from "./avalanche-sample";
-import { keepBaseMap, startBaseMap, type BaseMapHandle } from "./base-map";
+import { keepBaseMap, startBaseMap, type BaseMapHandle, type SnowState } from "./base-map";
 import {
   LAYER,
   PINS_SOURCE,
+  SNOW_SOURCE,
   STATION_IMAGE,
   ZONES_SOURCE,
   initialBounds,
@@ -64,11 +65,26 @@ class FakeMap {
     return this.hit;
   }
   added: { id: string; before?: string }[] = [];
-  addSource(id: string) {
+  addSource(id: string, source: Record<string, unknown>) {
+    this.sources.set(id, source);
     this.added.push({ id });
   }
   addLayer({ id }: { id: string }, before: string) {
     this.added.push({ id, before });
+  }
+  /** The sources as they were added, and what left the map again. */
+  sources = new Map<string, Record<string, unknown>>();
+  gone: string[] = [];
+  visible = new Map<string, unknown>();
+  removeLayer(id: string) {
+    this.gone.push(`layer ${id}`);
+  }
+  removeSource(id: string) {
+    this.gone.push(`source ${id}`);
+  }
+  setLayoutProperty(id: string, name: string, value: unknown) {
+    expect(name).toBe("visibility");
+    this.visible.set(id, value);
   }
   box = { west: -108, south: 37, east: -107, north: 38 };
   getBounds() {
@@ -401,6 +417,74 @@ describe("startBaseMap with the Avalanches layer (MEDI-695)", () => {
   });
 });
 
+describe("startBaseMap with NOAA's snow (MEDI-811)", () => {
+  async function startWithSnow() {
+    vi.stubGlobal("window", { location: { origin: "https://medi.test" } });
+    const states: SnowState[] = [];
+    const starting = startBaseMap({
+      container: {} as HTMLElement,
+      zones: [],
+      pins: [],
+      onPick: () => {},
+      onPin: () => {},
+      onSnow: (state) => states.push(state),
+      pageScrolls: true,
+    });
+    await vi.waitFor(() => expect(FakeMap.last).toBeDefined());
+    const map = FakeMap.last;
+    map.fire("load");
+    return { states, map, handle: await starting };
+  }
+  const failTile = (map: FakeMap, status: number) =>
+    map.fire("error", { sourceId: SNOW_SOURCE, tile: {}, error: { status } });
+
+  it("GivenThePageScrolls_ThenTheMapTakesTwoFingers_AndTheAreasMapStillTakesOne", async () => {
+    const { map } = await startWithSnow();
+    expect(map.options.cooperativeGestures).toBe(true);
+    FakeMap.last = undefined as unknown as FakeMap;
+    expect((await start([])).map.options.cooperativeGestures).toBe(false);
+  });
+
+  it("GivenSnow_ThenItTakesTheZonesPlace_AndWithNullTheyAreBack", async () => {
+    const { map, handle } = await startWithSnow();
+    handle.setSnow({ layer: "depth", attempt: 0 });
+    handle.setSnow({ layer: "depth", attempt: 0 });
+    expect(map.added).toEqual([{ id: SNOW_SOURCE }, { id: LAYER.snow, before: LAYER.zoneFill }]);
+    expect(map.sources.get(SNOW_SOURCE)).toMatchObject({
+      type: "raster",
+      tiles: ["https://medi.test/forecast/maps/tiles/depth/{z}/{x}/{y}"],
+      minzoom: 4,
+      maxzoom: 7,
+    });
+    expect([...map.visible.values()]).toEqual(["none", "none"]);
+    handle.setSnow({ layer: "water", attempt: 0 });
+    expect(map.gone).toEqual([`layer ${LAYER.snow}`, `source ${SNOW_SOURCE}`]);
+    handle.setSnow(null);
+    expect([...map.visible.values()]).toEqual(["visible", "visible"]);
+    expect(map.gone).toHaveLength(4);
+  });
+
+  it("GivenItsTiles_ThenThePageHearsLoadingAndShown_AndAFailureStaysUntilItIsAskedAgain", async () => {
+    const { states, map, handle } = await startWithSnow();
+    map.fire("idle");
+    expect(states).toEqual([]);
+    handle.setSnow({ layer: "depth", attempt: 0 });
+    map.fire("idle");
+    map.fire("dataloading", { sourceId: "openmaptiles" });
+    map.fire("dataloading", { sourceId: SNOW_SOURCE });
+    map.fire("idle");
+    expect(states).toEqual(["loading", "shown", "loading", "shown"]);
+    map.fire("error", { sourceId: "openmaptiles", tile: {}, error: { status: 500 } });
+    failTile(map, 502);
+    map.fire("dataloading", { sourceId: SNOW_SOURCE });
+    map.fire("idle");
+    expect(states.slice(4)).toEqual(["failed"]);
+    handle.setSnow({ layer: "depth", attempt: 1 });
+    failTile(map, 429);
+    expect(states.slice(5)).toEqual(["loading", "rate_limited"]);
+  });
+});
+
 describe("keepBaseMap", () => {
   function fakeStart() {
     const calls: string[] = [];
@@ -411,6 +495,7 @@ describe("keepBaseMap", () => {
       setPicked: (point) => calls.push(`picked ${point ? point.latitude : "none"}`),
       setAreas: (_zones, pins) => calls.push(`areas ${pins.map((p) => p.id).join(",")}`),
       setAvalanches: (marks) => calls.push(`avalanches ${marks?.avalanches.length ?? "none"}`),
+      setSnow: (snow) => calls.push(`snow ${snow?.layer ?? "none"}`),
       centre: (point) => calls.push(`centre ${point.latitude}`),
       remove: () => calls.push("remove"),
     };
@@ -460,6 +545,17 @@ describe("keepBaseMap", () => {
     expect(calls.at(-1)).toBe("centre 40");
   });
 
+  it("GivenSnowPickedWhileTheMapIsStarting_ThenItReachesTheMapOnceItIsUp (MEDI-811)", async () => {
+    const { calls, start, finish } = fakeStart();
+    const keeper = keepBaseMap({ onState: () => {}, start: start as never });
+    keeper.attach({} as HTMLElement, { onPick: () => {}, onPin: () => {} });
+    keeper.setSnow({ layer: "water", attempt: 0 });
+    finish(true);
+    await settle();
+    keeper.setSnow(null);
+    expect(calls).toEqual(["areas ", "picked none", "snow water", "snow none"]);
+  });
+
   it("GivenTheMapCantStart_ThenThePageIsToldAndThePlainMapZooms", async () => {
     const { start, finish } = fakeStart();
     const states: string[] = [];
@@ -496,6 +592,7 @@ describe("keepBaseMap", () => {
             setPicked: () => {},
             setAreas: () => {},
             setAvalanches: () => {},
+            setSnow: () => {},
             centre: () => {},
             remove: () => removed.push(name),
           }),

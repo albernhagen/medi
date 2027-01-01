@@ -2584,20 +2584,11 @@ button:disabled {
   white-space: pre;
 }
 
-/* Nearby stations and places (MEDI-306): the small map, the station table and the place list. */
+/* Nearby stations and places (MEDI-306): the station table and the place list. */
 .nearby-part {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-}
-
-.nearby .areas-map {
-  margin-block: 0;
-}
-
-.nearby .map-frame,
-.nearby .map-frame-loading {
-  height: 360px;
 }
 
 .station-table .station-name {
@@ -2622,12 +2613,6 @@ button:disabled {
 
 .station-row-opens {
   cursor: pointer;
-}
-
-/* A press on the station's square on the map puts focus on its row. */
-.station-row:focus {
-  outline: 2px solid var(--link);
-  outline-offset: 2px;
 }
 
 .station-table .station-depth td {

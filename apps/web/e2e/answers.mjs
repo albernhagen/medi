@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { BC_PARTS, sampleSeasonBody, sampleSeasonDays } from "../app/forecast/season-sample.ts";
+import { mapStationsAnswer, snowPointAnswer, snowTile } from "./snow-map.mjs";
 import { addDays, forecastAnswer, probabilitiesAnswer, todayIn } from "./recorded-weather.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -307,6 +308,10 @@ export function answerFor({ path, query, token }, now = new Date()) {
   if (path === "/health") return { status: 200, body: { status: "ok" } };
   if (!token) return { status: 401, body: { error: "sign in first", code: "unauthenticated" } };
   if (path === "/avalanche/map") return { status: 200, body: avalancheMapAnswer(now, query) };
+  if (path === "/snow/map/point") return { status: 200, body: snowPointAnswer(now, query) };
+  if (path === "/snow/stations/map") return { status: 200, body: mapStationsAnswer(now, query) };
+  const [, z, x, y] = /^\/snow\/map\/(?:depth|water)\/(\d)\/(\d+)\/(\d+)$/.exec(path) ?? [];
+  if (z) return { status: 200, body: snowTile(Number(z), Number(x), Number(y)) };
   if (path === "/areas" && token.startsWith(NO_AREAS)) return { status: 200, body: { areas: [] } };
   if (path === "/places/official" && token.startsWith(NO_LIST)) {
     return { status: 503, body: { error: "try again", code: "unavailable" } };

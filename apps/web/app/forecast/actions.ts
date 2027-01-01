@@ -1,16 +1,17 @@
 "use server";
-// Entry point: what a press in the forecast page's "Nearby stations and places" section (MEDI-306),
-// its "Recent reports nearby" block (MEDI-693) or "Try again" in its charts (MEDI-654) asks. All run
-// on the Next.js server, which passes the session's token to the API; the browser never calls the API
-// (ADR-0032). `page` is the forecast page's own point, bound by nearby-section.tsx,
-// recent-avalanches-slot.tsx and page.tsx: a signed-out visitor goes to sign in and back to it, except
-// from "Try again", which says the sign-in ended. Every value comes from the browser, so each is
-// checked before the API is called.
+// Entry point: what a press in the forecast page's "Nearby stations and places" section (MEDI-306), on its
+// Maps view (MEDI-811), in its "Recent reports nearby" block (MEDI-693) or on "Try again" in its charts
+// (MEDI-654) asks. All run on the Next.js server, which passes the session's token to the API; the
+// browser never calls the API (ADR-0032). `page` is the forecast page's own point, bound by
+// nearby-section.tsx, maps-section.tsx, recent-avalanches-slot.tsx and page.tsx: a signed-out visitor goes
+// to sign in and back to it, except from "Try again", which says the sign-in ended. Every value comes from
+// the browser, so each is checked before the API is called.
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import type { PlaceLookupResult } from "../areas/areas-map";
 import { elevationInput } from "../areas/elevations";
 import { onForecast, reloadProbabilities } from "./load";
 import type { SnowDepthResult } from "./measured-depth";
+import type { NearbyPlacesResult } from "./nearby";
 import type { ProbabilityResult } from "./probabilities";
 import { ACTIVITY_DAYS, recentShown, type RecentShown } from "./recent-avalanches";
 
@@ -36,7 +37,7 @@ export async function stationDepthAction(
   return onForecast(page, (api) => api.getSnowDepth(point));
 }
 
-/** The small map's card: a pressed point's name and elevation, one call for one press. */
+/** A card on the Maps view: a pressed point's name and elevation, one call for one press. */
 export async function lookUpNearbyAction(
   page: LookupInput,
   latitude: unknown,
@@ -77,4 +78,11 @@ export async function retryProbabilitiesAction(
   const feet = typeof elevationFeet === "number" ? elevationInput(String(elevationFeet)) : null;
   if (!point.ok || (elevationFeet !== null && feet === null)) return null;
   return reloadProbabilities({ latitude: page.latitude, longitude: page.longitude }, feet);
+}
+
+/** The named places around the page's own point, once the Maps view's Places switch is on (MEDI-811). */
+export async function nearbyPlacesAction(page: LookupInput): Promise<NearbyPlacesResult> {
+  const point = parseCoordinates(page);
+  if (!point.ok) return { ok: false };
+  return onForecast(page, (api) => api.getNearbyPlaces(point.coordinates));
 }

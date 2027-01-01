@@ -1,11 +1,12 @@
-// Draws the base map of zone-map.tsx (the Areas page and the forecast page's nearby section) with
+// Draws the base map of zone-map.tsx (the Areas page and the area page's Maps view) with
 // MapLibre GL (MEDI-516): OpenFreeMap's towns, roads, water and borders, shaded terrain, the
 // avalanche zones and the pins, as map-style.ts lays them out. Browser only, and loaded on demand,
 // so no page carries the map library until it draws a map. Every failure (no WebGL, the style can't
 // be fetched or isn't one, the map errors before it has drawn) rejects, and the caller keeps the
 // plain map. Panning and zooming ask the two tile hosts for tiles and never Medi's API; a click
 // hands its point to the caller, which makes the one lookup. The Areas map also hears where the map
-// stops, for its Avalanches layer (MEDI-695), which draws between the zones and the pins.
+// stops, for its Avalanches layer (MEDI-695), which draws between the zones and the pins. The area page's
+// Maps view draws NOAA's snow in the zones' place (MEDI-811), from Medi's own route.
 import type { Coordinates } from "../../lib/coordinates";
 import { touchedPin, type LonLat, type MapPoint, type MapZone } from "./areas-map";
 import { areaInView, type AreaInView } from "./avalanche-layer";
@@ -23,6 +24,7 @@ import {
   LAYER,
   PICKED_SOURCE,
   PINS_SOURCE,
+  SNOW_SOURCE,
   STATION_IMAGE,
   ZONES_SOURCE,
   baseFont,
@@ -33,8 +35,10 @@ import {
   pinsGeoJson,
   zonesGeoJson,
   readMapColours,
+  snowStyle,
   stationSquare,
   type MapStyle,
+  type SnowLayer,
   type StylePin,
 } from "./map-style";
 
@@ -58,6 +62,15 @@ const MARK_LAYERS: string[] = Object.values(AVALANCHE_LAYER);
 /** How much closer a press on a circle of avalanches brings the map, in zoom levels. */
 const CIRCLE_ZOOM = 2;
 
+/** NOAA's snow in the zones' place. Another `attempt` asks for its tiles again. */
+export interface SnowShown {
+  layer: SnowLayer;
+  attempt: number;
+}
+
+/** Where the snow's tiles are: every one in view came, some are on their way, or one didn't load. */
+export type SnowState = "loading" | "shown" | "failed" | "rate_limited";
+
 /** What the page can ask of a drawn base map. */
 export interface BaseMapHandle {
   zoomIn(): void;
@@ -68,6 +81,8 @@ export interface BaseMapHandle {
   setAreas(zones: readonly MapZone[], pins: readonly StylePin[]): void;
   /** Draws these avalanches, or none with null. */
   setAvalanches(marks: AvalancheMarks | null): void;
+  /** Draws NOAA's snow in place of the zones' colours, or the zones with null. */
+  setSnow(snow: SnowShown | null): void;
   /** Moves the map to put a point in the middle, at the same zoom. */
   centre(point: Coordinates): void;
   remove(): void;
@@ -110,7 +125,8 @@ export function isFatalMapError(event: object): boolean {
  * click or tap away from a pin; `onPin` gets the pin's id when a pin or its label is pressed, or
  * when a finger lands near one. `onAvalanche` is the same for an avalanche; a press on a circle of them
  * zooms in on it. `onArea` gets null when the map starts to move and what is in view when it stops, and
- * once when it has drawn.
+ * once when it has drawn. `onSnow` hears how the snow's tiles are doing. With `pageScrolls`, one finger or a
+ * plain wheel scrolls the page past the map, and two fingers or Ctrl and the wheel move it.
  */
 export async function startBaseMap({
   container,
@@ -121,6 +137,8 @@ export async function startBaseMap({
   onPin,
   onAvalanche,
   onArea,
+  onSnow,
+  pageScrolls = false,
 }: {
   container: HTMLElement;
   zones: readonly MapZone[];
@@ -131,6 +149,8 @@ export async function startBaseMap({
   onPin: (id: string) => void;
   onAvalanche?: ((id: string) => void) | undefined;
   onArea?: ((area: AreaInView | null) => void) | undefined;
+  onSnow?: ((state: SnowState) => void) | undefined;
+  pageScrolls?: boolean | undefined;
 }): Promise<BaseMapHandle> {
   if (!canDrawWebGl(document.createElement("canvas"))) throw new Error("no WebGL");
   const [maplibre, base] = await Promise.all([
@@ -156,6 +176,7 @@ export async function startBaseMap({
     touchPitch: false,
     rollEnabled: false,
     maxPitch: 0,
+    cooperativeGestures: pageScrolls,
   });
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
@@ -283,6 +304,26 @@ export async function startBaseMap({
     report();
   }
 
+  let snow: SnowShown | null = null;
+  let snowState: SnowState = "shown";
+  const tellSnow = (next: SnowState) => {
+    if (!snow || next === snowState) return;
+    snowState = next;
+    onSnow?.(next);
+  };
+  const failed = () => snowState === "failed" || snowState === "rate_limited";
+  // A tile that failed stays a hole until the page asks again, so the later ones don't hide it.
+  map.on("dataloading", (event) => {
+    if ((event as { sourceId?: string }).sourceId === SNOW_SOURCE && !failed()) tellSnow("loading");
+  });
+  map.on("idle", () => {
+    if (!failed()) tellSnow("shown");
+  });
+  map.on("error", (event) => {
+    const { sourceId, error } = event as { sourceId?: string; error?: { status?: number } };
+    if (sourceId === SNOW_SOURCE) tellSnow(error?.status === 429 ? "rate_limited" : "failed");
+  });
+
   return {
     zoomIn: () => void map.zoomIn(),
     zoomOut: () => void map.zoomOut(),
@@ -303,6 +344,23 @@ export async function startBaseMap({
       const drawn = next ?? { avalanches: [], circles: [], chosen: null };
       setSource(AVALANCHES_SOURCE, avalanchesGeoJson(drawn));
       setSource(GROUPS_SOURCE, groupsGeoJson(drawn));
+    },
+    setSnow(next) {
+      if (next?.layer === snow?.layer && next?.attempt === snow?.attempt) return;
+      if (snow) {
+        map.removeLayer(LAYER.snow);
+        map.removeSource(SNOW_SOURCE);
+      }
+      snow = next;
+      for (const id of [LAYER.zoneFill, LAYER.zoneOutline]) {
+        map.setLayoutProperty(id, "visibility", next ? "none" : "visible");
+      }
+      if (!next) return;
+      const { source, layer } = snowStyle(next.layer, window.location.origin);
+      snowState = "shown";
+      tellSnow("loading");
+      map.addSource(SNOW_SOURCE, source);
+      map.addLayer(layer, LAYER.zoneFill);
     },
     centre: ({ latitude, longitude }) => void map.easeTo({ center: [longitude, latitude] }),
     remove: () => map.remove(),
@@ -330,6 +388,7 @@ export function keepBaseMap({
   let areas: Areas = { zones: [], pins: [] };
   let picked: Coordinates | null = null;
   let avalanches: AvalancheMarks | null = null;
+  let snow: SnowShown | null = null;
   let toCentre: Coordinates | null = null;
   return {
     /** Starts the map. Call once, when the container is in the page. */
@@ -348,6 +407,7 @@ export function keepBaseMap({
           handle.setAreas(areas.zones, areas.pins);
           handle.setPicked(picked);
           if (avalanches) handle.setAvalanches(avalanches);
+          if (snow) handle.setSnow(snow);
           if (toCentre) handle.centre(toCentre);
           toCentre = null;
           onState("ready");
@@ -368,6 +428,10 @@ export function keepBaseMap({
     setAvalanches(marks: AvalancheMarks | null) {
       avalanches = marks;
       handle?.setAvalanches(marks);
+    },
+    setSnow(next: SnowShown | null) {
+      snow = next;
+      handle?.setSnow(next);
     },
     centre(point: Coordinates) {
       if (handle) handle.centre(point);

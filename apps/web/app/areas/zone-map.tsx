@@ -1,6 +1,6 @@
 "use client";
-// The map the Areas page (areas-map-view.tsx, and official-picker.tsx with no areas) and the forecast
-// page's nearby section (forecast/nearby-view.tsx, MEDI-306) share: each avalanche zone filled with today's danger colour,
+// The map the Areas page (areas-map-view.tsx, and official-picker.tsx with no areas) and the area
+// page's Maps view (forecast/maps-view.tsx, MEDI-811) share: each avalanche zone filled with today's danger colour,
 // the caller's pins, and a five-level key under it. A press on a pin does what the caller says, or
 // opens the place's card when the pin carries its facts. A click or tap away from a pin drops a
 // temporary pin and opens a card with the place name and elevation (one lookup through a server
@@ -10,7 +10,6 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   Fragment,
-  useActionState,
   useEffect,
   useMemo,
   useRef,
@@ -24,13 +23,7 @@ import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { spokenLengths } from "../../lib/units";
 import { forecastPath } from "../sign-in/session";
-import {
-  CREATE_MESSAGES,
-  SAVE_IDLE,
-  areaCoordinates,
-  placeAreaName,
-  type SaveAreaState,
-} from "./areas";
+import { areaCoordinates, placeAreaName } from "./areas";
 import {
   DANGER_LEVELS,
   LABEL,
@@ -61,13 +54,12 @@ import {
 } from "./areas-map";
 import type { AreaInView } from "./avalanche-layer";
 import type { AvalancheMarks } from "./avalanche-layer-style";
-import { keepBaseMap } from "./base-map";
+import { keepBaseMap, type SnowShown, type SnowState } from "./base-map";
 import { onPhone } from "./phone-view";
-import { useAddPlaceSheet, type SaveAreaFields } from "./save-area-form";
+import { SaveButton, type SaveAction } from "./save-button";
 import { BASE_MAP_UNAVAILABLE, TERRAIN_ATTRIBUTION_URL, type ZoneMapPin } from "./map-style";
 
 export type Lookup = (latitude: number, longitude: number) => Promise<PlaceLookupResult>;
-export type SaveAction = (state: SaveAreaState, form: FormData) => Promise<SaveAreaState>;
 
 /** A plain-map pin's radius in pixels; the chosen area's is larger, as on the base map. */
 const PIN_RADIUS = 6;
@@ -101,7 +93,14 @@ export function DangerKey() {
 }
 
 /** Under the map: the key and the sources' credit, or why the zones aren't shaded. */
-export function ZonesNote({ zones }: { zones: ZonesResult }) {
+export function ZonesNote({
+  zones,
+  withKey = true,
+}: {
+  zones: ZonesResult;
+  /** False on a map that has its key elsewhere. */
+  withKey?: boolean;
+}) {
   if (!zones.ok) {
     return (
       <p className="map-note" role="status">
@@ -112,7 +111,7 @@ export function ZonesNote({ zones }: { zones: ZonesResult }) {
   const credited = zones.sources.filter((s) => s.status !== "failed");
   return (
     <>
-      <DangerKey />
+      {withKey ? <DangerKey /> : null}
       {credited.length > 0 ? (
         <p className="map-note quiet">
           Today&apos;s avalanche danger from{" "}
@@ -132,64 +131,25 @@ export function ZonesNote({ zones }: { zones: ZonesResult }) {
   );
 }
 
-/**
- * A press opens the add-place sheet (MEDI-349). Without JavaScript, the place list's button posts
- * its form, which saves the place in one step, named after it.
- */
-export function SaveButton({
-  action,
-  fields,
-  picked = false,
-  about,
-  savedText = (name) => `Saved as ${name}.`,
-}: {
-  action: SaveAction;
-  fields: SaveAreaFields;
-  /** The user picked the place by this name (see AddPlaceSheet). */
-  picked?: boolean;
-  /** What a screen reader hears for the button, where "Save" alone doesn't say what. */
-  about?: string;
-  savedText?: (name: string) => string;
-}) {
-  const [state, formAction, pending] = useActionState(action, SAVE_IDLE);
-  const { onSubmit, sheet } = useAddPlaceSheet(fields, picked);
-  const done = state.status === "saved" || state.status === "unconfirmed";
+export type CardLookup = { status: "loading" } | { status: "done"; result: PlaceLookupResult };
+
+/** A card's lines for the avalanche zone at a point and its danger today, or why there are none. */
+export function ZoneFacts({ zones, point }: { zones: ZonesResult; point: Coordinates }) {
+  const zone = zoneLine(zones, point);
   return (
     <>
-      <form
-        action={formAction}
-        onSubmit={onSubmit}
-        className="map-save"
-        aria-busy={pending || undefined}
-      >
-        {Object.entries(fields).map(([name, value]) => (
-          <input key={name} type="hidden" name={name} value={value} />
-        ))}
-        {done ? null : (
-          <button type="submit" disabled={pending} aria-label={pending ? undefined : about}>
-            {pending ? "Saving…" : "Save"}
-          </button>
-        )}
-        <p className="quiet" role="status">
-          {state.status === "saved" && !pending ? savedText(state.name) : null}
+      {zone.zone ? <p>Zone: {zone.zone}</p> : null}
+      {zone.danger !== null ? (
+        <p>
+          <span className={`glance-swatch danger-swatch-${zone.danger}`} aria-hidden="true" />
+          Danger today: {dangerLabel(zone.danger)}
         </p>
-        {state.status === "failed" && !pending ? (
-          <p className="error" role="alert">
-            {state.message}
-          </p>
-        ) : null}
-        {state.status === "unconfirmed" && !pending ? (
-          <p className="error" role="alert">
-            {CREATE_MESSAGES.unavailable}
-          </p>
-        ) : null}
-      </form>
-      {sheet}
+      ) : zone.note ? (
+        <p className="quiet">{zone.zone ? `Danger today: ${zone.note}` : zone.note}</p>
+      ) : null}
     </>
   );
 }
-
-export type CardLookup = { status: "loading" } | { status: "done"; result: PlaceLookupResult };
 
 /** The card for a clicked point: place, elevation, zone and danger, then Open forecast and Save. */
 export function PlaceCard({
@@ -198,6 +158,7 @@ export function PlaceCard({
   zones,
   save,
   savedAs = null,
+  snow = null,
   onClose,
 }: {
   point: Coordinates;
@@ -206,11 +167,12 @@ export function PlaceCard({
   save: SaveAction;
   /** The name of the user's area already at the point: it shows in place of Save. */
   savedAs?: string | null;
+  /** What NOAA has for the snow there, on the Maps view. */
+  snow?: ReactNode;
   onClose?: () => void;
 }) {
   const place = lookup.status === "done" && lookup.result.ok ? lookup.result.place : null;
   const failure = lookup.status === "done" && !lookup.result.ok ? lookup.result : null;
-  const zone = zoneLine(zones, point);
   const text = { latitude: String(point.latitude), longitude: String(point.longitude) };
   const elevation = place ? elevationText(place) : null;
   return (
@@ -222,15 +184,8 @@ export function PlaceCard({
       </p>
       {elevation ? <p className="quiet">{elevation}</p> : null}
       {failure ? <p>{lookupFailureText(failure)}</p> : null}
-      {zone.zone ? <p>Zone: {zone.zone}</p> : null}
-      {zone.danger !== null ? (
-        <p>
-          <span className={`glance-swatch danger-swatch-${zone.danger}`} aria-hidden="true" />
-          Danger today: {dangerLabel(zone.danger)}
-        </p>
-      ) : zone.note ? (
-        <p className="quiet">{zone.zone ? `Danger today: ${zone.note}` : zone.note}</p>
-      ) : null}
+      {snow}
+      <ZoneFacts zones={zones} point={point} />
       <div className="map-card-actions">
         {failure?.failure === "not_covered" ? null : (
           <>
@@ -348,6 +303,15 @@ export interface MapLayer {
   escape: () => boolean;
 }
 
+/** What the area page's Maps view adds (MEDI-811): NOAA's snow in the place of the zones' colours. */
+export interface SnowMap {
+  /** Null while the background is the zones. */
+  shown: SnowShown | null;
+  onState: (state: SnowState) => void;
+  /** What a pressed place's card says of the snow there. */
+  at: (point: Coordinates) => ReactNode;
+}
+
 type Drag = { id: number; from: { x: number; y: number }; view: MapView; moved: boolean };
 
 /** The map, its zoom buttons, the card for a clicked point, and the key. */
@@ -368,6 +332,7 @@ export function ZoneMap({
   lookup,
   save,
   layer,
+  snowMap,
 }: {
   /** The section's id; its heading and help take theirs from it. */
   id: string;
@@ -391,7 +356,7 @@ export function ZoneMap({
   /**
    * The caller's card for its chosen pin, under the map while no place's card is. With it, a press
    * on a caller's pin or a new `centreOn` on a phone closes a place's card, so one card shows
-   * (MEDI-649).
+   * (MEDI-649). On the Maps view that holds at every width.
    */
   pinCard?: ReactNode;
   /** The name of the user's area at a point, or null, for the card's Save. */
@@ -402,6 +367,8 @@ export function ZoneMap({
   lookup?: Lookup;
   save?: SaveAction;
   layer?: MapLayer;
+  /** With it, the page scrolls past the map under one finger, and the key is the caller's. */
+  snowMap?: SnowMap;
 }) {
   const [view, setView] = useState<MapView>(() => first ?? initialView(pins));
   const [picked, setPicked] = useState<{ point: Coordinates; seq: number } | null>(null);
@@ -419,10 +386,12 @@ export function ZoneMap({
     pick: (point: Coordinates) => void;
     pin: (id: string) => void;
     layer: MapLayer | undefined;
+    snowMap: SnowMap | undefined;
   }>({
     pick: () => {},
     pin: () => {},
     layer: undefined,
+    snowMap: undefined,
   });
   const frameBox = useRef<HTMLDivElement | null>(null);
   const [frame, setFrame] = useState(FIRST_FRAME);
@@ -460,7 +429,7 @@ export function ZoneMap({
     if (!pin?.does) return;
     layer?.close();
     if (!pin.facts) {
-      if (pinCard !== undefined && onPhone()) close();
+      if (pinCard !== undefined && (snowMap || onPhone())) close();
       return onPin(pin.id);
     }
     const { latitude, longitude, facts } = pin;
@@ -473,7 +442,7 @@ export function ZoneMap({
     setPicked(null);
   }
 
-  pressRef.current = { pick, pin: press, layer };
+  pressRef.current = { pick, pin: press, layer, snowMap };
   // One base map for the life of this component: started once, then handed each new set of zones
   // and pins (the page reloads its list after a save) and the picked point.
   const [keeper] = useState(() =>
@@ -504,6 +473,10 @@ export function ZoneMap({
   useEffect(() => {
     keeper.setAvalanches(marks);
   }, [keeper, marks]);
+  const snow = snowMap?.shown ?? null;
+  useEffect(() => {
+    keeper.setSnow(snow);
+  }, [keeper, snow?.layer, snow?.attempt]);
   useEffect(() => {
     const container = baseContainer.current;
     if (!container) return;
@@ -519,6 +492,12 @@ export function ZoneMap({
                 pressRef.current.layer?.onAvalanche(id);
               },
               onArea: (area: AreaInView | null) => pressRef.current.layer?.onArea(area),
+            }
+          : {}),
+        ...(snowMap
+          ? {
+              pageScrolls: true,
+              onSnow: (state: SnowState) => pressRef.current.snowMap?.onState(state),
             }
           : {}),
       });
@@ -673,6 +652,7 @@ export function ZoneMap({
           zones={zones}
           save={save}
           savedAs={savedAs?.(picked.point) ?? null}
+          snow={snowMap?.at(picked.point)}
           onClose={close}
         />
       ) : (
@@ -713,7 +693,8 @@ export function ZoneMap({
           onKeyDown={onKeyDown}
         >
           <g className="map-zones">
-            {paths.map((p) => (
+            {/* The snow is drawn on the base map alone, so until it is there no colour shows. */}
+            {(snow ? [] : paths).map((p) => (
               <path
                 key={p.key}
                 d={p.d}
@@ -791,7 +772,7 @@ export function ZoneMap({
         </p>
       ) : null}
       {layer?.panel ? null : card}
-      <ZonesNote zones={zones} />
+      <ZonesNote zones={zones} withKey={!snowMap} />
       {layer?.pattern}
     </section>
   );

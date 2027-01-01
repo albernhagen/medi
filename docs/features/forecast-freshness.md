@@ -18,6 +18,7 @@ One in, one out: the header's line replaces both of those times. No setting, sto
 | Weather office's text, town forecast         | 24 hours                                                                        |
 | SNOTEL station's reading                     | 30 hours                                                                        |
 | British Columbia snow station's reading      | 6 hours                                                                         |
+| NOAA's snow analysis, in the Maps view       | 30 hours                                                                        |
 | AI summary                                   | 24 hours                                                                        |
 | Chris Tomer's video                          | 36 hours                                                                        |
 

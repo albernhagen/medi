@@ -63,14 +63,14 @@ func TestRateLimit_GivenOverTheLimit_Then429WithRetryAfterAndOthersServed(t *tes
 // is counted with the eight official places nearby, the most it offers, added after it (MEDI-846), 14
 // requests: 4 for the save, 2 for the list of places, then 1 for each Add. A rename is one. A save's Done
 // then opens a forecast page, counted as two of its views (MEDI-706), each loaded in full: Overview, 8
-// requests, then Snowpack, the busiest, 10 for a Canadian area. A view loaded in full includes the owner
+// requests, then Maps, the busiest, 13 for a Canadian area with the 6 its map asks for (MEDI-811). A view loaded in full includes the owner
 // check (MEDI-639), and every view asks what the sub nav's Discussion and Tomer tabs need (MEDI-757,
-// ADR-0315). Next.js renders one view in the rename's answer (ADR-0263).
+// ADR-0315). Next.js renders one view in the rename's answer (ADR-0263), 9 at most.
 const (
-	busiestViewRequests  = 10
+	busiestViewRequests  = 13
 	forecastPageRequests = 8 + busiestViewRequests
 	saveRequests         = 14 + forecastPageRequests
-	renameRequests       = 1 + busiestViewRequests
+	renameRequests       = 1 + 9
 )
 
 // areasPageRequests is the list, one glance per area, the owner check and the map's avalanche zones.

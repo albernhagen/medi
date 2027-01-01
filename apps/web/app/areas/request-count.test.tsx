@@ -185,10 +185,9 @@ describe("API requests per page and action (MEDI-487)", () => {
       "avalanche",
       ["GET /areas/a1/summary", "GET /avalanche/activity", "GET /avalanche/discussion"],
     ],
-    [
-      "snowpack",
-      ["GET /avalanche/zones", "GET /places/around", "GET /snow/season", "GET /snow/stations"],
-    ],
+    ["snowpack", ["GET /places/around", "GET /snow/season", "GET /snow/stations"]],
+    // The browser then asks for the rest: e2e/maps.spec.ts counts it (MEDI-811).
+    ["maps", ["GET /avalanche/zones"]],
     ["history", ["GET /weather/accuracy"]],
   ])(
     "GivenASavedUsCaicArea_WhenIts_%s_ViewOpens_ThenAsksOnlyForWhatItShowsEachOnce",
@@ -231,7 +230,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(revalidated).toEqual([]);
   });
 
-  it("GivenASavedCanadianArea_WhenItsSnowpackViewOpens_ThenTenRequests_TheMostOfAnyView (MEDI-757)", async () => {
+  it("GivenASavedCanadianArea_WhenItsSnowpackViewOpens_ThenNineRequests_TheMostOfAnyView (MEDI-757)", async () => {
     const f = sampleForecast();
     api = countingApi({
       "/weather/forecast": () => reply({ ...f, point: { ...f.point, countryCode: "CA" } }),
@@ -239,7 +238,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     vi.stubGlobal("fetch", api.fetch);
     api.save("Mesa Lakes");
     const calls = await forecastLoad({ ...point, area: "a1", view: "snowpack" });
-    expect(calls).toHaveLength(10);
+    expect(calls).toHaveLength(9);
     // The sub nav needs the town forecast to know if there is a Discussion tab.
     expect(calls).toContain("GET /weather/town-forecast");
     expect(calls).not.toContain("GET /weather/discussion");

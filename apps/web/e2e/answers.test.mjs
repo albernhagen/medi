@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { URL, URLSearchParams } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createMediApiClient, SignedOutError } from "../lib/medi-api-client";
@@ -23,7 +24,8 @@ const clientAt = (now, token = "a-token") =>
         },
         new Date(now),
       );
-      return new globalThis.Response(JSON.stringify(body), { status });
+      const sent = Buffer.isBuffer(body) ? body : JSON.stringify(body);
+      return new globalThis.Response(sent, { status });
     },
   });
 
@@ -55,11 +57,14 @@ describe("the stand-in API's answers", () => {
         client.getNearbyStations(area),
         client.getNearbyPlaces(area),
         client.getSnowSeason(area),
+        client.getSnowPoint(area),
+        client.getMapStations(area),
         client.getAvalancheActivity(area, 7),
         client.getAvalancheActivity(area, 30),
       ]);
       expect(results.map((result) => result.ok)).toEqual(results.map(() => true));
     }
+    expect((await client.getSnowTile({ layer: "depth", z: 7, x: 25, y: 49 })).ok).toBe(true);
     expect((await client.getForecastDiscussion(US)).ok).toBe(true);
     expect((await client.getCaicDiscussion(US)).ok).toBe(true);
     expect((await client.getPublicReports(CANADA)).reports.reports).toHaveLength(2);

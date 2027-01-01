@@ -386,7 +386,7 @@ export function loadNearbyPlaces(
   );
 }
 
-/** The avalanche zones for the small map (MEDI-306): a failure is a map without shading. */
+/** The avalanche zones for the Maps view (MEDI-811): a failure is a map without shading. */
 export function loadZones(point: LookupInput): Promise<ZonesResult> {
   return signedIn(point, (api) => api.getAvalancheZones()).catch((error: unknown): ZonesResult => {
     unstable_rethrow(error);

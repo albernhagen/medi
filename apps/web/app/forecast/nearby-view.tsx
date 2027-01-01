@@ -1,89 +1,16 @@
 "use client";
 // The parts of "Nearby stations and places" a reader presses (MEDI-306, design.md: Nearby stations
-// and places): the small map, the station table whose rows open a 30-day depth chart, and the place
-// list with Save. nearby-section.tsx streams each in on its own, so they meet only through the page:
-// a station's square on the map scrolls to its table row by id. What they say and the map's marks
-// are worked out in nearby.ts.
-import { useEffect, useMemo, useRef, useState } from "react";
+// and places): the station table whose rows open a 30-day depth chart, and the place list with Save.
+// nearby-section.tsx streams each in on its own. What they say is worked out in nearby.ts.
+import { useEffect, useRef, useState } from "react";
 import { Cell } from "../../components/measure";
-import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText } from "../../lib/rate-limit";
-import { savedAt, type ApiArea } from "../areas/areas";
-import type { ZonesResult } from "../areas/areas-map";
-import { SaveButton, ZoneMap, type Lookup, type SaveAction } from "../areas/zone-map";
+import { SaveButton, type SaveAction } from "../areas/save-button";
 import { pointHref } from "../search/places";
 import { FreshnessLine } from "./freshness-line";
 import { measuredDepthView, type SnowDepthResult } from "./measured-depth";
 import { MeasuredDepth } from "./measured-depth-section";
-import {
-  STATION_COLUMNS,
-  nearbyMap,
-  ownDepth,
-  stationOfPin,
-  stationRowId,
-  type NearbyPlace,
-  type NearbyStation,
-  type PlaceRow,
-  type StationRow,
-} from "./nearby";
-
-/** Brings a station's row to the middle of the screen and puts focus on it. */
-function goToStation(id: string) {
-  const row = document.getElementById(stationRowId(id));
-  if (!row) return;
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  row.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
-  row.focus({ preventScroll: true });
-}
-
-export function NearbyMap({
-  point,
-  name,
-  stations,
-  places,
-  areas,
-  zones,
-  lookup,
-  save,
-}: {
-  point: Coordinates;
-  /** The name the page is headed with. */
-  name: string;
-  stations: readonly NearbyStation[];
-  places: readonly NearbyPlace[];
-  areas: readonly ApiArea[];
-  zones: ZonesResult;
-  lookup: Lookup;
-  save: SaveAction;
-}) {
-  const { pins, first } = useMemo(
-    () => nearbyMap(point, name, stations, places, areas),
-    [point, name, stations, places, areas],
-  );
-  return (
-    <ZoneMap
-      id="nearby-map"
-      heading={
-        <h3 id="nearby-map-heading" className="visually-hidden">
-          Map
-        </h3>
-      }
-      shows={`${name} with snow stations, nearby places and avalanche zones`}
-      help="The ringed dot is this point. Select a square to go to that snow station's row. Select a dot, or anywhere else, to see its avalanche zone and danger, open its forecast or save it. Drag to move the map."
-      pins={pins}
-      zones={zones}
-      first={first}
-      lazy
-      onPin={(id) => {
-        const station = stationOfPin(id);
-        if (station) goToStation(station);
-      }}
-      savedAs={(at) => savedAt(areas, at)?.name ?? null}
-      lookup={lookup}
-      save={save}
-    />
-  );
-}
+import { STATION_COLUMNS, ownDepth, stationRowId, type PlaceRow, type StationRow } from "./nearby";
 
 /** What an open row shows: the station's 30 days, why there are none, or a loading line. */
 export function StationDepth({
@@ -189,7 +116,6 @@ export function StationTable({
             key={row.id}
             id={stationRowId(row.id)}
             role="row"
-            tabIndex={-1}
             className={row.chart ? "station-row station-row-opens" : "station-row"}
             onClick={(event) => {
               // The button inside answers for itself, and a link goes where it says.

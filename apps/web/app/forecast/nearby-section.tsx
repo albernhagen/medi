@@ -1,14 +1,13 @@
 // "Nearby stations and places" on the forecast page (MEDI-306, design.md: Nearby stations and
-// places). Three parts, each streamed in on its own after the forecast: the station table, the small
-// map and the place list, so a slow or failed answer holds up or hides only its own part. The map
-// makes no request of its own but one place lookup for each press on an unnamed point.
+// places). Two parts, each streamed in on its own after the forecast: the station table and the place
+// list, so a slow or failed answer holds up or hides only its own part. Their map is the Maps view
+// (MEDI-811), one link away.
 import { Suspense } from "react";
-import type { Coordinates, LookupInput } from "../../lib/coordinates";
+import type { LookupInput } from "../../lib/coordinates";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { saveAreaAction } from "../areas/actions";
 import type { AreasResult } from "../areas/areas";
-import type { ZonesResult } from "../areas/areas-map";
-import { lookUpNearbyAction, stationDepthAction } from "./actions";
+import { stationDepthAction } from "./actions";
 import {
   NO_PLACES,
   PLACES_FAILED,
@@ -21,22 +20,19 @@ import {
   type NearbyStationsResult,
 } from "./nearby";
 import { HowToRead } from "./how-to-read";
-import { NearbyMap, PlaceList, StationTable } from "./nearby-view";
+import { PlaceList, StationTable } from "./nearby-view";
 import { PlacesCredit } from "./places-credit";
+import { ViewLink } from "./view-link";
 
 export interface NearbyAnswers {
   stations: Promise<NearbyStationsResult>;
   places: Promise<NearbyPlacesResult>;
-  zones: Promise<ZonesResult>;
   areas: Promise<AreasResult>;
 }
 
 export interface NearbyPoint {
   /** The address's point, to come back to after a sign-in. */
   input: LookupInput;
-  coordinates: Coordinates;
-  /** The name the page is headed with. */
-  name: string;
   /** The place's own elevation, whichever elevation the page shows. */
   elevationFeet: number;
   zone: string;
@@ -56,27 +52,6 @@ function Failed({
 }
 
 // The loaders reject only with the redirect to sign-in, which must reach Next.js.
-
-async function MapPart({ answers, point }: { answers: NearbyAnswers; point: NearbyPoint }) {
-  const [stations, places, zones, areas] = await Promise.all([
-    answers.stations,
-    answers.places,
-    answers.zones,
-    answers.areas,
-  ]);
-  return (
-    <NearbyMap
-      point={point.coordinates}
-      name={point.name}
-      stations={stations.ok ? stations.stations : []}
-      places={places.ok ? places.places : []}
-      areas={areas.ok ? areas.areas : []}
-      zones={zones}
-      lookup={lookUpNearbyAction.bind(null, point.input)}
-      save={saveAreaAction}
-    />
-  );
-}
 
 async function StationsPart({ answers, point }: { answers: NearbyAnswers; point: NearbyPoint }) {
   const result = await answers.stations;
@@ -129,7 +104,16 @@ function Loading({ text }: { text: string }) {
   );
 }
 
-export function NearbySection({ answers, point }: { answers: NearbyAnswers; point: NearbyPoint }) {
+export function NearbySection({
+  answers,
+  point,
+  query,
+}: {
+  answers: NearbyAnswers;
+  point: NearbyPoint;
+  /** The address's query, which the link to Maps keeps. */
+  query: string;
+}) {
   return (
     <section id="nearby" className="nearby" aria-labelledby="nearby-heading">
       <h2 id="nearby-heading">Nearby stations and places</h2>
@@ -139,15 +123,11 @@ export function NearbySection({ answers, point }: { answers: NearbyAnswers; poin
           <StationsPart answers={answers} point={point} />
         </Suspense>
       </div>
-      <Suspense
-        fallback={
-          <p className="map-frame-loading quiet" role="status">
-            Loading the map.
-          </p>
-        }
-      >
-        <MapPart answers={answers} point={point} />
-      </Suspense>
+      <p className="link-line">
+        <ViewLink query={query} view="maps" section="maps" className="standalone-link">
+          See the snow and the stations on a map
+        </ViewLink>
+      </p>
       <div className="nearby-part">
         <h3>Places</h3>
         <Suspense fallback={<Loading text="Loading the nearby places." />}>

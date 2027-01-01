@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lookUpNearbyAction, stationDepthAction } from "./actions";
-import { depthBody, placesBody, stationsBody, zonesBody } from "./nearby-sample";
+import { depthBody, placesBody, stationsBody } from "./nearby-sample";
 import ForecastPage from "./page";
 import { sampleForecast } from "./sample";
 
@@ -53,7 +53,6 @@ function stubApi(routes: Record<string, Route> = {}, countryCode = "us") {
     "/weather/forecast": () => reply({ ...forecast, point: { ...forecast.point, countryCode } }),
     "/snow/stations": () => reply(stationsBody()),
     "/places/around": () => reply(placesBody()),
-    "/avalanche/zones": () => reply(zonesBody()),
     "/areas": () => reply({ areas: [] }),
     ...routes,
   };
@@ -86,18 +85,13 @@ async function render(
 }
 
 describe("the forecast page's nearby stations and places (MEDI-306)", () => {
-  it("GivenAUsPoint_WhenItsForecastOpens_ThenAMapOfThePointItsZoneStationsAndPlaces", async () => {
-    const { page, text } = await render();
+  it("GivenAUsPoint_WhenSnowpackOpens_ThenOneLinkToMapsStandsWhereTheSmallMapWas (MEDI-811)", async () => {
+    const { page, text, urls } = await render();
     expect(text).toContain("Nearby stations and places");
-    expect(page).toContain('<section id="nearby-map" class="areas-map"');
-    // The point is marked, and its zone filled with its danger colour.
-    expect(page).toMatch(/class="map-area map-area-chosen" role="img" aria-label="Grand Mesa"/);
-    expect(page).toContain('class="map-zone danger-3"');
-    expect(page).toContain('aria-label="Invented Mesa SNOTEL, 44 inches of snow: go to its row"');
-    expect(page).toContain('aria-label="Quiet Park SNOTEL, no depth reading: go to its row"');
-    expect(page.match(/<rect class="map-pin"/g)).toHaveLength(3);
-    expect(page).toContain('aria-label="Invented Peak, peak: show its danger"');
-    expect(page.match(/class="map-pin map-pin-place"/g)).toHaveLength(2);
+    expect(page).not.toContain("map-frame");
+    expect(text).not.toMatch(/Select a square|Loading the map/);
+    expect(urls.some((url) => url.includes("/avalanche/zones"))).toBe(false);
+    expect(page.match(/view=maps[^"]*#maps"/g)).toHaveLength(1);
   });
 
   it("GivenStationsInRange_ThenTheTableListsThemNearestFirstWithEveryMeasurement", async () => {
@@ -131,7 +125,7 @@ describe("the forecast page's nearby stations and places (MEDI-306)", () => {
     );
   });
 
-  it("GivenAPlaceAlreadySaved_ThenItSaysSavedAndItsPinIsTheAreas", async () => {
+  it("GivenAPlaceAlreadySaved_ThenItSaysSaved", async () => {
     const area = {
       id: "a1",
       name: "My peak",
@@ -144,8 +138,6 @@ describe("the forecast page's nearby stations and places (MEDI-306)", () => {
     expect(page).not.toContain('aria-label="Save Invented Peak"');
     expect(page).toContain('aria-label="Save Sample Pass"');
     expect(text).toContain("1.4 miles northeastSaved");
-    expect(page).toContain('aria-label="My peak, saved: show its danger"');
-    expect(page.match(/class="map-pin map-pin-place"/g)).toHaveLength(1);
   });
 
   it("GivenThePageOpens_ThenOneForecastRequestOnePlacesRequestAndNoDepthChart", async () => {
@@ -160,7 +152,7 @@ describe("the forecast page's nearby stations and places (MEDI-306)", () => {
     expect(page).toContain('aria-expanded="false"');
   });
 
-  it("GivenNoStationInRange_ThenOneSentenceInTheTablesPlaceAndTheMapAndPlacesStillShow", async () => {
+  it("GivenNoStationInRange_ThenOneSentenceInTheTablesPlaceAndThePlacesStillShow", async () => {
     const { page, text } = await render(
       { "/snow/stations": () => reply({ stations: [], unavailable: [], sources: [] }) },
       { countryCode: "ca" },
@@ -169,7 +161,6 @@ describe("the forecast page's nearby stations and places (MEDI-306)", () => {
       "No snow station is within 15 miles of this point, so there are no measurements to show.",
     );
     expect(page).not.toContain("station-table");
-    expect(page).toContain('id="nearby-map"');
     expect(text).toContain("Invented Peak");
   });
 
@@ -199,24 +190,21 @@ describe("the forecast page's nearby stations and places (MEDI-306)", () => {
   it.each([
     ["/snow/stations", "The nearby snow stations didn't answer.", "Invented Peak"],
     ["/places/around", "The nearby places didn't load.", "Invented Mesa SNOTEL"],
-    ["/avalanche/zones", "Avalanche danger isn't available right now", "Invented Mesa SNOTEL"],
   ])("Given%sFails_ThenItsPartSaysSoAndTheRestShows", async (path, sentence, rest) => {
     const { page, text } = await render({ [path]: () => reply({}, 502) });
     expect(text).toContain(sentence);
     expect(text).toContain(rest);
     expect(page).toContain("<h1>Grand Mesa</h1>");
-    expect(page).toContain('id="nearby-map"');
   });
 
   it("GivenNothingNearbyHasAnswered_ThenTheForecastRendersWithoutWaiting", async () => {
     const { page, text } = await render(
-      { "/snow/stations": never, "/places/around": never, "/avalanche/zones": never },
+      { "/snow/stations": never, "/places/around": never },
       { finish: (node) => renderToStaticMarkup(node) },
     );
     expect(page).toContain("<h1>Grand Mesa</h1>");
     expect(text).toContain("Loading the nearby snow stations.");
     expect(text).toContain("Loading the nearby places.");
-    expect(text).toContain("Loading the map.");
   });
 
   it("GivenThePage_ThenTheSectionIsAfterTheModelTableAndBeforeTheSources", async () => {

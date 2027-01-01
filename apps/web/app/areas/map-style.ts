@@ -50,8 +50,10 @@ export const TERRAIN_SOURCE = "medi-terrain";
 export const ZONES_SOURCE = "medi-zones";
 export const PINS_SOURCE = "medi-pins";
 export const PICKED_SOURCE = "medi-picked";
+export const SNOW_SOURCE = "medi-snow";
 export const LAYER = {
   hillshade: "medi-hillshade",
+  snow: "medi-snow",
   zoneFill: "medi-zone-fill",
   zoneOutline: "medi-zone-outline",
   pins: "medi-pins",
@@ -59,6 +61,43 @@ export const LAYER = {
   pinLabels: "medi-pin-labels",
   picked: "medi-picked",
 } as const;
+
+/** NOAA's two snow maps (MEDI-811): depth, and the water in it. */
+export type SnowLayer = "depth" | "water";
+
+/** Medi's own route for their tiles; the browser never asks the API (ADR-0032) or NOAA (ADR-0348). */
+export const SNOW_TILES_ROUTE = "/forecast/maps/tiles";
+
+/** How strongly the snow covers the map: NOAA's colours stay near the key's, and roads show through. */
+export const SNOW_OPACITY = 0.72;
+
+/**
+ * NOAA's snow as a source and a layer. Zoom 7 already has every 1 km cell, so zooming in past it enlarges
+ * the same tiles and asks for no more, and `nearest` keeps the cells square. The layer goes where the
+ * zones are: over the shaded terrain, which would change its colours, and under every name.
+ */
+export function snowStyle(layer: SnowLayer, origin: string) {
+  return {
+    source: {
+      type: "raster" as const,
+      tiles: [`${origin}${SNOW_TILES_ROUTE}/${layer}/{z}/{x}/{y}`],
+      // The pictures are this many pixels across; counting them so keeps a view to a few tiles.
+      tileSize: 1024,
+      minzoom: 4,
+      maxzoom: 7,
+    },
+    layer: {
+      id: LAYER.snow,
+      type: "raster" as const,
+      source: SNOW_SOURCE,
+      paint: {
+        "raster-opacity": SNOW_OPACITY,
+        "raster-resampling": "nearest" as const,
+        "raster-fade-duration": 0,
+      },
+    },
+  };
+}
 
 /** The picture a snow station is drawn with: MapLibre's circles can't be square. */
 export const STATION_IMAGE = "medi-station";
@@ -255,8 +294,9 @@ const isMark = (mark: PinMark) => ["==", ["get", "mark"], mark];
 /** The station square's side and its light edge, in pixels, drawn at twice the size for sharp screens. */
 const SQUARE = { side: 14, edge: 2, scale: 2 } as const;
 
-/** "#0a0a0a" as red, green, blue and full opacity. */
-function rgba(hex: string): number[] {
+/** "#0a0a0a", or "#fff" as the built CSS shortens it, as red, green, blue and full opacity. */
+function rgba(colour: string): number[] {
+  const hex = colour.length === 4 ? colour.replace(/[^#]/g, "$&$&") : colour;
   return [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) || 0).concat(255);
 }
 

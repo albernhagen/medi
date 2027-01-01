@@ -25,7 +25,8 @@ const late = (has: Promise<boolean>) => has.catch(() => false);
 
 /**
  * The point's views, in the sub nav's order; none when the address has no point. While the weather
- * forecast is failing, the avalanche forecast and the forecasters' words still have theirs (MEDI-757).
+ * forecast is failing, the avalanche forecast, the forecasters' words and the
+ * maps still have theirs (MEDI-757, MEDI-811).
  */
 export function areaTabs(state: ForecastState, accuracyOn: boolean, slow: SlowViews): AreaTab[] {
   if (state.status === "form") return [];
@@ -38,6 +39,8 @@ export function areaTabs(state: ForecastState, accuracyOn: boolean, slow: SlowVi
   if (discussion) tabs.push({ view: "discussion", has: discussion });
   if (tomer) tabs.push({ view: "tomer", has: tomer });
   if (ready) tabs.push({ view: "snowpack", has: true });
+  // Medi has avalanche zones, and so a map, for the same points: the US and Canada.
+  if (asksAvalanche(state)) tabs.push({ view: "maps", has: true });
   if (accuracyOn && asksAccuracy(state)) tabs.push({ view: "history", has: true });
   return tabs;
 }

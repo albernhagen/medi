@@ -190,6 +190,11 @@ describe("buildMapStyle", () => {
     expect([...image.data.slice(middle, middle + 4)]).toEqual([10, 11, 12, 255]);
   });
 
+  it("GivenTheBuiltCssShortensWhite_ThenTheStationsEdgeIsStillWhite (MEDI-811)", () => {
+    const { image } = stationSquare({ pin: "#0a0a0a", halo: "#fff" });
+    expect([...image.data.slice(0, 4)]).toEqual([255, 255, 255, 255]);
+  });
+
   it("GivenABaseStyleWithNoWaterLayer_WhenBuilt_ThenTerrainGoesJustUnderTheLabels", () => {
     const noWater = { ...base, layers: base.layers.filter((l) => l.id !== "water") };
     expect(ids(buildMapStyle(noWater, { zones: [], pins: [], colours })).slice(2, 6)).toEqual([
