@@ -29,7 +29,6 @@ import {
   EDGE_ROOM,
   SOLID_NOTES,
   solidLabelRight,
-  dotOrder,
   depthDomain,
 } from "./stake";
 
@@ -242,10 +241,10 @@ describe("a model with no value at the stake's hour (MEDI-620)", () => {
     };
     const before = readingsAt(ended, 34);
     const after = readingsAt(ended, 35);
-    expect(before.freezing.models.map((m) => m.text)).toEqual(["9,800 ft", "10,200 ft"]);
+    expect(before.freezing.models.map((m) => m.text)).toEqual(["10,200 ft", "9,800 ft"]);
     expect(after.freezing.models.map((m) => [m.name, m.text])).toEqual([
-      ["NBM", "9,800 ft"],
       ["GFS", null],
+      ["NBM", "9,800 ft"],
     ]);
     // The range reads only the models with a value.
     expect(after.freezing.range).toBe("9,800");
@@ -406,18 +405,6 @@ describe("touch and ticks", () => {
 });
 
 describe("stake card", () => {
-  it("GivenReadings_WhenOrdered_ThenHighestFirstAndMissingLast", () => {
-    const reading = (name: string, value: number | null) => ({
-      id: name,
-      key: "nbm" as const,
-      name,
-      value,
-      text: value === null ? null : String(value),
-    });
-    const models = [reading("a", null), reading("b", 1), reading("c", 3), reading("d", null)];
-    expect(dotOrder(models).map((m) => m.name)).toEqual(["c", "b", "a", "d"]);
-  });
-
   // The charts at 360, 701 and 1280 px screens. The last is the widest they get.
   const WIDTHS = [328, 437, 936];
   const HOURS = 168;
@@ -509,5 +496,30 @@ describe("the snow total's note", () => {
     const xs = [0, 100, 200, 300];
     expect(solidLabelRight(xs, [5, 5, 5, 5], 80, 28)).toBeNull();
     expect(solidLabelRight(xs, [null, null, null, null], 80, 28)).toBeNull();
+  });
+});
+
+describe("model order", () => {
+  const ABC = ["AIFS", "ECMWF", "GEM", "GFS", "NBM"];
+  // AIFS stops partway, so later hours have a model with no value.
+  const ending = toHourly(withRunEnding(sampleForecast(), "EcmwfAifs025Single", 77));
+  const names = (models: { name: string }[]) => models.map((m) => m.name);
+
+  it("GivenEveryHour_WhenRead_ThenEachChartsModelsStayInAlphabeticalOrder", () => {
+    for (let hour = 0; hour < ending.times.length; hour++) {
+      const read = readingsAt(ending, hour);
+      expect(names(read.snow.models)).toEqual(ABC);
+      expect(names(read.temperature.models)).toEqual(ABC);
+      expect(names(read.freezing.models)).toEqual(["GFS"]);
+      expect(names(read.wind.gusts)).toEqual(["ECMWF", "GEM", "GFS", "NBM"]);
+      expect(names(read.depth!.models)).toEqual(["ECMWF", "GEM", "GFS"]);
+      const block = names(read.snowfall.models);
+      expect(block).toEqual(ABC.filter((name) => block.includes(name)));
+    }
+    expect(readingsAt(ending, 100).snow.models[0]).toMatchObject({ name: "AIFS", text: null });
+  });
+
+  it("GivenTheSnowByModelTable_WhenBuilt_ThenModelsAreAlphabeticalWithAverageLast", () => {
+    expect(names(snowTable(days))).toEqual([...ABC, "Average"]);
   });
 });

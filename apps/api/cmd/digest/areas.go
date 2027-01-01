@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 
 	"medi/internal/alerts"
 	"medi/internal/areas"
 	"medi/internal/digest"
+	"medi/internal/units"
 )
 
 // areaLister is what savedAreas needs from firestoreareas.Store.
@@ -37,4 +39,40 @@ func (s savedAreas) List(ctx context.Context, userID string) ([]digest.Area, err
 		}
 	}
 	return out, nil
+}
+
+// recipientUnits answers digest.Units with the rule GET /me follows (units.Decide). It reads the choices
+// alone: the areas are the email's own, which the run already has.
+type recipientUnits struct {
+	store units.Store
+	zones zoneFinder
+}
+
+// zoneFinder is what recipientUnits needs from timezone.Service.
+type zoneFinder interface {
+	GetTimezone(latitude, longitude float64) (string, error)
+}
+
+// Metric follows the first account with a saved choice, and asks for no other after it; with none, the rule
+// for the areas in the email. A choice or a time zone that can't be read is an error.
+func (r recipientUnits) Metric(ctx context.Context, userIDs []string, list []digest.Area) (bool, error) {
+	for _, id := range userIDs {
+		choice, err := r.store.Get(ctx, id)
+		if err != nil {
+			return false, fmt.Errorf("read the choice of units: %w", err)
+		}
+		if choice != units.None {
+			return units.Decide(choice, nil) == units.Metric, nil
+		}
+	}
+	zones := make([]string, len(list))
+	for i, a := range list {
+		zone, err := r.zones.GetTimezone(a.Latitude, a.Longitude)
+		if err != nil {
+			// Not wrapped: its text holds the saved point.
+			return false, fmt.Errorf("no time zone for one of %d saved areas", len(list))
+		}
+		zones[i] = zone
+	}
+	return units.Decide(units.None, zones) == units.Metric, nil
 }

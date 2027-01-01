@@ -269,7 +269,8 @@ type fakeForecasts struct{}
 func (fakeForecasts) Ready(context.Context, digest.Area) error { return nil }
 
 func (fakeForecasts) For(context.Context, digest.Area) (digest.Forecast, error) {
-	return digest.Forecast{}, nil
+	low, high := 2.0, 9.0
+	return digest.Forecast{Weather: []digest.WeatherDay{{Today: true, SnowLowIn: &low, SnowHighIn: &high}}}, nil
 }
 
 func (fakeForecasts) Summary(context.Context, digest.Area) (string, time.Time) {
@@ -284,12 +285,12 @@ func withFakeForecasts(e endpoints) func(settings) (runner, error) {
 		if err != nil {
 			return nil, err
 		}
-		return wire(s, a, fakeForecasts{}, zoneless{}), nil
+		return wire(s, a, fakeForecasts{}, zoneless{}, denver{}), nil
 	}
 }
 
 // TestRunEndToEnd wires the real adapters to a fake Firestore and Auth emulator and a fake SMTP
-// server: two invited users with areas get one email each; an invited user without areas, one with the
+// server: two invited users with areas get one email each, in the units each account chose; an invited user without areas, one with the
 // daily email off for every area and a user with areas who is no longer invited get none. A second run finds the sent records and sends
 // nothing.
 func TestRunEndToEnd(t *testing.T) {
@@ -332,6 +333,15 @@ func TestRunEndToEnd(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			uid := map[string]string{"a@example.com": "uid-a", "b@example.com": "uid-b", "noareas@example.com": "uid-n", "off@example.com": "uid-off"}[body.Email[0]]
 			_, _ = io.WriteString(w, `{"users":[{"localId":"`+uid+`","email":"`+body.Email[0]+`"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == strings.TrimSuffix(docs, "/")+":batchGet":
+			// The choice of units, a field on the account's document: uid-a's is metric, uid-b has none.
+			var ask struct{ Documents []string }
+			_ = json.NewDecoder(r.Body).Decode(&ask)
+			if name := ask.Documents[0]; strings.HasSuffix(name, "/users/uid-a") {
+				_, _ = io.WriteString(w, `[{"found":{"name":"`+name+`","fields":{"units":{"stringValue":"metric"}}}}]`)
+			} else {
+				_, _ = io.WriteString(w, `[{"missing":"`+name+`"}]`)
+			}
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, docs+"users/"):
 			uid := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, docs+"users/"), "/areas")
 			area := map[string]string{"uid-a": "Alta", "uid-b": "Berthoud Pass", "uid-gone": "Gone Peak", "uid-off": "Off Peak"}[uid]
@@ -362,6 +372,9 @@ func TestRunEndToEnd(t *testing.T) {
 	got := smtp.recipients()
 	if len(got) != 2 || got[0] != "<a@example.com>" || got[1] != "<b@example.com>" {
 		t.Fatalf("recipients %v, want a and b once each", got)
+	}
+	if a, b := smtp.data[0], smtp.data[1]; !strings.Contains(a, "5=E2=80=9323 cm of snow") || !strings.Contains(b, `2.0=E2=80=939.0" of snow`) {
+		t.Fatalf("want a's email in metric and b's in inches:\n%s\n%s", a, b)
 	}
 	if !strings.Contains(stdout.String(), "Sent 2 of 4 invited in project demo-medi through ") || !strings.Contains(stdout.String(), "1 had no saved areas, 1 had every area's daily email off, 0 already had today's, 0 waiting for a forecast, 0 failed") {
 		t.Fatalf("stdout %q", stdout.String())
@@ -415,6 +428,7 @@ type smtpServer struct {
 	addr string
 	mu   sync.Mutex
 	to   []string
+	data []string // each message as sent, quoted-printable; read it once the run is over
 }
 
 func (s *smtpServer) recipients() []string {
@@ -457,14 +471,16 @@ func startSMTP(t *testing.T) *smtpServer {
 						say("250 OK")
 					case cmd == "DATA":
 						say("354 go")
+						var data strings.Builder
 						for {
 							l, err := r.ReadString('\n')
 							if err != nil || l == ".\r\n" {
 								break
 							}
+							data.WriteString(l)
 						}
 						s.mu.Lock()
-						s.to = append(s.to, to)
+						s.to, s.data = append(s.to, to), append(s.data, data.String())
 						s.mu.Unlock()
 						say("250 queued")
 					case cmd == "QUIT":
@@ -531,6 +547,12 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == docs+":beginTransaction":
 		_, _ = io.WriteString(w, `{"transaction":"tx"}`)
 	case r.Method == http.MethodPost && r.URL.Path == docs+":batchGet":
+		var ask struct{ Documents []string }
+		_ = json.NewDecoder(r.Body).Decode(&ask)
+		if name := ask.Documents[0]; strings.Contains(name, "/users/") { // an account with no choice of units
+			_, _ = io.WriteString(w, `[{"missing":"`+name+`"}]`)
+			return
+		}
 		_, _ = io.WriteString(w, `[{"found":{"name":"x","fields":{"count":{"integerValue":"`+strconv.Itoa(f.sends)+`"}}}}]`)
 	case r.Method == http.MethodPost && r.URL.Path == docs+":commit":
 		f.sends++
@@ -622,6 +644,9 @@ func TestRunGivenARealProject_ThenItUsesTheServiceAccountAndResendAndSendsOnceAD
 	code = run([]string{"-project", "medi-prod"}, realEnv(nil), &stdout, &stderr, withFakeForecasts(e))
 	if code != 0 || len(google.mail) != 2 || !strings.Contains(stdout.String(), "Sent 0 of 3 invited") || !strings.Contains(stdout.String(), "2 already had today's") {
 		t.Fatalf("second run: code %d, %d emails, stdout %q", code, len(google.mail), stdout.String())
+	}
+	if strings.Contains(stderr.String(), "could not read the units") {
+		t.Errorf("the units were not read with the service account:\n%s", stderr.String())
 	}
 	if strings.Contains(stdout.String()+stderr.String(), "re_secret_key") || strings.Contains(stdout.String()+stderr.String(), "sa-token") {
 		t.Fatalf("a secret reached the output")
