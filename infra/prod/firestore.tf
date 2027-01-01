@@ -55,6 +55,33 @@ resource "google_firestore_field" "open_meteo_answers_ttl" {
   index_config {}
 }
 
+# The same for Claude's codes and tokens, once their expiresAt has passed. The names are the ones
+# apps/api/internal/mcpauth/firestoregrants writes, with expiresAt as a Timestamp. The API refuses an
+# expired one whether or not it is deleted yet.
+resource "google_firestore_field" "mcp_grants_ttl" {
+  database   = google_firestore_database.default.name
+  collection = "mcpGrants"
+  field      = "expiresAt"
+
+  ttl_config {}
+
+  # No index: nothing queries by this field.
+  index_config {}
+}
+
+# The same for saved snowpack summaries, whose expiresAt is when the reading is too old to use. The names
+# are the ones apps/api/internal/snowpack/firestoresummary writes, with expiresAt as a Timestamp.
+resource "google_firestore_field" "snowpack_summaries_ttl" {
+  database   = google_firestore_database.default.name
+  collection = "snowpackSummaries"
+  field      = "expiresAt"
+
+  ttl_config {}
+
+  # No index: nothing queries by this field.
+  index_config {}
+}
+
 # Forecast records (apps/api/internal/forecastcheck/firestorerecords) stay forever, so no ttl_config.
 # Firestore would index each model's every day, about 500 entries a record that nothing queries by.
 resource "google_firestore_field" "forecast_records_models" {

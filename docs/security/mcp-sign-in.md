@@ -24,7 +24,7 @@ The web server's own:
 
 ## Credentials
 
-Made by the API with `crypto/rand`, 256 bits each. Only their SHA-256 is stored, in Firestore's `mcpGrants`.
+Made by the API with `crypto/rand`, 256 bits each. Only their SHA-256 is stored, in Firestore's `mcpGrants`. A TTL policy (`infra/prod/firestore.tf`) has Firestore delete each document after its `expiresAt`, usually within a day. The API refuses an expired one whether or not it is gone.
 
 | Credential    | Lasts               | What it does                                                              |
 | ------------- | ------------------- | ------------------------------------------------------------------------- |
