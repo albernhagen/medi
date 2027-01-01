@@ -7,7 +7,11 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+
+	"medi/internal/livetest"
 )
+
+func TestMain(m *testing.M) { livetest.Main(m) }
 
 func TestElevationClient_GetElevation_Integration(t *testing.T) {
 	// Test coordinates: Aspen, CO area

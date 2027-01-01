@@ -4,12 +4,15 @@ package weather
 
 import (
 	"encoding/json"
+	"medi/internal/livetest"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/types"
 	"net/http"
 	"testing"
 	"time"
 )
+
+func TestMain(m *testing.M) { livetest.Main(m) }
 
 func TestMapForecastAPIResponseToForecast_Integration(t *testing.T) {
 	// Real OpenMeteo API request for Aspen, Colorado

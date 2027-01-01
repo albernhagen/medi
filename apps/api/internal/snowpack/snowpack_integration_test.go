@@ -7,7 +7,11 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+
+	"medi/internal/livetest"
 )
+
+func TestMain(m *testing.M) { livetest.Main(m) }
 
 // TestService_Integration asks the real AWDB REST API for the points the ticket checked live.
 func TestService_Integration(t *testing.T) {

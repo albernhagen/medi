@@ -7,5 +7,5 @@
     "lang": "en",
     "bbox": "-180,14,-50,84"
   },
-  "note": "Written by hand in the shape Photon answers (GeoJSON features with osm_key, osm_value, county, state, country and countrycode; coordinates longitude first). Build sandboxes can't reach Photon; refresh from the live API when one can."
+  "note": "Written by hand in the shape Photon answers (GeoJSON features with osm_key, osm_value, county, state, country and countrycode; coordinates longitude first). TestCaptureSnapshots/photon_search records the live answer."
 }

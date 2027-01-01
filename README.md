@@ -132,7 +132,7 @@ API tests:
 cd apps/api
 make test                                  # unit tests, no network
 make lint                                  # gofmt, go vet, staticcheck; CI runs this
-go test -tags integration ./internal/...   # calls real provider APIs; run by hand
+go test -tags integration ./internal/...   # calls real provider APIs; GitHub runs these weekly (docs/runbooks/live-source-checks.md)
 # the invite list and saved areas tests need the Firestore emulator (docker compose up -d firebase-emulators)
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go test -tags integration ./internal/auth/firestoreinvites/ ./internal/areas/firestoreareas/
 ```
