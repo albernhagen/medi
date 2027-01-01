@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountOnFakeDom } from "../areas/fake-dom";
 import { signInFlow, type SignInDeps } from "./flow";
+import { FLOW_COOKIES, startGoogleSignIn } from "./google-flow";
 import { withSection } from "./return-section";
 import {
   alertsPath,
@@ -82,6 +83,43 @@ describe("return path after sign-in", () => {
     expect(alertsPath(null)).toBe("/notifications");
     expect(alertsPath("a1")).toBe("/notifications?area=a1");
   });
+
+  it("GivenARequestToConnect_WhenAbout2000Characters_ThenItIsKeptWholeInOneCookie (MEDI-831)", async () => {
+    const query = new URLSearchParams({
+      client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+      redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+      state: "s/+=".repeat(160),
+    });
+    const path = `/connect?${query}${"a".repeat(2_000 - query.toString().length)}`;
+    expect(path.length).toBeGreaterThan(2_000);
+    expect(returnPath(path)).toBe(path);
+    const settings = {
+      publicOrigin: "https://medi.example",
+      clientId: "client",
+      clientSecret: "not-a-secret",
+      firebaseApiKey: "not-a-key",
+    };
+    const { cookies } = await startGoogleSignIn(settings, path, (bytes) => bytes);
+    const next = cookies.find(({ name }) => name === FLOW_COOKIES.next)!;
+    expect(next.value).toBe(path);
+    // Browsers drop a longer cookie.
+    const longest = `/connect?${"a".repeat(4_000 - encodeURIComponent("/connect?").length)}`;
+    expect(returnPath(longest)).toBe(longest);
+    expect(`${FLOW_COOKIES.next}=${encodeURIComponent(longest)}`.length).toBeLessThan(4_096);
+    expect(returnPath(`${longest}a`)).toBeNull();
+    // Each "/" is three characters in the cookie.
+    expect(returnPath(`/connect?${"/".repeat(1_400)}`)).toBeNull();
+  });
+
+  it.each([
+    "/connect",
+    "/connect-claude",
+    "/connect/../areas?a=1",
+    "/connect?a=1 b",
+    "//connect?a",
+  ])("GivenNoRequestToConnect_WhenChecked_ThenItIsIgnored (%s)", (path) =>
+    expect(returnPath(path)).toBeNull(),
+  );
 
   it("GivenTheAlertsPageAsReturnPath_WhenTheFormRenders_ThenSaysItGoesToYourAlerts", () => {
     const view = (me: MeAnswer) =>

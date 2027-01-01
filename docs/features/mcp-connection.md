@@ -1,10 +1,21 @@
 # Connecting Claude to Medi
 
-Claude can sign in to Medi's API and ask it who is signed in, over MCP, the protocol Claude uses for other products' tools (MEDI-830, [ADR-0333](../architecture/adr/0333-mcp-sign-in-for-claude.md)). It isn't reachable yet: the consent page (`/connect`) and the web server's pass-through come in the next ticket. Security: [mcp-sign-in.md](../security/mcp-sign-in.md). To end a connection by hand: [runbook](../runbooks/end-claude-connection.md).
+Someone invited to Medi can add `https://medi.andybernhagen.com/mcp` to Claude as a connector, sign in and press Allow. Claude then asks Medi's API over MCP, the protocol Claude uses for other products' tools. The API has its own sign-in for that (MEDI-830, [ADR-0333](../architecture/adr/0333-mcp-sign-in-for-claude.md)), and the web server passes Claude's calls on to it and shows the page to approve them (MEDI-831, [ADR-0343](../architecture/adr/0343-connect-claude-through-the-web-server.md)). Security: [mcp-sign-in.md](../security/mcp-sign-in.md). To end a connection by hand: [runbook](../runbooks/end-claude-connection.md).
 
-One in, one out: nothing goes. The new routes and the `mcpGrants` collection replace nothing, because Medi had no way in for another product.
+One in, one out: nothing goes. The new routes and the `mcpGrants` collection replace nothing, because Medi had no way in for another product. Nothing goes for the two pages and the footer link either: Andy chose a page of its own, linked in the footer (MEDI-831).
 
 ## Product
+
+### The two pages
+
+- **Connect Claude** (`/connect-claude`), linked in the footer of every signed-in page: the address to copy, the steps in Claude, and how to stop.
+- **Connect Claude to Medi** (`/connect`), where Claude sends the person. It shows their account, the client's name and the host the answer goes to, then what Claude will and won't be able to do. **Allow** goes back to Claude with a code. **Cancel** goes back saying the person refused.
+  - Signed out, the person signs in first and comes back with the whole request, up to about 2,000 characters.
+  - When the answer goes to `localhost` or `127.0.0.1`, an app on this computer, it says so and to press Cancel unless the person just started it there.
+  - The list of what Claude can do is Andy's (MEDI-831): read what the person sees in Medi, and add a saved area. The owner's also has the state of the daily jobs and caps. Claude can't read the invite list for anyone; only the owner is told that there is one.
+  - A request the API refuses shows "This request to connect isn't one Medi can use", with no buttons. When Medi can't check it, the page says so and has a "Try again" link.
+
+To check it on a phone and a computer: open `/connect-claude` and follow its steps.
 
 ### How a connection is made
 
@@ -38,6 +49,14 @@ None of them exist unless `MEDI_PUBLIC_URL` is the site's https address (`http:/
 | 429 `rate_limited`                                                                       | Over 60 calls to `/mcp` in a minute by one person. They don't count toward the site's 140                                                                                                 |
 | 503 `temporarily_unavailable`                                                            | Firestore, the invite list or Claude's document can't be read, or a cap was reached: 120 token lookups or 30 document fetches a minute, or 30 new codes and tokens an hour for one person |
 
+The web server passes `/mcp`, `/oauth/token` and the three `/.well-known/` addresses on with their answers unchanged. It adds three of its own, as OAuth 2 errors:
+
+| Answer                 | When                                                                                                                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 413 `invalid_request`  | The body is over 1 MB                                                                                                                                                        |
+| 429 with `Retry-After` | On `/mcp` and `/oauth/token`: 30 calls from one address got a 400 or 401 within a minute, or 60 are waiting for an answer at once. Calls that work are not counted in the 30 |
+| 502                    | The API can't be reached, took over 60 seconds, or Cloud Run refused the web server. Never a 401, which would make Claude ask the person to sign in again                    |
+
 ### Tools
 
 - `whoami` returns the signed-in `email`, and `owner`, true for the account that manages the invite list.
@@ -48,5 +67,7 @@ None of them exist unless `MEDI_PUBLIC_URL` is the site's https address (`http:/
 - `apps/api/internal/mcpauth` holds the rules and three ports: `Store` for grants (what a code or token stands for), `Documents` for a client's metadata document and `InviteChecker` for the invite list. `clients.go` has the rules for clients and redirect addresses.
 - `internal/mcpauth/firestoregrants` keeps grants in `mcpGrants` ([data.md](../architecture/data.md)). `internal/mcpauth/clientdocs` fetches the documents. `internal/mcpauth/mcpauthtest` has the fake store and the contract both stores pass.
 - `cmd/api/mcp.go` sets it up, checks tokens on `/mcp` and builds the MCP server on the official Go SDK. `cmd/api/oauth.go` has the OAuth handlers.
+- **Web pass-through:** `apps/web/lib/api-pass-through.ts` sends a call on, adds the web server's identity token and keeps to the lists of headers; `api-pass-through-limit.ts` counts the failed ones. Each address has a route handler of one line (`app/mcp`, `app/oauth/token`, `app/.well-known`). `API_PATHS` in `app/sign-in/session.ts` is the list `proxy.ts` leaves alone: no session read or renewed, no cookie passed on.
+- **Consent page:** `apps/web/app/connect`. `page.tsx` asks `GET /oauth/request` and `GET /me`, `actions.ts` is Allow, `connect.ts` has the rules, and `lib/oauth-client.ts` calls the API. The page's form may end at Claude's hosts, which the content security policy allows here only.
 - **To add tools,** make `cmd/api/mcptools_<group>.go` with an `init` that calls `addMCPTools`, as `mcptools_account.go` does. No shared file changes. In a tool, `auth.UserFrom(ctx)` is the signed-in user, as in any handler. A panic in a tool fails that call and is logged; the API keeps running.
-- Tests: `cmd/api/oauth_test.go` runs the SDK's own client through the whole sign-in, `whoami` and a refresh. `cmd/api/mcp_test.go` has the token, invite and limit checks, `internal/mcpauth/mcpauth_test.go` the rules.
+- Tests: `cmd/api/oauth_test.go` runs the SDK's own client through the whole sign-in, `whoami` and a refresh. `cmd/api/mcp_test.go` has the token, invite and limit checks, `internal/mcpauth/mcpauth_test.go` the rules. On the web: `lib/api-pass-through.test.ts`, `lib/api-pass-through-limit.test.ts`, `lib/oauth-client.test.ts`, `app/connect/page.test.tsx`, `proxy.test.ts`, and `e2e/connect.spec.ts` in a real browser ([browser-tests.md](browser-tests.md)).

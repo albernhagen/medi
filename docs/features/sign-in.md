@@ -8,6 +8,7 @@ A friend signs in at `/sign-in` and is let in only if their email is invited (ME
 - Signed out, every other address goes to the sign-in page (MEDI-413). It says Medi is invite-only and shows a **Sign in with Google** button.
 - **Deployed site (Google):** the button goes to Google's account chooser. After the friend picks an account, Google sends them back and the server signs them in. There is no email field.
 - **Local (emulator):** above the button is a "Test Google account" email field. Any email works and no Google account is used.
+- **From Claude** (MEDI-831): a request to [connect Claude](mcp-connection.md) goes through sign-in the same way, and the page says "Sign in to see Claude's request."
 - **Invited email:** the browser goes back to the page it came from, or to the [areas dashboard](areas-dashboard.md) when there is none (MEDI-97). Opening `/sign-in` while signed in says "Signed in" and "You're signed in as friend@example.com", with a link to your areas and a **Sign out** button.
 - **A link to a forecast section** (`#avalanche` or `#discussion`, as in the daily email) keeps that part through sign-in, including after a failed or cancelled try (MEDI-547). Other `#` parts are not added, and without JavaScript the visitor returns to the forecast without the section.
 - **Not invited:** the page says "This email isn't invited to Medi yet, so you've been signed out. Ask the person who invited you to add it." No session is kept.

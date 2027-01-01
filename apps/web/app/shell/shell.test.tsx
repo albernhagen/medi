@@ -34,6 +34,18 @@ describe("AppShell", () => {
     );
   });
 
+  it("GivenASignedInPage_WhenTheShellRenders_ThenTheFooterLinksToConnectClaude (MEDI-831)", () => {
+    const html = renderToStaticMarkup(
+      <AppShell nav={null}>
+        <main>Page</main>
+      </AppShell>,
+    );
+    expect(html.slice(html.indexOf("<footer"))).toContain(
+      'href="/connect-claude">Connect Claude</a>',
+    );
+    expect(html.slice(0, html.indexOf("<footer"))).not.toContain("/connect-claude");
+  });
+
   it("GivenNoThemeSwitch_WhenTheShellRenders_ThenThereIsNoFooter", () => {
     const html = renderToStaticMarkup(
       <AppShell nav={null} themeSwitch={null}>

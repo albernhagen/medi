@@ -18,7 +18,7 @@ In prod, with `MEDI_API_AUDIENCE` set, the web server adds a second token to eac
 
 ## Claude's connection
 
-Claude signs in to the API's MCP endpoint, `/mcp`, with OAuth 2 tokens the API gives out itself: the `internal/mcpauth` domain package holds the rules, `internal/mcpauth/firestoregrants` keeps each token's hash in Firestore, and `internal/mcpauth/clientdocs` fetches the document that says who the client is, from `claude.ai` or `claude.com` only. These tokens open `/mcp` and nothing else, a Firebase token doesn't open it, and the invite list below is asked on every call ([ADR-0333](../adr/0333-mcp-sign-in-for-claude.md), [feature](../../features/mcp-connection.md)). The web portal doesn't pass these routes on yet, so nothing outside can reach them.
+Claude signs in to the API's MCP endpoint, `/mcp`, with OAuth 2 tokens the API gives out itself: the `internal/mcpauth` domain package holds the rules, `internal/mcpauth/firestoregrants` keeps each token's hash in Firestore, and `internal/mcpauth/clientdocs` fetches the document that says who the client is, from `claude.ai` or `claude.com` only. These tokens open `/mcp` and nothing else, a Firebase token doesn't open it, and the invite list below is asked on every call ([ADR-0333](../adr/0333-mcp-sign-in-for-claude.md), [feature](../../features/mcp-connection.md)). The web portal passes `/mcp`, `/oauth/token` and the discovery addresses on, and its `/connect` page is where a signed-in person allows the connection ([ADR-0343](../adr/0343-connect-claude-through-the-web-server.md)).
 
 ## Invite list
 

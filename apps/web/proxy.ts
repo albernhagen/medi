@@ -3,6 +3,7 @@
 // unless session.ts opens it. It only looks for the cookie: the API checks the token itself on every
 // call (ADR-0062).
 // First it renews a session that has ended or is about to, with the refresh cookie (ADR-0223).
+// The few addresses Claude calls go to the API with no session read or renewed (ADR-0343).
 // Every answer also carries the content security policy with a fresh nonce (MEDI-321, ADR-0169).
 import { NextResponse, type NextRequest } from "next/server";
 import { contentSecurityPolicy, NONCE_HEADER, newNonce } from "./lib/content-security-policy";
@@ -17,6 +18,8 @@ import {
   sessionCookies,
 } from "./lib/session-renewal";
 import {
+  API_PATHS,
+  CONNECT_PATH,
   PUBLIC_PAGE,
   readsSession,
   SESSION_COOKIE,
@@ -35,7 +38,12 @@ const mayRenew = renewalBudget(logRenewal);
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const nonce = newNonce((bytes) => crypto.getRandomValues(bytes));
-  const policy = contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === "development" });
+  const { pathname } = request.nextUrl;
+  const policy = contentSecurityPolicy(nonce, {
+    dev: process.env.NODE_ENV === "development",
+    connect: pathname === CONNECT_PATH,
+  });
+  if (API_PATHS.has(pathname)) return toApi(request, policy);
   const changed = await renew(request);
   // The page or action behind this request must see the new cookies too, not the browser's old ones.
   for (const { name, value } of changed) {
@@ -56,6 +64,15 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   response.headers.set(CSP, policy);
   if (account) response.headers.set(ACCOUNT_HEADER, account);
   if (session && changed.length > 0) response.headers.set(RENEWED_HEADER, "1");
+  return response;
+}
+
+/** Claude's calls: no cookie goes further than here, and none is set (ADR-0343). */
+function toApi(request: NextRequest, policy: string): NextResponse {
+  const headers = new Headers(request.headers);
+  headers.delete("cookie");
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set(CSP, policy);
   return response;
 }
 

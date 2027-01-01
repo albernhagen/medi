@@ -1,0 +1,84 @@
+/* The consent page (MEDI-831) and "Connect Claude" beside it: flat on the ground, tokens only. */
+.connect {
+  overflow-wrap: anywhere;
+}
+
+.connect h1 {
+  margin-bottom: var(--space-4);
+}
+
+.connect h2 {
+  margin-top: var(--space-6);
+}
+
+.connect h2 + p {
+  margin-top: var(--space-2);
+}
+
+.connect ul,
+.connect ol {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding-left: var(--space-6);
+}
+
+.connect .state-message {
+  padding: var(--space-4) 0;
+}
+
+.connect-facts {
+  display: grid;
+  gap: var(--space-1) var(--space-6);
+  margin: var(--space-6) 0 0;
+  padding-block: var(--space-4);
+  border-block: 1px solid var(--rule);
+}
+
+.connect-facts dt {
+  color: var(--quiet);
+}
+
+.connect-facts dd {
+  margin: 0 0 var(--space-2);
+  font-weight: 700;
+}
+
+.connect-facts dd:last-child {
+  margin-bottom: 0;
+}
+
+@media (min-width: 701px) {
+  .connect-facts {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .connect-facts dd {
+    margin: 0;
+  }
+}
+
+.connect-warning {
+  margin-top: var(--space-4);
+}
+
+.connect-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--rule);
+}
+
+.connect-address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.connect-address strong {
+  font-size: var(--text-label);
+}
