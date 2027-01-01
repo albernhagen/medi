@@ -22,7 +22,8 @@ const maxAWDBCalls = 50
 // ADR-0148), Alberta's snow water (MEDI-496), the water history backfill (MEDI-356) and the avalanche
 // forecasts (MEDI-674), then records how the digest ended (MEDI-609). These steps never change the report or
 // the exit code: their failures are logged only. A run with nobody due for an email skips them all but the
-// record, so it asks no forecast, Open-Meteo or avalanche source (MEDI-780).
+// record, so it asks no forecast, Open-Meteo or avalanche source (MEDI-780), except in digest.CollectionHour,
+// so that no day goes without them.
 type nightly struct {
 	digest runner
 	// alerts is nil when the step is off. It runs first: people wait for it (MEDI-587).
@@ -38,12 +39,14 @@ type nightly struct {
 	// record keeps whether the digest worked, for the Admin page. It runs last, also when time is up. Nil in
 	// some tests.
 	record func(ctx context.Context, worked bool)
+	// now is read only when nobody is due.
+	now    func() time.Time
 	logger *slog.Logger
 }
 
 func (n nightly) Run(ctx context.Context) (digest.Report, error) {
 	report, err := n.digest.Run(ctx)
-	if err == nil && report.NobodyDue() {
+	if err == nil && report.NobodyDue() && !digest.CollectionHour(n.now()) {
 		n.logger.Info("digest: nobody is due for an email now; skipping the steps after it", "invited", report.Invited)
 	} else {
 		n.step(ctx, "alerts", n.alerts, alertsTimeout)

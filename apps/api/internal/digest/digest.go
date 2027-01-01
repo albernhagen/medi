@@ -344,6 +344,14 @@ type Report struct {
 // hours, or has no account or no area. A person who already has today's email is still inside them.
 func (r Report) NobodyDue() bool { return r.NotDue+r.NoAreas == r.Invited }
 
+// CollectionHour reports whether now is from 07:00 to 08:00 in Denver. A run then takes the steps after the
+// emails (the measured water and avalanche history among them) also with nobody due. Those collect for every
+// day, whenever people get their email, so they must not depend on anyone's send time (MEDI-780, ADR-0965).
+// The schedule's runs at 07:00, 07:15 and 07:30 fall in it.
+func CollectionHour(now time.Time) bool {
+	return PastCutoff(now, 7*time.Hour) && !PastCutoff(now, 8*time.Hour)
+}
+
 // Service runs the digest.
 type Service struct {
 	invites   Invites
@@ -554,7 +562,7 @@ func (s *Service) sendTimesFor(ctx context.Context, ids []string, now time.Time,
 }
 
 // PastCutoff reports whether now is at or after cutoff, a time of day in America/Denver, on that
-// day there. Only the phone's morning summary goes by it. It is a wall-clock time, so it stays 07:30 on the
+// day there. The phone's morning summary and CollectionHour go by it. It is a wall-clock time, so it stays 07:30 on the
 // days daylight saving starts or ends.
 func PastCutoff(now time.Time, cutoff time.Duration) bool {
 	local := now.In(denver)

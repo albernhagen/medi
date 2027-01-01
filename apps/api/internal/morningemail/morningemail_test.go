@@ -97,6 +97,25 @@ func TestSettings_GivenTheDaysTheClocksChange_ThenTheTimesAreTheClocks(t *testin
 	}
 }
 
+// What the Alerts page says while the runs are from 05:30 to 07:30 in Denver: a send time more than 6 hours
+// before 05:30 there gets no email, which is every morning time in a zone far enough ahead.
+func TestSettings_GivenAZoneAheadOfDenver_ThenATimeOver6HoursBeforeTheFirstRunIsNeverDue(t *testing.T) {
+	denver := parse(t, "06:00", "America/Denver", "").Zone
+	for sendAt, want := range map[string]bool{
+		"06:00": false, // 23:00 in Denver, 6 and a half hours before 05:30
+		"06:30": true,  // 23:30 in Denver, 6 hours before
+	} {
+		s := parse(t, sendAt, "Europe/London", "")
+		due := false
+		for at := time.Date(2027, 1, 15, 5, 30, 0, 0, denver); at.Hour()*60+at.Minute() <= 7*60+30; at = at.Add(15 * time.Minute) {
+			due = due || s.Due(at)
+		}
+		if due != want {
+			t.Errorf("%s in London: due at a run %v, want %v", sendAt, due, want)
+		}
+	}
+}
+
 func TestEarliest_ThenTheSettingsWhoseMomentComesFirst(t *testing.T) {
 	denver, east := parse(t, "06:00", "America/Denver", "08:00"), parse(t, "07:45", "America/New_York", "")
 	same := parse(t, "08:00", "America/New_York", "")

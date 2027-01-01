@@ -1417,3 +1417,22 @@ func TestRunGivenASendTimeThatCannotBeRead_ThenTheDefaultCountsAndItIsLogged(t *
 		}
 	}
 }
+
+func TestCollectionHour_ThenFrom0700To0800InDenver(t *testing.T) {
+	denver, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A winter day and a summer one: it is the clock in Denver, not a UTC hour.
+	for _, month := range []time.Month{time.January, time.July} {
+		for clock, want := range map[string]bool{"06:59": false, "07:00": true, "07:59": true, "08:00": false, "14:00": false} {
+			at, err := time.ParseInLocation("2006-01-02 15:04", time.Date(2027, month, 15, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)+" "+clock, denver)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := CollectionHour(at.UTC()); got != want {
+				t.Errorf("%s %s: %v, want %v", month, clock, got, want)
+			}
+		}
+	}
+}

@@ -54,6 +54,26 @@ func TestNightly_SkipsTheWaterStepWhenTimeIsUp(t *testing.T) {
 	}
 }
 
+// denverAt is a clock at hh:mm in Denver on a winter day.
+func denverAt(hour, minute int) func() time.Time {
+	return func() time.Time { return time.Date(2026, 12, 30, hour+7, minute, 0, 0, time.UTC) }
+}
+
+// Every send time can be after the schedule's last run, and the history must still be collected each day.
+func TestNightly_GivenEverySendTimeIsAfterTheLastRun_ThenTheDaysRunsStillCollect(t *testing.T) {
+	var collected []string
+	for at := 5*60 + 30; at <= 7*60+30; at += 15 {
+		var ran []string
+		now := denverAt(at/60, at%60)
+		n := nightly{digest: stubRunner{report: digest.Report{Invited: 2, NotDue: 2}, ran: &ran}, logger: slog.New(slog.DiscardHandler),
+			now: now, avalanche: func(context.Context) { collected = append(collected, now().Format("15:04")) }}
+		_, _ = n.Run(context.Background())
+	}
+	if want := []string{"14:00", "14:15", "14:30"}; !slices.Equal(collected, want) {
+		t.Errorf("collected at %v UTC, want %v", collected, want)
+	}
+}
+
 func TestNightly_WhenNobodyIsDue_ThenOnlyTheRunIsRecorded(t *testing.T) {
 	for name, tc := range map[string]struct {
 		report digest.Report
@@ -74,7 +94,7 @@ func TestNightly_WhenNobodyIsDue_ThenOnlyTheRunIsRecorded(t *testing.T) {
 			}
 			n := nightly{digest: stubRunner{report: tc.report, err: tc.err, ran: &ran}, logger: slog.New(slog.DiscardHandler),
 				alerts: step("alerts"), water: step("water"), snowWater: step("snow water"), backfill: step("backfill"), avalanche: step("avalanche"),
-				record: func(context.Context, bool) { ran = append(ran, "record") }}
+				now: denverAt(5, 30), record: func(context.Context, bool) { ran = append(ran, "record") }}
 			_, _ = n.Run(context.Background())
 			want := []string{"digest", "record"}
 			if tc.steps {

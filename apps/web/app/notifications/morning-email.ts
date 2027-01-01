@@ -127,5 +127,5 @@ export async function saveMorningEmail(
  */
 export function scheduleNote(env: Record<string, string | undefined>): string | null {
   if (env.MEDI_DIGEST_SCHEDULE_ALLDAY?.trim() === "true") return null;
-  return "For now, Medi sends only from 5:30 to 7:30 AM Denver time. An earlier email goes out at 5:30. A later one doesn't go out yet, nor one still waiting for a forecast at 7:30.";
+  return "For now, Medi sends only from 5:30 to 7:30 AM Denver time. A send time up to 6 hours before 5:30 AM in Denver goes out at 5:30. Any other send time outside those hours gets no email yet, nor does one still waiting for a forecast at 7:30.";
 }

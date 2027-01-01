@@ -19,7 +19,7 @@ The Alerts page has a "Morning email" group:
 - **Waiting.** While a forecast is missing and the wait-until time has not come, nothing goes. From then on the email goes with a note ([which forecasts it waits for](daily-digest.md#waiting-for-the-avalanche-forecast)).
 - **Catching up.** When no run came at the send time, the next one sends, up to 6 hours late. After that nothing is sent for that day.
 - **Two accounts with one email address** share the earliest send time either saved, with its zone and wait. An account that saved nothing doesn't count.
-- **Not all day yet.** The schedule runs from 05:30 to 07:30 in Denver. An earlier send time goes out at 05:30, when that is within its 6 hours. With a later send time there is no email at all: the next run is the next morning, past the 6 hours. A wait that ends after 07:30 has the same gap when the forecast stays missing. The page says this in one line, until `MEDI_DIGEST_SCHEDULE_ALLDAY=true` is set on the web server. Set it in the change that makes the schedule run all day.
+- **Not all day yet.** The schedule runs from 05:30 to 07:30 in Denver. A send time up to 6 hours before 05:30 there goes out at 05:30. With any other send time outside those hours there is no email at all, because no run comes within the 6 hours after it. That includes early morning times in zones far ahead of Denver, such as 06:00 in London. A wait that ends after 07:30 has the same gap when the forecast stays missing. The page says this in one line, until `MEDI_DIGEST_SCHEDULE_ALLDAY=true` is set on the web server. Set it in the change that makes the schedule run all day.
 - The phone's morning summary doesn't follow these settings; it comes [as before](avalanche-alerts.md).
 
 | Route                   | Body                                                                             | Success                          |
@@ -38,7 +38,7 @@ The Alerts page has a "Morning email" group:
 - **Storage** (`internal/morningemail/firestoremorningemail`): the map `morningEmail` on `users/{uid}`, all text. It names only that field, so the units and the two counters there stay.
 - **Routes:** `apps/api/cmd/api/morningemail.go`.
 - **Daily email** (`internal/digest`): `Run` looks up the person's accounts, reads their settings through its `SendTimes` port (the same store) and passes over anyone not due before it reads an area or a forecast. Settings it can't read count as the defaults, and the log says `could not read the send time; using the default` with the hashed recipient. The closing line counts who is `not due now`.
-- **Steps after the emails** (`cmd/digest/water.go`): a run with nobody due skips them all, so it calls no forecast, Open-Meteo or avalanche source. It still records how it ended.
+- **Steps after the emails** (`cmd/digest/water.go`): a run with nobody due skips them all, so it calls no forecast, Open-Meteo or avalanche source. It still records how it ended. From 07:00 to 08:00 in Denver (`digest.CollectionHour`) every run takes the steps, so the water and avalanche history miss no day, whenever people get their email.
 - **Web** (`apps/web/app/notifications`): `morning-email.ts` has the rules and the port, `morning-email-section.tsx` the group, `morning-email-session.ts` its saves. They run one at a time and survive the Back button, as the [alerts'](notifications-page.md#architecture) do.
 - **Tests:** beside each of these files, and `cmd/digest/main_test.go` for a run with the settings in Firestore.
 

@@ -22,7 +22,8 @@
 //
 // Each person gets the email at the send time of their account, in its time zone, 06:00 in Denver unless they
 // chose another (MEDI-780, ADR-0965), or from the next run up to 6 hours after it. A run with nobody due reads
-// the people and ends: it asks no forecast source and skips the steps below that follow the emails.
+// the people and ends: it asks no forecast source and skips the steps below that follow the emails. From 07:00
+// to 08:00 in Denver it takes those steps also with nobody due, so the history they collect misses no day.
 //
 // Before each send it claims a sent record in Firestore for the person and today's date in
 // their time zone, and skips anyone already claimed, so overlapping runs never email anyone twice
@@ -450,7 +451,7 @@ func newService(s settings) (runner, error) {
 		snowWater: openSnowWater(s, a, ab).run,
 		backfill:  openBackfill(s, a, cond.budget, cond.locate).run,
 		avalanche: openAvalancheHistory(s, a).run,
-		record:    recordRun(s, a), logger: s.logger}, nil
+		record:    recordRun(s, a), now: time.Now, logger: s.logger}, nil
 }
 
 // recordRun keeps how this run ended for the owner's Admin page (MEDI-609).

@@ -116,6 +116,13 @@ describe("saveMorningEmail", () => {
 });
 
 describe("scheduleNote", () => {
+  // 06:00 in London is 11 PM in Denver, 6 and a half hours before the first run: it never goes out.
+  it("GivenARunOnlyInTheMorning_ThenSaysOnlyATimeWithin6HoursBeforeItGoesOut", () => {
+    const note = scheduleNote({});
+    expect(note).toContain("A send time up to 6 hours before 5:30 AM in Denver goes out at 5:30.");
+    expect(note).toContain("Any other send time outside those hours gets no email yet");
+  });
+
   it("GivenTheScheduleRunsAllDay_ThenThereIsNothingToSay", () => {
     expect(scheduleNote({ MEDI_DIGEST_SCHEDULE_ALLDAY: "true" })).toBeNull();
     for (const value of [undefined, "", "false"]) {
