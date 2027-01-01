@@ -193,9 +193,9 @@ describe("ForecastPage's forecast accuracy", () => {
     const { page, urls } = await render({ accuracy: () => reply(accuracyBody()), enabled: "" });
     expect(urls.some((url) => url.includes("/weather/accuracy"))).toBe(false);
     expect(page).not.toContain("forecast-accuracy-heading");
-    // History has no other section here, so its address opens Overview's forecast.
+    // The view still has the danger and problems of past days (MEDI-701).
     expect(page).toContain("<h1>Grand Mesa</h1>");
-    expect(page).toContain('<section id="snow"');
+    expect(page).toContain('<section id="history"');
   });
 
   it("GivenABritishColumbiaPointWithScores_ThenTheStationItsNetworkAndTheLicence", async () => {

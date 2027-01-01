@@ -46,6 +46,6 @@ The same story comes each winter. It is whole on December 24, and until then the
 - `apps/api/cmd/mockproviders` takes the snow stations' days and the past weather from the same rules, so the readings match the stored forecasts.
 - The scheduled digest stores its own recorded sample forecasts. They can't show for these two areas, because the made-up zones have IDs of their own.
 - The production image has none of it: `apps/api/.dockerignore` leaves the package out, and nothing in the API or the jobs imports it.
-- Tests: `internal/mockseason` (the story, on any day of a year), `cmd/api/history_season_test.go` (the route over the stored season, and that no outside host is called), `cmd/mockproviders/stations_test.go` (the stations), and `cmd/mockproviders/smoke.sh`, which asks the route of the started stack in CI.
+- Tests: `internal/mockseason` (the story, on any day of a year), `cmd/api/history_season_test.go` (the route over the stored season, and that no outside host is called), `cmd/mockproviders/stations_test.go` (the stations), and `cmd/mockproviders/smoke.sh`, which asks the route of the started stack in CI. The web app's tests of the [History section](area-history-section.md) read the same season from `apps/web/app/forecast/history-sample.ts`. Change it with the rules here.
 
 Security: [made-up data](../security/mock-data.md).

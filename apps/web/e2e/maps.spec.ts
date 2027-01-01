@@ -125,6 +125,62 @@ test("GivenAnotherView_WhenItOpens_ThenNoMapCodeAndNoMapRequest_AndMapsStillOpen
   await expect.poll(() => scripts.length).toBeGreaterThan(0);
 });
 
+for (const scheme of ["light", "dark"] as const) {
+  test(`GivenReportedAvalanchesIn_${scheme}_ThenDotsKeyAndCardOnTheSnow_AndNoRequestWhileOff`, async ({
+    page,
+    context,
+    baseURL,
+  }, testInfo) => {
+    await signIn(context, baseURL!);
+    await page.emulateMedia({ colorScheme: scheme });
+    const queries: URLSearchParams[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/areas/avalanches") queries.push(url.searchParams);
+    });
+    await openMaps(page);
+    const status = page.locator(".avalanche-status:visible");
+    await expect(status).toContainText("reported in this view in the last 30 days.");
+    expect(queries).toHaveLength(1);
+    await expect(page.getByRole("list", { name: "Avalanche trigger key" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "All seasons and filters" })).toHaveAttribute(
+      "href",
+      "/areas?latitude=37.8989&longitude=-107.7128",
+    );
+    await expectFits(page);
+    await frame(page).scrollIntoViewIfNeeded();
+    // The dots are drawn after the answer.
+    await page.waitForTimeout(600);
+    await page.screenshot({
+      path: testInfo.outputPath(`maps-avalanches-${scheme}-${testInfo.project.name}.png`),
+    });
+
+    await page.getByText("List of these avalanches").click();
+    await page
+      .getByRole("region", { name: "Reported avalanches" })
+      .getByRole("listitem")
+      .getByRole("button")
+      .first()
+      .click();
+    const card = page.getByRole("region", { name: "Selected avalanche" });
+    await expect(card).toContainText("Location as reported");
+    await page.screenshot({
+      path: testInfo.outputPath(`maps-avalanche-card-${scheme}-${testInfo.project.name}.png`),
+    });
+    await card.getByRole("button", { name: "Close" }).click();
+
+    await page.getByRole("combobox", { name: "Time range" }).selectOption("This season");
+    await expect(status).toContainText("this season.");
+    expect(queries).toHaveLength(2);
+    await page.getByRole("checkbox", { name: "Avalanches" }).click();
+    await expect(page).toHaveURL(/avalanches=off/);
+    await expect(status).toHaveCount(0);
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.waitForTimeout(1_500);
+    expect(queries).toHaveLength(2);
+  });
+}
+
 test("GivenAnOldLinkToTheSmallMap_WhenOpened_ThenMapsShowsIt", async ({
   page,
   context,

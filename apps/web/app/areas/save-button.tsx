@@ -2,6 +2,7 @@
 // The Save button of a map's card and of a place list's row. It is apart from zone-map.tsx so a page that
 // lists places without a map loads no map code (MEDI-811).
 import { useActionState } from "react";
+import type { SharedPlace } from "./add-place";
 import { CREATE_MESSAGES, SAVE_IDLE, type SaveAreaState } from "./areas";
 import { useAddPlaceSheet, type SaveAreaFields } from "./save-area-form";
 
@@ -15,6 +16,7 @@ export function SaveButton({
   action,
   fields,
   picked = false,
+  official,
   about,
   savedText = (name) => `Saved as ${name}.`,
 }: {
@@ -22,12 +24,14 @@ export function SaveButton({
   fields: SaveAreaFields;
   /** The user picked the place by this name (see AddPlaceSheet). */
   picked?: boolean;
+  /** The official place itself, when the button is for one (see AddPlaceSheet). */
+  official?: SharedPlace | undefined;
   /** What a screen reader hears for the button, where "Save" alone doesn't say what. */
   about?: string;
   savedText?: (name: string) => string;
 }) {
   const [state, formAction, pending] = useActionState(action, SAVE_IDLE);
-  const { onSubmit, sheet } = useAddPlaceSheet(fields, picked);
+  const { onSubmit, sheet } = useAddPlaceSheet(fields, picked, official);
   const done = state.status === "saved" || state.status === "unconfirmed";
   return (
     <>

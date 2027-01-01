@@ -349,7 +349,7 @@ export function AreaLoadingHead() {
   if (!params?.get("latitude") || !params.get("longitude")) return null;
   const current = viewNamed(params.get("view")) ?? "overview";
   const tabs = AREA_VIEWS.flatMap((view): AreaTab[] => {
-    const usual = view === "tomer" ? params.has("area") : view !== "history";
+    const usual = view !== "tomer" || params.has("area");
     return view === current || usual ? [{ view, has: true }] : [];
   });
   return (

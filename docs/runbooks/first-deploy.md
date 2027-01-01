@@ -46,7 +46,7 @@ Keep the billing account ID out of the repo, issues and PRs. It goes only in you
 | Image registry               | Free up to 0.5 GB, then $0.10 per GB a month; the newest 10 of each image are kept              |
 | Secrets                      | 7 secrets with one version each: free up to 6 versions, then $0.06 a month each                 |
 | Cloud Scheduler              | 3 schedules. 3 are free per billing account, then $0.10 a month each: at most $0.30             |
-| Claude                       | At most about $4.30 a month: 40 calls a day on claude-haiku-5-5, with a $5 limit on the account |
+| Claude                       | At most about $4.70 a month: 40 calls a day on claude-haiku-5-5, with a $5 limit on the account |
 | Resend, DNS, certificate     | $0                                                                                              |
 
 ## Step 1: create the project and link billing

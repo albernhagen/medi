@@ -125,7 +125,7 @@ func TestNotCovered(t *testing.T) {
 		"another county of the state came first": {mineral, ouray},
 		"another county of the state came later": {ouray, mineral},
 	} {
-		t.Run(name+": asked again next run, then given up on", func(t *testing.T) {
+		t.Run(name+": asked again next run, then left alone", func(t *testing.T) {
 			svc, c, m, _, now := setup("")
 			c.answer = answers
 			saved := &savedAreas{print: "a", places: places}
@@ -250,9 +250,9 @@ func TestCover_LogsEachCountysOutcomeAndRuleWithoutAnyText(t *testing.T) {
 		"not covered": {answers: []any{notCovered}, want: []string{`outcome="not covered"`}},
 		"doubted": {answers: []any{notCovered}, stored: &Summary{Place: mineral, Content: wanted()},
 			want: []string{"outcome=refused", "another county in the state has a summary"}},
-		"stored before":      {stored: &Summary{Place: ouray, Content: wanted()}, want: []string{`outcome="written before"`}},
-		"empty before":       {stored: &Summary{Place: ouray}, want: []string{`outcome="not covered before"`}},
-		"given up on before": {stored: &Summary{Place: ouray, Failures: maxFailures}, want: []string{`outcome="given up on before"`}},
+		"stored before":  {stored: &Summary{Place: ouray, Content: wanted()}, want: []string{`outcome="written before"`}},
+		"empty before":   {stored: &Summary{Place: ouray}, want: []string{`outcome="not covered before"`}},
+		"refused before": {stored: &Summary{Place: ouray, Failures: maxFailures, MadeAt: published}, want: []string{`outcome="refused before"`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var log strings.Builder

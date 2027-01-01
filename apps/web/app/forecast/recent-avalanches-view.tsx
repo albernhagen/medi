@@ -1,7 +1,7 @@
 "use client";
 // "Recent reports nearby" in the browser (MEDI-693, MEDI-764): the 7 and 30 day switch, which loads this
 // block alone, and what it shows for the range: the avalanches, then the field reports. Everything it says
-// is worked out in recent-avalanches.ts. Titles, zones and texts are strangers' plain text: React renders
+// is worked out in recent-avalanches.ts. "See on the map" opens the area's Maps view (MEDI-812). Titles, zones and texts are strangers' plain text: React renders
 // them as text, never as HTML. No danger colours here (design.md, Colour).
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
@@ -12,6 +12,7 @@ import { MIN_NAME, MIN_URL, type ReportsShown } from "./avalanche-reports";
 import "./by-elevation.css";
 import { FreshnessLine } from "./freshness-line";
 import { HowToRead } from "./how-to-read";
+import { MAP_LINK_CHANGES } from "./maps";
 import {
   ACTIVITY_DAYS,
   matchWords,
@@ -25,6 +26,7 @@ import {
   type ListedAvalanche,
   type RecentShown,
 } from "./recent-avalanches";
+import { ViewLink } from "./view-link";
 
 export function RecentFrame({ children }: { children: ReactNode }) {
   return (
@@ -311,7 +313,7 @@ export function RecentAvalanches({
   published = null,
   load,
   failureUrl,
-  mapLink,
+  query,
 }: {
   first: RecentShown;
   /** The forecast's problems, or null when none is in force. */
@@ -321,7 +323,8 @@ export function RecentAvalanches({
   load: (days: ActivityDays) => Promise<RecentShown>;
   /** Where to look when Medi has no answer. */
   failureUrl: string;
-  mapLink: string;
+  /** The page's address, for the link to its Maps view. */
+  query: string;
 }) {
   const [days, setDays] = useState<ActivityDays>(ACTIVITY_DAYS[0]);
   const [held, setHeld] = useState<{ from: RecentShown; answers: Answers }>({
@@ -396,9 +399,15 @@ export function RecentAvalanches({
         <RecentLoading />
       )}
       <p>
-        <a className="standalone-link" href={mapLink}>
+        <ViewLink
+          className="standalone-link"
+          query={query}
+          view="maps"
+          section="maps"
+          changes={MAP_LINK_CHANGES}
+        >
           See on the map
-        </a>
+        </ViewLink>
       </p>
     </>
   );

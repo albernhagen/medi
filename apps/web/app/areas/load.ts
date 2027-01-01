@@ -121,8 +121,9 @@ export async function avalancheZones(): Promise<ZonesResult> {
 }
 
 /**
- * The official places for a user with no areas to pick from (MEDI-845). It never rejects: when they
- * can't be read, the page shows the search box. As above, there is no redirect to make here.
+ * The official places for the Areas page, asked for once per page load: the list a first area is picked
+ * from (MEDI-845) and the map's open dots (MEDI-847). It never rejects: when they can't be read, the
+ * page shows the search box, or the map without those dots. As above, there is no redirect to make here.
  */
 export async function officialPlaces(): Promise<OfficialPlacesResult> {
   const token = await sessionToken();

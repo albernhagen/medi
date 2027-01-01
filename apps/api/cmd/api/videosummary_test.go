@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/providers/anthropic"
 	"medi/internal/types"
 	"medi/internal/videoforecast"
 	"medi/internal/videosummary"
@@ -97,5 +98,31 @@ func TestGetAreaVideoSummary(t *testing.T) {
 	app.videoSummaries = svc
 	if w := areasRequest(app, http.MethodGet, "/areas/"+id+"/video-summary", tokenFor("uid-2"), ""); w.Code != http.StatusNotFound || len(svc.asked) != 0 {
 		t.Errorf("another user's area: %d, asked %v", w.Code, svc.asked)
+	}
+}
+
+// deadlineVideoSummaries records how long the route gave the service.
+type deadlineVideoSummaries struct{ left time.Duration }
+
+func (s *deadlineVideoSummaries) Get(ctx context.Context, _ videosummary.Place) (videosummary.Shown, error) {
+	if deadline, ok := ctx.Deadline(); ok {
+		s.left = time.Until(deadline)
+	}
+	return videosummary.Shown{}, nil
+}
+
+// A video summary's answer may be longer than an area summary's, so each try may take longer. The route's limit must
+// still hold a try and its retry, or the retry is counted against the day's cap and then cut off.
+func TestVideoSummaryRouteAllowsATryAndItsRetry(t *testing.T) {
+	// The API service's request timeout in infra/prod/services.tf.
+	const cloudRunTimeout = 120 * time.Second
+	point := testPoint()
+	point.Location = types.LocationInfo{County: "San Juan County", State: "Colorado", CountryCode: "us"}
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: point}, &stubTodayService{}, &stubAvalancheService{})
+	svc := &deadlineVideoSummaries{}
+	app.videoSummaries = svc
+	areasRequest(app, http.MethodGet, "/areas/"+id+"/video-summary", tokenFor("uid-1"), "")
+	if need := anthropic.LongestRequest(videosummary.MaxOutputTokens); svc.left <= need || svc.left >= cloudRunTimeout {
+		t.Errorf("the route allows %v, want more than the %v of a try and its retry and under %v", svc.left, need, cloudRunTimeout)
 	}
 }

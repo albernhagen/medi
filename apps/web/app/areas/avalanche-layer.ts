@@ -173,6 +173,13 @@ const FIRST_SEASON = 2010;
 /** "7", "30", "season", "all", or a past season by the year it starts in, such as "2025". */
 export type AvalancheRange = string;
 
+/** The ranges that end today: all an area's Maps view offers, and the Areas map's first ones. */
+export const NEAR_RANGES = [
+  ["7", "Last 7 days"],
+  ["30", "Last 30 days"],
+  ["season", "This season"],
+] as const;
+
 /** The season a day is in, by the year it starts in: October 1 to September 30. */
 export function seasonOf(day: string): number {
   const [year, month] = day.split("-").map(Number) as [number, number];

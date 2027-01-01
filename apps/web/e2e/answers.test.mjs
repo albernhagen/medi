@@ -59,6 +59,7 @@ describe("the stand-in API's answers", () => {
         client.getSnowSeason(area),
         client.getAvalancheActivity(area, 7),
         client.getAvalancheActivity(area, 30),
+        client.getHistory(area, { from: "2026-10-01", to: "2027-01-15" }),
       ]);
       expect(results.map((result) => result.ok)).toEqual(results.map(() => true));
     }

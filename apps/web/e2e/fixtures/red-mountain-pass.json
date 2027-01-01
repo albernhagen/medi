@@ -8,6 +8,8 @@
     "longitude": -107.7128,
     "placeName": "Red Mountain Pass, San Juan County, Colorado",
     "createdAt": "2026-12-01T18:00:00Z",
+    "official": true,
+    "placeId": "red-mountain-pass-co",
     "elevations": [
       {
         "label": "Pass",

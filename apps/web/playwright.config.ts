@@ -14,7 +14,7 @@ const WEB_ENV = {
   MEDI_API_AUDIENCE: "",
   MEDI_APP_ENVIRONMENT: "local",
   FIREBASE_AUTH_EMULATOR_HOST: "",
-  // The area page's sub nav has all eight tabs with it (area-nav.spec.ts).
+  // The History view has "Forecast accuracy" with it.
   MEDI_ACCURACY_ENABLED: "true",
   MEDI_PUBLIC_URL: WEB_URL,
   MEDI_GOOGLE_CLIENTID: "placeholder",

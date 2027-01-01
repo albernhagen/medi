@@ -13,6 +13,7 @@ export function ViewLink({
   view,
   section,
   day,
+  changes,
   ...link
 }: {
   /** The query the server read, for when the browser's isn't known yet. */
@@ -21,8 +22,10 @@ export function ViewLink({
   section: SectionId;
   /** The day the snow stake opens on; without one, the address's stays. */
   day?: string;
+  /** Other parameters the link sets, or takes out with null. */
+  changes?: Record<string, string | null>;
 } & Pick<ComponentProps<"a">, "children" | "className" | "aria-current" | "aria-describedby">) {
   const live = useSearchParams()?.toString();
-  const changes = { [VIEW_PARAM]: view, ...(day ? { [DAY_PARAM]: day } : {}) };
-  return <a href={forecastHref(live ? live : query, changes, section)} {...link} />;
+  const all = { ...changes, [VIEW_PARAM]: view, ...(day ? { [DAY_PARAM]: day } : {}) };
+  return <a href={forecastHref(live ? live : query, all, section)} {...link} />;
 }
