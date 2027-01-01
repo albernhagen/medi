@@ -31,14 +31,15 @@ function NoList({ result }: { result: Exclude<AreasResult, { ok: true }> }) {
 }
 
 /**
- * What a user with no saved areas gets above the map (MEDI-666): the header's place search in the
- * page's body, whose results open their forecast. `hasMap` is false on /areas-table, which has no
- * map to press.
+ * What a user with no saved areas gets above the map for a place that isn't on Medi's list
+ * (MEDI-666, MEDI-845): the header's place search in the page's body, whose results open their
+ * forecast. `hasMap` is false on /areas-table, which has no map to press.
  */
-function FirstArea({ hasMap }: { hasMap: boolean }) {
+function FirstArea({ hasMap, aboutList }: { hasMap: boolean; aboutList: ReactNode }) {
   return (
     <section className="first-area" aria-labelledby="first-area-heading">
       <h2 id="first-area-heading">Where do you ride?</h2>
+      {aboutList ? <p>{aboutList}</p> : null}
       <p>
         Search for a pass, peak, ski area or town. Medi saves it and sends its forecast each
         morning.
@@ -85,13 +86,16 @@ export function SavedAreas({ result, glances, notice, allOpen = false }: SavedAr
 /**
  * The dashboard page: when its data was loaded with the Refresh button and the count of areas, the
  * map, then the saved areas; the last two side by side above 1000 px. A phone shows one of the two,
- * the saved areas first, behind a List and Map switch (MEDI-649). With no areas saved, the search
- * for the first one, then the map across the page's width. A phone's install note comes last.
+ * the saved areas first, behind a List and Map switch (MEDI-649). With no areas saved, the
+ * official places to pick from (`picker`, MEDI-845), else the search for the first one, then the map
+ * across the page's width. A phone's install note comes last.
  */
 export function AreasView({
   fetchedAt,
   map,
   hasMap = true,
+  picker,
+  aboutList,
   ...props
 }: SavedAreasProps & {
   /** When the server asked for the glances, ISO 8601. */
@@ -100,6 +104,10 @@ export function AreasView({
   map?: ReactNode;
   /** False when `map` is only a note that there is none. */
   hasMap?: boolean;
+  /** The official places (official-picker.tsx), in place of the search and its map. */
+  picker?: ReactNode;
+  /** Over that search: why the official places aren't here, or the way back to them. */
+  aboutList?: ReactNode;
 }) {
   const { result } = props;
   const count = result.ok ? result.areas.length : 0;
@@ -115,17 +123,26 @@ export function AreasView({
         more={count > 0 ? `${count} of ${AREA_LIMIT} areas.` : undefined}
       />
       <AreaChoiceProvider>
-        {first ? <FirstArea hasMap={hasMap} /> : null}
-        {/* The map keeps its place in the tree when the first area arrives, so a save sheet open
-            on it stays open. */}
-        <PhoneViews count={result.ok ? count : null} hasMap={hasMap}>
-          <div className={first ? undefined : "areas-columns"}>
-            <div className="areas-map-column">{map}</div>
-            <div className="areas-list">
-              <SavedAreas {...props} />
-            </div>
-          </div>
-        </PhoneViews>
+        {first && picker ? (
+          <>
+            {picker}
+            <SavedAreas {...props} />
+          </>
+        ) : (
+          <>
+            {first ? <FirstArea hasMap={hasMap} aboutList={aboutList} /> : null}
+            {/* The map keeps its place in the tree when the first area arrives, so a save sheet open
+                on it stays open. */}
+            <PhoneViews count={result.ok ? count : null} hasMap={hasMap}>
+              <div className={first ? undefined : "areas-columns"}>
+                <div className="areas-map-column">{map}</div>
+                <div className="areas-list">
+                  <SavedAreas {...props} />
+                </div>
+              </div>
+            </PhoneViews>
+          </>
+        )}
       </AreaChoiceProvider>
       {/* Last on the page, so a phone has the saved areas on its first screen (MEDI-752). */}
       <InstallNote focusId={HEADING_ID} />

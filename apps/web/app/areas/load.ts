@@ -14,6 +14,7 @@ import type { AlertChoicesSource } from "../notifications/alerts";
 import type { DevicesSource } from "../notifications/devices";
 import type { SharedPlacesSource } from "./add-place";
 import type { GlanceResult, GlanceSource } from "./glance";
+import type { OfficialPlacesResult, OfficialPlacesSource } from "./official-places";
 
 /** The session's token, or null when signed out. */
 export async function sessionToken(): Promise<string | null> {
@@ -28,6 +29,7 @@ export type AreasApi = AreasSource &
   AvalancheMapSource &
   PlaceLookupSource &
   SharedPlacesSource &
+  OfficialPlacesSource &
   NearbyPlacesSource &
   AlertChoicesSource &
   DevicesSource;
@@ -110,6 +112,20 @@ export async function avalancheZones(): Promise<ZonesResult> {
   if (!token) return { ok: false };
   try {
     return await areasApi(token).getAvalancheZones();
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * The official places for a user with no areas to pick from (MEDI-845). It never rejects: when they
+ * can't be read, the page shows the search box. As above, there is no redirect to make here.
+ */
+export async function officialPlaces(): Promise<OfficialPlacesResult> {
+  const token = await sessionToken();
+  if (!token) return { ok: false };
+  try {
+    return await areasApi(token).getOfficialPlaces();
   } catch {
     return { ok: false };
   }
