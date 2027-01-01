@@ -1,6 +1,6 @@
 "use server";
 // Entry point: what a press in the forecast page's "Nearby stations and places" section (MEDI-306) or
-// its "Recent avalanches nearby" block (MEDI-693) asks. All run on the Next.js server, which passes
+// its "Recent reports nearby" block (MEDI-693) asks. All run on the Next.js server, which passes
 // the session's token to the API; the browser never calls the API (ADR-0032). `page` is the forecast
 // page's own point, bound by nearby-section.tsx and recent-avalanches-slot.tsx: a signed-out visitor
 // goes to sign in and back to it. Every value comes from the browser, so each is checked before the
@@ -45,8 +45,8 @@ export async function lookUpNearbyAction(
 }
 
 /**
- * The avalanches reported near the page's own point over the days pressed, 7 or 30 (MEDI-693): one
- * call for one press. It sends back only what the block shows, never a reporter's words.
+ * The avalanches and field reports near the page's own point over the days pressed, 7 or 30 (MEDI-693):
+ * one call for one press. It sends back only what the block shows.
  */
 export async function recentAvalanchesAction(
   page: LookupInput,

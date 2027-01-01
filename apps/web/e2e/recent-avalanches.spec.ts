@@ -1,5 +1,5 @@
-// "Recent avalanches nearby" in a real browser (MEDI-693): the switch through Next.js's own server action,
-// and the block's fit at 360 px and on a desktop, light and dark.
+// "Recent reports nearby" in a real browser (MEDI-693, MEDI-764): the switch through Next.js's own server
+// action, and the block's fit at 360 px and on a desktop, light and dark.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -10,7 +10,7 @@ const US = "/forecast?latitude=37.8989&longitude=-107.7128&view=avalanche";
 const CANADA = "/forecast?latitude=51.3012&longitude=-117.5203&view=avalanche";
 const SCREENSHOTS = join(import.meta.dirname, "..", "e2e-screenshots");
 
-const block = (page: Page) => page.getByRole("region", { name: "Recent avalanches nearby" });
+const block = (page: Page) => page.getByRole("region", { name: "Recent reports nearby" });
 const days = (page: Page, count: number) =>
   block(page).getByRole("button", { name: `${count} days` });
 
@@ -27,6 +27,14 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto(US);
     await expect(block(page)).toContainText("6 avalanches reported within 31 miles");
     await expect(block(page)).toContainText("match today's persistent slab problem.");
+    await expect(block(page)).toContainText("1 noted cracking and 1 noted collapsing.");
+    await expect(block(page)).toContainText("location approximate");
+    // A long report's first lines, and all of it after "Show more".
+    const end = block(page).getByText("before the afternoon wind picked up.");
+    await expect(end).toBeHidden();
+    await block(page).getByText("Show more").first().click();
+    await expect(end).toBeVisible();
+    await expect(block(page).getByText("Show less").first()).toBeVisible();
     const fits = async (name: string) => {
       const wide = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,
@@ -46,22 +54,27 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(block(page)).toContainText("8 avalanches reported within 31 miles");
     await expect(block(page)).toContainText("in the last 30 days");
     await expect(page.locator("#avalanche")).toHaveAttribute("data-mark", "kept");
-    await block(page).getByText("Show all 8").click();
-    await expect(block(page).getByRole("link", { name: /^Original report/ })).toHaveCount(8);
+    await block(page).getByText("Show all 8", { exact: true }).click();
+    await expect(
+      block(page).getByRole("link", { name: /^Original report for the avalanche/ }),
+    ).toHaveCount(8);
     await fits("recent-avalanches-30");
   });
 }
 
-test("GivenNothingReported_ThenItSaysSoAbovePublicReports", async ({ page }, testInfo) => {
+test("GivenACanadianPoint_ThenItsPublicReportsShowOnceWithEveryField", async ({
+  page,
+}, testInfo) => {
   await page.goto(CANADA);
-  await expect(block(page)).toContainText("this does not mean none happened.");
-  const reports = page.getByRole("region", { name: "Public reports nearby" });
-  await expect(reports).toContainText("Tree skiing near the pass");
-  const [own, theirs] = [await block(page).boundingBox(), await reports.boundingBox()];
-  expect(own!.y).toBeLessThan(theirs!.y);
-  await block(page).screenshot({ path: testInfo.outputPath("recent-avalanches-none.png") });
+  await expect(block(page)).toContainText("2 field reports within 31 miles");
+  await expect(page.getByRole("heading", { name: "Tree skiing near the pass" })).toHaveCount(1);
+  await expect(block(page)).toContainText("Selkirks. Skiing.");
+  await expect(block(page)).toContainText("Signs of instability: Whumpfing, Shooting cracks.");
+  await expect(page.getByRole("region", { name: "Public reports nearby" })).toHaveCount(0);
+  await block(page).screenshot({ path: testInfo.outputPath("recent-reports-canada.png") });
   await days(page, 30).click();
-  await expect(block(page)).toContainText("1 avalanche reported within 31 miles");
+  await expect(block(page)).toContainText("3 field reports within 31 miles");
+  await expect(block(page)).toContainText("Selkirks. Skiing.");
 });
 
 test("GivenSeeOnTheMap_WhenPressed_ThenTheAreasMapShowsCentredOnThePoint", async ({

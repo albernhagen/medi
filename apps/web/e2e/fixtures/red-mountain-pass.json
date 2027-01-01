@@ -586,7 +586,7 @@
           "distanceMiles": 2.4,
           "title": "Made-up report",
           "region": "Made-up region",
-          "text": "Invented for the browser tests.",
+          "text": "Invented for the browser tests.\nCracks shot from the skis below the ridge.\nTwo large collapses on a northeast slope near treeline, then we turned around and took the road back down to the car before the afternoon wind picked up.",
           "sawAvalanche": true,
           "caught": null,
           "killed": null,
@@ -601,7 +601,19 @@
               "aspects": ["NE"],
               "elevations": ["nearTreeline"]
             }
-          ]
+          ],
+          "instability": [
+            {
+              "sign": "cracking",
+              "strength": "Moderate"
+            },
+            {
+              "sign": "collapsing",
+              "strength": "Rumbling"
+            }
+          ],
+          "weakLayers": "",
+          "approximateLocation": false
         },
         {
           "source": "caic",
@@ -628,7 +640,10 @@
               "aspects": ["N"],
               "elevations": ["nearTreeline"]
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": true
         },
         {
           "source": "caic",
@@ -655,7 +670,10 @@
               "aspects": ["E"],
               "elevations": ["nearTreeline"]
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": false
         },
         {
           "source": "caic",
@@ -682,7 +700,10 @@
               "aspects": ["NE"],
               "elevations": ["nearTreeline"]
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": false
         },
         {
           "source": "caic",
@@ -709,7 +730,10 @@
               "aspects": ["SW"],
               "elevations": ["aboveTreeline"]
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": false
         },
         {
           "source": "caic",
@@ -736,7 +760,10 @@
               "aspects": [],
               "elevations": []
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": false
         }
       ],
       "total": 6,
@@ -770,7 +797,10 @@
             "elevation": "unknown",
             "count": 1
           }
-        ]
+        ],
+        "reports": 6,
+        "reportsWithCracking": 1,
+        "reportsWithCollapsing": 1
       },
       "sources": [
         {
@@ -803,7 +833,7 @@
           "distanceMiles": 2.4,
           "title": "Made-up report",
           "region": "Made-up region",
-          "text": "Invented for the browser tests.",
+          "text": "Invented for the browser tests.\nCracks shot from the skis below the ridge.\nTwo large collapses on a northeast slope near treeline, then we turned around and took the road back down to the car before the afternoon wind picked up.",
           "sawAvalanche": true,
           "caught": null,
           "killed": null,
@@ -818,7 +848,19 @@
               "aspects": ["NE"],
               "elevations": ["nearTreeline"]
             }
-          ]
+          ],
+          "instability": [
+            {
+              "sign": "cracking",
+              "strength": "Moderate"
+            },
+            {
+              "sign": "collapsing",
+              "strength": "Rumbling"
+            }
+          ],
+          "weakLayers": "",
+          "approximateLocation": false
         },
         {
           "source": "caic",
@@ -845,7 +887,10 @@
               "aspects": ["N"],
               "elevations": ["nearTreeline"]
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": true
         },
         {
           "source": "caic",
@@ -872,7 +917,10 @@
               "aspects": ["E"],
               "elevations": ["nearTreeline"]
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": false
         },
         {
           "source": "caic",
@@ -899,7 +947,10 @@
               "aspects": ["NE"],
               "elevations": ["nearTreeline"]
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": false
         },
         {
           "source": "caic",
@@ -926,7 +977,10 @@
               "aspects": ["SW"],
               "elevations": ["aboveTreeline"]
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": false
         },
         {
           "source": "caic",
@@ -953,7 +1007,10 @@
               "aspects": [],
               "elevations": []
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": false
         },
         {
           "source": "caic",
@@ -980,7 +1037,10 @@
               "aspects": ["N", "NE"],
               "elevations": ["aboveTreeline"]
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": false
         },
         {
           "source": "caic",
@@ -1007,7 +1067,10 @@
               "aspects": ["E"],
               "elevations": ["belowTreeline"]
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": false
         }
       ],
       "total": 8,
@@ -1056,7 +1119,10 @@
             "elevation": "unknown",
             "count": 1
           }
-        ]
+        ],
+        "reports": 8,
+        "reportsWithCracking": 1,
+        "reportsWithCollapsing": 1
       },
       "sources": [
         {

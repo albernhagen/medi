@@ -145,7 +145,7 @@ export function FailureMessage({
 
 /**
  * The forecasters' words (MEDI-290): in the Avalanche view the AI suggestions, what the center says
- * and the public reports; in the Discussion view what the weather office says (or, for a Canadian
+ * and the reports nearby; in the Discussion view what the weather office says (or, for a Canadian
  * point, the town forecast); in the Tomer view what Chris Tomer says. Each streams in on its own. When
  * none has anything to show the block is empty, and CSS hides it.
  */
@@ -722,7 +722,7 @@ export function LiveForecast({
  * - `discussion` (Discussion): the weather office's words or the town forecast.
  * - `videoSummary` (Tomer): what Chris Tomer says.
  * - `avalanche`: the danger, short on Overview and in full in the Avalanche view.
- * - `avalancheText` (Avalanche): the AI suggestions, the center's words and the public reports.
+ * - `avalancheText` (Avalanche): the AI suggestions, the center's words and the reports nearby.
  * - `aiSummary`, `snowpackLine` and `rightNowSnow` (Overview): a saved area's AI summary (MEDI-186),
  *   the season's percent of normal (MEDI-476) and the snow on the ground (MEDI-299), with
  *   `rightNowStation` for that reading's time (MEDI-756).

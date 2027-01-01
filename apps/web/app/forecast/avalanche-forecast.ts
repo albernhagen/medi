@@ -14,7 +14,7 @@ export const AVALANCHE_CANADA_URL = "https://avalanche.ca/";
 /**
  * Centers with a field reports or observations page Medi knows of, by the API's center id. Other
  * centers get a link to their own site. avalanche.org's API for reports needs an approved origin; what was
- * reported to CAIC shows in "Recent avalanches nearby", to its readers only (MEDI-693).
+ * reported to CAIC shows in "Recent reports nearby", to its readers only (MEDI-693).
  */
 export const OBSERVATION_PAGES: Readonly<Record<string, string>> = {
   CAIC: "https://avalanche.state.co.us/observations/view-field-reports",

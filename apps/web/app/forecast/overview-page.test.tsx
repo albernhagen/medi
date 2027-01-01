@@ -356,7 +356,6 @@ describe("the order inside the other views", () => {
       "/weather/forecast": canadianForecast,
       "/weather/town-forecast": () => reply(sampleTownForecastBody()),
       "/avalanche/forecast": warned,
-      "/avalanche/reports": () => reply({ reports: [], total: 0 }),
     });
     expectOrder(html, [
       '<section id="alerts"',
@@ -370,7 +369,6 @@ describe("the order inside the other views", () => {
       "Watch: ",
       '<section id="avalanche-text"',
       '<section id="recent-avalanches"',
-      '<section class="avalanche-reports"',
     ]);
   });
 

@@ -8,7 +8,10 @@ import {
 } from "../app/forecast/activity-sample";
 import {
   ACTIVITY_MAX_REPORTS,
+  ACTIVITY_REGION_MAX_CHARS,
+  ACTIVITY_STRENGTH_MAX_CHARS,
   createMediApiClient,
+  REPORT_COMMENTS_MAX_CHARS,
   SignedOutError,
   toApiActivity,
 } from "./medi-api-client";
@@ -23,7 +26,7 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
   Promise.resolve(new Response(JSON.stringify(body), { status, headers }));
 
 describe("getAvalancheActivity", () => {
-  it("GivenTheApiAnswers_ThenAsksForThePointAndDaysAndKeepsNoReportersWords", async () => {
+  it("GivenTheApiAnswers_ThenAsksForThePointAndDaysAndKeepsWhatThePageShows", async () => {
     const { fetch, api } = client(() => json(activityBody(sixAvalanches())));
     const result = await api.getAvalancheActivity(coords, 30);
     expect(fetch.mock.calls[0]![0]).toBe(
@@ -37,9 +40,14 @@ describe("getAvalancheActivity", () => {
       url: "https://avalanche.state.co.us/invented/1",
       date: "2026-02-19",
       distanceMiles: 3.24,
+      title: "<img src=x onerror=alert(1)>",
+      region: "<b>Somewhere</b>",
+      text: "<script>alert(1)</script> met Jane Invented",
+      sawAvalanche: true,
+      instability: [],
+      approximateLocation: false,
       avalanches: [{ size: 2.5, trigger: "person", aspects: ["N"], elevations: ["nearTreeline"] }],
     });
-    expect(JSON.stringify(result)).not.toContain("Jane");
   });
 
   it("GivenAFailure_ThenSaysWhich", async () => {
@@ -75,10 +83,39 @@ describe("toApiActivity", () => {
     expect(toApiActivity(body)!.reports.map((r) => r.id)).toEqual(["r1"]);
   });
 
+  it("GivenOddOrLongWords_ThenTheyAreCutOrLeftOutButTheReportStays", () => {
+    const report = reportBody(1, [avalancheBody()], {
+      title: 5,
+      region: "r".repeat(ACTIVITY_REGION_MAX_CHARS + 1),
+      text: "t".repeat(REPORT_COMMENTS_MAX_CHARS + 1),
+      sawAvalanche: "yes",
+      approximateLocation: "no",
+      instability: [
+        { sign: "cracking", strength: "s".repeat(ACTIVITY_STRENGTH_MAX_CHARS + 1) },
+        { sign: "windLoading", strength: "" },
+        "collapsing",
+      ],
+    });
+    const [kept] = toApiActivity({ ...activityBody([]), reports: [report] })!.reports;
+    expect(kept).toMatchObject({ title: "", sawAvalanche: false, approximateLocation: false });
+    expect(kept!.region).toHaveLength(ACTIVITY_REGION_MAX_CHARS);
+    expect(kept!.text).toHaveLength(REPORT_COMMENTS_MAX_CHARS);
+    expect(kept!.instability).toEqual([
+      { sign: "cracking", strength: "s".repeat(ACTIVITY_STRENGTH_MAX_CHARS) },
+    ]);
+  });
+
   it.each([
     ["not an object", "x"],
     ["no summary", { ...activityBody([]), summary: undefined }],
     ["a count that isn't one", { ...activityBody([]), summary: { avalanches: 1.5 } }],
+    [
+      "no report counts",
+      {
+        ...activityBody([]),
+        summary: { ...activityBody([]).summary, reportsWithCracking: undefined },
+      },
+    ],
     [
       "too many reports",
       activityBody(Array.from({ length: ACTIVITY_MAX_REPORTS + 1 }, () => reportBody(1, []))),

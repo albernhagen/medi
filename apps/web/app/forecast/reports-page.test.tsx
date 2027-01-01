@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { activityBody, avalancheBody, reportBody, sourceBody } from "./activity-sample";
 import ForecastPage from "./page";
 import { sampleCanadianAvalancheBody, sampleForecast } from "./sample";
+
+// A Canadian point's public reports in the Field reports list of "Recent reports nearby" (MEDI-77,
+// MEDI-764): the activity answer lists them, and GET /avalanche/reports gives the rest of each.
 
 const session = vi.hoisted(() => ({ token: "token-1" as string | null }));
 vi.mock("next/headers", () => ({
@@ -26,16 +30,12 @@ const plain = (html: string) =>
     .join("")
     .replaceAll("&#x27;", "'");
 
-const streamed = async (node: ReactNode) => {
-  const { prelude } = await prerender(node);
-  return new Response(prelude).text();
-};
-
-function report(i: number, change: Record<string, unknown> = {}) {
+/** What GET /avalanche/reports says of report `i`. */
+function published(i: number, change: Record<string, unknown> = {}) {
   return {
-    id: `id-${i}`,
-    date: `2026-12-${String(25 - i).padStart(2, "0")}`,
-    distanceMiles: 3.24 + i,
+    id: `r${i}`,
+    date: `2026-02-${20 - i}`,
+    distanceMiles: 2.24 + i,
     title: `Report ${i}`,
     region: "Selkirks",
     activities: ["skiing"],
@@ -47,167 +47,164 @@ function report(i: number, change: Record<string, unknown> = {}) {
   };
 }
 
-const canadian = () => {
-  const f = sampleForecast();
-  return { ...f, point: { ...f.point, countryCode: "CA", timeZone: "America/Vancouver" } };
-};
-
-async function render({
-  reports,
-  weather = () => reply(canadian()),
-  avalanche = () => reply(sampleCanadianAvalancheBody()),
-}: {
-  reports: () => Promise<Response>;
-  weather?: () => Promise<Response>;
-  avalanche?: () => Promise<Response>;
-}) {
-  vi.stubEnv("MEDI_API_URL", "http://api:8080");
-  const fetch = vi.fn((url: string) => {
-    if (url.includes("/avalanche/reports")) return reports();
-    if (url.includes("/avalanche/forecast")) return avalanche();
-    if (url.includes("/weather/forecast")) return weather();
-    return reply({ code: "source_failed" }, 502);
+/** What GET /avalanche/activity says of the same report: no activities, and fewer signs. */
+const listed = (i: number, change: object = {}) =>
+  reportBody(i, [], {
+    source: "avcan",
+    url: "https://avalanche.ca/min",
+    title: `Report ${i}`,
+    region: "Selkirks",
+    text: "",
+    ...change,
   });
-  vi.stubGlobal("fetch", fetch);
+
+const detailed = published(1, {
+  sawAvalanche: true,
+  activities: ["skiing", "iceClimbing"],
+  instability: ["whumpfing", "windLoading", "newSnow"],
+  comments: "Cold and clear.\nOne whumpf.",
+  avalanches: [
+    {
+      size: "1",
+      aspect: "W, NW",
+      elevation: "belowTreeline",
+      trigger: "natural",
+      problem: "stormSlab",
+    },
+  ],
+});
+
+let activity = () => reply({});
+let reports = () => reply({});
+let urls: string[] = [];
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date("2026-02-20T18:00:00Z"), toFake: ["Date"] });
+  vi.stubEnv("MEDI_API_URL", "http://api:8080");
   vi.spyOn(console, "error").mockImplementation(() => {});
-  try {
-    const page = await streamed(
-      await ForecastPage({ searchParams: Promise.resolve({ ...input, view: "avalanche" }) }),
+  activity = () =>
+    reply(
+      activityBody(
+        [
+          reportBody(1, [avalancheBody()], {
+            source: "avcan",
+            url: "https://avalanche.ca/min",
+            instability: [{ sign: "collapsing", strength: "" }],
+          }),
+          ...[2, 3, 4, 5, 6, 7].map((i) => listed(i)),
+        ],
+        { sources: [sourceBody()] },
+      ),
     );
-    return { page, text: plain(page), urls: fetch.mock.calls.map(([url]) => url) };
-  } finally {
-    vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  }
+  reports = () =>
+    reply({ reports: [detailed, ...[2, 3, 4, 5, 6, 7].map((i) => published(i))], total: 7 });
+  urls = [];
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function open(country = "CA") {
+  const forecast = sampleForecast();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) => {
+      urls.push(url);
+      if (url.includes("/avalanche/activity")) return activity();
+      if (url.includes("/avalanche/reports")) return reports();
+      if (url.includes("/avalanche/forecast")) return reply(sampleCanadianAvalancheBody());
+      if (url.includes("/weather/forecast")) {
+        const point = { ...forecast.point, countryCode: country, timeZone: "America/Vancouver" };
+        return reply({ ...forecast, point });
+      }
+      return reply({ code: "source_failed" }, 502);
+    }),
+  );
+  const page: ReactNode = await ForecastPage({
+    searchParams: Promise.resolve({ ...input, view: "avalanche" }),
+  });
+  return new Response((await prerender(page)).prelude).text();
 }
 
-/** The finished reports section (the last one: the loading line comes first in the stream). */
-const reportsSection = (page: string) => {
-  const start = page.lastIndexOf('<section class="avalanche-reports"');
-  return start < 0 ? "" : page.slice(start, page.indexOf("</section>", start));
+/** What streamed into the block, from its switch to its last link. */
+const block = (html: string) => {
+  const from = html.indexOf('aria-label="Days to show"');
+  return html.slice(from, html.indexOf("See on the map", from));
 };
+const list = (html: string) => {
+  const own = block(html);
+  const from = own.indexOf(">Field reports</h3>");
+  return from < 0 ? "" : own.slice(from);
+};
+const times = (html: string, text: string) => plain(html).split(text).length - 1;
 
-describe("ForecastPage with public reports", () => {
-  it("GivenACanadianPointWithReports_WhenThePageOpens_ThenListsThemNewestFirstWithTheirDetails", async () => {
-    const body = {
-      reports: [
-        report(0, {
-          sawAvalanche: true,
-          instability: ["whumpfing", "shootingCracks"],
-          comments: "Cold and clear.\nOne whumpf.",
-          avalanches: [
-            {
-              size: "1",
-              aspect: "W",
-              elevation: "belowTreeline",
-              trigger: "natural",
-              problem: "stormSlab",
-            },
-          ],
-        }),
-        ...[1, 2, 3, 4, 5, 6].map((i) => report(i)),
-      ],
-      total: 7,
-    };
-    const { page, urls } = await render({ reports: () => reply(body) });
+describe("ForecastPage with a Canadian point's public reports", () => {
+  it("GivenTheyLoad_ThenEachShowsOnceInTheFieldReportsListWithEveryFieldOfTheOldList", async () => {
+    const html = await open();
     expect(urls).toContain("http://api:8080/avalanche/reports?latitude=51.3014&longitude=-117.52");
-    const section = reportsSection(page);
-    const words = plain(section);
-    expect(words).toContain("Public reports nearby");
-    expect(words).toContain("These are not Avalanche Canada's forecasts.");
-    expect(section).toContain('href="https://avalanche.ca/min"');
-    expect(words).toContain("Friday, Dec 25. 3.2 miles away.");
+    expect(html).not.toContain("Public reports nearby");
+    const own = list(html);
+    const words = plain(own);
+    for (const i of [1, 2, 7]) {
+      expect(own.split(`<h4>Report ${i}</h4>`)).toHaveLength(2);
+    }
+    expect(own.match(/<li class="report">/g)).toHaveLength(7);
+    expect(words).toContain("Show all 7 field reports");
+    expect(words).toContain("Thursday, Feb 19, 3.2 miles away.");
+    expect(words).toContain("Selkirks. Skiing, ice climbing.");
     expect(words).toContain("Avalanche seen");
-    expect(words).toContain("Size 1, storm slab, W aspect, below treeline, natural trigger.");
-    expect(words).toContain("Signs of instability: Whumpfing, Shooting cracks.");
-    expect(section).toContain("Cold and clear.\nOne whumpf.");
-    expect(words.indexOf("Report 0")).toBeLessThan(words.indexOf("Report 1"));
-    // The newest 5 show; the other 2 sit behind a disclosure that needs no JavaScript.
-    const open = section.slice(0, section.indexOf("<details"));
-    expect(plain(open)).toContain("Report 4");
-    expect(plain(open)).not.toContain("Report 5");
-    expect(section).toContain("<summary>Show all <!-- -->7<!-- --> reports</summary>");
-    expect(section.slice(section.indexOf("<details"))).toContain("Report 6");
-    expect(section).not.toMatch(/danger-[1-5]/);
-    // The forecast still shows.
-    expect(page).toContain("Terrain and travel advice");
-  });
-
-  it("GivenAReportWithHtml_WhenShown_ThenItIsText", async () => {
-    const body = {
-      reports: [
-        report(0, {
-          title: "<img src=x onerror=alert(1)>",
-          comments: '<script>alert("x")</script><b>bold</b>',
-        }),
-      ],
-      total: 1,
-    };
-    const { page } = await render({ reports: () => reply(body) });
-    const section = reportsSection(page);
-    expect(section).toContain("&lt;img src=x onerror=alert(1)&gt;");
-    expect(section).toContain(
-      "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;&lt;b&gt;bold&lt;/b&gt;",
+    expect(words).toContain(
+      "Size 1, storm slab, W and NW aspects, below treeline, natural trigger.",
     );
-    expect(section).not.toContain("<script");
-    expect(section).not.toContain("<b>");
-    expect(section).not.toContain("<img");
+    expect(words).toContain("Signs of instability: Whumpfing, Wind loading, New snow.");
+    expect(times(html, "Cold and clear.\nOne whumpf.")).toBe(1);
+    expect(own).toContain('href="https://avalanche.ca/min"');
+    // The sentence counts what the activity answer counts.
+    expect(plain(block(html))).toContain("7 field reports within 31 miles in the last 7 days. 1");
+    expect(own).not.toMatch(/danger-[1-5]/);
   });
 
-  it("GivenNoReportsNearby_WhenThePageOpens_ThenSaysSoWithoutAnError", async () => {
-    const { page } = await render({ reports: () => reply({ reports: [], total: 0 }) });
-    const section = reportsSection(page);
-    expect(plain(section)).toContain(
-      "No one has posted a report within 31 miles in the last 7 days.",
-    );
-    expect(section).not.toContain('role="alert"');
-    expect(section).not.toContain("didn");
+  it("GivenAReportWithHtml_ThenItIsText", async () => {
+    const html = "<img src=x onerror=alert(1)>";
+    reports = () =>
+      reply({ reports: [published(2, { title: html, comments: "<b>bold</b>" })], total: 1 });
+    const own = list(await open());
+    expect(own).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(own).toContain("&lt;b&gt;bold&lt;/b&gt;");
+    expect(own).not.toMatch(/<img|<b>/);
   });
 
-  it("GivenTheReportsFail_WhenThePageOpens_ThenOnlyTheirSectionSaysSo", async () => {
-    const { page } = await render({ reports: () => reply({ code: "source_failed" }, 502) });
-    const section = reportsSection(page);
-    expect(plain(section)).toContain("Public reports didn't load");
-    expect(section).toContain('href="https://avalanche.ca/min"');
-    // The avalanche forecast is still there.
-    expect(page).toContain("Terrain and travel advice");
-    expect(plain(page)).toContain("3 - Considerable, Alpine");
+  it("GivenTheReportsFail_ThenTheListStaysAndSaysDetailsAreMissing", async () => {
+    reports = () => reply({ code: "source_failed" }, 502);
+    const words = plain(list(await open()));
+    expect(words).toContain("Report 2");
+    expect(words).not.toContain("Skiing");
+    expect(words).toContain("Medi couldn't load all of the public reports' details");
   });
 
-  it("GivenACenterForecast_WhenThePageOpens_ThenTheReportsAreASectionOfTheirOwnAfterIt", async () => {
-    const { page } = await render({ reports: () => reply({ reports: [report(1)], total: 1 }) });
-    const section = reportsSection(page);
-    expect(section).toContain('<h2 id="reports-heading">Public reports nearby</h2>');
-    expect(section).toContain("<h3>Report 1</h3>");
-    // Not behind "Read the full forecast" (MEDI-707).
-    const center = page.slice(page.lastIndexOf('<details class="read-more">'));
-    expect(center.slice(0, center.indexOf("</details>"))).not.toContain("Public reports nearby");
+  it("GivenTheActivityFails_ThenThePublicReportsStillShow", async () => {
+    activity = () => reply({ code: "store_unavailable" }, 503);
+    const html = await open();
+    expect(plain(block(html))).toContain("Recent reports didn't load");
+    const words = plain(list(html));
+    expect(words).toContain("Cold and clear.");
+    expect(words).toContain("Selkirks. Skiing, ice climbing.");
+    expect(words).toContain("Source's reports page");
   });
 
-  it.each([
-    ["the avalanche call fails", () => reply({ code: "source_failed" }, 502)],
-    ["the point has no zone", () => reply({ code: "no_zone" }, 404)],
-  ])(
-    "GivenACanadianPointWhere %s_WhenThePageOpens_ThenTheReportsStillShowUnderAHeadingOfTheirOwn",
-    async (_name, avalanche) => {
-      const { page } = await render({
-        reports: () => reply({ reports: [report(1)], total: 1 }),
-        avalanche,
-      });
-      expect(page).not.toContain("What the avalanche center says");
-      const section = reportsSection(page);
-      expect(section).toContain('<h2 id="reports-heading">Public reports nearby</h2>');
-      expect(section).toContain("<h3>Report 1</h3>");
-      expect(section).not.toMatch(/<h4/);
-    },
-  );
+  it("GivenNoReportsNearby_ThenSaysNoFieldReports", async () => {
+    activity = () => reply(activityBody([], { sources: [sourceBody()] }));
+    reports = () => reply({ reports: [], total: 0 });
+    const html = await open();
+    expect(plain(block(html))).toContain("No field reports nearby in the last 7 days.");
+    expect(list(html)).toBe("");
+  });
 
-  it("GivenAUsPoint_WhenThePageOpens_ThenNoReportsCallAndNoSection", async () => {
-    const reports = vi.fn(() => reply({ reports: [], total: 0 }));
-    const { page, urls } = await render({ reports, weather: () => reply(sampleForecast()) });
+  it("GivenAUsPoint_ThenNoPublicReportsCall", async () => {
+    await open("us");
     expect(urls.some((url) => url.includes("/avalanche/reports"))).toBe(false);
-    expect(page).not.toContain("avalanche-reports");
-    expect(page).not.toContain("Public reports nearby");
   });
 });

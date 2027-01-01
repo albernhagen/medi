@@ -55,6 +55,14 @@ afterEach(async () => {
 });
 
 describe("the 7 and 30 day switch", () => {
+  it("GivenBothRanges_ThenTheSwitchChangesTheFieldReportsToo (MEDI-764)", async () => {
+    await show(week());
+    expect(text()).toContain("6 field reports within 31 miles in the last 7 days.");
+    await page.press(button("30 days"));
+    expect(text()).toContain("3 field reports within 31 miles in the last 30 days.");
+    expect(text()).not.toContain("6 field reports");
+  });
+
   it("GivenThePagesOwnAnswer_ThenSevenDaysShowAndNothingIsAsked", async () => {
     await show(week());
     expect(pressed()).toEqual(["7 days"]);
@@ -81,7 +89,7 @@ describe("the 7 and 30 day switch", () => {
     let answer: (shown: RecentShown) => void = () => {};
     load.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     await page.press(button("30 days"));
-    expect(text()).toContain("Loading the avalanches reported nearby.");
+    expect(text()).toContain("Loading the reports nearby.");
     expect(text()).not.toContain("6 avalanches");
     await page.press(button("7 days"));
     await act(async () => answer(month()));
@@ -92,7 +100,7 @@ describe("the 7 and 30 day switch", () => {
     await show(week());
     load.mockRejectedValueOnce(new Error("offline"));
     await page.press(button("30 days"));
-    expect(text()).toContain("Recent avalanches didn't load");
+    expect(text()).toContain("Recent reports didn't load");
     await page.press(button("30 days"));
     expect(load).toHaveBeenCalledTimes(2);
     expect(text()).toContain("3 avalanches reported");
