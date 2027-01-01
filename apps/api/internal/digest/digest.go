@@ -26,8 +26,10 @@
 // forecast: no wait, no note. A center whose newest forecast is older than the day before, or that has
 // none, is not likely to publish this morning, so it is not waited for or named either (MEDI-774).
 //
+// Each email is in its reader's units, inches or metric (MEDI-900). When they can't be read, it goes in inches.
+//
 // The package owns its ports and imports no other Medi package; cmd/digest adapts the invite list,
-// the saved areas store, the Firebase Auth lookup, the forecast sources and the sent records to them.
+// the saved areas store, the Firebase Auth lookup, the forecast sources, the units and the sent records to them.
 package digest
 
 import (
@@ -136,6 +138,14 @@ type Conditions interface {
 	// error means For would fail too. A run asks it before the cutoff, so waiting for a failing source
 	// costs no forecast calls (MEDI-237).
 	Ready(ctx context.Context, area Area) error
+}
+
+// Units says which units to write one person's email in.
+type Units interface {
+	// Metric is true for centimetres and km/h, false for inches and mph. userIDs are the accounts behind the
+	// email address, in the order Accounts gave them; list is the areas in the email. With an error the email
+	// goes in inches.
+	Metric(ctx context.Context, userIDs []string, list []Area) (bool, error)
 }
 
 // Mailer sends one email.
@@ -261,6 +271,8 @@ type Options struct {
 	// Avalanche checks that each area's avalanche forecast is out before a send. Nil means no check:
 	// every digest goes out at once.
 	Avalanche AvalancheSource
+	// Units gives each person's units. Nil means every email is in inches.
+	Units Units
 	// Cutoff is the time of day in America/Denver (time after midnight) from which a digest goes
 	// out without a missing avalanche forecast, with a note. 0 means DefaultCutoff.
 	Cutoff time.Duration
@@ -317,6 +329,7 @@ type Service struct {
 	sendCap   int
 	now       func() time.Time
 	avalanche AvalancheSource
+	units     Units
 	cutoff    time.Duration
 	maxFailed int
 }
@@ -333,7 +346,7 @@ func NewService(invites Invites, accounts Accounts, areas Areas, cond Conditions
 		opts.Cutoff = DefaultCutoff
 	}
 	return &Service{invites: invites, accounts: accounts, areas: areas, cond: cond, sent: sent, mailer: mailer, logger: logger,
-		sendCap: opts.SendCap, now: opts.Now, avalanche: opts.Avalanche, cutoff: opts.Cutoff, maxFailed: opts.MaxFailedSends}
+		sendCap: opts.SendCap, now: opts.Now, avalanche: opts.Avalanche, units: opts.Units, cutoff: opts.Cutoff, maxFailed: opts.MaxFailedSends}
 }
 
 // Run sends one digest to each invited email with at least one saved area whose daily email is on and with
@@ -381,7 +394,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			report.AlreadySent++
 			continue
 		}
-		list, leftOut, err := s.areasFor(ctx, email, who)
+		ids, list, leftOut, err := s.areasFor(ctx, email, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not read the saved areas; skipping", who, "error", err)
@@ -427,7 +440,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		attempts++
 		// After the claim, so a later run asks no forecast source for someone who has today's email.
-		msg, unread, err := s.compose(ctx, email, list, now, leftOut > 0, missing, stopped, pastCutoff, who)
+		msg, unread, err := s.compose(ctx, email, ids, list, now, leftOut > 0, missing, stopped, pastCutoff, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not write the email; releasing the claim so a later run retries", who, "error", err)
@@ -529,9 +542,9 @@ func (s *Service) unready(ctx context.Context, list []Area, who slog.Attr) int {
 
 // compose reads the forecasts and writes the email, and says how many areas could not be read. Before
 // the cutoff, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an
-// error, not an email whose areas all say their forecast could not be read. The summaries come last, once
-// the email is sure to go. A run stopped while it asks for them still writes the email, without the rest.
-func (s *Service) compose(ctx context.Context, email string, list []Area, now time.Time, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
+// error, not an email whose areas all say their forecast could not be read. The units and the summaries come
+// last, once the email is sure to go. A run stopped while it asks for them still writes the email, without the rest.
+func (s *Service) compose(ctx context.Context, email string, ids []string, list []Area, now time.Time, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
 	reports := s.reports(ctx, list, who)
 	unread := 0
 	for i := range reports {
@@ -547,13 +560,27 @@ func (s *Service) compose(ctx context.Context, email string, list []Area, now ti
 	if unread > 0 && !pastCutoff {
 		return Message{}, unread, nil // the caller waits; no email is written
 	}
+	u := s.unitsFor(ctx, ids, list, who)
 	for i := range reports {
 		if !reports[i].Forecast.Failed {
 			reports[i].Forecast.Summary, reports[i].Forecast.SummaryMadeAt = s.cond.Summary(ctx, reports[i].Area)
 		}
 	}
-	msg, err := writeEmail(email, reports, now, someLeftOut)
+	msg, err := writeEmail(email, reports, now, someLeftOut, u)
 	return msg, unread, err
+}
+
+// unitsFor is the units of one person's email: inches when they can't be read, which it logs.
+func (s *Service) unitsFor(ctx context.Context, ids []string, list []Area, who slog.Attr) units {
+	if s.units == nil {
+		return units{}
+	}
+	metric, err := s.units.Metric(ctx, ids, list)
+	if err != nil {
+		s.logger.Warn("digest: could not read the units; writing the email in inches", who, "error", err)
+		return units{}
+	}
+	return units{metric: metric}
 }
 
 // release gives the claim back, even when the run's time is up, so the person isn't skipped for the
@@ -582,25 +609,25 @@ func (s *Service) reports(ctx context.Context, list []Area, who slog.Attr) []Are
 	return out
 }
 
-// areasFor gathers the areas for one email: those of every account with this address (a Firebase setting
-// allows two) but the ones whose daily email is off, and how many it left out. An area saved in two
+// areasFor gathers the accounts with this address (a Firebase setting allows two) and the areas for one email:
+// those of every account but the ones whose daily email is off, and how many it left out. An area saved in two
 // accounts stays in when either has it on. When a choice can't be read, it logs that and leaves none out.
-func (s *Service) areasFor(ctx context.Context, email string, who slog.Attr) (list []Area, leftOut int, err error) {
-	ids, err := s.accounts.UserIDs(ctx, email)
+func (s *Service) areasFor(ctx context.Context, email string, who slog.Attr) (ids []string, list []Area, leftOut int, err error) {
+	ids, err = s.accounts.UserIDs(ctx, email)
 	if err != nil {
-		return nil, 0, fmt.Errorf("look up the account: %w", err)
+		return nil, nil, 0, fmt.Errorf("look up the account: %w", err)
 	}
 	var all []Area
 	for _, id := range ids {
 		list, err := s.areas.List(ctx, id)
 		if err != nil {
-			return nil, 0, err
+			return nil, nil, 0, err
 		}
 		all = append(all, list...)
 	}
 	if slices.ContainsFunc(all, func(a Area) bool { return a.ChoiceUnread }) {
 		s.logger.Warn("digest: could not read the daily email choices; keeping every area", who, "areas", len(all))
-		return all, 0, nil
+		return ids, all, 0, nil
 	}
 	for _, a := range all {
 		if a.EmailOff {
@@ -609,7 +636,7 @@ func (s *Service) areasFor(ctx context.Context, email string, who slog.Attr) (li
 		}
 		list = append(list, a)
 	}
-	return list, leftOut, nil
+	return ids, list, leftOut, nil
 }
 
 // unique drops empty and repeated emails, keeping the first of each.

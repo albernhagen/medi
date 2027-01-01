@@ -138,7 +138,6 @@ import {
   dayDate,
   depthDomain,
   depthModels,
-  dotOrder,
   hourAfterReload,
   hourAt,
   hourLabelParts,
@@ -1363,11 +1362,11 @@ export function StakeCard({
 export function ModelCard({ models, unit = "" }: { models: ModelReading[]; unit?: string }) {
   return (
     <ul>
-      {dotOrder(models).map((m) => (
+      {models.map((m) => (
         <li key={m.id}>
           <LineSample modelKey={m.key} />
           <span className="model-name">{m.name}</span>
-          <strong>{m.text === null ? "—" : `${m.text}${unit}`}</strong>
+          <strong>{m.text === null ? <Shown text={null} /> : `${m.text}${unit}`}</strong>
         </li>
       ))}
     </ul>

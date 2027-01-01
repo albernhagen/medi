@@ -189,7 +189,7 @@ func TestRenderGivenNoRoomForTheLabelledBlockThenTheNoteNamesTheArea(t *testing.
 	fc.Avalanche.PublishedAt, fc.Avalanche.ExpiresAt = at(26, 7, 0), at(27, 7, 0)
 	list := []AreaForecast{{redMountain, fc}}
 	for blocks, want := range map[int]bool{0: true, 1: false} {
-		msg, err := render("a@example.com", list, sentAt, blocks, false)
+		msg, err := render("a@example.com", list, sentAt, blocks, false, units{})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1548,6 +1548,7 @@ function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
     next24h: snowRangeOf(value.next24h),
     next3d: snowRangeOf(value.next3d),
     next7d: snowRangeOf(value.next7d),
+    next14d: longSnowRangeOf(value.next14d),
     days: Array.isArray(value.days) ? value.days.slice(0, GLANCE_DAYS).map(glanceDayOf) : [],
   };
 }
@@ -1625,6 +1626,14 @@ function likelyRangeOf(
 function snowRangeOf(value: unknown): ApiSnowRange | null {
   const range = likelyRangeOf(value, amount);
   return range && { ...range, modelsSplit: isRecord(value) && value.modelsSplit === true };
+}
+
+/** The 14-day period (MEDI-766), only with how many models it rests on: the API sends none from under 2. */
+function longSnowRangeOf(value: unknown): ApiSnowRange | null {
+  const range = snowRangeOf(value);
+  const models = isRecord(value) ? finite(value.models) : undefined;
+  if (!range || models === undefined || !Number.isInteger(models) || models < 2) return null;
+  return { ...range, models };
 }
 
 /** A level on the danger scale, 1 to 5, or undefined. */
@@ -1825,6 +1834,7 @@ function glanceElevationsOf(value: unknown): ApiGlanceElevation[] | undefined {
       next24h: snowRangeOf(item.next24h),
       next3d: snowRangeOf(item.next3d),
       next7d: snowRangeOf(item.next7d),
+      next14d: longSnowRangeOf(item.next14d),
     });
   }
   return out;
