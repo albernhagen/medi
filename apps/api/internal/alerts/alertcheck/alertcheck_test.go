@@ -17,6 +17,7 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/digest"
 	"medi/internal/push"
+	"medi/internal/weather"
 )
 
 const friend = "friend@example.com"
@@ -33,10 +34,14 @@ type world struct {
 	readErr   error
 	reads     int
 	claims    map[alertcheck.Key]bool
+	tenths    map[alertcheck.Key]int
 	claimErr  error
 	noDevices bool
 	snow      map[string]alertcheck.SnowRange
 	snowReads int
+	snowErr   error
+	warnings  map[float64][]weather.WeatherAlert // by latitude
+	warnErr   error
 	mail      []digest.Message
 	mailErr   error
 	pushed    []push.Message
@@ -84,20 +89,26 @@ func (w *world) forecast(lat, _ float64) (*avalanche.AvalancheForecast, error) {
 	return f, nil
 }
 
-func (w *world) Sent(_ context.Context, k alertcheck.Key) (bool, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.claims[k], nil
+func (w *world) weatherAt(lat, _ float64) ([]weather.WeatherAlert, error) {
+	return w.warnings[lat], w.warnErr
 }
 
-func (w *world) Claim(_ context.Context, k alertcheck.Key) (bool, error) {
+func (w *world) Sent(_ context.Context, k alertcheck.Key) (int, bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.tenths[k], w.claims[k], nil
+}
+
+func (w *world) Claim(_ context.Context, k alertcheck.Key, tenths int) (bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.claimErr != nil {
 		return false, w.claimErr
 	}
 	won := !w.claims[k]
-	w.claims[k] = true
+	if won {
+		w.claims[k], w.tenths[k] = true, tenths
+	}
 	return won, nil
 }
 
@@ -129,6 +140,9 @@ func (w *world) Notify(_ context.Context, to auth.User, m push.Message) error {
 
 func (w *world) Next24h(_ context.Context, a alertcheck.Area) (*alertcheck.SnowRange, error) {
 	w.snowReads++
+	if w.snowErr != nil {
+		return nil, w.snowErr
+	}
 	if r, ok := w.snow[a.Name]; ok {
 		return &r, nil
 	}
@@ -137,11 +151,11 @@ func (w *world) Next24h(_ context.Context, a alertcheck.Area) (*alertcheck.SnowR
 
 func newWorld() *world {
 	return &world{invited: []string{friend}, accounts: map[string][]string{friend: {"uid-1"}}, areas: map[string][]alertcheck.Area{},
-		forecasts: map[float64]*avalanche.AvalancheForecast{}, claims: map[alertcheck.Key]bool{}, now: at(9, 0)}
+		forecasts: map[float64]*avalanche.AvalancheForecast{}, claims: map[alertcheck.Key]bool{}, tenths: map[alertcheck.Key]int{}, now: at(9, 0)}
 }
 
 func (w *world) service() *alertcheck.Service {
-	return alertcheck.NewService(alertcheck.Options{Invites: w, Accounts: w, Areas: areaList{w}, Avalanche: w.forecast, Zones: w,
+	return alertcheck.NewService(alertcheck.Options{Invites: w, Accounts: w, Areas: areaList{w}, Avalanche: w.forecast, Weather: w.weatherAt, Zones: w,
 		Sent: w, Mailer: w, Phone: w, Snow: w, Portal: "https://medi.example", Now: func() time.Time { return w.now },
 		Logger: slog.New(slog.NewTextHandler(&w.log, nil))})
 }

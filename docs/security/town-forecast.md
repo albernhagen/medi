@@ -7,7 +7,7 @@ Covers `GET /weather/town-forecast` in the Go API (MEDI-75): `apps/api/cmd/api/t
 | Entry point                           | Who can reach it                              | Authn/authz                    | Note                                                                                                   |
 | ------------------------------------- | --------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------ |
 | `GET /weather/town-forecast`          | Anyone who can reach the API (local only now) | None (the API has no auth yet) | Two numbers in; at most 5 outbound calls per new 0.1-degree cell (4 town boxes, 1 alert), all cached   |
-| Outbound calls to `api.weather.gc.ca` | Only the API process                          | HTTPS, no credentials          | 30-second timeout; 8 MB town and 2 MB alert body caps; 14,000 town and 14,000 alert requests a UTC day |
+| Outbound calls to `api.weather.gc.ca` | The API, the digest, `alerts`, `summarize`    | HTTPS, no credentials          | 30-second timeout; 8 MB town and 2 MB alert body caps; 14,000 town and 14,000 alert requests a UTC day |
 
 ## Mitigations in place
 

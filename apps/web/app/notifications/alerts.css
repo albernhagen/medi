@@ -11,10 +11,6 @@
   min-height: 44px;
 }
 
-.alerts-coming {
-  margin-top: var(--space-2);
-}
-
 .alerts-list {
   display: grid;
   margin: var(--space-6) 0 0;

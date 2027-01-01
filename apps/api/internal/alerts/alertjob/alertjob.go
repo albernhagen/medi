@@ -1,8 +1,9 @@
 // Package alertjob wires the alert check (internal/alerts/alertcheck, MEDI-587, ADR-0323) to Firestore,
 // Resend and the push servers, for the two commands that run it: cmd/alerts, and cmd/digest after its emails.
 //
-// Nothing here can call Open-Meteo or Claude: the snow in the phone's morning summary is worked out from
-// answers already saved in Firestore, and no client of theirs is built.
+// Nothing here can call Open-Meteo or Claude: the snow in the phone's morning summary and the snow alert is
+// worked out from answers already saved in Firestore, and no client of theirs is built. Weather warnings come
+// from the National Weather Service and Environment Canada (NewWeather, MEDI-589).
 package alertjob
 
 import (
@@ -24,16 +25,24 @@ import (
 	"medi/internal/digest/firestoresends"
 	"medi/internal/digest/resendmail"
 	"medi/internal/firestorerest"
+	"medi/internal/providers/eccc"
+	"medi/internal/providers/nws"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/push"
 	"medi/internal/push/firestoredevices"
 	"medi/internal/push/webpush"
+	"medi/internal/timezone"
 	"medi/internal/weather"
 )
 
-// maxAnswerAge is the oldest saved forecast the morning summary takes snow from, as old as the pages show.
-const maxAnswerAge = 12 * time.Hour
+const (
+	// maxAnswerAge is the oldest saved forecast that snow is taken from, as old as the pages show.
+	maxAnswerAge = 12 * time.Hour
+	// maxFailedReads is how many reads of one warning source may fail in a check before it is asked no more. Each
+	// can take 30 seconds, and the check has 4 minutes for everyone's avalanche alerts too.
+	maxFailedReads = 3
+)
 
 // Options is what the commands give the check.
 type Options struct {
@@ -42,8 +51,10 @@ type Options struct {
 	Accounts digest.Accounts
 	// Avalanche is the avalanche service's GetForecast.
 	Avalanche func(latitude, longitude float64) (*avalanche.AvalancheForecast, error)
-	Zones     alertcheck.Zones
-	Mailer    digest.Mailer
+	// Weather is NewWeather's answer.
+	Weather func(latitude, longitude float64) ([]weather.WeatherAlert, error)
+	Zones   alertcheck.Zones
+	Mailer  digest.Mailer
 	// Phone is NewPhone's answer; nil leaves notifications off.
 	Phone  alertcheck.Phone
 	Portal string
@@ -59,6 +70,7 @@ func New(o Options) *alertcheck.Service {
 		Accounts:  o.Accounts,
 		Areas:     savedAreas{firestoreareas.New(o.Client)},
 		Avalanche: o.Avalanche,
+		Weather:   o.Weather,
 		Zones:     o.Zones,
 		Sent:      firestorealerts.New(o.Client, o.Now),
 		Mailer:    o.Mailer,
@@ -69,6 +81,45 @@ func New(o Options) *alertcheck.Service {
 		Now:       o.Now,
 		Logger:    o.Logger,
 	})
+}
+
+// NewWeather reads a point's weather alerts, for one check: the National Weather Service's in the US and
+// Environment Canada's in Canada. Elsewhere there are none, and nobody is asked.
+func NewWeather(userAgent string, zones timezone.Service, now func() time.Time, logger *slog.Logger) func(latitude, longitude float64) ([]weather.WeatherAlert, error) {
+	return weatherFrom(zones,
+		weather.NewUSAlertServiceWithProvider(nws.NewClient(logger, userAgent), zones, logger, now),
+		weather.NewCanadaAlertService(eccc.NewClient(logger, userAgent), zones, logger, now))
+}
+
+func weatherFrom(zones alertcheck.Zones, us weather.USAlertService, canada weather.CanadaAlertService) func(latitude, longitude float64) ([]weather.WeatherAlert, error) {
+	askUS, askCanada := untilItFails(us.GetAlerts), untilItFails(canada.GetAlerts)
+	return func(latitude, longitude float64) ([]weather.WeatherAlert, error) {
+		zone, err := zones.GetTimezone(latitude, longitude)
+		switch {
+		case err != nil:
+			return nil, err
+		case timezone.IsUS(zone):
+			return askUS(latitude, longitude)
+		case timezone.IsCanadian(zone):
+			return askCanada(latitude, longitude)
+		}
+		return nil, nil
+	}
+}
+
+// untilItFails asks no more once maxFailedReads reads have failed.
+func untilItFails(read func(latitude, longitude float64) ([]weather.WeatherAlert, error)) func(latitude, longitude float64) ([]weather.WeatherAlert, error) {
+	failed := 0
+	return func(latitude, longitude float64) ([]weather.WeatherAlert, error) {
+		if failed >= maxFailedReads {
+			return nil, fmt.Errorf("not asked again in this check, after %d failed reads", failed)
+		}
+		list, err := read(latitude, longitude)
+		if err != nil {
+			failed++
+		}
+		return list, err
+	}
 }
 
 // NewMailer sends the alert emails through Resend: at most alertcheck.MaxEmailsPerDay a UTC day, inside the
@@ -130,14 +181,14 @@ func (s savedAreas) List(ctx context.Context, userID string) ([]alertcheck.Area,
 	return out, nil
 }
 
-// savedSnow adapts the saved Open-Meteo answers to alertcheck.Snow. The daily email's run saved one for each
-// point it showed.
+// savedSnow adapts the saved Open-Meteo answers to alertcheck.Snow. The daily email's run saves one for each
+// point it shows, and so does a person who opens an area.
 type savedSnow struct {
 	answers *firestoreanswers.Store
 	now     func() time.Time
 }
 
-// Next24h is the likely range the daily email's table shows, at the area's default elevation.
+// Next24h is the range the daily email's table and the area's glance show, at the area's default elevation.
 func (s savedSnow) Next24h(ctx context.Context, a alertcheck.Area) (*alertcheck.SnowRange, error) {
 	point, since := openmeteo.RoundPoint(a.Latitude, a.Longitude), s.now().Add(-maxAnswerAge)
 	answer, err := s.answers.LatestForecast(ctx, point, since)
@@ -174,5 +225,6 @@ func (s savedSnow) Next24h(ctx context.Context, a alertcheck.Area) (*alertcheck.
 	if today.Next24h == nil {
 		return nil, errors.New("the saved forecast does not cover the next 24 hours")
 	}
-	return &alertcheck.SnowRange{LowIn: today.Next24h.LikelyLow, HighIn: today.Next24h.LikelyHigh}, nil
+	r := today.Next24h
+	return &alertcheck.SnowRange{LowIn: r.LikelyLow, HighIn: r.LikelyHigh, LowestIn: r.Low, MiddleIn: r.Median, HighestIn: r.High, Models: r.Models}, nil
 }

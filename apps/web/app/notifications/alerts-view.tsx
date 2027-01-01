@@ -65,10 +65,6 @@ export function AlertsView({
         ) : (
           <>
             <p>Choose what Medi tells you about each area.</p>
-            {/* What is true today (docs/features/notifications-page.md). */}
-            <p className="muted alerts-coming">
-              Alerts for snow and weather warnings are coming, and you can choose them now.
-            </p>
             <AlertsList areas={list} openArea={openArea} actions={actions} />
           </>
         )}

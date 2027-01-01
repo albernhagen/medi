@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -195,6 +196,61 @@ func TestGetTownForecast_Alerts(t *testing.T) {
 	s := r.Alerts[1]
 	if s.Name != "special weather statement" || s.Text != "A Pacific frontal system will bring snow to the passes.\n\nTravel may be hazardous." {
 		t.Errorf("statement = %+v, text must be unchanged", s)
+	}
+}
+
+func TestCanadaGetAlerts_GivenAPoint_ThenItsAlertsWithNoTownCall(t *testing.T) {
+	p := newFakeTownProvider(t)
+	now := func() time.Time { return townTestNow }
+	alerts, err := NewCanadaAlertService(p, fakeTimezoneService{tz: "America/Vancouver"}, testLogger(), now).GetAlerts(rogersLat, rogersLon)
+	if err != nil || len(alerts) != 2 || alerts[0].Name != "snowfall warning" || p.townCalls != 0 || p.alertCalls != 1 {
+		t.Errorf("alerts %+v, err %v, %d town and %d alert calls", alerts, err, p.townCalls, p.alertCalls)
+	}
+	if _, err := NewCanadaAlertService(p, fakeTimezoneService{tz: "America/Denver"}, testLogger(), now).GetAlerts(39.1, -107.7); !errors.Is(err, ErrNotInCanada) || p.alertCalls != 1 {
+		t.Errorf("a US point: err %v, %d alert calls", err, p.alertCalls)
+	}
+	p.alertErr = errors.New("timeout")
+	if alerts, err := NewCanadaAlertService(p, fakeTimezoneService{tz: "America/Vancouver"}, testLogger(), now).GetAlerts(rogersLat, rogersLon); err == nil || alerts != nil {
+		t.Errorf("a failed read: %v, %v, want an error", alerts, err)
+	}
+}
+
+// The fixture's warning is orange and new in one of the point's areas, yellow and continued in the other.
+func TestMapAlerts_GivenOneWarningInTwoOfThePointsAreas_ThenTheWorstLevelAndNotNewInAnyOrder(t *testing.T) {
+	resp := loadJSON[eccc.AlertResponse](t, "testdata/eccc_alerts_response.json")
+	for range 2 {
+		a := mapAlerts(rogersLat, rogersLon, resp, townTestNow)[0]
+		if a.RiskColour != "orange" || a.Level() != 2 || a.Status != "continued" || len(a.Areas) != 2 {
+			t.Errorf("alert = %+v, level %d", a, a.Level())
+		}
+		slices.Reverse(resp.Features)
+	}
+}
+
+func TestSplitRiskColour(t *testing.T) {
+	for _, c := range []struct{ name, sent, event, colour string }{
+		{"snowfall warning", "orange", "snowfall warning", "orange"},
+		{"Snowfall  Warning", " Red ", "snowfall warning", "red"},
+		{"yellow warning - snowfall", "", "warning - snowfall", "yellow"},
+		{"yellow warning - snowfall", "orange", "warning - snowfall", "orange"},
+		{"snowfall warning", "purple", "snowfall warning", ""},
+	} {
+		if event, colour := splitRiskColour(c.name, c.sent); event != c.event || colour != c.colour {
+			t.Errorf("%q, %q: %q, %q", c.name, c.sent, event, colour)
+		}
+	}
+}
+
+func TestLevel_GivenASourcesWord_ThenWorseIsHigher(t *testing.T) {
+	for i, colour := range []string{"", "yellow", "orange", "red"} {
+		if got := (WeatherAlert{RiskColour: colour}).Level(); got != i {
+			t.Errorf("%q is level %d, want %d", colour, got, i)
+		}
+	}
+	for i, severity := range []string{"", "minor", "moderate", "severe", "extreme"} {
+		if got := (WeatherAlert{Severity: severity}).Level(); got != i || got > MaxAlertLevel {
+			t.Errorf("%q is level %d, want %d", severity, got, i)
+		}
 	}
 }
 

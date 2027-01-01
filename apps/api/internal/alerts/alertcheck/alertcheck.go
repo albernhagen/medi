@@ -1,14 +1,15 @@
-// Package alertcheck decides who to tell about avalanche danger, a new avalanche forecast or an avalanche
-// warning, and sends it by email and phone, with the phone's morning summary (MEDI-587, ADR-0323). The rules
-// are pure functions (rules.go) over an area's avalanche forecast, the person's choices and the clock.
+// Package alertcheck decides who to tell about avalanche danger, a new avalanche forecast, an avalanche
+// warning, snow on the way or a weather warning, and sends it by email and phone, with the phone's morning
+// summary (MEDI-587, ADR-0323; MEDI-589, ADR-0344). The rules are pure functions (rules.go) over what an area's
+// sources say, the person's choices and the clock.
 //
 // Run is one check. It walks the invite list, so someone no longer invited is never visited, and asks the
 // list again before every send. Each thing told has a claim, made before the send and given back when the
 // send fails, so two checks at once tell it once (as ADR-0090 does for the daily email). Between 21:00 and
 // 06:00 in an area's time zone nothing is claimed or sent about it; what still holds at 06:00 goes then.
 //
-// The package owns its ports. It never asks Open-Meteo or Claude: the morning summary's snow comes from the
-// Snow port, which reads saved forecasts only.
+// The package owns its ports. It never asks Open-Meteo or Claude: snow comes from the Snow port, which reads
+// saved forecasts only.
 package alertcheck
 
 import (
@@ -25,6 +26,7 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/digest"
 	"medi/internal/push"
+	"medi/internal/weather"
 )
 
 const (
@@ -70,11 +72,18 @@ type Zones interface {
 	GetTimezone(latitude, longitude float64) (string, error)
 }
 
-// SnowRange is the snow the models agree on, in inches.
-type SnowRange struct{ LowIn, HighIn float64 }
+// SnowRange is the models' snow, in inches.
+type SnowRange struct {
+	// LowIn and HighIn are the likely range, which the morning summary tells.
+	LowIn, HighIn float64
+	// LowestIn, MiddleIn and HighestIn are the lowest, middle and highest model, which the snow alert tells.
+	LowestIn, MiddleIn, HighestIn float64
+	// Models is how many models these come from.
+	Models int
+}
 
-// Snow reads the likely snow of the next 24 hours at an area from a forecast that is already saved, or nil
-// when there is none. It must never call Open-Meteo.
+// Snow reads the snow of the next 24 hours at an area from a forecast that is already saved, or nil when there
+// is none that is recent enough. It must never call Open-Meteo.
 type Snow interface {
 	Next24h(ctx context.Context, area Area) (*SnowRange, error)
 }
@@ -107,10 +116,11 @@ type Key struct {
 
 // SentLog keeps one record for each claim.
 type SentLog interface {
-	// Sent reports whether the record exists.
-	Sent(ctx context.Context, key Key) (bool, error)
-	// Claim creates the record, atomically. It returns false, with no error, when the record exists.
-	Claim(ctx context.Context, key Key) (bool, error)
+	// Sent reports whether the record exists, and the tenths it was claimed with.
+	Sent(ctx context.Context, key Key) (tenths int, sent bool, err error)
+	// Claim creates the record, atomically, with an event's Tenths. It returns false, with no error, when the
+	// record exists.
+	Claim(ctx context.Context, key Key, tenths int) (bool, error)
 	// Release deletes the record. Releasing a missing one is not an error.
 	Release(ctx context.Context, key Key) error
 }
@@ -122,13 +132,15 @@ type Options struct {
 	Areas    Areas
 	// Avalanche is the avalanche service's GetForecast: its cache reads each zone once.
 	Avalanche func(latitude, longitude float64) (*avalanche.AvalancheForecast, error)
-	Zones     Zones
-	Sent      SentLog
+	// Weather returns the weather alerts in force at a point, none where no source covers it.
+	Weather func(latitude, longitude float64) ([]weather.WeatherAlert, error)
+	Zones   Zones
+	Sent    SentLog
 	// Mailer sends the alert emails. It returns digest.ErrDailyLimit once the day's are used up.
 	Mailer digest.Mailer
 	// Phone is nil when notifications are off: email alerts still go.
 	Phone Phone
-	// Snow is nil to leave the snow out of the morning summary.
+	// Snow is nil to leave the snow out of the morning summary and send no snow alert.
 	Snow Snow
 	// Portal is Medi's own address, which every message links to.
 	Portal string
@@ -250,10 +262,17 @@ type message struct {
 	keys []Key
 }
 
+// wants reports whether any of the alerts is on for the area, by either route.
+func (a Area) wants(types ...alerts.Type) bool {
+	return slices.ContainsFunc(types, func(t alerts.Type) bool { return a.Choices[t].Email || a.Choices[t].Phone })
+}
+
+// avalancheTypes are the alerts that come from the area's avalanche forecast.
+var avalancheTypes = []alerts.Type{alerts.Danger, alerts.AvalancheWarning, alerts.NewForecast}
+
 // area sends the area's notification and returns what the person's email has to say of the area.
 func (r *run) area(ctx context.Context, acc *account, a Area, who slog.Attr) (message, bool) {
-	types := []alerts.Type{alerts.Danger, alerts.AvalancheWarning, alerts.NewForecast}
-	if !slices.ContainsFunc(types, func(t alerts.Type) bool { return a.Choices[t].Email || a.Choices[t].Phone }) {
+	if !a.wants(alerts.Snow, alerts.WeatherWarning) && !a.wants(avalancheTypes...) {
 		return message{}, false
 	}
 	now := r.Now()
@@ -265,17 +284,10 @@ func (r *run) area(ctx context.Context, acc *account, a Area, who slog.Attr) (me
 	if Quiet(now, zone) {
 		return message{}, false
 	}
-	l := r.look(a)
-	if l.err != nil {
-		if errors.Is(l.err, avalanche.ErrNoZone) || errors.Is(l.err, avalanche.ErrNoForecast) {
-			return message{}, false
-		}
-		r.fail("could not read an avalanche forecast; no alert for the area", who, "error", l.err)
-		return message{}, false
-	}
+	events, center := r.due(ctx, a, now, zone, who)
 	byRoute := func(route Route, on func(alerts.Choice) bool) message {
-		m := message{area: a, center: l.forecast.Center.Name}
-		for _, e := range Due(a.Choices, l.forecast, now, zone) {
+		m := message{area: a, center: center}
+		for _, e := range events {
 			if on(a.Choices[e.Type]) {
 				m.events = append(m.events, e)
 				m.keys = append(m.keys, Key{Person: acc.user.Email, UserID: acc.user.UID, Area: a.ID, Alert: e.Type, Route: route, Event: e.ID})
@@ -291,6 +303,34 @@ func (r *run) area(ctx context.Context, acc *account, a Area, who slog.Attr) (me
 	}
 	m := byRoute(ByEmail, func(c alerts.Choice) bool { return c.Email })
 	return m, len(m.events) > 0
+}
+
+// due reads the sources that the area's alerts need and returns what each gives, and the avalanche center's
+// name. A source that can't be read gives nothing and doesn't stop the others.
+func (r *run) due(ctx context.Context, a Area, now time.Time, zone *time.Location, who slog.Attr) (events []Event, center string) {
+	if a.wants(avalancheTypes...) {
+		switch l := r.look(a); {
+		case l.err == nil:
+			events, center = Due(a.Choices, l.forecast, now, zone), l.forecast.Center.Name
+		case !errors.Is(l.err, avalanche.ErrNoZone) && !errors.Is(l.err, avalanche.ErrNoForecast):
+			r.fail("could not read an avalanche forecast; no avalanche alert for the area", who, "error", l.err)
+		}
+	}
+	if a.wants(alerts.Snow) && r.Snow != nil {
+		if snow, err := r.Snow.Next24h(ctx, a); err != nil {
+			r.fail("could not read a saved forecast; no snow alert for the area", who, "error", err)
+		} else {
+			events = append(events, snowfall(a.Choices[alerts.Snow].Inches, snow, now, zone)...)
+		}
+	}
+	if a.wants(alerts.WeatherWarning) {
+		if list, err := r.Weather(a.Latitude, a.Longitude); err != nil {
+			r.fail("could not read the weather warnings; no weather warning alert for the area", who, "error", err)
+		} else {
+			events = append(events, weatherWarnings(list, now, zone)...)
+		}
+	}
+	return events, center
 }
 
 func (r *run) alertsOf(m message) areaAlerts {
@@ -341,14 +381,20 @@ func (r *run) claim(ctx context.Context, m message, who slog.Attr) message {
 	won := message{area: m.area, center: m.center}
 	for i, e := range m.events {
 		key := m.keys[i]
-		told, err := r.toldBy(ctx, key, e.ToldBy)
+		var told bool
+		var err error
+		if e.Type == alerts.Snow {
+			key.Event, told, err = r.snowTold(ctx, key, e.Tenths)
+		} else {
+			told, err = r.toldBy(ctx, key, e.ToldBy)
+		}
 		if err != nil {
 			r.fail("could not read an alert's record; not sending it", who, "alert", key.Alert, "route", key.Route, "error", err)
 			continue
 		}
 		ok := false
 		if !told {
-			if ok, err = r.Sent.Claim(ctx, key); err != nil {
+			if ok, err = r.Sent.Claim(ctx, key, e.Tenths); err != nil {
 				r.fail("could not claim an alert; not sending it", who, "alert", key.Alert, "route", key.Route, "error", err)
 				continue
 			}
@@ -362,7 +408,7 @@ func (r *run) claim(ctx context.Context, m message, who slog.Attr) message {
 		// Recorded for a warning told before too, so that the record is never older than a day while it holds.
 		// Only a send of this check that fails gives it back.
 		key.Event = e.Seen
-		seen, err := r.Sent.Claim(ctx, key)
+		seen, err := r.Sent.Claim(ctx, key, 0)
 		if err != nil {
 			r.fail("could not record that a warning holds; it may be told twice", who, "route", key.Route, "error", err)
 		}
@@ -377,11 +423,27 @@ func (r *run) claim(ctx context.Context, m message, who slog.Attr) message {
 func (r *run) toldBy(ctx context.Context, key Key, ids []string) (bool, error) {
 	for _, id := range ids {
 		key.Event = id
-		if sent, err := r.Sent.Sent(ctx, key); err != nil || sent {
+		if _, sent, err := r.Sent.Sent(ctx, key); err != nil || sent {
 			return sent, err
 		}
 	}
 	return false, nil
+}
+
+// snowTold goes through the day's snow alerts, numbered from 1. It returns the event of the next one, or that
+// it is old news: the middle of the models is under one and a half times what one of them told.
+func (r *run) snowTold(ctx context.Context, key Key, tenths int) (event string, told bool, err error) {
+	date := key.Event
+	for n := 1; ; n++ {
+		key.Event = fmt.Sprintf("%s/%d", date, n)
+		last, sent, err := r.Sent.Sent(ctx, key)
+		if err != nil || !sent {
+			return key.Event, false, err
+		}
+		if 2*tenths < 3*last {
+			return key.Event, true, nil
+		}
+	}
 }
 
 // notify sends one notification and settles its claims.
@@ -510,7 +572,7 @@ func (r *run) morning(ctx context.Context, acc *account, who slog.Attr) {
 	if !r.devices(ctx, acc, who) {
 		return
 	}
-	if ok, err := r.Sent.Claim(ctx, key); err != nil || !ok {
+	if ok, err := r.Sent.Claim(ctx, key, 0); err != nil || !ok {
 		if err != nil {
 			r.fail("could not claim the morning summary; not sending it", who, "error", err)
 		}

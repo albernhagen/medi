@@ -50,7 +50,8 @@
         "expiration_datetime": "2026-12-26T18:00:00Z",
         "event_end_datetime": "2026-12-26T16:00:00Z",
         "feature_name_en": "Glacier National Park - Rogers Pass",
-        "status_en": "issued"
+        "status_en": "issued",
+        "risk_colour_en": "orange"
       }
     },
     {
@@ -86,7 +87,8 @@
         "expiration_datetime": "2026-12-26T18:00:00Z",
         "event_end_datetime": "2026-12-26T16:00:00Z",
         "feature_name_en": "Columbia - Shuswap",
-        "status_en": "issued"
+        "status_en": "continued",
+        "risk_colour_en": "yellow"
       }
     },
     {
