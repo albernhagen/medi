@@ -65,7 +65,7 @@ CAIC is in `sources` only for one of its readers, at a point in or near Colorado
 
 ### What counts as a field report
 
-Every entry of Avalanche Canada's does. A CAIC entry does when it comes from CAIC's field reports (its `id` starts with `report-`), or has `text` or a sign in `instability`. An avalanche listed by itself with neither is only an avalanche. One with the observer's words about it still counts, so that those words show.
+Every entry of Avalanche Canada's does. A CAIC entry does only when it comes from CAIC's field reports (its `id` starts with `report-`). An avalanche listed by itself is only an avalanche, also when it has the observer's comment in `text`. The page's block then doesn't show that comment; this route, the map and Claude's tool still give it.
 
 ## On a map
 

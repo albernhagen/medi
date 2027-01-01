@@ -209,16 +209,15 @@ func TestFieldReports_ReadingThePagesAgainLinksAvalanchesStoredWithoutAReportID(
 }
 
 func TestOnlyFieldReports_LeavesOutAnAvalancheWithoutOne(t *testing.T) {
-	// A CAIC avalanche record with no words and no signs, changed as each case says.
+	// A CAIC avalanche record whose field report isn't stored, changed as each case says.
 	for name, tc := range map[string]struct {
 		change func(*avalanchelog.Report)
 		want   bool
 	}{
-		"its field report isn't stored":        {func(*avalanchelog.Report) {}, false},
+		"it has no words":                      {func(*avalanchelog.Report) {}, false},
+		"it has the observer's comment":        {func(r *avalanchelog.Report) { r.Text = "Ran far." }, false},
 		"stored before it had a report's ID":   {func(r *avalanchelog.Report) { r.ReportID = "" }, false},
 		"a field report with no words":         {func(r *avalanchelog.Report) { r.ReportID = r.SourceID }, true},
-		"it has text":                          {func(r *avalanchelog.Report) { r.Text = "Ran far." }, true},
-		"it has a sign":                        {func(r *avalanchelog.Report) { r.Signs = []avalanchelog.Sign{{Code: avalanchelog.SignNone}} }, true},
 		"an Avalanche Canada report, no words": {func(r *avalanchelog.Report) { r.Source, r.ReportID = avalanchelog.AvalancheCanada, "" }, true},
 	} {
 		r := avalanchelog.Nearby{Report: avalanchelog.Report{Source: avalanchelog.CAIC, SourceID: "9000001", ReportID: "report-9",

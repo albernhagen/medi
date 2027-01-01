@@ -116,8 +116,8 @@ type ActivitySummaryResponse struct {
 // ActivityReportSummaryResponse also counts the field reports found, listed or not.
 type ActivityReportSummaryResponse struct {
 	ActivitySummaryResponse
-	// Reports counts the field reports. A CAIC avalanche without one, with no text and no sign of instability,
-	// is in reports and total but not in this count.
+	// Reports counts the field reports. A CAIC avalanche listed by itself, without one, is in reports and total
+	// but not in this count, also when it has text.
 	Reports int `json:"reports" example:"12"`
 	// ReportsWithCracking and ReportsWithCollapsing count the reports with that sign of instability.
 	ReportsWithCracking   int `json:"reportsWithCracking" example:"3"`

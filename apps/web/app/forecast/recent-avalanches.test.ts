@@ -83,7 +83,7 @@ describe("recentShown", () => {
       "Near treeline: north 1, northeast 1, east 2.",
     ]);
     expect(got.listed[0]).toEqual({
-      key: "caic-r1-0",
+      key: "caic-report-r1-0",
       day: "Thursday, Feb 19",
       away: "3.2 miles away",
       facts: "Size 2.5, triggered by a person, north aspect, near treeline",
@@ -193,11 +193,16 @@ describe("an avalanche without a field report (MEDI-937)", () => {
     expect(withBare(skier, cracking, quiet)).toEqual([skier.id, cracking.id, quiet.id]);
   });
 
+  it("GivenTheObserversCommentOnIt_ThenItIsStillNotAFieldReport", () => {
+    const commented = reportBody(2, [avalancheBody()], { id: "9000002", text: "Ran far." });
+    const got = shown(activityBody([commented]));
+    expect(got.listed.map((a) => a.key)).toEqual(["caic-9000002-0"]);
+    expect([got.fieldCount, got.fieldReports]).toEqual([0, []]);
+  });
+
   it.each([
     ["ACaicFieldReportWithNoWords", { id: "report-1", ...noWords }],
     ["AnAvalancheCanadaReportWithNoWords", { source: "avcan", ...noWords }],
-    ["AnEntryWithText", { id: "9000002" }],
-    ["AnEntryWithASign", { ...noWords, instability: [{ sign: "none", strength: "" }] }],
   ])("Given%s_ThenItIsAFieldReport", (_, change) => {
     const report = reportBody(2, [], change);
     expect(withBare(report)).toEqual([report.id]);

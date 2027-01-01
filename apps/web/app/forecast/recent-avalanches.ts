@@ -413,11 +413,11 @@ const PUBLIC_SOURCE = "avcan";
 
 /**
  * Whether an entry counts as a field report, by the rule summary.reports is counted with. CAIC's
- * avalanches are records of their own: one without a field report has no words and no signs, and its id
- * doesn't start as a field report's does.
+ * avalanches are records of their own: one listed by itself, with or without the observer's comment, has
+ * an id that doesn't start as a field report's does.
  */
-const isFieldReport = ({ source, id, text, instability }: ApiActivityReport) =>
-  source !== "caic" || id.startsWith("report-") || text !== "" || instability.length > 0;
+const isFieldReport = ({ source, id }: ApiActivityReport) =>
+  source !== "caic" || id.startsWith("report-");
 
 const published = (answer: ReportsShown | null): ReportShown[] =>
   answer?.kind === "list" ? answer.reports : [];
