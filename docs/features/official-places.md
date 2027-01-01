@@ -54,6 +54,8 @@ With `latitude` and `longitude` it answers only the places within `radiusMiles` 
 | `region`                | The name of one of the state's [mountain regions](mountain-regions.md)                                                                     |
 | `state`, `country`      | One of the nine states and provinces in full, and `US` or `CA`                                                                             |
 
+A ski area's point is on its slopes, at or above the base area and usually between base and mid-mountain. `elevationFeet` is the ground height at that point, not the resort's published base elevation.
+
 ## Sources, and what was checked on 2026-12-31
 
 Names are meant to follow the US Geographic Names Information System and the Canadian Geographical Names Database; a ski area has the name it uses itself. Points and elevations were first written from general knowledge, one by one, because the build could not reach a lookup service. A session with network access then checked all 287 entries against live services, and 27 were corrected. No list was copied from OpenStreetMap. A correction may take its point from there, and Medi already credits it.

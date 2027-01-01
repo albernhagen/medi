@@ -4,8 +4,10 @@
 # data may point at it. How to add or correct a place: docs/runbooks/official-places.md. Checked by
 # internal/officialplaces and, against the live lookups, by `go run ./cmd/officialplaces check`.
 #
-# A pass's point is its highest point on the road or trail, a peak's its summit, and a ski area's usually
-# its base lodge. The four benchmark sites have the point config.yaml gives them.
+# A pass's point is its highest point on the road or trail, and a peak's its summit. A ski area's point is
+# on its slopes, at or above the base area and usually between base and mid-mountain. `elevationFeet` is the
+# ground height at that point, not the resort's published base elevation. The four benchmark sites have the
+# point config.yaml gives them.
 
 # Colorado
 
