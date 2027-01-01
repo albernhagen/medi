@@ -4,8 +4,11 @@ import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AreasTablePage from "../areas-table/page";
-import { retryProbabilitiesAction } from "../forecast/actions";
+import { mapPlacesAction, retryProbabilitiesAction } from "../forecast/actions";
 import { saveChartModelsAction } from "../forecast/chart-models-action";
+import { GET as snowPointRoute } from "../forecast/maps/point/route";
+import { GET as snowTileRoute } from "../forecast/maps/snow/[layer]/[z]/[x]/[y]/route";
+import { GET as mapStationsRoute } from "../forecast/maps/stations/route";
 import ForecastPage from "../forecast/page";
 import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
 import RootLayout from "../layout";
@@ -205,10 +208,9 @@ describe("API requests per page and action (MEDI-487)", () => {
       "avalanche",
       ["GET /areas/a1/summary", "GET /avalanche/activity", "GET /avalanche/discussion"],
     ],
-    [
-      "snowpack",
-      ["GET /avalanche/zones", "GET /places/around", "GET /snow/season", "GET /snow/stations"],
-    ],
+    ["snowpack", ["GET /places/around", "GET /snow/season", "GET /snow/stations"]],
+    // The browser asks for the rest of the map: the next test.
+    ["maps", ["GET /avalanche/zones"]],
     ["history", ["GET /weather/accuracy"]],
   ])(
     "GivenASavedUsCaicArea_WhenIts_%s_ViewOpens_ThenAsksOnlyForWhatItShowsEachOnce",
@@ -219,6 +221,26 @@ describe("API requests per page and action (MEDI-487)", () => {
       if (view === "overview") expect(calls).toHaveLength(FORECAST_PAGE_REQUESTS);
     },
   );
+
+  it("GivenTheMapsView_WhenTheBrowserDrawsIt_ThenOneRequestEachForThePointTheStationsAndAPicture (MEDI-811)", async () => {
+    const ask = (path: string) =>
+      new NextRequest(`http://medi/forecast/maps${path}`, {
+        headers: { cookie: "medi_session=token-1" },
+      });
+    const at = `latitude=${point.latitude}&longitude=${point.longitude}`;
+    await snowPointRoute(ask(`/point?${at}`));
+    await mapStationsRoute(ask(`/stations?${at}`));
+    await snowTileRoute(ask("/snow/depth/7/25/48"), {
+      params: Promise.resolve({ layer: "depth", z: "7", x: "25", y: "48" }),
+    });
+    await mapPlacesAction(point);
+    expect(api.calls).toEqual([
+      "GET /snow/map/point",
+      "GET /snow/stations/map",
+      "GET /snow/map/depth/7/25/48",
+      "GET /places/around",
+    ]);
+  });
 
   it("GivenAnotherView_WhenChosenInTheSubNav_ThenThePageAloneStillAsksWhoIsSignedInOnce (MEDI-899)", async () => {
     api.save("Mesa Lakes");
@@ -266,7 +288,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(revalidated).toEqual([]);
   });
 
-  it("GivenASavedCanadianArea_WhenItsSnowpackViewOpens_ThenNineRequests_TheMostOfAnyView (MEDI-757)", async () => {
+  it("GivenASavedCanadianArea_WhenItsSnowpackViewOpens_ThenEightRequests (MEDI-757)", async () => {
     const f = sampleForecast();
     api = countingApi({
       "/weather/forecast": () => reply({ ...f, point: { ...f.point, countryCode: "CA" } }),
@@ -274,7 +296,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     vi.stubGlobal("fetch", api.fetch);
     api.save("Mesa Lakes");
     const calls = await forecastLoad({ ...point, area: "a1", view: "snowpack" });
-    expect(calls).toHaveLength(9);
+    expect(calls).toHaveLength(8);
     // The sub nav needs the town forecast to know if there is a Discussion tab.
     expect(calls).toContain("GET /weather/town-forecast");
     expect(calls).not.toContain("GET /weather/discussion");

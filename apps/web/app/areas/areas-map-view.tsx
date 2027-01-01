@@ -16,7 +16,8 @@ import { pinSnowText } from "./compare";
 import { useLoadedGlances, type Glances } from "./loaded-glances";
 import type { ZoneMapPin } from "./map-style";
 import { onPhone } from "./phone-view";
-import { ZoneMap, type Lookup, type SaveAction } from "./zone-map";
+import type { SaveAction } from "./save-button";
+import { ZoneMap, type Lookup } from "./zone-map";
 
 /** A saved area on the map. */
 export interface MapPin extends Coordinates {

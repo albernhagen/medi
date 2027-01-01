@@ -83,6 +83,7 @@ describe("the views a point has", () => {
       "avalanche",
       "discussion",
       "snowpack",
+      "maps",
     ]);
   });
 
@@ -117,6 +118,7 @@ describe("the views a point has", () => {
       "avalanche",
       "discussion",
       "tomer",
+      "maps",
     ]);
     expect(failing("not_covered", { discussion: null, savedArea: true })).toEqual(["overview"]);
     expect(areaTabs({ status: "form", input, errors: {} }, true, NONE)).toEqual([]);
@@ -181,7 +183,8 @@ describe("old links to a section", () => {
     ["#video-summary", "tomer"],
     ["#hourly", "charts"],
     ["#nearby", "snowpack"],
-    ["#nearby-map", "snowpack"],
+    ["#nearby-map", "maps"],
+    ["#maps", "maps"],
     ["#season-snowpack", "snowpack"],
     ["#forecast-accuracy", "history"],
   ])("GivenAnAddressEndingIn%s_WhenItNamesNoView_ThenItOpens_%s", (hash, view) => {

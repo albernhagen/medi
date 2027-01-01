@@ -55,6 +55,8 @@ describe("the stand-in API's answers", () => {
         client.getAvalancheForecast(area),
         client.getNearbyStations(area),
         client.getNearbyPlaces(area),
+        client.getMapStations(area),
+        client.getSnowPoint(area),
         client.getSnowSeason(area),
         client.getAvalancheActivity(area, 7),
         client.getAvalancheActivity(area, 30),
@@ -66,6 +68,19 @@ describe("the stand-in API's answers", () => {
     expect((await client.getPublicReports(CANADA)).reports.reports).toHaveLength(2);
     const { townForecast } = await client.getTownForecast(CANADA);
     expect([townForecast.town.status, townForecast.alerts.status]).toEqual(["ok", "ok"]);
+  });
+
+  it("GivenASnowPicture_WhenTheMapAsks_ThenAPngOfTheApisSize_AndNoDataForTheSessionWithNone", async () => {
+    const ask = (layer) =>
+      answerFor({ path: `/snow/map/${layer}/7/25/49`, query: new URLSearchParams(), token: "t" });
+    for (const layer of ["depth", "water"]) {
+      const { body, headers } = ask(layer);
+      expect(headers["content-type"]).toBe("image/png");
+      expect(body.subarray(1, 4).toString()).toBe("PNG");
+      expect([body.readUInt32BE(16), body.readUInt32BE(20)]).toEqual([1024, 1024]);
+    }
+    const { point } = await clientAt(NOW, "no-snow-data").getSnowPoint(US);
+    expect([point.depthInches, point.waterInches]).toEqual([null, null]);
   });
 
   it("GivenAUserWithNoAreas_WhenAreasOpens_ThenTheAppsOwnClientReadsEveryOfficialPlace", async () => {
