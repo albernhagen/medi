@@ -196,7 +196,9 @@ describe("hour by hour: under the last chart", () => {
       }
     }
     const block = inside.slice(0, end);
-    expect(block.startsWith('<div class="field-hours"><div class="field-sticky">')).toBe(true);
+    expect(
+      block.startsWith('<div class="field-hours" data-stake="hidden"><div class="field-sticky">'),
+    ).toBe(true);
     expect(block).toContain('class="day-band short"');
     const rows = block.split('<div class="field-row').slice(1);
     expect(rows.at(-1)).toContain(">Snow depth<");

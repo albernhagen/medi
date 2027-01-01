@@ -10,16 +10,20 @@ import { usePlotPointer } from "./plot-pointer";
 function handlers(clicks = false) {
   const moved: number[] = [];
   const clicked: number[] = [];
+  const left: string[] = [];
+  const entered: number[] = [];
   let found: ReturnType<typeof usePlotPointer> | undefined;
   function Probe() {
     found = usePlotPointer(
       (e) => moved.push(e.clientX),
       clicks ? (e) => clicked.push(e.clientX) : undefined,
+      () => left.push("left"),
+      (e) => entered.push(e.clientX),
     );
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  return { on: found!, moved, clicked };
+  return { on: found!, moved, clicked, left, entered };
 }
 const at = (clientX: number, clientY = 0, pointerType = "touch", button = 0) =>
   ({
@@ -60,6 +64,23 @@ describe("usePlotPointer", () => {
     on.onPointerDown(at(40));
     on.onPointerMove(at(42, 30));
     on.onPointerCancel();
+    expect(moved).toEqual([]);
+  });
+
+  it("GivenAPointer_WhenItLeavesTheChart_ThenOnlyAMouseCounts", () => {
+    const { on, left } = handlers();
+    on.onPointerLeave(at(40));
+    expect(left).toEqual([]);
+    on.onPointerLeave(at(40, 0, "mouse"));
+    expect(left).toEqual(["left"]);
+  });
+
+  it("GivenAPointer_WhenItComesOntoTheChartWithoutMoving_ThenOnlyAMouseCounts", () => {
+    const { on, moved, entered } = handlers();
+    on.onPointerEnter(at(40));
+    expect(entered).toEqual([]);
+    on.onPointerEnter(at(40, 0, "mouse"));
+    expect(entered).toEqual([40]);
     expect(moved).toEqual([]);
   });
 

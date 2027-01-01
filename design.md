@@ -298,8 +298,15 @@ The same in both themes, on the field.
 - A dot in each model's colour, with a black outline, marks that model's value on the stake.
 - The stake moves with a labelled slider, by dragging on the charts, by hovering with a mouse, and with the keyboard. The slider thumb lines up with the stake.
 - **Pinned time (MEDI-622):** a click or a tap on a chart pins that time on every chart, so the reader can move to the values without changing them. A click elsewhere moves the pin; Escape, a click on the pinned marker or Release lets the time follow the pointer again. Enter on the slider pins and releases. While pinned, "Pinned" in quiet 14 px text and a Release button (44 px tall, 1 px outline in field quiet text, 6 px radius) show under the stake's date and time, or beside them on a phone. Their room is always kept, so pinning moves nothing.
+- **When it is drawn (MEDI-819):** Andy asked on 2026-12-31, "When I remove hover from charts should the cross section line and labels remove so I can just see the overall chart and info?", and the answer was yes. So the pole, the line, the dots and the stake card show only while the reader is on a time, on every chart at once, with a 150 ms fade, or none with reduced motion. The touch, keyboard, pinned and loading rules are Medi's choice.
+  - **Mouse:** they show while it is over an hourly chart or dragging from one, and hide when it leaves.
+  - **Pinned:** they stay wherever the pointer is, until the pin is released.
+  - **Touch:** they stay after a tap or a sideways drag, until Release, a tap on the pinned marker or a tap outside the charts. That tap also releases the pin. A chart, its header and the stake row count as the charts; the readings beside a chart don't.
+  - **Keyboard and slider:** they show while the keyboard's focus is in the charts block, from the stake row to the last chart, and hide when it leaves. Dragging the slider shows them until a press elsewhere, or until a mouse has passed over a chart.
+  - **On load** they are hidden, except on a day chosen in another view (`day` in the address), until the reader's first move away.
+  - **Always shown:** the slider and its thumb, the date and time in the stake row, the readings beside each chart, the marked day in the 14 days, and the charts themselves with their edge labels. The chosen hour stays, so the readings still have one.
 - **Stake card:** above 700 px, each chart shows its values in a small card at least 14 px from the stake: the hour, then each model's colour, name and value, highest first. Black `#0A0A0A` with a 1 px outline in field quiet text, with white 14 px text and a 6 px radius. It moves to the left of the stake before it reaches the labels at the right edge, and stays between the labels at both edges (MEDI-622). A chart too narrow for that, up to about 900 px of screen for the widest labels, has no card at any hour; its values stay in the reading column. Phones have no card, because the readings sit right above each chart.
-- The readings beside each chart always show the hour under the stake.
+- The readings beside each chart always show the stake's hour, drawn or not.
 - It starts at the hour the snow is mostly done: 11 PM Friday in the sample. **New (Medi's choice):** the general rule is the last hour of the day with the most snow.
 - For screen readers, the slider announces the day and hour, and the readings are text, so the drawings are hidden from screen readers.
 
@@ -365,7 +372,7 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - Contrast over both shadings (light and dark): white 8.6 and 7.7 to 1, quiet text 5.8 and 5.2 to 1, blue 3.6 and 3.2 to 1. The shadings are 1.4 to 1 against the field and each other, so the key names them. No model colour is used, because this is no model's line, and no danger colour, because a low snowpack isn't a rating.
 - Month names under the chart, each starting at its 1st; every other one on phones.
 - **Compare a season:** a select above the chart, None at first, with the highest and lowest peaks on record labelled.
-- **Reading a date:** a 2 px white marker moved by hover, drag, tap or the slider under the chart (the stake slider's look). The date and its readings sit above the chart, each beside a sample of its line. On phones the readings keep two rows, so the chart doesn't move.
+- **Reading a date:** a 2 px white marker moved by hover, drag, tap or the slider under the chart (the stake slider's look). The date and its readings sit above the chart, each beside a sample of its line. On phones the readings keep two rows, so the chart doesn't move. The marker follows the snow stake's rule for when it is drawn (MEDI-819, Andy's message of 2026-12-31), without a pin: when the pointer leaves and the keyboard isn't in the section's chart block, it fades out and the readings go back to the newest date. After a tap or a drag it stays until a tap outside that block.
 - The drawing and its key are hidden from screen readers; the slider announces the date's reading, and a visually hidden table has a row for the 1st of each month.
 
 ### Small screens and credit

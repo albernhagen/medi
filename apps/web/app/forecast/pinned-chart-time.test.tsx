@@ -43,8 +43,14 @@ const LEFT = 100;
 
 let page = {} as FakePage;
 /** `beside` is another part of the page, next to the charts. */
-type Show = { phone?: boolean; elevation?: number; from?: number; beside?: ReactNode };
-const show = ({ phone = false, elevation = 11122, from = 0, beside }: Show = {}) =>
+type Show = {
+  phone?: boolean;
+  elevation?: number;
+  from?: number;
+  day?: string | null;
+  beside?: ReactNode;
+};
+const show = ({ phone = false, elevation = 11122, from = 0, day = null, beside }: Show = {}) =>
   act(async () => {
     const cut = <T,>(values: T[]) => values.slice(from);
     const shown = {
@@ -63,6 +69,7 @@ const show = ({ phone = false, elevation = 11122, from = 0, beside }: Show = {})
           hourly={shown}
           days={view.fieldDays.slice(from / 24)}
           start={20}
+          startDay={day}
           startDays={3}
           startAsPhone={phone}
           elevation={elevation}
@@ -413,6 +420,139 @@ describe("the slider, the day cards and what clears a pin", () => {
     expect(isPinned()).toBe(true);
     await show({ from: 48 });
     expect(isPinned()).toBe(false);
+  });
+});
+
+describe("when the stake is drawn (MEDI-819)", () => {
+  /** globals.css fades every line, pole, dot and card out while this says hidden. */
+  const drawn = () => withClass("field-hours")[0]!.attributes.get("data-stake") === "shown";
+  // React reads a pointer that left from the "out" event, as the browser sends it.
+  const leave = (fields: object = {}) =>
+    page.send("pointerout", plot(), { pointerType: "mouse", relatedTarget: null, ...fields });
+  const pressOn = async (target: FakeNode, fields: object) => {
+    for (const type of ["pointerdown", "pointerup"]) await page.send(type, target, fields);
+  };
+  const reading = () => withClass("group-body")[0]!;
+  const focusVisible = (node: FakeNode, visible: boolean) =>
+    Object.assign(node, { matches: () => visible });
+
+  it("GivenThePageLoads_ThenItIsHiddenAndEveryReadingAndTheSliderStillGiveTheHour", async () => {
+    await show();
+    expect(drawn()).toBe(false);
+    expect(shown()).toBe(at(20));
+    expect(withClass("stake-time")[0]!.textContent).toMatch(/\d (AM|PM)$/);
+    expect(withClass("model-readings")[0]!.textContent).toMatch(/\d″/);
+  });
+
+  it("GivenADayInTheAddress_ThenItIsShownUntilTheMouseFirstLeavesAChart", async () => {
+    await show({ day: hourly.times[20]!.slice(0, 10) });
+    expect(drawn()).toBe(true);
+    await hover(30);
+    await leave();
+    expect(drawn()).toBe(false);
+  });
+
+  it("GivenADayTheForecastNoLongerHas_ThenItIsHidden", async () => {
+    await show({ day: "2020-01-01" });
+    expect(drawn()).toBe(false);
+  });
+
+  it("GivenAMouse_WhenItLeavesAndComesBack_ThenItHidesAndShowsAndTheReadingsStay", async () => {
+    await show();
+    await hover(30);
+    expect(drawn()).toBe(true);
+    const before = page.container.textContent;
+    await leave();
+    expect(drawn()).toBe(false);
+    expect(shown()).toBe(at(30));
+    expect(page.container.textContent).toBe(before);
+    await hover(40);
+    expect(drawn()).toBe(true);
+    expect(shown()).toBe(at(40));
+  });
+
+  it("GivenAPin_WhenTheMouseIsElsewhere_ThenItStaysUntilTheRelease", async () => {
+    await show();
+    await click(X(30));
+    await leave();
+    await pressOn(page.container, { pointerType: "mouse" });
+    expect(drawn()).toBe(true);
+    await page.press(release());
+    expect(drawn()).toBe(false);
+  });
+
+  it("GivenAFinger_WhenItDragsAndLifts_ThenItStaysUntilATapOutsideTheCharts", async () => {
+    await show({ phone: true });
+    await pointer("pointerdown", X(10), touch);
+    await pointer("pointermove", X(40), touch);
+    await pointer("pointerup", X(40), touch);
+    await leave(touch);
+    expect(drawn()).toBe(true);
+    // A press on the stake row or a chart's header is still on the charts.
+    await pressOn(slider(), touch);
+    await pressOn(withClass("group-toggle")[0]!, touch);
+    expect(drawn()).toBe(true);
+    // A finger that scrolls the page is no tap.
+    await page.send("pointerdown", reading(), touch);
+    await page.send("pointercancel", reading(), touch);
+    expect(drawn()).toBe(true);
+    await pressOn(reading(), touch);
+    expect(drawn()).toBe(false);
+    expect(shown()).toBe(at(40));
+  });
+
+  it("GivenATap_WhenReleasedOrTappedOutside_ThenItHidesAndThePinGoes", async () => {
+    await show({ phone: true });
+    for (const away of [() => page.press(release()), () => pressOn(reading(), touch)]) {
+      await click(X(30), touch);
+      expect([drawn(), isPinned()]).toEqual([true, true]);
+      await away();
+      expect([drawn(), isPinned()]).toEqual([false, false]);
+      expect(shown()).toBe(at(30));
+    }
+  });
+
+  it("GivenTheKeyboard_WhenItsFocusComesAndGoes_ThenItShowsAndHides", async () => {
+    await show();
+    const header = withClass("group-toggle")[0]!;
+    // A mouse that presses a header focuses it too, and is reading something else.
+    await page.send("focusin", focusVisible(header, false));
+    expect(drawn()).toBe(false);
+    for (const target of [slider(), header]) {
+      await page.send("focusin", focusVisible(target, true));
+      expect(drawn()).toBe(true);
+      await page.send("focusout", target, { relatedTarget: header });
+      expect(drawn()).toBe(true);
+      await page.send("focusout", target, { relatedTarget: null });
+      expect(drawn()).toBe(false);
+    }
+    await key(slider(), "Enter");
+    await page.send("focusout", slider(), { relatedTarget: null });
+    expect([drawn(), isPinned()]).toEqual([true, true]);
+  });
+
+  it("GivenTheSlider_WhenDragged_ThenItShowsUntilAPressElsewhere", async () => {
+    await show();
+    await page.send("input", Object.assign(slider(), { value: "25" }));
+    expect(drawn()).toBe(true);
+    await pressOn(page.container, { pointerType: "mouse" });
+    expect(drawn()).toBe(false);
+    expect(shown()).toBe(at(25));
+  });
+
+  it("GivenTheStyles_ThenEveryPartFadesIn150MsAndNotWithReducedMotion", () => {
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    for (const part of ["stake-line", "pole", "dot", "stake-card"]) {
+      expect(css).toMatch(
+        new RegExp(`\\.field-hours \\.${part},[^{}]*\\{\\s*transition:\\s*opacity 150ms`),
+      );
+      expect(css).toMatch(
+        new RegExp(`\\.field-hours\\[data-stake="hidden"\\] \\.${part},[^{}]*\\{[^}]*opacity: 0;`),
+      );
+    }
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\* \{\s*transition: none !important;/,
+    );
   });
 });
 

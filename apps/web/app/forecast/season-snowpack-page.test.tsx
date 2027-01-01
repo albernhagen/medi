@@ -1,15 +1,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { act, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
+import { mountOnFakeDom, type FakeNode } from "../areas/fake-dom";
 import { toApiSnowSeason } from "../../lib/medi-api-client";
 import ForecastPage from "./page";
 import { sampleForecast } from "./sample";
+import { NO_OVERLAY, type TimeEvent } from "./pinned-time";
 import { BC_PARTS, sampleSeasonBody } from "./season-sample";
 import { seasonChart } from "./season-snowpack";
-import { SeasonChartView } from "./season-snowpack-chart";
+import { SeasonChartView, SeasonSnowpackChart } from "./season-snowpack-chart";
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -194,9 +196,9 @@ describe("the season chart", () => {
       <SeasonChartView
         chart={chart}
         station="Red Mountain Pass SNOTEL"
-        day={day}
+        date={{ day, overlay: { ...NO_OVERLAY, over: true } }}
         chosen={chosen}
-        onDay={() => {}}
+        onDate={() => {}}
         onChoose={() => {}}
       />,
     );
@@ -246,15 +248,15 @@ describe("the season chart", () => {
       if (typeof node.type === "string") found[node.type] = node as Control;
       collect(node.props.children);
     };
-    const days: number[] = [];
+    const events: TimeEvent[] = [];
     const seasons: string[] = [];
     function Probe() {
       const tree = SeasonChartView({
         chart,
         station: "x",
-        day: 89,
+        date: { day: null, overlay: NO_OVERLAY },
         chosen: "",
-        onDay: (d) => days.push(d),
+        onDate: (event) => events.push(event),
         onChoose: (s) => seasons.push(s),
       });
       collect(tree);
@@ -267,8 +269,60 @@ describe("the season chart", () => {
     found.input!.props.onChange({ currentTarget: { value: "88" } });
     vi.unstubAllGlobals();
     expect(seasons).toEqual(["1984"]);
-    expect(days).toEqual([88]);
+    expect(events).toEqual([{ kind: "slide", hour: 88 }]);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("GivenAPointerAFingerOrTheKeyboard_WhenItLeaves_ThenTheMarkerHidesAndTheNewestDateReads", async () => {
+    const page = await mountOnFakeDom();
+    try {
+      await act(async () => page.root.render(<SeasonSnowpackChart chart={chart} station="x" />));
+      const one = (name: string) =>
+        page.container.all((n) => (n.attributes.get("class") ?? "").split(" ").includes(name))[0]!;
+      const state = () => [
+        one("season-marker").attributes.get("class") === "season-marker",
+        one("season-reading").textContent.slice(0, 10),
+      ];
+      const plot: FakeNode = Object.assign(one("season-plot"), {
+        getBoundingClientRect: () => ({ left: 0, width: 365 }),
+      });
+      const send = (type: string, fields: object, target = plot) =>
+        page.send(type, target, { clientX: 31, clientY: 5, pointerId: 1, button: 0, ...fields });
+      const newest = [false, "Tue, Dec 2"];
+      const picked = [true, "Sun, Nov 1"];
+      expect(state()).toEqual(newest);
+
+      const mouse = { pointerType: "mouse", relatedTarget: null };
+      await send("pointermove", mouse);
+      expect(state()).toEqual(picked);
+      await send("pointerout", mouse);
+      expect(state()).toEqual(newest);
+
+      const touch = { pointerType: "touch", relatedTarget: null };
+      const tap = async (target = plot) => {
+        await send("pointerdown", touch, target);
+        await send("pointerup", touch, target);
+        await send("pointerout", touch, target);
+      };
+      await tap();
+      await tap(one("ensemble-select"));
+      expect(state()).toEqual(picked);
+      await tap(page.container);
+      expect(state()).toEqual(newest);
+
+      const slider = Object.assign(one("stake-slider"), { matches: () => true, value: "31" });
+      await send("focusin", {}, slider);
+      expect(state()).toEqual([true, "Tue, Dec 2"]);
+      await send("input", {}, slider);
+      await send("pointermove", mouse);
+      await send("pointerout", mouse);
+      expect(state()).toEqual(picked);
+      await send("focusout", { relatedTarget: null }, slider);
+      expect(state()).toEqual(newest);
+    } finally {
+      await act(async () => page.root.unmount());
+      vi.unstubAllGlobals();
+    }
   });
 
   it("GivenAScreenReader_ThenTheDrawingIsHiddenAndATableHasARowAMonth", () => {

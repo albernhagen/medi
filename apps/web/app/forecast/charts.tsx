@@ -66,8 +66,17 @@ import {
   type ElevationTotals,
 } from "./elevation-lines";
 import { LineSample, ModelKey } from "./model-key";
-import { nextTime, onMarker, type ChosenTime, type TimeEvent } from "./pinned-time";
-import { usePlotPointer } from "./plot-pointer";
+import {
+  NO_OVERLAY,
+  nextOverlay,
+  nextTime,
+  onMarker,
+  overlayShown,
+  type ChosenTime,
+  type Overlay,
+  type TimeEvent,
+} from "./pinned-time";
+import { useOutsidePress, usePlotPointer } from "./plot-pointer";
 import { Held } from "./held";
 import type { Dated } from "./freshness";
 import { FreshnessLine } from "./freshness-line";
@@ -1465,7 +1474,12 @@ function ChanceRows({
 
 type PlotHandlers = Partial<
   Record<
-    "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel",
+    | "onPointerDown"
+    | "onPointerMove"
+    | "onPointerUp"
+    | "onPointerCancel"
+    | "onPointerEnter"
+    | "onPointerLeave",
     (e: PointerEvent<HTMLDivElement>) => void
   >
 >;
@@ -1594,6 +1608,12 @@ function RangeChoice({ days, onChoose }: { days: RangeDays; onChoose: (days: Ran
 
 const NO_LIGHT: ForecastLight = { hours: [], days: [] };
 
+/**
+ * Where a tap doesn't put the stake away (MEDI-819): a chart, its header and the stake row. The
+ * readings beside the charts do: on a phone they are the only free space for many screens.
+ */
+const TAP_KEEPS_STAKE = ".interactive, .group-toggle, .field-sticky";
+
 export function SnowField({
   hourly: allHours,
   days,
@@ -1685,7 +1705,17 @@ export function SnowField({
   const hours = hourly.times.length;
   // The chosen time, pinned or following the pointer (MEDI-622); pinned-time.ts holds the rule.
   const [time, setTime] = useState<ChosenTime>({ hour: start, pinned: false });
-  const send = useCallback((event: TimeEvent) => setTime((t) => nextTime(t, event)), []);
+  // Whether the stake's line, dots and cards are drawn (MEDI-819): hidden at first, except on a day
+  // the reader chose in another view.
+  const [overlay, setOverlay] = useState<Overlay>({
+    ...NO_OVERLAY,
+    kept: startDay !== null && allHours.times[start]?.slice(0, 10) === startDay,
+  });
+  const send = useCallback((event: TimeEvent) => {
+    setTime((t) => nextTime(t, event));
+    setOverlay((o) => nextOverlay(o, event));
+  }, []);
+  useOutsidePress(TAP_KEEPS_STAKE, (mouse) => send({ kind: "outside", mouse }));
   // The data was loaded again: the hour counts from the old first hour, so it moves to the same
   // date and hour in the new ones before anything is drawn. A pin goes with it, unless that hour is
   // gone or the forecast is now for another elevation.
@@ -1860,6 +1890,8 @@ export function SnowField({
   const plot = usePlotPointer(
     (e) => send({ kind: "point", ...pressAt(e) }),
     (e) => send({ kind: "click", ...pressAt(e) }),
+    () => send({ kind: "leave" }),
+    () => send({ kind: "enter" }),
   );
 
   const card = (id: ChartId, values: ReactNode) =>
@@ -1887,8 +1919,8 @@ export function SnowField({
       ) : null}
       <HowToRead>
         <p>
-          Drag the snow stake to read every chart at that hour. Click or tap a chart to pin the
-          time.
+          Point at a chart or move the slider to read every chart at that hour. Click or tap a chart
+          to pin the time.
         </p>
         <p>{COARSE_NOTE}</p>
         {ensemble ? (
@@ -1913,8 +1945,19 @@ export function SnowField({
           />
         ) : null}
         {/* The hourly charts. The stake row and the model key stick to the top of the screen while
-          they scroll past, and let go after the last one (MEDI-282, MEDI-422). */}
-        <div className="field-hours">
+          they scroll past, and let go after the last one (MEDI-282, MEDI-422). The stake is always
+          laid out, and globals.css fades it out. Only the keyboard's focus shows it: a mouse that
+          presses a button here is reading something else. */}
+        <div
+          className="field-hours"
+          data-stake={overlayShown(overlay, pinned) ? "shown" : "hidden"}
+          onFocus={(e) => {
+            if (e.target.matches(":focus-visible")) send({ kind: "focus" });
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) send({ kind: "blur" });
+          }}
+        >
           <div className="field-sticky">
             {elevationSwitch}
             <Row
@@ -1962,8 +2005,10 @@ export function SnowField({
                 value={hour}
                 aria-valuetext={hourWords(hourly.times[hour] ?? "")}
                 aria-describedby={`${sliderId}-pin`}
-                onChange={(e) => send({ kind: "move", hour: Number(e.currentTarget.value) })}
+                onChange={(e) => send({ kind: "slide", hour: Number(e.currentTarget.value) })}
                 onKeyDown={(e) => {
+                  // A mouse can have put the focus here; from now on the keyboard is using it.
+                  send({ kind: "focus" });
                   if (e.key === "Enter" && !e.repeat) send({ kind: "toggle", hour });
                 }}
                 style={

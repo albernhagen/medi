@@ -6,7 +6,8 @@
 import { useId, useMemo, useState, type CSSProperties, type PointerEvent } from "react";
 import { Measure } from "../../components/measure";
 import { spokenLengths } from "../../lib/units";
-import { usePlotPointer } from "./plot-pointer";
+import { NO_OVERLAY, nextDate, overlayShown, type ChosenDate, type TimeEvent } from "./pinned-time";
+import { useOutsidePress, usePlotPointer } from "./plot-pointer";
 import {
   pastSeasonPath,
   readingOn,
@@ -35,20 +36,20 @@ function Sample({ mark }: { mark: Mark }) {
 }
 
 /**
- * The chart and its state: the date it reads, and the season compared, none at first. Until the
- * reader picks a date it is the latest one with a reading, which moves on when the page's data is
- * loaded again (MEDI-647).
+ * The chart and its state: the date it reads, and the season compared, none at first. While the
+ * reader isn't on a date (MEDI-819) it is the latest one with a reading, which moves on when the
+ * page's data is loaded again (MEDI-647).
  */
 export function SeasonSnowpackChart({ chart, station }: { chart: SeasonChart; station: string }) {
-  const [picked, setDay] = useState<number | null>(null);
+  const [date, setDate] = useState<ChosenDate>({ day: null, overlay: NO_OVERLAY });
   const [chosen, setChosen] = useState("");
   return (
     <SeasonChartView
       chart={chart}
       station={station}
-      day={picked ?? chart.latest ?? 0}
+      date={date}
       chosen={chosen}
-      onDay={setDay}
+      onDate={(event) => setDate((d) => nextDate(d, event))}
       onChoose={setChosen}
     />
   );
@@ -58,34 +59,43 @@ export function SeasonSnowpackChart({ chart, station }: { chart: SeasonChart; st
 export function SeasonChartView({
   chart,
   station,
-  day,
+  date,
   chosen,
-  onDay,
+  onDate,
   onChoose,
 }: {
   chart: SeasonChart;
   station: string;
-  /** Days from October 1. */
-  day: number;
+  date: ChosenDate;
   /** The compared season's year, or "" for none. */
   chosen: string;
-  onDay: (day: number) => void;
+  onDate: (event: TimeEvent) => void;
   onChoose: (season: string) => void;
 }) {
   const selectId = useId();
   const sliderId = useId();
   const past = chart.past.find((p) => String(p.season) === chosen) ?? null;
   const pastPath = useMemo(() => (past ? pastSeasonPath(chart, past) : ""), [chart, past]);
-  const pointer = usePlotPointer((e: PointerEvent<HTMLDivElement>) => {
+  const dayAt = (e: PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    onDay(hourAt(e.clientX - rect.left, rect.width, count));
-  });
+    return hourAt(e.clientX - rect.left, rect.width, count);
+  };
+  const pointer = usePlotPointer(
+    (e) => onDate({ kind: "point", hour: dayAt(e), mouse: e.pointerType === "mouse" }),
+    undefined,
+    () => onDate({ kind: "leave" }),
+    (e) => onDate({ kind: "enter", hour: dayAt(e) }),
+  );
+  useOutsidePress(".season-field", (mouse) => onDate({ kind: "outside", mouse }));
 
   const count = chart.water.length;
   const left = (d: number) => `${(d / count) * 100}%`;
   const top = (y: number) => `${(y / SEASON_CHART_HEIGHT) * 100}%`;
-  const reading = readingOn(chart, day, past);
   const { paths, latest } = chart;
+  const marked = overlayShown(date.overlay, false);
+  const marker = date.day ?? latest ?? 0;
+  const day = marked ? marker : (latest ?? 0);
+  const reading = readingOn(chart, day, past);
   const latestWater = latest === null ? null : (chart.water[latest] ?? null);
   // The slider's box in percent of the chart, so its thumb sits on the marker at every width.
   const track = sliderBox(100, count, 0);
@@ -99,7 +109,15 @@ export function SeasonChartView({
   ];
 
   return (
-    <div className="season-field">
+    <div
+      className="season-field"
+      onFocus={(e) => {
+        if (e.target.matches(":focus-visible")) onDate({ kind: "focus" });
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) onDate({ kind: "blur" });
+      }}
+    >
       {chart.past.length > 0 ? (
         <div className="season-compare">
           <label htmlFor={selectId}>Compare a season</label>
@@ -189,7 +207,10 @@ export function SeasonChartView({
               {line.label}
             </span>
           ))}
-          <span className="season-marker" style={{ left: left(day) }} />
+          <span
+            className={marked ? "season-marker" : "season-marker off"}
+            style={{ left: left(marker) }}
+          />
           {latest !== null && latestWater !== null ? (
             <span
               className="season-dot"
@@ -216,7 +237,9 @@ export function SeasonChartView({
           step={1}
           value={day}
           aria-valuetext={spokenReading(reading, past)}
-          onChange={(e) => onDay(Number(e.currentTarget.value))}
+          onChange={(e) => onDate({ kind: "slide", hour: Number(e.currentTarget.value) })}
+          // A mouse can have put the focus here; from now on the keyboard is using it.
+          onKeyDown={() => onDate({ kind: "focus" })}
           style={
             {
               marginLeft: -THUMB / 2,

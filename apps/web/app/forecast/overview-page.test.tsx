@@ -391,7 +391,11 @@ describe("the order inside the other views", () => {
 
   it.each([
     ["overview", ["days"], "their range narrows because models drop out"],
-    ["charts", ["hourly", "by-model"], "Drag the snow stake to read every chart at that hour."],
+    [
+      "charts",
+      ["hourly", "by-model"],
+      "Point at a chart or move the slider to read every chart at that hour.",
+    ],
     ["snowpack", ["season-snowpack", "nearby"], "New snow is the rise in the measured depth"],
   ] as const)(
     "Given_%s_ThenEachSectionsExplanationIsInOneClosedDisclosure",
