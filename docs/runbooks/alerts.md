@@ -111,7 +111,7 @@ The app needs the data in `(default)`. That means deleting the live database, so
    ```
 
 2. Go on only if the list shows a `READY` backup from before the damage. Without one, stop here: step 4 deletes the live data for good.
-3. If you will use the newest backup, [practice it](#practice-it) first, and go on only when the run says it works. A practice tests only the newest backup, and refuses one older than 2 days without testing it.
+3. Practice the backup only if it is the newest one and less than 2 days old: [run a practice](#practice-it), and go on only when the run says it works. A practice can't test an older backup. If yours is older, or the run says "no backup from the last 2 days", skip the practice and go on to step 4 with that backup.
 4. Delete the live database and restore the backup in its place:
 
    ```sh

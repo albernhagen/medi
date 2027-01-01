@@ -25,3 +25,17 @@ test("the runbook has a backup checked before it gives the commands that delete 
   expect(between).toContain("`READY` backup from before the damage");
   expect(between).toContain("(#practice-it)");
 });
+
+// practice-restore.sh refuses a newest backup older than this, so such a backup can never get a "works".
+test("the runbook goes on without a practice when the backup is too old to be practiced", () => {
+  const days = read("../infra/prod/practice-restore.sh").match(
+    /no backup from the last (\d+) days/,
+  )[1];
+  const section = read("runbooks/alerts.md").split("### Bring the live database back")[1];
+  const step = section.match(/^3\. .*$/m)[0];
+  expect(step).toContain(`only if it is the newest one and less than ${days} days old`);
+  expect(step).toMatch(
+    /If yours is older, .*skip the practice and go on to step 4 with that backup/,
+  );
+  expect(section.match(/^4\. .*$/m)[0]).toContain("restore the backup in its place");
+});
