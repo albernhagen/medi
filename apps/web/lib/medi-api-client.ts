@@ -234,7 +234,7 @@ import {
 import { MAX_EMAIL_LENGTH } from "../app/sign-in/session";
 import {
   PLACE_KINDS,
-  toPlaces,
+  toPlacesFound,
   type PlaceSearchResult,
   type PlaceSearchSource,
 } from "../app/search/places";
@@ -1397,12 +1397,12 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         log(`${name} returned HTTP ${answer.status}`);
         return unavailable;
       }
-      const places = toPlaces(answer.body);
-      if (!places) {
+      const found = toPlacesFound(answer.body);
+      if (!found) {
         log(`${name} returned an unexpected shape`);
         return unavailable;
       }
-      return { ok: true, places };
+      return found;
     },
 
     async getAreaGlance(id: string): Promise<GlanceResult> {

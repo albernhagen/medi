@@ -81,6 +81,19 @@ describe("the stand-in API's answers", () => {
     expect(await clientAt(NOW, "no-areas-no-list").getOfficialPlaces()).toEqual({ ok: false });
   });
 
+  it("GivenAPlaceSearch_WhenAsked_ThenOfficialPlacesThenTheMapsOrWordThatItIsDown", async () => {
+    const { places } = await clientAt(NOW).searchPlaces("mountain pass");
+    expect(places.map(({ name, official }) => [name, official])).toEqual([
+      ["Red Mountain Pass", true],
+      ["Bald Mountain Pass", true],
+      ["mountain pass Trailhead", false],
+      ["mountain pass Road", false],
+      ["mountain pass Campground", false],
+    ]);
+    const down = await clientAt(NOW, "no-map-search").searchPlaces("mountain pass");
+    expect([down.places.length, down.mapUnavailable]).toEqual([2, true]);
+  });
+
   it("GivenTheAvalanchesLayer_WhenItAsks_ThenSinglesForAMonthAndGroupsForEverySeason", async () => {
     const box = { west: -109, south: 37, east: -106, north: 39 };
     const any = { size: "", trigger: "", aspect: "", elevation: "", month: "" };

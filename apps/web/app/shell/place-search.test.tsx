@@ -16,8 +16,10 @@ const pass: Place = {
   region: "San Juan County, Colorado, United States",
   latitude: 37.8986,
   longitude: -107.7123,
+  official: false,
 };
 const town: Place = { ...pass, name: "Red Mountain", kind: "town", latitude: 37.9 };
+const molas: Place = { ...pass, name: "Molas Pass", official: true };
 const found: BoxAnswer = { query: "red mountain", result: { ok: true, places: [pass, town] } };
 
 const text = (html: string) =>
@@ -57,7 +59,9 @@ describe("PlaceSearchView", () => {
     const html = render({ answer: found, open: true });
     expect(html).toContain('aria-expanded="true" aria-controls="s-list"');
     expect(html).not.toContain("aria-activedescendant");
-    expect(html).toContain('<ul id="s-list" role="listbox" aria-label="Places">');
+    expect(html).toContain('<div id="s-list" role="listbox" aria-label="Places">');
+    // Map results alone have nothing to be told apart from.
+    expect(html).not.toContain("place-search-group");
     expect([...html.matchAll(/role="option"/g)]).toHaveLength(2);
     expect(text(html)).toContain("Red Mountain Passpass, San Juan County, Colorado, United States");
     expect(text(html)).toContain("Red Mountaintown, San Juan County");
@@ -68,6 +72,41 @@ describe("PlaceSearchView", () => {
     expect(html).toContain('aria-activedescendant="s-option-1"');
     expect(html).toContain('<li id="s-option-1" role="option" aria-selected="true">');
     expect(html).toContain('<li id="s-option-0" role="option" aria-selected="false">');
+  });
+
+  it("GivenBothKinds_WhenTheListIsOpen_ThenTwoLabelledGroupsShareOneRowOfOptions", () => {
+    const both: BoxAnswer = { query: "pass", result: { ok: true, places: [molas, pass, town] } };
+    const html = render({ answer: both, open: true, active: 1 });
+    const groups = [...html.matchAll(/<ul role="group" aria-labelledby="([^"]+)">(.*?)<\/ul>/g)];
+    expect(
+      groups.map(([, label, inside]) => [
+        new RegExp(`id="${label}" class="place-search-group">([^<]+)<`).exec(inside!)?.[1],
+        [...inside!.matchAll(/<li id="(s-option-\d)" role="option"/g)].map(([, id]) => id),
+      ]),
+    ).toEqual([
+      ["Medi places", ["s-option-0"]],
+      ["Other map results", ["s-option-1", "s-option-2"]],
+    ]);
+    // The highlight passes from one group into the next.
+    expect(html).toContain('aria-activedescendant="s-option-1"');
+    expect(html).toContain('<li id="s-option-1" role="option" aria-selected="true">');
+    expect([...html.matchAll(/aria-selected="true"/g)]).toHaveLength(1);
+    expect(html).toContain("3 places found.");
+  });
+
+  it("GivenTheMapCouldNotBeSearched_WhenTheListIsOpen_ThenTheMapPartSaysSoAfterTheList", () => {
+    const answer: BoxAnswer = {
+      query: "molas",
+      result: { ok: true, places: [molas], mapUnavailable: true },
+    };
+    const sentence = "Search of the wider map isn't working right now. Try again in a few minutes.";
+    const html = render({ answer, open: true });
+    expect(text(html)).toContain(`Other map results${sentence}`);
+    // Outside the listbox, which may hold only options, so the live region reads it out.
+    expect(html.indexOf("Other map results")).toBeGreaterThan(html.indexOf("</ul></div>"));
+    expect(text(html.slice(html.indexOf('role="status"')))).toContain(sentence);
+    expect(html).not.toContain('role="alert"');
+    expect(render({ answer, open: false })).not.toContain("Other map results");
   });
 
   it("GivenTheListOpens_WhenRendered_ThenALiveRegionAnnouncesTheResults", () => {

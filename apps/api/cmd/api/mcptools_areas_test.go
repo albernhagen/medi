@@ -85,7 +85,7 @@ func newAreaTools(t *testing.T) *areaTools {
 		siteSummaries: &stubSummaryService{}, siteVideos: &stubVideoSummaries{}}
 	app := f.app
 	app.officialPlaces = official
-	app.placesService = places.NewService(at.places, at.places, f.clock)
+	app.placesService = places.NewService(at.places, at.places, official, f.clock)
 	app.areasService = areas.NewService(at.store, officialAreaPlaces{list: official}, areaLocator{locations: areasLocator{}}, f.clock)
 	point := &stubLocationService{fp: testPoint()}
 	app.locationService, app.claude.locations = point, point
@@ -192,6 +192,18 @@ func TestSaveArea_GivenAName_ThenTheOnePlaceOfThatNameOrAQuestion(t *testing.T) 
 				t.Errorf("saved %+v, want nothing", saved)
 			}
 		})
+	}
+}
+
+func TestSaveArea_GivenANameAndNoMapSearch_ThenNothingIsSavedEvenWithAnOfficialPlaceOfThatName(t *testing.T) {
+	at := newAreaTools(t)
+	at.places.err = errors.New("photon is down")
+	_, failure := at.friend.call(t, "save_area", `{"name":"Wolf Creek Pass"}`)
+	if !strings.Contains(failure, searchUnavailableMessage) {
+		t.Errorf("failure = %q, want %q: the map may have another of the name", failure, searchUnavailableMessage)
+	}
+	if saved := at.siteAreas(t, "friend@example.com"); len(saved) != 0 {
+		t.Errorf("saved %+v, want nothing", saved)
 	}
 }
 

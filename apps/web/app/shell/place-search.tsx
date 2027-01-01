@@ -11,8 +11,11 @@ import { searchFromBrowser } from "../../lib/places-client";
 import { keyStep, startTypedSearch, submitHref } from "../search/box";
 import { announcement } from "../search/combobox";
 import {
+  MAP_HEADING,
+  MAP_UNAVAILABLE_MESSAGE,
   MAX_QUERY_CHARS,
   placeDetail,
+  placeGroups,
   placeHref,
   SEARCH_DELAY_MS,
   searchable,
@@ -65,6 +68,7 @@ export function PlaceSearchView({
   const listId = `${id}-list`;
   const optionId = (i: number) => `${id}-option-${i}`;
   const places = answer?.result.ok ? answer.result.places : [];
+  const mapUnavailable = answer?.result.ok && answer.result.mapUnavailable;
   const message = answer ? searchMessage(answer.query, answer.result) : null;
   const expanded = open && places.length > 0;
   const showPopup = open && (places.length > 0 || message !== null);
@@ -104,22 +108,44 @@ export function PlaceSearchView({
         onFocus={onFocus}
       />
       <div className="place-search-popup" hidden={!showPopup}>
-        <ul id={listId} role="listbox" aria-label="Places" hidden={!expanded}>
-          {places.map((place, i) => (
-            <li
-              key={`${place.latitude},${place.longitude},${i}`}
-              id={optionId(i)}
-              role="option"
-              aria-selected={i === active}
-              // Keep focus in the box, so the click still lands on the option.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onChoose?.(place)}
+        <div id={listId} role="listbox" aria-label="Places" hidden={!expanded}>
+          {placeGroups(places).map(({ heading, places: inGroup, start }) => (
+            <ul
+              key={start}
+              role={heading ? "group" : "presentation"}
+              aria-labelledby={heading ? `${id}-group-${start}` : undefined}
             >
-              <span className="place-search-name">{place.name}</span>
-              <span className="place-search-detail">{placeDetail(place)}</span>
-            </li>
+              {heading ? (
+                <li role="presentation" id={`${id}-group-${start}`} className="place-search-group">
+                  {heading}
+                </li>
+              ) : null}
+              {inGroup.map((place, inGroupAt) => {
+                const i = start + inGroupAt;
+                return (
+                  <li
+                    key={`${place.latitude},${place.longitude},${i}`}
+                    id={optionId(i)}
+                    role="option"
+                    aria-selected={i === active}
+                    // Keep focus in the box, so the click still lands on the option.
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => onChoose?.(place)}
+                  >
+                    <span className="place-search-name">{place.name}</span>
+                    <span className="place-search-detail">{placeDetail(place)}</span>
+                  </li>
+                );
+              })}
+            </ul>
           ))}
-        </ul>
+        </div>
+        {expanded && mapUnavailable ? (
+          <div className="place-search-map-off">
+            <p className="place-search-group">{MAP_HEADING}</p>
+            <MessageState>{MAP_UNAVAILABLE_MESSAGE}</MessageState>
+          </div>
+        ) : null}
         {open && message ? (
           <MessageState alert={message.alert} className="place-search-message">
             {message.text}
@@ -162,6 +188,13 @@ export function PlaceSearch({ label }: { label?: string }) {
       },
     });
   }, [query, id]);
+
+  // The two groups can be taller than the list's box: the highlighted place stays in sight.
+  useEffect(() => {
+    if (active >= 0) {
+      document.getElementById(`${id}-option-${active}`)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [active, id]);
 
   function go(href: string) {
     setOpen(false);

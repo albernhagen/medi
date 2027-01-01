@@ -1,6 +1,6 @@
 // Adapter for the browser: the header search box asks Medi's own GET /search/places, never the API
 // (ADR-0032, ADR-0128). fetch is passed in so unit tests run without a network.
-import { toPlaces, type PlaceSearchResult } from "../app/search/places";
+import { toPlacesFound, type PlaceSearchResult } from "../app/search/places";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -48,6 +48,5 @@ export async function searchFromBrowser(
     return { ok: false, failure: "rate_limited" };
   }
   if (record.ok !== true) return unavailable;
-  const places = toPlaces(record);
-  return places ? { ok: true, places } : unavailable;
+  return toPlacesFound(record) ?? unavailable;
 }

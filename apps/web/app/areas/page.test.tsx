@@ -768,6 +768,7 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
     region: "Mineral County, Colorado, United States",
     latitude: 39.2,
     longitude: -107.6,
+    official: false,
   };
   const picked = Object.fromEntries(new URLSearchParams(placeHref(wolfCreek).split("?")[1]));
   const opened = async (params: Record<string, string | string[]>) => {

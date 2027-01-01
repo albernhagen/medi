@@ -17,7 +17,6 @@ import (
 func placeTools(t *testing.T, provider *placeProvider, point location.Service) *snowTools {
 	t.Helper()
 	f := newMCPFixture(t, mcpTestIssuer)
-	f.app.placesService = places.NewService(provider, provider, f.clock)
 	f.app.locationService = point
 	f.app.claude.locations = point
 	official, err := officialplaces.Load()
@@ -25,28 +24,47 @@ func placeTools(t *testing.T, provider *placeProvider, point location.Service) *
 		t.Fatal(err)
 	}
 	f.app.officialPlaces = official
+	f.app.placesService = places.NewService(provider, provider, official, f.clock)
 	return &snowTools{mcpFixture: f, token: f.connect(t, "friend@example.com").AccessToken}
 }
 
 func TestFindPlace_GivenAName_ThenTheSearchBoxsPlaces(t *testing.T) {
 	candidates := redMountainCandidates()
 	candidates[0].Name = "Red Mountain\u200b Pass" // an invisible character
+	candidates[0].Latitude = 37.95                 // 3.6 miles from the official place, so it isn't that one
 	tools := placeTools(t, &placeProvider{candidates: candidates}, &stubLocationService{fp: testPoint()})
 	got, failure := tools.call(t, "find_place", `{"name":"red mountain pass"}`)
 	if failure != "" {
 		t.Fatal(failure)
 	}
 	found := got["places"].([]any)
-	if len(found) != 1 {
-		t.Fatalf("%d places, want 1: Mexico isn't covered", len(found))
+	if len(found) != 2 {
+		t.Fatalf("%d places, want the official one and the map's: Mexico isn't covered", len(found))
 	}
+	wantFields(t, found[0].(map[string]any), map[string]any{"name": "Red Mountain Pass", "official": true, "placeId": "red-mountain-pass-co",
+		"region": "San Juans, Colorado, United States", "latitude": 37.898, "longitude": -107.713})
+	found = found[1:]
 	wantFields(t, found[0].(map[string]any), map[string]any{"name": "Red Mountain Pass", "kind": "pass",
-		"region": "San Juan County, Colorado, United States", "latitude": 37.8986, "longitude": -107.7123})
+		"region": "San Juan County, Colorado, United States", "latitude": 37.95, "longitude": -107.7123, "official": false})
 	if !strings.Contains(got["source"].(string), "OpenStreetMap") {
 		t.Errorf("source = %v", got["source"])
 	}
 	if got, _ = placeTools(t, &placeProvider{}, nil).call(t, "find_place", `{"name":"nowhere"}`); !strings.Contains(got["note"].(string), "No place") {
 		t.Errorf("nothing found: %v", got)
+	}
+}
+
+func TestFindPlace_GivenTheMapSearchFails_ThenTheOfficialPlacesAndWhatIsMissing(t *testing.T) {
+	down := &placeProvider{err: errors.New("photon is down at 10.0.0.1")}
+	got, failure := placeTools(t, down, nil).call(t, "find_place", `{"name":"molas divide"}`)
+	if failure != "" {
+		t.Fatal(failure)
+	}
+	if found := got["places"].([]any); len(found) != 1 || found[0].(map[string]any)["placeId"] != "molas-pass-co" {
+		t.Errorf("places = %v, want Molas Pass by its other name", found)
+	}
+	if missing := got["unavailable"].([]any); len(missing) != 1 || !strings.Contains(missing[0].(string), "the map's places") {
+		t.Errorf("unavailable = %v", missing)
 	}
 }
 
@@ -85,7 +103,7 @@ func TestFindPlace_GivenAWrongQuestion_ThenTheReason(t *testing.T) {
 		"both":             {nil, `{"name":"Aspen","latitude":39,"longitude":-107}`, "give a name"},
 		"half a point":     {nil, `{"latitude":39}`, "both latitude and longitude"},
 		"one letter":       {nil, `{"name":"A"}`, "2 to 80"},
-		"the search fails": {nil, `{"name":"Aspen"}`, searchUnavailableMessage},
+		"the search fails": {nil, `{"name":"Moab"}`, searchUnavailableMessage},
 		"outside":          {&stubLocationService{err: location.ErrNotCovered}, `{"latitude":19,"longitude":-99}`, "outside the US and Canada"},
 	} {
 		if _, failure := placeTools(t, down, c.point).call(t, "find_place", c.arguments); !strings.Contains(failure, c.want) || strings.Contains(failure, "10.0.0.1") {
