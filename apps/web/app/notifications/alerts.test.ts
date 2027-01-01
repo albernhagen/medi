@@ -17,18 +17,22 @@ const defaults: AlertChoices = {
   newForecast: { email: false, phone: false },
   snow: { email: false, phone: false, inches: 6 },
   weatherWarning: { email: false, phone: false },
+  newVideo: { email: true, phone: false },
+  forecastAfterEmail: { email: true, phone: false },
 };
 const none: AlertChoices = {
   ...defaults,
   daily: { email: false, phone: false },
   danger: { email: false, phone: false, level: 4 },
   avalancheWarning: { email: false, phone: false },
+  newVideo: { email: false, phone: false },
+  forecastAfterEmail: { email: false, phone: false },
 };
 
 describe("choicesInWords", () => {
   it("GivenTheDefaults_ThenNamesEachWayWithItsAlertsAndTheDangerLevel", () => {
     expect(choicesInWords(defaults)).toBe(
-      "Email: morning summary. Phone: danger 4 High or above, avalanche warnings",
+      "Email: morning summary, Chris Tomer's new videos, avalanche forecasts after the email. Phone: danger 4 High or above, avalanche warnings",
     );
   });
 
@@ -41,9 +45,11 @@ describe("choicesInWords", () => {
       newForecast: on,
       snow: { ...on, inches: 12 },
       weatherWarning: on,
+      newVideo: on,
+      forecastAfterEmail: on,
     };
     expect(choicesInWords(all)).toBe(
-      "Email: morning summary, danger 5 Extreme, avalanche warnings, new avalanche forecasts, 12″ or more of snow in 24 hours, weather warnings",
+      "Email: morning summary, danger 5 Extreme, avalanche warnings, new avalanche forecasts, 12″ or more of snow in 24 hours, weather warnings, Chris Tomer's new videos, avalanche forecasts after the email",
     );
   });
 
@@ -53,7 +59,7 @@ describe("choicesInWords", () => {
 });
 
 describe("readAlertChoices", () => {
-  it("GivenAllSixAlerts_ThenKeepsThemAndDropsAnythingElse", () => {
+  it("GivenAllEightAlerts_ThenKeepsThemAndDropsAnythingElse", () => {
     const more = {
       ...defaults,
       newer: { email: true, phone: true },
@@ -66,6 +72,7 @@ describe("readAlertChoices", () => {
     ["nothing", undefined],
     ["null", null],
     ["a missing alert", { ...defaults, snow: undefined }],
+    ["no choice for the new video", { ...defaults, newVideo: undefined }],
     ["a switch that is not true or false", { ...defaults, daily: { email: "yes", phone: false } }],
     ["a level under 3", { ...defaults, danger: { ...defaults.danger, level: 2 } }],
     ["a level in text", { ...defaults, danger: { ...defaults.danger, level: "4" } }],

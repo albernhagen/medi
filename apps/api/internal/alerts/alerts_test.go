@@ -12,12 +12,14 @@ func ptr[T any](v T) *T { return &v }
 
 func TestChoices_GivenNoChanges_ThenTheDefaults(t *testing.T) {
 	want := alerts.Choices{
-		alerts.Daily:            {Email: true},
-		alerts.Danger:           {Phone: true, Level: 4},
-		alerts.AvalancheWarning: {Phone: true},
-		alerts.NewForecast:      {},
-		alerts.Snow:             {Inches: 6},
-		alerts.WeatherWarning:   {},
+		alerts.Daily:              {Email: true},
+		alerts.Danger:             {Phone: true, Level: 4},
+		alerts.AvalancheWarning:   {Phone: true},
+		alerts.NewForecast:        {},
+		alerts.Snow:               {Inches: 6},
+		alerts.WeatherWarning:     {},
+		alerts.NewVideo:           {Email: true},
+		alerts.ForecastAfterEmail: {Email: true},
 	}
 	for name, changes := range map[string]alerts.Changes{"nil": nil, "empty": {}} {
 		if got := changes.Choices(); !reflect.DeepEqual(got, want) {

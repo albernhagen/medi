@@ -47,6 +47,8 @@ type Event struct {
 	Seen string
 	// Text is the sentence that tells it.
 	Text string
+	// Quote is the center's own words to go under Text, for ForecastAfterEmail only; empty for none.
+	Quote string
 	// Credit is the line its source's licence asks for, in the email; zero for none.
 	Credit Credit
 }
@@ -78,7 +80,7 @@ func Due(choices alerts.Choices, f *avalanche.AvalancheForecast, now time.Time, 
 	}
 	if wanted(alerts.NewForecast) && !f.Expired && f.Kind == avalanche.KindForecast && !f.PublishedTime.IsZero() {
 		out = append(out, Event{Type: alerts.NewForecast, ID: f.PublishedTime.UTC().Format(time.RFC3339),
-			Text: "New avalanche forecast, published " + f.PublishedTime.In(zone).Format("Mon Jan 2, 3:04 PM MST") + "."})
+			Text: "New avalanche forecast, published " + clockTime(f.PublishedTime, zone) + "."})
 	}
 	return out
 }

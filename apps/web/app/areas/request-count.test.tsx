@@ -374,6 +374,8 @@ describe("API requests per page and action (MEDI-487)", () => {
       newForecast: off,
       snow: { ...off, inches: 6 },
       weatherWarning: off,
+      newVideo: { email: true, phone: false },
+      forecastAfterEmail: { email: true, phone: false },
     };
     api = countingApi({
       "/areas/a1/alert-choices": () => reply({ areaId: "a1", choices }),

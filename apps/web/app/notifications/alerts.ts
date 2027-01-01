@@ -22,6 +22,10 @@ export interface AlertChoices {
   /** `inches` is the least new snow over the next 24 hours to alert for. */
   snow: Channels & { inches: number };
   weatherWarning: Channels;
+  /** Chris Tomer's new video, once it has a summary for the area. */
+  newVideo: Channels;
+  /** Today's avalanche forecast, when the day's email went out without it. */
+  forecastAfterEmail: Channels;
 }
 
 export type AlertType = keyof AlertChoices;
@@ -51,7 +55,7 @@ export interface AlertChoicesSource {
 }
 
 /**
- * Alert choices from outside, the API or the browser, checked field by field: null unless all six
+ * Alert choices from outside, the API or the browser, checked field by field: null unless all eight
  * alerts are there with both switches and their amount in range. Anything else in it is dropped.
  */
 export function readAlertChoices(value: unknown): AlertChoices | null {
@@ -76,6 +80,8 @@ export function readAlertChoices(value: unknown): AlertChoices | null {
     newForecast: channels("newForecast"),
     snow: { ...channels("snow"), inches: amount("snow", "inches", INCHES) },
     weatherWarning: channels("weatherWarning"),
+    newVideo: channels("newVideo"),
+    forecastAfterEmail: channels("forecastAfterEmail"),
   };
   return ok ? choices : null;
 }
@@ -102,6 +108,12 @@ export const ALERTS: readonly {
     words: ({ snow }) => `${length(snow.inches)} or more of snow in 24 hours`,
   },
   { type: "weatherWarning", name: "Weather warning", words: () => "weather warnings" },
+  { type: "newVideo", name: "Chris Tomer's new video", words: () => "Chris Tomer's new videos" },
+  {
+    type: "forecastAfterEmail",
+    name: "Avalanche forecast after the morning email",
+    words: () => "avalanche forecasts after the email",
+  },
 ];
 
 /** "Email: morning summary. Phone: danger 4 High or above, avalanche warnings", or "No alerts". */

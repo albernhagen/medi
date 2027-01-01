@@ -11,6 +11,8 @@ const choices: AlertChoices = {
   newForecast: { email: false, phone: false },
   snow: { email: false, phone: false, inches: 6 },
   weatherWarning: { email: false, phone: false },
+  newVideo: { email: true, phone: false },
+  forecastAfterEmail: { email: true, phone: false },
 };
 const entry = { areaId: "a1", choices };
 

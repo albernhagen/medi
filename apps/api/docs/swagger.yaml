@@ -286,8 +286,8 @@ definitions:
         additionalProperties:
           $ref: '#/definitions/main.AlertChoice'
         description: |-
-          Choices has every alert type as a key: daily, danger, avalancheWarning, newForecast, snow and
-          weatherWarning.
+          Choices has every alert type as a key: daily, danger, avalancheWarning, newForecast, snow, weatherWarning,
+          newVideo and forecastAfterEmail.
         type: object
     type: object
   main.AreaElevation:
@@ -3089,7 +3089,8 @@ definitions:
           $ref: '#/definitions/main.AlertChoiceRequest'
         description: |-
           Choices is required and replaces every earlier choice. Its keys are alert types: daily, danger,
-          avalancheWarning, newForecast, snow and weatherWarning. A type left out goes back to its default.
+          avalancheWarning, newForecast, snow, weatherWarning, newVideo and forecastAfterEmail. A type left out goes
+          back to its default.
         type: object
     type: object
   main.SetAreaElevationsRequest:
@@ -5065,8 +5066,10 @@ paths:
         first, which alerts they want and whether by email, phone or both (MEDI-582).
         Every alert type is present: daily (the daily email), danger (avalanche danger
         at or above level), avalancheWarning, newForecast (a new avalanche forecast),
-        snow (inches or more forecast over the next 24 hours) and weatherWarning.
-        Whatever the user never changed has its default.'
+        snow (inches or more forecast over the next 24 hours), weatherWarning, newVideo
+        (Chris Tomer''s new video) and forecastAfterEmail (today''s avalanche forecast,
+        when the daily email went out without it). Whatever the user never changed
+        has its default.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header

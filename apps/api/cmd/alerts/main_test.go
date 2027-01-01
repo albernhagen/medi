@@ -144,6 +144,8 @@ func TestOpen_GivenARealProject_ThenItAsksOnlyTheAvalancheCentersAndTheWeatherSe
 				_, _ = io.WriteString(w, `{"documents":[{"name":"x/users/uid-1/areas/A1","fields":{"name":{"stringValue":"Red Mountain Pass"},
 					"latitude":{"doubleValue":37.9},"longitude":{"doubleValue":-107.7},"createdAt":{"timestampValue":"2026-12-01T00:00:00Z"},
 					"alertChoices":{"mapValue":{"fields":{"weatherWarning":{"mapValue":{"fields":{"email":{"booleanValue":true}}}}}}}}}]}`)
+			case docs + ":runQuery": // no video is stored
+				_, _ = io.WriteString(w, `[{"readTime":"2026-12-30T16:00:00Z"}]`)
 			default:
 				t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 				w.WriteHeader(http.StatusNotFound)

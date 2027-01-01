@@ -74,7 +74,8 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		parent, query := strings.CutSuffix(path, ":runQuery")
 		prefix := path + "/"
 		if query && parent == "" {
-			prefix = firestoreanswers.Collection + "/"
+			from := body["structuredQuery"].(map[string]any)["from"].([]any)[0].(map[string]any)
+			prefix = from["collectionId"].(string) + "/"
 		} else if query {
 			prefix = parent + "/devices/"
 		}

@@ -97,8 +97,8 @@ type Content struct {
 	RestOfState string
 }
 
-// empty reports whether there is nothing to show.
-func (c Content) empty() bool {
+// Empty reports whether there is nothing to show.
+func (c Content) Empty() bool {
 	return len(c.Storms) == 0 && c.Takeaway+c.Amounts+c.DependsOn+c.Changed+c.WindAndTemperature+c.RestOfState == ""
 }
 
@@ -267,7 +267,7 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 			r.Stored++
 			s.log(got, before(got), nil)
 		}
-		if err == nil && got.Failures == 0 && got.empty() {
+		if err == nil && got.Failures == 0 && got.Empty() {
 			none = append(none, answered{got, wrote})
 		}
 	}
@@ -323,7 +323,7 @@ func (s *Service) ofVideo(ctx context.Context, videoID string) ([]Summary, error
 // stateHasSummary reports whether one of the video's summaries has something to show for a county in p's state.
 func stateHasSummary(all []Summary, p Place) bool {
 	return slices.ContainsFunc(all, func(o Summary) bool {
-		return o.Format == CurrentFormat && !o.empty() && strings.EqualFold(o.Place.State, p.State) && strings.EqualFold(o.Place.Country, p.Country)
+		return o.Format == CurrentFormat && !o.Empty() && strings.EqualFold(o.Place.State, p.State) && strings.EqualFold(o.Place.Country, p.Country)
 	})
 }
 
@@ -334,7 +334,7 @@ func before(s Summary) string {
 	switch {
 	case s.Failures > 0:
 		return "given up on before"
-	case s.empty():
+	case s.Empty():
 		return "not covered before"
 	}
 	return "written before"
@@ -380,7 +380,7 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 	}
 	content, failed, err := s.writer.Write(ctx, t, p)
 	out = Summary{VideoID: t.Video.ID, Place: p, Content: content, Format: CurrentFormat, MadeAt: s.now().UTC().Truncate(time.Second)}
-	if err == nil && content.empty() {
+	if err == nil && content.Empty() {
 		var all []Summary
 		if all, err = s.ofVideo(ctx, t.Video.ID); err == nil && stateHasSummary(all, p) {
 			err = errDoubted
@@ -408,7 +408,7 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 	}
 	outcome := "written"
 	switch {
-	case content.empty():
+	case content.Empty():
 		outcome = "not covered"
 	case slices.ContainsFunc(failed, func(f string) bool { return !strings.HasPrefix(f, firstAnswer) }):
 		outcome = "written, fields dropped"
@@ -491,7 +491,7 @@ func newest(ctx context.Context, transcripts Transcripts, now time.Time) (videof
 }
 
 func shown(v videoforecast.Video, s Summary) *Shown {
-	if s.empty() {
+	if s.Empty() {
 		return nil
 	}
 	return &Shown{Video: v, Content: s.Content}

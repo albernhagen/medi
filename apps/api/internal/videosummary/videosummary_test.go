@@ -599,7 +599,7 @@ func TestGet_WithNoRegionAsksAgainForARestOfTheStateAlone(t *testing.T) {
 		if got, err := svc.Get(context.Background(), montrose); got != nil || !errors.Is(err, ErrBadAnswer) {
 			t.Errorf("Get = %+v, %v; want ErrBadAnswer", got, err)
 		}
-		if s := m.m[Key("aaaaaaaaaa1", montrose)]; s.Failures != 1 || !s.empty() {
+		if s := m.m[Key("aaaaaaaaaa1", montrose)]; s.Failures != 1 || !s.Empty() {
 			t.Errorf("stored = %+v, want one failure counted and no text", s)
 		}
 	})

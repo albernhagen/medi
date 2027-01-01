@@ -29,7 +29,7 @@ func (s savedAreas) List(ctx context.Context, userID string) ([]digest.Area, err
 	out := make([]digest.Area, len(list))
 	for i, a := range list {
 		a = areas.WithOwnElevation(a)
-		out[i] = digest.Area{Name: a.Name, PlaceName: a.PlaceName, Latitude: a.Latitude, Longitude: a.Longitude,
+		out[i] = digest.Area{ID: a.ID, Name: a.Name, PlaceName: a.PlaceName, Latitude: a.Latitude, Longitude: a.Longitude,
 			PortalURL: digest.AreaURL(s.portal, a.Latitude, a.Longitude),
 			EmailOff:  !a.Alerts.Choices()[alerts.Daily].Email, ChoiceUnread: a.DailyEmailUnread}
 		if chosen := a.DefaultElevation(); chosen > 0 {

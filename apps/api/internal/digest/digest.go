@@ -80,6 +80,8 @@ const Subject = "Your Medi areas"
 
 // Area is the part of a saved area the digest shows.
 type Area struct {
+	// ID is the saved area's, for the sent record.
+	ID        string
 	Name      string
 	PlaceName string
 	Latitude  float64
@@ -190,6 +192,21 @@ type SentLog interface {
 	// Release deletes the record, so a later run sends again. Releasing a missing record is not an
 	// error.
 	Release(ctx context.Context, email, day string) error
+	// Carried adds to the record what the email that went out said of each area. The alert check reads it, to
+	// tell someone when a forecast their email went without is published (MEDI-783).
+	Carried(ctx context.Context, email, day string, areas []SentArea) error
+}
+
+// SentArea is what one person's email said of one area's avalanche danger on its day.
+type SentArea struct {
+	// ID is the saved area's.
+	ID string
+	// Today is true when the email carried the day's own avalanche forecast, and false when it had an older
+	// one, a note or nothing.
+	Today bool
+	// Danger is the day's highest rating in the email, 1 to 5, or 0 for none. Without Today it is what an older
+	// forecast expected of the day.
+	Danger int
 }
 
 // AvalancheForecast is what the digest needs to know about the forecast for one point: when it was
@@ -226,6 +243,20 @@ func ValidFor(day string, f AvalancheForecast) bool {
 		return false
 	}
 	return f.Expires.After(noon) && !f.Published.After(noon)
+}
+
+// PublishedFor reports whether a forecast is the one for day, at any time of that day. It is ValidFor and one
+// case more: an update published after noon that ends before the next noon is for the day halfway through it, as
+// in avalancheFreshness. One published in the afternoon and still in force at noon the next day is the next day's.
+func PublishedFor(day string, f AvalancheForecast) bool {
+	if ValidFor(day, f) {
+		return true
+	}
+	noon, ok := noonOn(day)
+	if !ok || !f.Published.After(noon) || !f.Expires.After(f.Published) || f.Expires.After(noon.AddDate(0, 0, 1)) {
+		return false
+	}
+	return Day(f.Published.Add(f.Expires.Sub(f.Published)/2)) == day
 }
 
 // LikelyThisMorning reports whether a center that has not published day's forecast is still likely
@@ -427,7 +458,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		attempts++
 		// After the claim, so a later run asks no forecast source for someone who has today's email.
-		msg, unread, err := s.compose(ctx, email, list, now, leftOut > 0, missing, stopped, pastCutoff, who)
+		msg, carried, unread, err := s.compose(ctx, email, list, now, leftOut > 0, missing, stopped, pastCutoff, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not write the email; releasing the claim so a later run retries", who, "error", err)
@@ -464,6 +495,10 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		failedInARow = 0
 		report.Sent++
+		if err := s.sent.Carried(context.WithoutCancel(ctx), email, day, carried); err != nil {
+			// The email is out, so this is no failure of the run.
+			s.logger.Error("digest: could not record what the email carried; no alert follows when a late avalanche forecast is published", who, "day", day, "error", err)
+		}
 		if unread > 0 {
 			report.AreasUnread += unread
 			s.logger.Warn("digest: sent past the cutoff with areas that could not be read", who, "areas", len(list), "areas_unread", unread)
@@ -530,8 +565,9 @@ func (s *Service) unready(ctx context.Context, list []Area, who slog.Attr) int {
 // compose reads the forecasts and writes the email, and says how many areas could not be read. Before
 // the cutoff, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an
 // error, not an email whose areas all say their forecast could not be read. The summaries come last, once
-// the email is sure to go. A run stopped while it asks for them still writes the email, without the rest.
-func (s *Service) compose(ctx context.Context, email string, list []Area, now time.Time, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
+// the email is sure to go. A run stopped while it asks for them still writes the email, without the rest. The
+// SentAreas say what the email has of each area.
+func (s *Service) compose(ctx context.Context, email string, list []Area, now time.Time, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, []SentArea, int, error) {
 	reports := s.reports(ctx, list, who)
 	unread := 0
 	for i := range reports {
@@ -542,10 +578,10 @@ func (s *Service) compose(ctx context.Context, email string, list []Area, now ti
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return Message{}, unread, err
+		return Message{}, nil, unread, err
 	}
 	if unread > 0 && !pastCutoff {
-		return Message{}, unread, nil // the caller waits; no email is written
+		return Message{}, nil, unread, nil // the caller waits; no email is written
 	}
 	for i := range reports {
 		if !reports[i].Forecast.Failed {
@@ -553,7 +589,20 @@ func (s *Service) compose(ctx context.Context, email string, list []Area, now ti
 		}
 	}
 	msg, err := writeEmail(email, reports, now, someLeftOut)
-	return msg, unread, err
+	return msg, sentAreas(Day(now), reports), unread, err
+}
+
+// sentAreas is what an email with these reports says of each area's avalanche danger on day.
+func sentAreas(day string, reports []AreaForecast) []SentArea {
+	out := make([]SentArea, len(reports))
+	for i, r := range reports {
+		out[i].ID = r.Area.ID
+		if av := r.Forecast.Avalanche; !r.Forecast.Failed {
+			out[i].Today = PublishedFor(day, AvalancheForecast{Published: av.PublishedAt, Expires: av.ExpiresAt})
+			out[i].Danger = r.Forecast.DangerToday
+		}
+	}
+	return out
 }
 
 // release gives the claim back, even when the run's time is up, so the person isn't skipped for the

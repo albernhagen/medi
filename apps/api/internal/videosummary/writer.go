@@ -175,15 +175,15 @@ func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place)
 	}
 	req.System += fmt.Sprintf(askAgain, refused.field, refused.rule)
 	second, again, err := w.ask(ctx, req, t.Text, hasRegion)
-	if err == nil && second.empty() {
+	if err == nil && second.Empty() {
 		err = fmt.Errorf("%w: not covered, after a first answer that was", ErrBadAnswer)
 		again = append(again, err.Error())
 	}
 	failed = append(failed, again...)
 	switch {
-	case err == nil || !second.empty():
+	case err == nil || !second.Empty():
 		return second, failed, nil
-	case !first.empty():
+	case !first.Empty():
 		return first, failed, nil
 	}
 	return Content{}, failed, err
@@ -353,7 +353,7 @@ func parse(answer, transcript string, hasRegion bool) (Content, []drop, error) {
 		out.RestOfState = ""
 		dropped = append(dropped, drop{"restOfState", errors.New("it repeats one of the area's lines")})
 	}
-	if noTakeaway && own.empty() {
+	if noTakeaway && own.Empty() {
 		switch {
 		case len(dropped) == 0 && out.RestOfState != "":
 			refused = nil

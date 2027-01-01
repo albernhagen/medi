@@ -12,7 +12,7 @@ Covers `GET /areas/alert-choices`, `PUT /areas/alert-choices`, `PUT /areas/{id}/
 
 ## Mitigations in place
 
-- **Bounded data.** Only the six known alert types, two switches each and two whole numbers inside fixed limits are stored: no free text. Bodies are at most 4 KB, and an unknown field is refused. A refused body changes nothing.
+- **Bounded data.** Only the eight known alert types, two switches each and two whole numbers inside fixed limits are stored: no free text. Bodies are at most 4 KB, and an unknown field is refused. A refused body changes nothing.
 - **No email or phone number is stored here.** The choices say only which channel; the address stays with the account.
 - **Deleted with the area.** The choices are a field of the area's document, so none are left behind.
 

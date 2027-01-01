@@ -319,6 +319,14 @@ func TestRunEndToEnd(t *testing.T) {
 			if !claimed[strings.TrimPrefix(r.URL.Path, docs+"digestSent/")] {
 				w.WriteHeader(http.StatusNotFound)
 			}
+		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, docs+"digestSent/"):
+			mu.Lock()
+			defer mu.Unlock()
+			body, _ := io.ReadAll(r.Body)
+			if !claimed[strings.TrimPrefix(r.URL.Path, docs+"digestSent/")] || !strings.Contains(string(body), `"id":{"stringValue":"A1"}`) {
+				t.Errorf("recorded what an email carried without a claim or its area: %s", body)
+			}
+			_, _ = io.WriteString(w, `{}`)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/accounts:lookup"):
 			var body struct{ Email []string }
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -542,6 +550,10 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !f.claimed[strings.TrimPrefix(r.URL.Path, docs+"/digestSent/")] {
 			w.WriteHeader(http.StatusNotFound)
 		}
+	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, docs+"/digestSent/"):
+		_, _ = io.WriteString(w, `{}`)
+	case r.Method == http.MethodPost && r.URL.Path == docs+":runQuery": // no video is stored
+		_, _ = io.WriteString(w, `[{"readTime":"2026-12-31T13:30:00Z"}]`)
 	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, docs+"/digestSent/"):
 		delete(f.claimed, strings.TrimPrefix(r.URL.Path, docs+"/digestSent/"))
 		_, _ = io.WriteString(w, `{}`)

@@ -103,6 +103,8 @@ type fakeSentLog struct {
 	claimErr   error
 	releaseErr error
 	releases   int
+	carried    map[string][]SentArea // by day + " " + email
+	carriedErr error
 }
 
 func newSentLog() *fakeSentLog { return &fakeSentLog{records: map[string]bool{}} }
@@ -138,6 +140,19 @@ func (f *fakeSentLog) Release(_ context.Context, email, day string) error {
 		return f.releaseErr
 	}
 	delete(f.records, day+" "+email)
+	return nil
+}
+
+func (f *fakeSentLog) Carried(_ context.Context, email, day string, areas []SentArea) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.carriedErr != nil {
+		return f.carriedErr
+	}
+	if f.carried == nil {
+		f.carried = map[string][]SentArea{}
+	}
+	f.carried[day+" "+email] = areas
 	return nil
 }
 

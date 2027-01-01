@@ -65,6 +65,8 @@ const api = async (url: string, init?: RequestInit): Promise<Response> => {
       newForecast: off,
       snow: { ...off, inches: 6 },
       weatherWarning: off,
+      newVideo: { email: true, phone: false },
+      forecastAfterEmail: { email: true, phone: false },
     };
     return pathname === "/areas"
       ? reply({ areas: [{ ...area, createdAt: "2026-12-26T09:00:00Z" }] })

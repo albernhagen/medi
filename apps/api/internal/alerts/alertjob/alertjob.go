@@ -3,7 +3,8 @@
 //
 // Nothing here can call Open-Meteo or Claude: the snow in the phone's morning summary and the snow alert is
 // worked out from answers already saved in Firestore, and no client of theirs is built. Weather warnings come
-// from the National Weather Service and Environment Canada (NewWeather, MEDI-589).
+// from the National Weather Service and Environment Canada (NewWeather, MEDI-589). What Chris Tomer's new video
+// says comes from the summaries the video job stored (videos.go, MEDI-783).
 package alertjob
 
 import (
@@ -23,6 +24,7 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoresends"
+	"medi/internal/digest/firestoresent"
 	"medi/internal/digest/resendmail"
 	"medi/internal/firestorerest"
 	"medi/internal/providers/eccc"
@@ -33,6 +35,8 @@ import (
 	"medi/internal/push/firestoredevices"
 	"medi/internal/push/webpush"
 	"medi/internal/timezone"
+	"medi/internal/videoforecast/firestorevideos"
+	"medi/internal/videosummary/firestorevideosummaries"
 	"medi/internal/weather"
 )
 
@@ -53,8 +57,10 @@ type Options struct {
 	Avalanche func(latitude, longitude float64) (*avalanche.AvalancheForecast, error)
 	// Weather is NewWeather's answer.
 	Weather func(latitude, longitude float64) ([]weather.WeatherAlert, error)
-	Zones   alertcheck.Zones
-	Mailer  digest.Mailer
+	// Lookup is NewLookup's answer, for the county each saved area's video summary is stored under.
+	Lookup Lookup
+	Zones  alertcheck.Zones
+	Mailer digest.Mailer
 	// Phone is NewPhone's answer; nil leaves notifications off.
 	Phone  alertcheck.Phone
 	Portal string
@@ -76,10 +82,13 @@ func New(o Options) *alertcheck.Service {
 		Mailer:    o.Mailer,
 		Phone:     o.Phone,
 		Snow:      savedSnow{answers: firestoreanswers.New(o.Client), now: o.Now},
-		Portal:    o.Portal,
-		Cutoff:    o.Cutoff,
-		Now:       o.Now,
-		Logger:    o.Logger,
+		Emailed:   firestoresent.New(o.Client, o.Now),
+		Videos: &savedVideos{transcripts: firestorevideos.New(o.Client), summaries: firestorevideosummaries.New(o.Client),
+			lookup: o.Lookup, pause: lookupPause, now: o.Now, places: map[[2]float64]placeAnswer{}},
+		Portal: o.Portal,
+		Cutoff: o.Cutoff,
+		Now:    o.Now,
+		Logger: o.Logger,
 	})
 }
 

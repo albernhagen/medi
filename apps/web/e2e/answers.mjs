@@ -132,6 +132,8 @@ function alertChoicesAnswer() {
     newForecast: off,
     snow: { ...off, inches: 6 },
     weatherWarning: off,
+    newVideo: { email: true, phone: false },
+    forecastAfterEmail: { email: true, phone: false },
   };
   const more = {
     ...choices,

@@ -27,6 +27,11 @@ const (
 	Snow Type = "snow"
 	// WeatherWarning is a warning from the weather service.
 	WeatherWarning Type = "weatherWarning"
+	// NewVideo is Chris Tomer's new video, once it has a summary for the area (MEDI-783).
+	NewVideo Type = "newVideo"
+	// ForecastAfterEmail is today's avalanche forecast, published after the day's email went out without it
+	// (MEDI-783).
+	ForecastAfterEmail Type = "forecastAfterEmail"
 )
 
 // Limits for the two alerts with an amount.
@@ -40,12 +45,14 @@ const (
 // defaults is every alert type and what a person who changed nothing gets. Only a type with a Level or
 // Inches here takes one.
 var defaults = map[Type]Choice{
-	Daily:            {Email: true},
-	Danger:           {Phone: true, Level: 4},
-	AvalancheWarning: {Phone: true},
-	NewForecast:      {},
-	Snow:             {Inches: 6},
-	WeatherWarning:   {},
+	Daily:              {Email: true},
+	Danger:             {Phone: true, Level: 4},
+	AvalancheWarning:   {Phone: true},
+	NewForecast:        {},
+	Snow:               {Inches: 6},
+	WeatherWarning:     {},
+	NewVideo:           {Email: true},
+	ForecastAfterEmail: {Email: true},
 }
 
 var (

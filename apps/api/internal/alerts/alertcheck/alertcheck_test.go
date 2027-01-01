@@ -47,8 +47,12 @@ type world struct {
 	pushed    []push.Message
 	pushedTo  []string
 	pushErr   error
-	now       time.Time
-	log       bytes.Buffer
+	// emailed is what each daily email carried, by email address and day.
+	emailed    map[string]map[string]digest.SentArea
+	emailedErr error
+	videos     *videoDesk
+	now        time.Time
+	log        bytes.Buffer
 }
 
 func (w *world) List(context.Context) ([]string, error) { return w.invited, nil }
@@ -151,12 +155,12 @@ func (w *world) Next24h(_ context.Context, a alertcheck.Area) (*alertcheck.SnowR
 
 func newWorld() *world {
 	return &world{invited: []string{friend}, accounts: map[string][]string{friend: {"uid-1"}}, areas: map[string][]alertcheck.Area{},
-		forecasts: map[float64]*avalanche.AvalancheForecast{}, claims: map[alertcheck.Key]bool{}, tenths: map[alertcheck.Key]int{}, now: at(9, 0)}
+		forecasts: map[float64]*avalanche.AvalancheForecast{}, claims: map[alertcheck.Key]bool{}, tenths: map[alertcheck.Key]int{}, videos: &videoDesk{}, now: at(9, 0)}
 }
 
 func (w *world) service() *alertcheck.Service {
 	return alertcheck.NewService(alertcheck.Options{Invites: w, Accounts: w, Areas: areaList{w}, Avalanche: w.forecast, Weather: w.weatherAt, Zones: w,
-		Sent: w, Mailer: w, Phone: w, Snow: w, Portal: "https://medi.example", Now: func() time.Time { return w.now },
+		Sent: w, Mailer: w, Phone: w, Snow: w, Emailed: w, Videos: w.videos, Portal: "https://medi.example", Now: func() time.Time { return w.now },
 		Logger: slog.New(slog.NewTextHandler(&w.log, nil))})
 }
 

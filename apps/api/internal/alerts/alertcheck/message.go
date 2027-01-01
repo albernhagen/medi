@@ -12,6 +12,7 @@ import (
 	"medi/internal/alerts"
 	"medi/internal/avalanche"
 	"medi/internal/digest"
+	"medi/internal/htmltext"
 	"medi/internal/weather"
 )
 
@@ -60,6 +61,9 @@ func newAreaAlerts(name, center, url string, events []Event) areaAlerts {
 		if !slices.Contains(*lines, e.Text) {
 			*lines = append(*lines, e.Text)
 		}
+		if e.Quote != "" {
+			*lines = append(*lines, e.Quote)
+		}
 	}
 	return out
 }
@@ -86,12 +90,83 @@ func fitted(sentences []string) string {
 	return text
 }
 
-// writeEmail is one email about every area in list.
-func writeEmail(to string, list []areaAlerts, portal string) (digest.Message, error) {
-	subject := "Medi alert: " + list[0].Name
-	if len(list) > 1 {
-		subject = fmt.Sprintf("Medi alerts: %d areas", len(list))
+// videoTitle heads the message about a new video.
+const videoTitle = "Chris Tomer's new video"
+
+// videoNote says who wrote the summary, as the daily email does.
+const videoNote = "Summarized by AI from his video."
+
+// videoText is what one message tells about the new video.
+type videoText struct {
+	// Published says when he published it.
+	Published string
+	Parts     []videoPart
+}
+
+// videoPart is one county's summary with the person's areas in it.
+type videoPart struct {
+	Areas             []string
+	Takeaway, Changed string
+	// URL is the first area's page, which has the whole summary.
+	URL string
+}
+
+// Names is the areas as one line.
+func (p videoPart) Names() string { return strings.Join(p.Areas, ", ") }
+
+// Rest stands in for a summary with neither line.
+func (p videoPart) Rest() string {
+	if p.Takeaway+p.Changed != "" {
+		return ""
 	}
+	return "What he says is on the area's page."
+}
+
+// phoneText is the body of the notification.
+func (v videoText) phoneText() string {
+	var lines []string
+	for _, p := range v.Parts {
+		line := p.Names() + ":"
+		for _, s := range []string{p.Takeaway, labelled("What changed: ", p.Changed), p.Rest()} {
+			if s != "" {
+				line += " " + s
+			}
+		}
+		lines = append(lines, line)
+	}
+	return fitted(append(lines, videoNote))
+}
+
+// labelled is text after its label, or "" without text.
+func labelled(label, text string) string {
+	if text == "" {
+		return ""
+	}
+	return label + text
+}
+
+// subjectOf names what the email is about: list, the video or both.
+func subjectOf(list []areaAlerts, video *videoText) string {
+	var about []string
+	switch len(list) {
+	case 0:
+	case 1:
+		about = append(about, list[0].Name)
+	default:
+		about = append(about, fmt.Sprintf("%d areas", len(list)))
+	}
+	if video != nil {
+		about = append(about, videoTitle)
+	}
+	if len(list) > 1 || len(about) > 1 {
+		return "Medi alerts: " + strings.Join(about, " and ")
+	}
+	return "Medi alert: " + about[0]
+}
+
+// writeEmail is one email about every area in list, and the new video unless it is nil.
+func writeEmail(to string, list []areaAlerts, video *videoText, portal string) (digest.Message, error) {
+	subject := subjectOf(list, video)
 	choose := ""
 	if portal != "" {
 		choose = portal + "/notifications"
@@ -113,6 +188,20 @@ func writeEmail(to string, list []areaAlerts, portal string) (digest.Message, er
 		}
 		text.WriteString("\n")
 	}
+	if video != nil {
+		text.WriteString(videoTitle + "\n" + video.Published + " " + videoNote + "\n\n")
+		for _, p := range video.Parts {
+			for _, line := range []string{p.Names(), p.Takeaway, labelled("What changed: ", p.Changed), p.Rest()} {
+				if line != "" {
+					text.WriteString(line + "\n")
+				}
+			}
+			if p.URL != "" {
+				text.WriteString("Forecast in Medi\n" + p.URL + "\n")
+			}
+			text.WriteString("\n")
+		}
+	}
 	if choose != "" {
 		text.WriteString("Choose what Medi sends you\n" + choose + "\n")
 	}
@@ -126,7 +215,7 @@ func writeEmail(to string, list []areaAlerts, portal string) (digest.Message, er
 		}
 	}
 	var html strings.Builder
-	if err := emailHTML.Execute(&html, map[string]any{"Title": subject, "Areas": list, "Choose": choose, "Credits": credits}); err != nil {
+	if err := emailHTML.Execute(&html, map[string]any{"Title": subject, "Areas": list, "Video": video, "VideoTitle": videoTitle, "VideoNote": videoNote, "Choose": choose, "Credits": credits}); err != nil {
 		return digest.Message{}, fmt.Errorf("write the alert email: %w", err)
 	}
 	return digest.Message{To: to, Subject: subject, Body: text.String(), HTML: html.String()}, nil
@@ -157,6 +246,26 @@ var emailHTML = template.Must(template.New("alert").Parse(`<!DOCTYPE html>
 {{- end}}
 {{- if .URL}}
 <p style="margin:4px 0 0"><a href="{{.URL}}" style="color:#1747B5;font-weight:700">Forecast in Medi</a></p>
+{{- end}}
+<hr style="border:0;border-top:1px solid #D5D6DA;margin:16px 0">
+{{- end}}
+{{- if .Video}}
+<h2 style="margin:0 0 4px;font-size:20px;font-weight:750;line-height:1.25">{{.VideoTitle}}</h2>
+<p style="margin:0;font-size:14px;color:#55575C">{{.Video.Published}} {{.VideoNote}}</p>
+{{- range .Video.Parts}}
+<h3 style="margin:16px 0 4px;font-size:18px">{{.Names}}</h3>
+{{- if .Takeaway}}
+<p style="margin:0;font-weight:600">{{.Takeaway}}</p>
+{{- end}}
+{{- if .Changed}}
+<p style="margin:8px 0 0"><strong style="font-weight:700">What changed</strong><br>{{.Changed}}</p>
+{{- end}}
+{{- if .Rest}}
+<p style="margin:0">{{.Rest}}</p>
+{{- end}}
+{{- if .URL}}
+<p style="margin:4px 0 0"><a href="{{.URL}}" style="color:#1747B5;font-weight:700">Forecast in Medi</a></p>
+{{- end}}
 {{- end}}
 <hr style="border:0;border-top:1px solid #D5D6DA;margin:16px 0">
 {{- end}}
@@ -233,14 +342,22 @@ func morningText(list []morningArea) string {
 
 // clean drops control characters, trims spaces and cuts a long name.
 func clean(s string) string {
-	runes := []rune(strings.TrimSpace(strings.Map(func(r rune) rune {
+	return cut(strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
 		}
 		return r
-	}, s)))
-	if len(runes) > maxNameRunes {
-		runes = append(runes[:maxNameRunes-1], '…')
+	}, s)), maxNameRunes)
+}
+
+// oneLine puts text of several lines on one, without control or invisible characters.
+func oneLine(s string) string { return strings.Join(strings.Fields(htmltext.Clean(s)), " ") }
+
+// cut shortens text to most runes.
+func cut(s string, most int) string {
+	runes := []rune(s)
+	if len(runes) <= most {
+		return s
 	}
-	return string(runes)
+	return string(runes[:most-1]) + "…"
 }

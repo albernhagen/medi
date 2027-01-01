@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/digest"
 	"medi/internal/digest/firestoresent"
 	"medi/internal/firestorerest"
 )
@@ -59,9 +60,26 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, collectionPath+"/"):
-		if _, ok := f.docs[strings.TrimPrefix(r.URL.Path, collectionPath+"/")]; !ok {
+		doc, ok := f.docs[strings.TrimPrefix(r.URL.Path, collectionPath+"/")]
+		if !ok {
 			w.WriteHeader(http.StatusNotFound)
+			return
 		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"fields": doc})
+	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, collectionPath+"/"):
+		doc, ok := f.docs[strings.TrimPrefix(r.URL.Path, collectionPath+"/")]
+		if !ok && r.URL.Query().Get("currentDocument.exists") == "true" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var body struct {
+			Fields map[string]any `json:"fields"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, name := range r.URL.Query()["updateMask.fieldPaths"] {
+			doc[name] = body.Fields[name]
+		}
+		_, _ = io.WriteString(w, `{}`)
 	case r.Method == http.MethodPost && r.URL.Path == collectionPath:
 		id := r.URL.Query().Get("documentId")
 		var body struct {
@@ -134,6 +152,42 @@ func TestClaimGivenManyAtOnce_ThenExactlyOneWins(t *testing.T) {
 	wg.Wait()
 	if n := won.Load(); n != 1 {
 		t.Fatalf("%d claims won, want 1", n)
+	}
+}
+
+func TestCarriedIsReadBackAndKeepsTheClaim(t *testing.T) {
+	f, log := newFake(t)
+	ctx := context.Background()
+	const email, day = "a@example.com", "2026-12-27"
+	areas := []digest.SentArea{{ID: "A1", Today: true, Danger: 3}, {ID: "A2"}}
+	if err := log.Carried(ctx, email, day, areas); err == nil || len(f.docs) != 0 {
+		t.Fatalf("without a record: %v, %v; want an error and no record", err, f.docs)
+	}
+	if got, err := log.Areas(ctx, email, day); err != nil || len(got) != 0 {
+		t.Fatalf("no email yet: %v, %v", got, err)
+	}
+	if _, err := log.Claim(ctx, email, day); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := log.Areas(ctx, email, day); err != nil || len(got) != 0 {
+		t.Fatalf("claimed but not out: %v, %v; want nothing", got, err)
+	}
+	if err := log.Carried(ctx, email, day, areas); err != nil {
+		t.Fatal(err)
+	}
+	got, err := log.Areas(ctx, email, day)
+	if err != nil || len(got) != 2 || got["A1"] != areas[0] || got["A2"] != areas[1] {
+		t.Errorf("read back %v, %v; want %v", got, err, areas)
+	}
+	if doc := f.docs[firestoresent.DocumentID(email, day)]; doc["claimedAt"] == nil || doc["day"] == nil {
+		t.Errorf("the claim's own fields are gone: %v", doc)
+	}
+	f.status = http.StatusServiceUnavailable
+	if _, err := log.Areas(ctx, email, day); err == nil {
+		t.Error("want an error when Firestore answers 503")
+	}
+	if err := log.Carried(ctx, email, day, areas); err == nil {
+		t.Error("want an error when Firestore answers 503")
 	}
 }
 

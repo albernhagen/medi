@@ -13,7 +13,8 @@ import (
 
 const defaultChoices = `{"daily":{"email":true,"phone":false},"danger":{"email":false,"phone":true,"level":4},` +
 	`"avalancheWarning":{"email":false,"phone":true},"newForecast":{"email":false,"phone":false},` +
-	`"snow":{"email":false,"phone":false,"inches":6},"weatherWarning":{"email":false,"phone":false}}`
+	`"snow":{"email":false,"phone":false,"inches":6},"weatherWarning":{"email":false,"phone":false},` +
+	`"newVideo":{"email":true,"phone":false},"forecastAfterEmail":{"email":true,"phone":false}}`
 
 func saveArea(t *testing.T, app *App, uid, name string) string {
 	t.Helper()
@@ -64,7 +65,8 @@ func TestPutAlertChoices_GivenOneArea_ThenALaterReadHasThemAndNoOtherAreaChanges
 	theirs := saveArea(t, app, "uid-2", "theirs")
 	const chosen = `{"daily":{"email":false,"phone":true},"danger":{"email":true,"phone":true,"level":3},` +
 		`"avalancheWarning":{"email":true,"phone":false},"newForecast":{"email":true,"phone":false},` +
-		`"snow":{"email":true,"phone":true,"inches":12},"weatherWarning":{"email":false,"phone":true}}`
+		`"snow":{"email":true,"phone":true,"inches":12},"weatherWarning":{"email":false,"phone":true},` +
+		`"newVideo":{"email":false,"phone":true},"forecastAfterEmail":{"email":true,"phone":true}}`
 
 	w := areasRequest(app, http.MethodPut, "/areas/"+first+"/alert-choices", tokenFor("uid-1"), `{"choices":`+chosen+`}`)
 	if w.Code != http.StatusOK {

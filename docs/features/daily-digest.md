@@ -32,7 +32,8 @@ The job will run every 15 minutes, so it must never email anyone twice, even whe
 - If the send fails, the run deletes the record, so the next run sends to that person.
 - If the claim itself fails (Firestore down), the run skips that person rather than risk a second email.
 - On a normal stop (SIGTERM or Ctrl-C) the run finishes the send it is in, or releases its claim if that send fails, then stops. A run killed outright in the middle of a send leaves it, so that person gets no digest that day.
-- A new Denver date is a new record, so each person gets the next day's digest. Old records stay; each is a few bytes.
+- Once the email is out, the run adds to the record, for each area in it, whether the email carried that day's avalanche forecast and the day's highest danger it gave. The [alert check](email-follow-ups.md) reads this to send a forecast that comes later (MEDI-783). If that write fails, the run logs it and its exit code stays the same.
+- A new Denver date is a new record, so each person gets the next day's digest. Old records stay; each is small.
 - Each run tries at most `-send-cap` sends (default 25, 1 to 100). At the cap it logs `digest: send cap reached; stopping this run`, prints it, and exits with code 1. The people it didn't reach have no record, so the next run sends to them.
 
 ## Waiting for the avalanche forecast
