@@ -13,17 +13,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// VideoSummaryService is the stored-or-new summary of the newest video for a place;
-// *videosummary.Service satisfies it.
+// VideoSummaryService is the newest stored summary for a place, or a new one when nothing is stored;
+// *videosummary.Service satisfies it. Its error comes with a Newest video unless the store can't be read.
 type VideoSummaryService interface {
-	Get(ctx context.Context, p videosummary.Place) (*videosummary.Shown, error)
+	Get(ctx context.Context, p videosummary.Place) (videosummary.Shown, error)
 }
 
 // AreaVideoSummaryResponse is the body of GET /areas/{id}/video-summary.
 type AreaVideoSummaryResponse struct {
 	AreaID string `json:"areaId" example:"q3Xk9TzP2mLwR8sVb1Yc"`
-	// Video is the video the summary comes from; null when there is nothing to show.
+	// Video is the video the summary comes from, which may be days old; null when Medi has no summary for the
+	// area. That never means he said nothing about it.
 	Video *AreaVideo `json:"video" extensions:"x-nullable"`
+	// NewestVideo is the newest video Medi knows, when the summary isn't from it or there is no summary. Left
+	// out when the summary is from it, and when Medi knows no video.
+	NewestVideo *AreaVideo `json:"newestVideo,omitempty"`
 	// Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is
 	// nothing to show, when Medi could not check it but has lines to show, and when restOfState is the only
 	// line. The fields below are the
@@ -59,8 +63,8 @@ type AreaVideo struct {
 }
 
 // handleGetAreaVideoSummary godoc
-// @Summary      What Chris Tomer's newest video says for a saved area
-// @Description  For one of the signed-in user's areas: an AI summary of what the newest "Mountain Weather Update" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, wind and temperature, and the rest of the state, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.
+// @Summary      What Chris Tomer says for a saved area
+// @Description  For one of the signed-in user's areas: the newest AI summary Medi has of what a "Mountain Weather Update" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, wind and temperature, and the rest of the state, with the video's title, date and YouTube link. Areas in one county share it, and a county without one of its own shows another's in the same mountain region. It may be from an earlier video: newestVideo is then the newest one, which has no summary for the area yet. It is its own call because Claude can take several seconds when nothing is stored for an area; otherwise it asks Claude for nothing. Video is null when Medi has no summary for the area, for any reason. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -68,7 +72,7 @@ type AreaVideo struct {
 // @Success      200            {object}  AreaVideoSummaryResponse
 // @Failure      401            {object}  ErrorResponse  "no valid token"
 // @Failure      404            {object}  ErrorResponse  "no such area for this user (code not_found)"
-// @Failure      503            {object}  ErrorResponse  "the saved areas can't be read (code areas_unavailable)"
+// @Failure      503            {object}  ErrorResponse  "the saved areas can't be read (code areas_unavailable), or the area's point or its stored summaries can't (code video_summary_unavailable)"
 // @Router       /areas/{id}/video-summary [get]
 func (app *App) handleGetAreaVideoSummary(c *gin.Context) {
 	user, ok := areasUser(c)
@@ -88,7 +92,7 @@ func (app *App) handleGetAreaVideoSummary(c *gin.Context) {
 	point, err := app.locationService.GetForecastPoint(area.Latitude, area.Longitude)
 	if err != nil || point == nil {
 		app.logger.Error("failed to look up the point of a saved area for its video summary", "error", err)
-		c.JSON(http.StatusOK, resp)
+		c.JSON(http.StatusServiceUnavailable, videoSummaryUnavailable)
 		return
 	}
 	place, ok := videosummary.PlaceOf(point.Location)
@@ -101,18 +105,29 @@ func (app *App) handleGetAreaVideoSummary(c *gin.Context) {
 	defer cancel()
 	shown, err := app.videoSummaries.Get(ctx, place)
 	switch {
-	case errors.Is(err, summary.ErrLimitReached):
-		app.logger.Warn("no video summary: a limit on Claude requests was reached", "error", err)
+	case err != nil && shown.Newest.ID == "":
+		app.logger.Error("the stored video summaries could not be read", "error", err)
+		c.JSON(http.StatusServiceUnavailable, videoSummaryUnavailable)
+		return
+	case errors.Is(err, summary.ErrLimitReached), errors.Is(err, summary.ErrNotConfigured):
+		app.logger.Warn("no video summary: no Claude request can be made now", "error", err)
 	case err != nil:
 		app.logger.Error("no video summary could be made", "error", err)
-	case shown != nil:
-		resp.fill(shown, place)
 	}
+	resp.fill(shown, place)
 	c.JSON(http.StatusOK, resp)
 }
 
-// fill sets the video and what it says for the place.
-func (r *AreaVideoSummaryResponse) fill(shown *videosummary.Shown, place videosummary.Place) {
+var videoSummaryUnavailable = ErrorResponse{Code: "video_summary_unavailable", Error: "Couldn't load what Chris Tomer says"}
+
+// fill sets what is shown for the place and the video it is from, and the newest video when that is another.
+func (r *AreaVideoSummaryResponse) fill(shown videosummary.Shown, place videosummary.Place) {
+	if newer, ok := shown.Newer(); ok {
+		r.NewestVideo = areaVideo(newer)
+	}
+	if !shown.Found() {
+		return
+	}
 	r.Summary, r.Amounts, r.DependsOn = shown.Takeaway, shown.Amounts, shown.DependsOn
 	r.Changed, r.WindAndTemperature = shown.Changed, shown.WindAndTemperature
 	if shown.RestOfState != "" {
@@ -121,5 +136,9 @@ func (r *AreaVideoSummaryResponse) fill(shown *videosummary.Shown, place videosu
 	for _, s := range shown.Storms {
 		r.Storms = append(r.Storms, AreaVideoStorm(s))
 	}
-	r.Video = &AreaVideo{Title: shown.Video.Title, URL: videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt.UTC()}
+	r.Video = areaVideo(shown.Video)
+}
+
+func areaVideo(v videoforecast.Video) *AreaVideo {
+	return &AreaVideo{Title: v.Title, URL: videoforecast.WatchURL(v.ID), PublishedAt: v.PublishedAt.UTC()}
 }

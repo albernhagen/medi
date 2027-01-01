@@ -62,25 +62,25 @@ func TestCover_RecoversFromARefusedTakeaway(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
-			svc, c, m, tr, now := setup("")
+			svc, c, m, tr, _ := setup("")
 			asked := inTurn(c, tc.answers...)
 			r, err := svc.Cover(ctx, &savedAreas{print: "a", places: []Place{ouray}})
 			if r != tc.report || !errors.Is(err, tc.wantErr) || len(*asked) != 2 {
 				t.Fatalf("Cover = %+v, %v, %d requests; want %+v, %v, 2", r, err, len(*asked), tc.report, tc.wantErr)
 			}
 			// The email reads the same, and never an amount he didn't say.
-			shown, err := NewReader(tr, m, func() time.Time { return *now }).Get(ctx, ouray)
+			shown, err := NewReader(tr, m).Get(ctx, ouray)
 			switch {
 			case err != nil:
 				t.Fatal(err)
 			case reflect.DeepEqual(tc.want, Content{}):
-				if shown != nil {
+				if shown.Found() {
 					t.Errorf("shown = %+v, want nothing", shown)
 				}
 				if s := m.m[Key("aaaaaaaaaa1", ouray)]; tc.report.Failed == 1 && s.Failures != 1 {
 					t.Errorf("stored = %+v, want one failure counted, so it is asked again", s)
 				}
-			case shown == nil || !reflect.DeepEqual(shown.Content, tc.want):
+			case !reflect.DeepEqual(shown.Content, tc.want):
 				t.Errorf("shown = %+v, want %+v", shown, tc.want)
 			}
 		})
@@ -98,7 +98,7 @@ func TestSecondRequest_NamesTheRuleAndNothingElse(t *testing.T) {
 	} {
 		svc, c, _, _, _ := setup("")
 		asked := inTurn(c, answer, good)
-		if got, err := svc.Get(context.Background(), ouray); err != nil || got == nil || len(*asked) != 2 {
+		if got, err := svc.Get(context.Background(), ouray); err != nil || !got.Found() || len(*asked) != 2 {
 			t.Fatalf("%s: Get = %+v, %v, %d requests", rule, got, err, len(*asked))
 		}
 		first, second := (*asked)[0], (*asked)[1]
@@ -149,7 +149,7 @@ func TestNotCovered(t *testing.T) {
 			if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Written: 1, Stored: 1}) {
 				t.Errorf("Cover = %+v, %v", r, err)
 			}
-			if got, err := svc.Get(ctx, ouray); err != nil || got == nil {
+			if got, err := svc.Get(ctx, ouray); err != nil || !got.Found() {
 				t.Errorf("Get = %+v, %v", got, err)
 			}
 		})
@@ -207,8 +207,9 @@ func TestNotCovered(t *testing.T) {
 	})
 	t.Run("an opened page doubts it too", func(t *testing.T) {
 		svc, _, m, _, _ := setup(notCovered)
-		_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: mineral, Content: Content{Changed: "Slower."}, Format: CurrentFormat})
-		if got, err := svc.Get(ctx, ouray); got != nil || !errors.Is(err, ErrBadAnswer) {
+		// In the same state, but not the same region, whose summary would show without a request.
+		_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: summit, Content: Content{Changed: "Slower."}, Format: CurrentFormat})
+		if got, err := svc.Get(ctx, ouray); got.Found() || !errors.Is(err, ErrBadAnswer) {
 			t.Errorf("Get = %+v, %v", got, err)
 		}
 		if s := m.m[Key("aaaaaaaaaa1", ouray)]; s.Failures != 1 {

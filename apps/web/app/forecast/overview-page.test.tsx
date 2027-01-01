@@ -205,12 +205,26 @@ describe("Overview", () => {
   });
 
   it.each([
-    ["no video summary", { "/areas/a1/video-summary": () => reply({ areaId: "a1", video: null }) }],
-    ["a video summary that didn't load", { "/areas/a1/video-summary": () => reply({}, 502) }],
-    ["a place that isn't saved", { "/areas": () => reply({ areas: [] }) }],
-  ])("Given %s_ThenNoTomerTabOrLink_AndItsAddressOpensOverview (MEDI-757)", async (_, answers) => {
+    [
+      "no video summary",
+      () => reply({ areaId: "a1", video: null }),
+      "No summary for this area yet.",
+    ],
+    ["one that didn't load", () => reply({}, 503), "couldn't be loaded. Reload the page"],
+    ["an odd answer", () => reply({ video: 3 }), "couldn't be loaded. Reload the page"],
+  ])("Given %s_ThenASavedAreaKeepsItsTomerTabAndLink (MEDI-907)", async (_, answer, said) => {
+    const answers = { "/areas/a1/video-summary": answer };
+    expect(links(await open("overview", answers))).toHaveProperty("What Chris Tomer says");
+    const html = await open("tomer", answers);
+    expect(html).toMatch(/aria-current="page"[^>]*view=tomer|view=tomer"[^>]*aria-current="page"/);
+    const shown = plain(section(html, "video-summary"));
+    expect(shown).toContain(said);
+    expect(shown).not.toMatch(/nothing|didn't say/i);
+  });
+
+  it("GivenAPlaceThatIsntSaved_ThenNoTomerTabOrLink_AndItsAddressOpensOverview (MEDI-757)", async () => {
     for (const view of ["overview", "tomer"] as const) {
-      const html = await open(view, answers);
+      const html = await open(view, { "/areas": () => reply({ areas: [] }) });
       expect(html).toContain('<section id="snow"');
       expect(plain(html)).not.toContain("Tomer");
       expect(links(html)).toHaveProperty("What the weather office says");

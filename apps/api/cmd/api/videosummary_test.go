@@ -15,18 +15,18 @@ import (
 )
 
 type stubVideoSummaries struct {
-	shown *videosummary.Shown
+	shown videosummary.Shown
 	err   error
 	asked []videosummary.Place
 }
 
-func (s *stubVideoSummaries) Get(_ context.Context, p videosummary.Place) (*videosummary.Shown, error) {
+func (s *stubVideoSummaries) Get(_ context.Context, p videosummary.Place) (videosummary.Shown, error) {
 	s.asked = append(s.asked, p)
 	return s.shown, s.err
 }
 
 func TestGetAreaVideoSummary(t *testing.T) {
-	shown := &videosummary.Shown{Content: videosummary.Content{Takeaway: "Invented snow.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}},
+	shown := videosummary.Shown{Content: videosummary.Content{Takeaway: "Invented snow.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}},
 		Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder.", RestOfState: "Less up north."}, Video: videoforecast.Video{ID: "aaaaaaaaaa1", Title: "Mountain Weather Update", PublishedAt: time.Date(2026, 12, 30, 16, 0, 0, 0, time.UTC)}}
 	point := testPoint()
 	point.Location = types.LocationInfo{County: "San Juan County", State: "Colorado", CountryCode: "us"}
@@ -37,13 +37,15 @@ func TestGetAreaVideoSummary(t *testing.T) {
 		loc   *stubLocationService
 		shows bool
 		asked int
+		code  int // 200 when 0
 	}{
 		"a summary":       {svc: &stubVideoSummaries{shown: shown}, loc: &stubLocationService{fp: point}, shows: true, asked: 1},
 		"nothing to show": {svc: &stubVideoSummaries{}, loc: &stubLocationService{fp: point}, asked: 1},
-		"a failure":       {svc: &stubVideoSummaries{err: errors.New("down")}, loc: &stubLocationService{fp: point}, asked: 1},
+		"no new summary":  {svc: &stubVideoSummaries{shown: videosummary.Shown{Newest: shown.Video}, err: errors.New("down")}, loc: &stubLocationService{fp: point}, asked: 1},
+		"a failed read":   {svc: &stubVideoSummaries{err: errors.New("down")}, loc: &stubLocationService{fp: point}, asked: 1, code: http.StatusServiceUnavailable},
 		"no state":        {svc: &stubVideoSummaries{shown: shown}, loc: &stubLocationService{fp: noState}},
-		"a failed lookup": {svc: &stubVideoSummaries{shown: shown}, loc: &stubLocationService{err: errors.New("down")}},
-		"no Claude key":   {loc: &stubLocationService{fp: point}},
+		"a failed lookup": {svc: &stubVideoSummaries{shown: shown}, loc: &stubLocationService{err: errors.New("down")}, code: http.StatusServiceUnavailable},
+		"no service":      {loc: &stubLocationService{fp: point}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app, id := newGlanceTestApp(t, tc.loc, &stubTodayService{}, &stubAvalancheService{})
@@ -51,6 +53,12 @@ func TestGetAreaVideoSummary(t *testing.T) {
 				app.videoSummaries = tc.svc
 			}
 			w := areasRequest(app, http.MethodGet, "/areas/"+id+"/video-summary", tokenFor("uid-1"), "")
+			if tc.code != 0 {
+				if w.Code != tc.code || errorCodeOf(w) != "video_summary_unavailable" || strings.Contains(w.Body.String(), "down") {
+					t.Errorf("code = %d, body = %s", w.Code, w.Body)
+				}
+				return
+			}
 			var body AreaVideoSummaryResponse
 			if err := json.Unmarshal(w.Body.Bytes(), &body); w.Code != http.StatusOK || err != nil || body.AreaID != id {
 				t.Fatalf("code = %d, body = %s", w.Code, w.Body)
@@ -66,8 +74,8 @@ func TestGetAreaVideoSummary(t *testing.T) {
 			}
 		})
 	}
-	noTakeaway := &stubVideoSummaries{shown: &videosummary.Shown{Content: videosummary.Content{Changed: "Slower."}, Video: shown.Video}}
-	bare := &stubVideoSummaries{shown: &videosummary.Shown{Content: videosummary.Content{Takeaway: "Invented snow."}, Video: shown.Video}}
+	noTakeaway := &stubVideoSummaries{shown: videosummary.Shown{Content: videosummary.Content{Changed: "Slower."}, Video: shown.Video}}
+	bare := &stubVideoSummaries{shown: videosummary.Shown{Content: videosummary.Content{Takeaway: "Invented snow."}, Video: shown.Video}}
 	for name, tc := range map[string]struct {
 		svc  *stubVideoSummaries
 		want string
