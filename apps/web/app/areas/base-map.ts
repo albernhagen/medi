@@ -4,9 +4,10 @@
 // so no page carries the map library until it draws a map. Every failure (no WebGL, the style can't
 // be fetched or isn't one, the map errors before it has drawn) rejects, and the caller keeps the
 // plain map. Panning and zooming ask the two tile hosts for tiles and never Medi's API; a click
-// hands its point to the caller, which makes the one lookup. The Areas map also hears where the map
-// stops, for its Avalanches layer (MEDI-695), which draws between the zones and the pins. The Maps view
-// draws NOAA's snow under the zones and the place names (MEDI-811); its pictures come from Medi's own route.
+// hands its point to the caller, which makes the one lookup. For the Avalanches layer (MEDI-695, and in the
+// Maps view MEDI-812) the caller also hears where the map stops, and its dots draw between the zones and
+// the pins. The Maps view draws NOAA's snow under the zones and the place names (MEDI-811); its pictures
+// come from Medi's own route.
 import type { Coordinates } from "../../lib/coordinates";
 import { touchedPin, type LonLat, type MapPoint, type MapZone, type PinMark } from "./areas-map";
 import { areaInView, type AreaInView } from "./avalanche-layer";
@@ -57,9 +58,6 @@ const FIT_PADDING = { top: 32, right: 64, bottom: 64, left: 56 };
 const PIN_LAYERS: string[] = [LAYER.pins, LAYER.stations, LAYER.pinLabels];
 /** The same without their labels, which give way to an avalanche drawn under one. */
 const PIN_DOTS: string[] = [LAYER.pins, LAYER.stations];
-
-/** The layers a press on an avalanche or a circle of them can land on. */
-const MARK_LAYERS: string[] = Object.values(AVALANCHE_LAYER);
 
 /** How much closer a press on a circle of avalanches brings the map, in zoom levels. */
 const CIRCLE_ZOOM = 2;
@@ -209,7 +207,8 @@ export async function startBaseMap({
   let shownZones = zones;
   let shownPins = pins;
   let marks: AvalancheMarks | null = null;
-  let marksAdded = false;
+  /** The layers a press on an avalanche or a circle of them can land on; none until they are added. */
+  let markLayers: string[] = [];
   let snowAdded = false;
   map.on("error", (event) => {
     if ((event as { sourceId?: unknown }).sourceId === SNOW_SOURCE) onSnowFailed?.();
@@ -262,7 +261,7 @@ export async function startBaseMap({
     };
     if (marks) {
       // An official place's dot gives way to an avalanche under it: there are hundreds of them.
-      const mark = under(PIN_DOTS, "official") === undefined ? under(MARK_LAYERS) : undefined;
+      const mark = under(PIN_DOTS, "official") === undefined ? under(markLayers) : undefined;
       if (mark !== undefined) return pressMark(mark);
     }
     const pin = under(PIN_LAYERS);
@@ -276,13 +275,14 @@ export async function startBaseMap({
     }
   };
   pointAtLayers(PIN_LAYERS);
-  /** Most visits never turn the layer on, so it joins the map the first time there is something to draw. */
-  const addMarks = () => {
-    marksAdded = true;
+  /** The map may never have marks, so they join it the first time there is something to draw. */
+  const addMarks = (ringed: boolean) => {
     for (const id of [AVALANCHES_SOURCE, GROUPS_SOURCE]) {
       map.addSource(id, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     }
-    for (const layer of avalancheLayers(colours, baseFont(base))) {
+    const layers = avalancheLayers(colours, baseFont(base), ringed);
+    markLayers = layers.map((layer) => layer.id);
+    for (const layer of layers) {
       // As for the style: Medi's own type names only the fields it writes.
       // The counts go over the pins' dots, so a pin in a circle leaves its number readable.
       map.addLayer(
@@ -290,7 +290,7 @@ export async function startBaseMap({
         layer.id === AVALANCHE_LAYER.counts ? LAYER.pinLabels : LAYER.stations,
       );
     }
-    pointAtLayers(MARK_LAYERS);
+    pointAtLayers(markLayers);
   };
   if (onArea) {
     const report = () => {
@@ -327,8 +327,8 @@ export async function startBaseMap({
     },
     setAvalanches(next) {
       marks = next;
-      if (next && !marksAdded) addMarks();
-      if (!marksAdded) return;
+      if (next && markLayers.length === 0) addMarks(next.ringed === true);
+      if (markLayers.length === 0) return;
       const drawn = next ?? { avalanches: [], circles: [], chosen: null };
       setSource(AVALANCHES_SOURCE, avalanchesGeoJson(drawn));
       setSource(GROUPS_SOURCE, groupsGeoJson(drawn));

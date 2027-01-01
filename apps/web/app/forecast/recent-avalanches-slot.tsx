@@ -10,7 +10,6 @@ import { MIN_URL, reportsShown, type PublicReportsResult } from "./avalanche-rep
 import {
   ACTIVITY_DAYS,
   forecastProblems,
-  mapHref,
   recentShown,
   type ActivityResult,
 } from "./recent-avalanches";
@@ -26,10 +25,12 @@ interface SlotProps {
   now: Date;
   zone: string;
   canadian: boolean;
+  /** The page's address, for "See on the map". */
+  query: string;
 }
 
 async function LiveRecentAvalanches(props: SlotProps) {
-  const { result, avalanche, reports, point, now, zone, canadian } = props;
+  const { result, avalanche, reports, point, now, zone, canadian, query } = props;
   const [activity, forecast, published] = await Promise.all([result, avalanche, reports]);
   return (
     <RecentAvalanches
@@ -38,7 +39,7 @@ async function LiveRecentAvalanches(props: SlotProps) {
       published={published ? reportsShown(published) : null}
       load={recentAvalanchesAction.bind(null, point.input, zone)}
       failureUrl={canadian ? MIN_URL : AVALANCHE_ORG_URL}
-      mapLink={mapHref(point.coordinates)}
+      query={query}
     />
   );
 }

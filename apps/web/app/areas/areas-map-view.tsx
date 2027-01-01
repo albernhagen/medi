@@ -84,7 +84,7 @@ export function AreasMap({
   glances?: Glances;
   /**
    * Opens the map on this point and the zones round it with the Avalanches layer on, and a phone on its
-   * map: "See on the map" in an area's recent avalanches (MEDI-693, MEDI-695).
+   * map: "All seasons and filters" under an area's Maps view (MEDI-695, MEDI-812).
    */
   around?: Coordinates | undefined;
   lookup: Lookup;

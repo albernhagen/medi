@@ -3,6 +3,7 @@
 // screen, so it runs in the phone project only.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { SESSION_COOKIE } from "../app/sign-in/session";
+import { project } from "../app/areas/areas-map";
 import { BASE_STYLE_URL } from "../app/areas/map-style";
 import { keepInside } from "./outside-hosts";
 
@@ -111,10 +112,13 @@ test("GivenTheAreasTableWithNoMap_ThenNoHiddenShowOnMapButtonTakesTheFocus", asy
 
 /**
  * Where to touch each marker that can be pressed: 20 px from its middle, on a side where no other one
- * is nearer. The plain map is laid out under the base map with the same first view, so it gives both.
+ * and no avalanche's dot is nearer, as the nearest of them takes the press. The plain map is laid out
+ * under the base map with the same first view, so it gives both; `dots` are in its own coordinates.
  */
-function touches(page: Page) {
-  return page.locator("#nearby-map .map-frame:visible").evaluate((frame) => {
+function touches(page: Page, dots: readonly { x: number; y: number }[]) {
+  return page.locator("#nearby-map .map-frame:visible").evaluate((frame, dots) => {
+    const toScreen = frame.querySelector(".map-area")!.closest("svg")!.getScreenCTM()!;
+    const others = dots.map(({ x, y }) => new DOMPoint(x, y).matrixTransform(toScreen));
     const markers = [...frame.querySelectorAll('.map-area[role="button"]')].map((marker) => {
       const box = marker.querySelector(".map-pin")!.getBoundingClientRect();
       return {
@@ -137,13 +141,13 @@ function touches(page: Page) {
       // The side where the next marker is the farthest behind, so a fraction of a pixel decides nothing.
       const room = (spot: { x: number; y: number }) =>
         Math.min(
-          ...markers
-            .filter((other) => other !== marker)
-            .map((other) => Math.hypot(other.x - spot.x, other.y - spot.y)),
+          ...[...markers.filter((other) => other !== marker), ...others].map((other) =>
+            Math.hypot(other.x - spot.x, other.y - spot.y),
+          ),
         );
       return { ...marker, spot: spots.toSorted((a, b) => room(b) - room(a))[0]! };
     });
-  });
+  }, dots);
 }
 
 for (const map of ["ready", "failed"] as const) {
@@ -153,18 +157,34 @@ for (const map of ["ready", "failed"] as const) {
   }) => {
     // Without its style the base map gives up and the plain map stays.
     if (map === "failed") await context.route(BASE_STYLE_URL, (route) => route.abort());
+    // The base map draws the reported avalanches too; the plain map asks for none.
+    const answered =
+      map === "ready"
+        ? page.waitForResponse((response) => response.url().includes("/areas/avalanches?"))
+        : null;
     await page.goto(`${US}&view=maps&places=on`);
     await settled(page);
     const frame = page.locator("#nearby-map .map-frame:visible");
     const show = () => frame.evaluate((box) => box.scrollIntoView({ block: "center" }));
     await show();
     await expect(frame).toHaveAttribute("data-base", map);
-    const markers = await touches(page);
+    let dots: { x: number; y: number }[] = [];
+    if (answered) {
+      const body = (await (await answered).json()) as {
+        map: { avalanches: { latitude: number; longitude: number }[] };
+      };
+      dots = body.map.avalanches.map(project);
+      expect(dots.length).toBeGreaterThan(0);
+      await expect(page.locator(".avalanche-status:visible")).toContainText(
+        "reported in this view",
+      );
+    }
+    const markers = await touches(page, dots);
     expect(markers.filter((m) => m.station)).toHaveLength(3);
     expect(markers.filter((m) => !m.station).length).toBeGreaterThan(0);
     for (const [i, { name }] of markers.entries()) {
       await show();
-      const { spot } = (await touches(page))[i]!;
+      const { spot } = (await touches(page, dots))[i]!;
       await page.touchscreen.tap(spot.x, spot.y);
       await expect.soft(page.locator(".map-card-name"), name).toHaveText(name);
       // One card at a time: the area's own comes back when this one is closed.

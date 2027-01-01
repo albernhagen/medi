@@ -150,6 +150,10 @@
   accent-color: var(--link);
 }
 
+.maps-switches .maps-range {
+  width: auto;
+}
+
 .maps-off {
   flex: 1 1 100%;
 }
