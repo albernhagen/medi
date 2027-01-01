@@ -20,6 +20,7 @@ On 2026-12-31 Andy saw no Tomer tab on a saved area, although that day's video w
 - **The route asks Claude only when none of the four is stored.** The hourly job writes the rest.
 - **A saved area always has the tab.** Without a summary it says so and links to the newest video. It never says that he said nothing.
 - **No age limit on the page.** The email leaves out a video over 7 days old, and Medi makes no new summary of one. Both are `MaxAge`, which was 48 hours.
+- **The email's "Rest of" line comes from the newest video.** Areas in one email can now show different videos. The line still shows once a state, but in the newest video's block, not the first that has it ([ADR-0321](0321-mountain-regions-and-the-rest-of-the-state.md)).
 - **The Admin page counts counties,** not areas: areas in one county share a summary, and the count is then one query with no place lookup.
 
 ## Options not taken

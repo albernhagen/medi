@@ -307,6 +307,17 @@ func TestComposeShowsTheRestOfAStateOnce(t *testing.T) {
 			t.Errorf("%s part: want the line once and two sections:\n%s", name, part)
 		}
 	}
+	// Blocks can be from different videos (MEDI-907): the newest video's line is the one shown, even when an
+	// older one's block comes first.
+	dec28 := time.Date(2026, 12, 28, 16, 0, 0, 0, time.UTC)
+	older := area("A", Video{Takeaway: "Snow for the San Juans.", RestOfState: "Old word on the north.", State: "Colorado", PublishedAt: dec28})
+	newer := area("B", Video{Takeaway: "Snow for the Park Range.", RestOfState: "New word on the south.", State: "Colorado", PublishedAt: dec28.AddDate(0, 0, 3)})
+	for name, part := range parts(older, newer) {
+		inOrder(t, name, part, "Snow for the San Juans.", "Snow for the Park Range.", label, "New word on the south.")
+		if strings.Count(part, label) != 1 || strings.Contains(part, "Old word on the north.") {
+			t.Errorf("%s part: want %q once, from the newest video:\n%s", name, label, part)
+		}
+	}
 	// A quiet area has no block, so its line must not use up the state's one.
 	quiet := area("A", Video{RestOfState: "Hidden.", State: "Colorado"})
 	quiet.Forecast.Avalanche.Bands, quiet.Forecast.Outlook = []Band{{Name: "Above treeline", Level: 1}}, &Outlook{Snow3d: &SnowSpan{}}

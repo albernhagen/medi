@@ -373,22 +373,31 @@ type videoView struct {
 	Newer, NewerURL string
 	// Rest is the label of the line for the rest of the state, such as "Rest of Colorado"; empty without one.
 	Rest string
+	// PublishedAt is when the video the text is from came out.
+	PublishedAt time.Time
 }
 
-// onceAState takes out the line for the rest of the state when seen holds its label, else adds the label. It
-// returns nil when nothing is left to show.
-func (v *videoView) onceAState(seen map[string]bool) *videoView {
-	if v == nil || v.Rest == "" {
-		return v
-	}
-	if seen[v.Rest] {
-		v.Lines = slices.DeleteFunc(v.Lines, func(l videoLine) bool { return l.Label == v.Rest })
-		if v.Takeaway == "" && len(v.Lines) == 0 {
-			return nil
+// onceAState leaves each "Rest of" line in one block: the one from the newest video, since blocks can be from
+// different videos (MEDI-907), and the first of those. A section with nothing left to show is taken out.
+func onceAState(areas []areaView) {
+	keep := map[string]int{} // the block that shows each label
+	for i, a := range areas {
+		if v := a.Video; v != nil && v.Rest != "" {
+			if j, ok := keep[v.Rest]; !ok || v.PublishedAt.After(areas[j].Video.PublishedAt) {
+				keep[v.Rest] = i
+			}
 		}
 	}
-	seen[v.Rest] = true
-	return v
+	for i := range areas {
+		v := areas[i].Video
+		if v == nil || v.Rest == "" || keep[v.Rest] == i {
+			continue
+		}
+		v.Lines = slices.DeleteFunc(v.Lines, func(l videoLine) bool { return l.Label == v.Rest })
+		if v.Takeaway == "" && len(v.Lines) == 0 {
+			areas[i].Video = nil
+		}
+	}
 }
 
 // videoLine is a label with its text, one line per storm under "Storms".
@@ -520,7 +529,6 @@ func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, some
 		v.Count = "You have 1 saved area in Medi."
 	}
 	var notOut, quiet, more []string
-	states := map[string]bool{} // whose "Rest of" line is already in a block
 	v.AreasURL, v.NotificationsURL = portalPage(sorted, "/areas"), portalPage(sorted, "/notifications")
 	for _, ar := range sorted {
 		area := areaOf(ar, now)
@@ -543,10 +551,10 @@ func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, some
 		case area.Anchor == "":
 			more = append(more, area.Name)
 		default:
-			area.Video = area.Video.onceAState(states)
 			v.Areas = append(v.Areas, area)
 		}
 	}
+	onceAState(v.Areas)
 	if len(notOut) > 0 {
 		v.NotOut = "The avalanche forecast was not out yet for " + strings.Join(notOut, ", ") + ". Check your avalanche center before you go."
 	}
@@ -641,7 +649,7 @@ func areaOf(ar AreaForecast, now time.Time) areaView {
 			v.Video = &videoView{
 				Takeaway: takeaway, Lines: lines,
 				Note: strings.TrimSpace(videoFreshness(*vid, now) + " Summarized by AI from his video."),
-				URL:  httpURL(vid.URL), Old: oldVideo(*vid, now), Rest: restLabel(*vid),
+				URL:  httpURL(vid.URL), Old: oldVideo(*vid, now), Rest: restLabel(*vid), PublishedAt: vid.PublishedAt,
 			}
 			if url := httpURL(vid.NewerURL); url != "" {
 				v.Video.Newer, v.Video.NewerURL = "Watch his newest video, "+videoDay(vid.NewerPublishedAt, *vid), url
