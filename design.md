@@ -240,7 +240,7 @@ The same in both themes, on the field.
 
 ### Model key
 
-**MEDI-294, MEDI-422.** One row of checkboxes, one per model the forecast returned, in the order Blend (NBM), Conventional, then AI, with "Show all" at the row's end.
+**MEDI-294, MEDI-422.** One row of checkboxes, one per model the forecast returned, in alphabetical order by name (MEDI-868, from Andy's message of 2026-12-31 quoted under Stake card), with "Show all" at the row's end.
 
 - **Where:** in the sticky block with the stake row, under the dated day band, so it is in view at every hourly chart on phone and desktop, and lets go after the last chart. The block has the field colour and a 1 px field grid line under it.
 - **One line, one height:** the row never wraps. It is 60 px tall and scrolls sideways inside itself when the models don't fit, so the page never scrolls sideways at 360 px. Opening a card never changes its height.
@@ -312,7 +312,7 @@ The same in both themes, on the field.
   - **Keyboard and slider:** they show while the keyboard's focus is in the charts block, from the stake row to the last chart, and hide when it leaves. Dragging the slider shows them until a press elsewhere, or until a mouse has passed over a chart.
   - **On load** they are hidden, except on a day chosen in another view (`day` in the address), until the reader's first move away.
   - **Always shown:** the slider and its thumb, the date and time in the stake row, the readings beside each chart, the marked day in the 14 days, and the charts themselves with their edge labels. The chosen hour stays, so the readings still have one.
-- **Stake card:** above 700 px, each chart shows its values in a small card at least 14 px from the stake: the hour, then each model's colour, name and value, highest first. Black `#0A0A0A` with a 1 px outline in field quiet text, with white 14 px text and a 6 px radius. It moves to the left of the stake before it reaches the labels at the right edge, and stays between the labels at both edges (MEDI-622). A chart too narrow for that, up to about 900 px of screen for the widest labels, has no card at any hour; its values stay in the reading column. Phones have no card, because the readings sit right above each chart.
+- **Stake card:** above 700 px, each chart shows its values in a small card at least 14 px from the stake: the hour, then each model's colour, name and value, in alphabetical order by name (MEDI-868; Andy on 2026-12-31: "The ordering of labels on the charts changes to what's on top at any given point but makes it impossible to scroll and watch them. They must be in a constant order (probably alphabetical)"). The order never follows the values, so a row keeps its place as the stake moves, and a model with no value at that hour keeps its row with a dash. The readings beside each chart and the snow by model table use the same order. Black `#0A0A0A` with a 1 px outline in field quiet text, with white 14 px text and a 6 px radius. It moves to the left of the stake before it reaches the labels at the right edge, and stays between the labels at both edges (MEDI-622). A chart too narrow for that, up to about 900 px of screen for the widest labels, has no card at any hour; its values stay in the reading column. Phones have no card, because the readings sit right above each chart.
 - The readings beside each chart always show the stake's hour, drawn or not.
 - It starts at the hour the snow is mostly done: 11 PM Friday in the sample. **New (Medi's choice):** the general rule is the last hour of the day with the most snow.
 - For screen readers, the slider announces the day and hour, and the readings are text, so the drawings are hidden from screen readers.
@@ -462,7 +462,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 **Snow by model table**
 
-- Every model by day, in inches. A dash when the model's run ended before the day did.
+- Every model by day, in inches, in alphabetical order by name with the Average row last (MEDI-868). A dash when the model's run ended before the day did.
 - The note above it names the quiet number under each model's snow, "Water (rain and melted snow)", and why it is smaller. There is no snow type column: it doesn't fit at 360 px.
 - **Totals (MEDI-358):** under the table, its days added up. "Raw total" is the main figure: snow to one decimal at the large single reading size, "Water (rain and melted snow)" to two decimals in body text under it. When a snow station gives the models a factor, "Adjusted for terrain" sits beside it, or under it when the two don't fit, with its snow at the reading size (17 px, 700) and one quiet line naming the factor and the station: "× 0.82, from Red Mountain Pass". The adjusted figure is always set smaller than the raw one and never shown without it. With no factor, one quiet sentence: "No terrain adjustment is available here."
 
