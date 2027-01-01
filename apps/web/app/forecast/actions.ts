@@ -1,14 +1,16 @@
 "use server";
-// Entry point: what a press in the forecast page's "Nearby stations and places" section (MEDI-306) or
-// its "Recent avalanches nearby" block (MEDI-693) asks. All run on the Next.js server, which passes
-// the session's token to the API; the browser never calls the API (ADR-0032). `page` is the forecast
-// page's own point, bound by nearby-section.tsx and recent-avalanches-slot.tsx: a signed-out visitor
-// goes to sign in and back to it. Every value comes from the browser, so each is checked before the
-// API is called.
+// Entry point: what a press in the forecast page's "Nearby stations and places" section (MEDI-306), its
+// "Recent avalanches nearby" block (MEDI-693) or its charts' "Try again" (MEDI-654) asks. All run on
+// the Next.js server, which passes the session's token to the API; the browser never calls the API
+// (ADR-0032). `page` is the forecast page's own point, bound by nearby-section.tsx,
+// recent-avalanches-slot.tsx and page.tsx: a signed-out visitor goes to sign in and back to it. Every
+// value comes from the browser, so each is checked before the API is called.
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import type { PlaceLookupResult } from "../areas/areas-map";
+import { elevationInput } from "../areas/elevations";
 import { onForecast } from "./load";
 import type { SnowDepthResult } from "./measured-depth";
+import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import { ACTIVITY_DAYS, recentShown, type RecentShown } from "./recent-avalanches";
 
 function pointFrom(latitude: unknown, longitude: unknown): Coordinates | null {
@@ -60,4 +62,18 @@ export async function recentAvalanchesAction(
     api.getAvalancheActivity(point.coordinates, asked),
   );
   return recentShown(result, asked, zone);
+}
+
+/**
+ * The likely range and the chances again, at the elevation the page shows, or null for the place's own
+ * (MEDI-654): one call for one press. An elevation that can't be one makes no call, so the charts
+ * never get another elevation's range.
+ */
+export async function retryProbabilitiesAction(
+  page: LookupInput,
+  elevationFeet: unknown,
+): Promise<ProbabilityResult | null> {
+  const feet = typeof elevationFeet === "number" ? elevationInput(String(elevationFeet)) : null;
+  if (feet === null && elevationFeet !== null) return { ok: false, failure: "unavailable" };
+  return onForecast(page, (api) => lookUpProbabilities(page, api, feet));
 }

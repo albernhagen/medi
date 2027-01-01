@@ -130,6 +130,30 @@ export function toggleClosed(
   return next;
 }
 
+/** Set once the likely range's "How to read this" has been on the screen (MEDI-654). */
+export const EXPLAINED_KEY = "medi.rangeExplained";
+
+/**
+ * Whether this device has shown the likely range's "How to read this" before: it then starts closed.
+ * False when storage is missing or throws, so it starts open.
+ */
+export function wasExplained(store: ChoiceStore | null): boolean {
+  try {
+    return (store?.getItem(EXPLAINED_KEY) ?? null) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Keeps that it has been shown; when storage is missing or throws, the next visit shows it open. */
+export function keepExplained(store: ChoiceStore | null): void {
+  try {
+    store?.setItem(EXPLAINED_KEY, "1");
+  } catch {
+    // Nothing to do: it opens and closes all the same.
+  }
+}
+
 /** How many of the first hours the range covers: the hours on its first `days` dates. */
 export function rangeHours(times: string[], dates: string[], days: RangeDays): number {
   return hoursOn(times, dates.slice(0, days));

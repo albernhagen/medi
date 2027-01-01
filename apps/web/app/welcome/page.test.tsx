@@ -100,7 +100,7 @@ describe("WelcomePage", () => {
       "One email before you leave",
       "Between 5:30 and 7:30 AM Mountain time, once the day's avalanche forecasts are out, Medi sends one email covering every area you saved. Quiet areas get a line. The ones with danger, snow or alerts get a short block.",
       "Also on every forecast",
-      "Chances, not just totals Five ensembles give the chance of 1, 6 or 12 inches and the range most runs fall in, out to 14 days.",
+      "Chances, not just totals Five weather models, each run many times, give the chance of 1, 6 or 12 inches and the most likely range, out to 14 days.",
       "Measured snow nearby Depth and water from the closest SNOTEL or British Columbia stations, with 30-day charts at SNOTEL sites.",
       "This season against normal Percent of normal snowpack, with the whole winter charted against past years.",
       "More than one elevation Follow the pass and the slope above it. Each saved area can hold up to three elevations.",

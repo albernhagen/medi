@@ -5,6 +5,7 @@
 
 import type { ApiDailyModel, ApiForecast, ApiHourlyModel, Value } from "./forecast";
 import { toHourly } from "./forecast";
+import { addDays } from "./long-range";
 import type { ApiProbabilities, ApiProbabilityModel, ApiSpread } from "./probabilities";
 import sampleJson from "./sample-forecast.json";
 
@@ -375,6 +376,52 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
       url: "https://open-meteo.com/",
       licence: "CC BY 4.0",
       licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
+    },
+  };
+}
+
+/**
+ * Fourteen days from Monday 2026-12-28 for two models, each with 0.1″ of snow an hour. NBM runs all
+ * 14 days; ECMWF stops at the end of day 10.
+ */
+export function sampleFourteenDays(): ApiForecast {
+  const base = sampleForecast();
+  const dates = Array.from({ length: 14 }, (_, d) => addDays("2026-12-28", d));
+  const times = dates.flatMap((date) =>
+    Array.from({ length: 24 }, (_, h) => `${date}T${String(h).padStart(2, "0")}:00:00-07:00`),
+  );
+  const stopAt = 10 * 24;
+  const series = (v: number, ends: boolean): Value[] =>
+    times.map((_, i) => (ends && i >= stopAt ? null : v));
+  const model = (id: string, ends: boolean) => ({
+    model: id,
+    temperature: series(20, ends),
+    precipitation: series(0.01, ends),
+    snowWater: series(0.01, ends),
+    rainWater: series(0, ends),
+    snowfall: series(0.1, ends),
+    windSpeed: series(5, ends),
+    windGust: series(10, ends),
+    windDirection: series(270, ends),
+    snowDepth: series(2, ends),
+  });
+  const daily = (id: string, ends: boolean) => ({
+    model: id,
+    partial: dates.map(() => false),
+    snowfall: dates.map((_, d) => (ends && d >= 10 ? null : 2.4)),
+  });
+  return {
+    ...base,
+    models: [
+      { id: "NcepNbmConus", name: "NBM", primary: true, inConsensus: true },
+      { id: "EcmwIfs", name: "ECMWF", primary: false, inConsensus: true },
+    ],
+    hourly: { times, models: [model("NcepNbmConus", false), model("EcmwIfs", true)] },
+    daily: {
+      dates,
+      models: [daily("NcepNbmConus", false), daily("EcmwIfs", true)],
+      sunrise: dates.map((d) => `${d}T07:20:00-07:00`),
+      sunset: dates.map((d) => `${d}T16:50:00-07:00`),
     },
   };
 }

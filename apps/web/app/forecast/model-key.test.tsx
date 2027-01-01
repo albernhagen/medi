@@ -127,7 +127,7 @@ describe("model key", () => {
     expect(range(off)).not.toBe(range(all));
     // The readings beside each chart list only the lines that are on.
     expect(plain(row(off, "Snow total"))).not.toContain("NBM");
-    expect(plain(row(off, "Snow total"))).toContain("Models shown");
+    expect(plain(row(off, "Snow total"))).toContain("Models shown say");
     expect(plain(off)).not.toMatch(/Shading: lowest to highest of NBM/);
     expect(plain(all)).toMatch(/Shading: lowest to highest of NBM/);
     // Checked again, the line is back.

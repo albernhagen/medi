@@ -89,7 +89,7 @@ Top to bottom:
 
 1. A choice of 3, 7 or 14 days. A phone opens on 3.
 2. The model key. One chip per model, grouped as Blend, Conventional and AI. A chip shows the line's colour and dash and the model's snow total at the stake. Pressing it hides or shows the line. Its info button opens a card: name, kind, grid size, how far it runs, one or two sentences on what it is good at.
-3. Two checkboxes, "Model lines" and "Chance bands from", and a choice of ensemble: all together, or each one. A key in plain words: "8 in 10 runs fall in the wide band. Half fall in the bright band."
+3. Two checkboxes, "Model lines" and "Show the likely range", and "Likely range based on": all model families, or one. A key and a short "How to read this" in plain words (MEDI-654).
 4. The stake's date and hour, its slider, and a band of days with dates. This block sticks to the top of the screen while the charts scroll.
 5. Chance of 1, 6 and 12 inches for each day, as a number over a small bar.
 6. Chart groups that open and close. Each header shows the reading at the stake when closed. Open at first: Snow total, Snowfall per 6 hours, Temperature, Freezing level, Wind gusts, Sky (closed at first until MEDI-621). The choice is remembered on the device.

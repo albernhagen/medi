@@ -1,5 +1,5 @@
 // The snow field's layer choices, kept on the device (MEDI-300): whether the model lines and the
-// chance bands show, and which ensemble the bands and chance rows come from. Pure, so it is tested
+// likely range show, and which ensemble the bands and chance rows come from. Pure, so it is tested
 // with a fake store; the field passes the browser's localStorage.
 
 export interface ChartChoices {

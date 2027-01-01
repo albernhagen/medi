@@ -1229,6 +1229,7 @@ button:disabled {
   visibility: hidden;
 }
 
+.field-button,
 .stake-pin button {
   min-height: 44px;
   padding: 0 var(--space-3);
@@ -1737,7 +1738,7 @@ button:disabled {
   stroke-linecap: round;
 }
 
-/* Over the chance bands, a rim of the field colour keeps the two white lines readable (MEDI-854). */
+/* Over the likely range, a rim of the field colour keeps the two white lines readable (MEDI-854). */
 .plot .feels-like.rim {
   stroke: var(--field);
   stroke-width: 5;
@@ -1766,7 +1767,7 @@ button:disabled {
   stroke-linejoin: round;
 }
 
-/* A rim of the field colour, so both read over the pale chance bands. */
+/* A rim of the field colour, so both read over the pale bands of the likely range. */
 .plot .other-elevation-rim {
   stroke: var(--field);
   stroke-width: 4;
@@ -1944,8 +1945,8 @@ button:disabled {
   outline: 1px solid var(--on-field);
 }
 
-/* Under the model key (MEDI-300): the "Model lines" and "Chance bands from" checkboxes, the
-   ensemble select and the key to the bands. Everything wraps, so 360 px never scrolls sideways. */
+/* Under the model key (MEDI-300): the "Model lines" and "Show the likely range" checkboxes, the select
+   of model families and the key to the bands and lines. Everything wraps, so 360 px never scrolls sideways. */
 .layer-controls {
   display: flex;
   flex-wrap: wrap;
@@ -1979,7 +1980,8 @@ button:disabled {
   accent-color: var(--on-field);
 }
 
-.layer-check.disabled {
+.layer-check.disabled,
+.layer-bands > .disabled {
   color: var(--on-field-quiet);
   cursor: not-allowed;
 }
@@ -1999,6 +2001,13 @@ button:disabled {
 .ensemble-select:disabled {
   color: var(--on-field-quiet);
   cursor: not-allowed;
+}
+
+/* "Try again" keeps its place and its focus while it runs (MEDI-654). */
+.field-button[aria-disabled="true"] {
+  color: var(--on-field-quiet);
+  font-weight: 400;
+  cursor: progress;
 }
 
 .band-key {

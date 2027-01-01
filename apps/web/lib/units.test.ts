@@ -46,6 +46,7 @@ describe("imperial lengths", () => {
     expect(lengthRange(9.2, 14.6)).toBe("9–15″");
     expect(lengthRange(0.4, 1.6)).toBe("0.4–2″");
     expect(lengthRange(0.7, 7.9, { rounding: "tenths" })).toBe("0.7–7.9″");
+    expect(lengthRange(0.04, 7, { rounding: "range" })).toBe("0–7.0″");
   });
 
   it("GivenARangeWhoseEndsRoundAlike_ThenOneNumber", () => {

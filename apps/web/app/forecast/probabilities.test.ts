@@ -4,11 +4,11 @@ import {
   bandWords,
   chanceRows,
   chanceText,
-  combinedLabel,
   gustNote,
   pickEnsemble,
   lookUpProbabilities,
   probabilityFailureText,
+  rangeExplainer,
   snowWords,
   temperatureNote,
   temperatureWords,
@@ -41,19 +41,19 @@ describe("toProbabilityView", () => {
     expect(all.id).toBe(COMBINED_ID);
   });
 
-  it("GivenTwoEnsembles_WhenLinedUp_ThenOffersAllTogetherFirstThenEachByNameWithItsRuns", () => {
+  it("GivenTwoEnsembles_WhenLinedUp_ThenOffersAllFamiliesFirstThenEachByNameWithItsRuns", () => {
     const view = toProbabilityView(sampleProbabilities(forecast), times)!;
     expect(view.ensembles.map((e) => e.label)).toEqual([
-      "Both ensembles together",
-      "GFS ensemble, 31 runs",
-      "ECMWF ensemble, 51 runs",
+      "All model families",
+      "GFS, 31 runs",
+      "ECMWF, 51 runs",
     ]);
     expect(view.ensembles.map((e) => e.source)).toEqual([
-      "From both ensembles together, 82 runs.",
-      "From the GFS ensemble, 31 runs.",
-      "From the ECMWF ensemble, 51 runs.",
+      "From all model families, 82 runs.",
+      "From GFS, 31 runs.",
+      "From ECMWF, 51 runs.",
     ]);
-    expect(view.gustNames).toEqual(["GFS ensemble", "ECMWF ensemble"]);
+    expect(view.gustNames).toEqual(["GFS", "ECMWF"]);
   });
 
   it("GivenOneEnsembleChosen_WhenLinedUp_ThenItsBandsAndChancesAreItsOwn", () => {
@@ -72,11 +72,30 @@ describe("toProbabilityView", () => {
     expect(pickEnsemble(view, "DroppedEnsemble").id).toBe(COMBINED_ID);
   });
 
-  it("GivenFiveEnsembles_WhenNamed_ThenTheCountIsAWord", () => {
-    expect(combinedLabel(5)).toBe("All five ensembles together");
-    expect(combinedLabel(2)).toBe("Both ensembles together");
-    expect(combinedLabel(1)).toBe("All ensembles together");
-    expect(combinedLabel(12)).toBe("All 12 ensembles together");
+  it("GivenTheApisFiveNames_WhenLinedUp_ThenEachIsNamedByItsFamilyAlone (MEDI-654)", () => {
+    const api = structuredClone(sampleProbabilities(forecast));
+    const names = ["GFS", "ECMWF", "GEM", "ECMWF AI", "GFS AI"];
+    api.models = names.map((name, i) => ({
+      ...api.models[0]!,
+      id: `m${i}`,
+      name: `${name} ensemble`,
+    }));
+    const view = toProbabilityView(api, times)!;
+    expect(view.ensembles.map((e) => e.name)).toEqual(["All model families", ...names]);
+  });
+
+  it("GivenAnAnswer_WhenExplained_ThenTheRunsAreTheCombinedCountAndEachModelsAreItsOwn (MEDI-654)", () => {
+    const api = structuredClone(sampleProbabilities(forecast));
+    // Not the sum of the two: the number is the answer's own.
+    api.combined.members = 79;
+    const words = rangeExplainer(toProbabilityView(api, times)!);
+    expect(words).toBe(
+      "Each weather model is run 31 to 51 times, each with a slightly different start. Medi collects 79 of those runs. The bright band is where half of them land and the wider band where 8 in 10 land. A narrow band means the runs agree. A wide one means the storm could still go either way.",
+    );
+    api.models = api.models.slice(0, 1);
+    expect(rangeExplainer(toProbabilityView(api, times)!)).toContain("is run 31 times,");
+    api.models = [];
+    expect(rangeExplainer(toProbabilityView(api, times)!)).toContain("is run many times,");
   });
 
   it("GivenAnEnsembleWithNoGusts_WhenItsGustRowIsWritten_ThenSaysItHasNoBands", () => {
@@ -85,10 +104,8 @@ describe("toProbabilityView", () => {
     const view = toProbabilityView(api, times)!;
     const ecmwf = pickEnsemble(view, "EcmwfEnsemble");
     expect(ecmwf.hasGust).toBe(false);
-    expect(gustNote(view, ecmwf)).toBe(
-      "The ECMWF ensemble sends no gusts, so this row has no bands.",
-    );
-    expect(gustNote(view, view.ensembles[0]!)).toBe("Gust bands come from the GFS ensemble only.");
+    expect(gustNote(view, ecmwf)).toBe("ECMWF sends no gusts, so this row has no likely range.");
+    expect(gustNote(view, view.ensembles[0]!)).toBe("The likely gusts come from GFS only.");
     expect(gustNote(view, pickEnsemble(view, "GfsEnsemble"))).toBe("");
   });
 
@@ -99,10 +116,10 @@ describe("toProbabilityView", () => {
     const ecmwf = pickEnsemble(view, "EcmwfEnsemble");
     expect(ecmwf.hasTemperature).toBe(false);
     expect(temperatureNote(view, ecmwf)).toBe(
-      "The ECMWF ensemble sends no temperature, so this row has no bands.",
+      "ECMWF sends no temperature, so this row has no likely range.",
     );
     expect(temperatureNote(view, view.ensembles[0]!)).toBe(
-      "Temperature bands come from the GFS ensemble only.",
+      "The likely temperatures come from GFS only.",
     );
     const gfs = pickEnsemble(view, "GfsEnsemble");
     expect(temperatureNote(view, gfs)).toBe("");
@@ -118,7 +135,7 @@ describe("toProbabilityView", () => {
     const view = toProbabilityView(api, times)!;
     expect(view.ensembles[0]!.snowTotal[40]).not.toBeNull();
     expect(temperatureNote(view, view.ensembles[0]!)).toBe(
-      "No ensemble sends temperature here, so this row has no bands.",
+      "No model family sends temperature here, so this row has no likely range.",
     );
   });
 
@@ -202,8 +219,13 @@ describe("band words", () => {
 
   it("GivenABandThatRoundsToOneValue_WhenRead_ThenSaysItOnce", () => {
     const flat = { ...band, outerLow: 0, innerLow: 0, innerHigh: 0.01, outerHigh: 0.02 };
-    expect(snowWords(flat)?.likely).toBe("0.0″");
+    expect(snowWords(flat)?.likely).toBe("0″");
     expect(bandWords(null, String)).toBeNull();
+  });
+
+  it("GivenABandFromZero_WhenRead_ThenTheZeroHasNoDecimal (MEDI-654)", () => {
+    expect(snowWords({ ...band, innerLow: 0.04, innerHigh: 0.1 })?.likely).toBe("0–0.1″");
+    expect(snowWords({ ...band, innerLow: 0.05, innerHigh: 10 })?.likely).toBe("0.1–10.0″");
   });
 
   it("GivenChances_WhenWritten_ThenRoundsAndNeverCallsATraceZero", () => {
@@ -214,10 +236,23 @@ describe("band words", () => {
   });
 
   it("GivenEachFailure_WhenWritten_ThenSaysTheModelLinesStillShow", () => {
-    for (const f of ["daily_limit", "unavailable", "not_covered", "out_of_step"] as const) {
-      expect(probabilityFailureText(f)).toContain("The model lines still show.");
+    for (const f of [
+      "daily_limit",
+      "unavailable",
+      "not_covered",
+      "out_of_step",
+      "signed_out",
+      "rate_limited",
+    ] as const) {
+      const words = probabilityFailureText(f, 40);
+      expect(words).toMatch(/^Couldn't load the likely range\. .*The model lines still show\.$/);
     }
-    expect(probabilityFailureText("daily_limit")).toContain("Try again tomorrow");
+    expect(probabilityFailureText("unavailable")).toBe(
+      "Couldn't load the likely range. The model lines still show.",
+    );
+    expect(probabilityFailureText("daily_limit")).toContain("may not load before tomorrow");
+    expect(probabilityFailureText("out_of_step")).toContain("It starts at another hour");
+    expect(probabilityFailureText("rate_limited", 40)).toContain("Try again in 40 seconds.");
   });
 });
 
@@ -271,7 +306,7 @@ describe("toProbabilityView adjusted chances", () => {
     expect(all.days[0]!.chances[1]).toBe(35.3);
     expect(all.adjusted!.days[0]!.chances[1]).toBeCloseTo(45.3);
     expect(all.adjusted!.note).toBe(
-      "Adjusted for terrain: before snow is worked out, each run's water is multiplied by its model's factor (× 1.30), from Red Mountain Pass. A factor compares the water that snow station measured with what the model forecast. No factor for the ECMWF ensemble, so its runs are not adjusted.",
+      "Adjusted for terrain: before snow is worked out, each run's water is multiplied by its model's factor (× 1.30), from Red Mountain Pass. A factor compares the water that snow station measured with what the model forecast. No factor for ECMWF, so its runs are not adjusted.",
     );
     expect(all.unadjustedNote).toBe("");
   });
@@ -302,7 +337,7 @@ describe("toProbabilityView adjusted chances", () => {
     const api = withAdjustment();
     api.models[1]!.adjustmentFactor = 1.1;
     const note = combined(api).adjusted!.note;
-    expect(note).toContain("(× 1.10 to 1.30 by ensemble)");
+    expect(note).toContain("(× 1.10 to 1.30 by model family)");
     expect(note).not.toContain("No factor");
   });
 
@@ -311,7 +346,7 @@ describe("toProbabilityView adjusted chances", () => {
     expect(pickEnsemble(view, "GfsEnsemble").adjusted!.note).toContain("(× 1.30)");
     const ecmwf = pickEnsemble(view, "EcmwfEnsemble");
     expect(ecmwf.adjusted).toBeNull();
-    expect(ecmwf.unadjustedNote).toBe("No terrain adjustment is available for the ECMWF ensemble.");
+    expect(ecmwf.unadjustedNote).toBe("No terrain adjustment is available for ECMWF.");
   });
 
   it("GivenNoFit_WhenLinedUp_ThenShowsNoAdjustedRowsAndNoNote", () => {

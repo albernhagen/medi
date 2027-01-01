@@ -42,7 +42,7 @@ const SIGN_IN = "/sign-in";
 const ALSO: readonly { title: string; text: string }[] = [
   {
     title: "Chances, not just totals",
-    text: "Five ensembles give the chance of 1, 6 or 12 inches and the range most runs fall in, out to 14 days.",
+    text: "Five weather models, each run many times, give the chance of 1, 6 or 12 inches and the most likely range, out to 14 days.",
   },
   {
     title: "Measured snow nearby",

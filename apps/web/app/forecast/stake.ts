@@ -283,9 +283,9 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
     snow: {
       models: named.map((m) => reading(m, m.snowTotal[hour] ?? null, snowText)),
       range: snowSpread
-        ? lengthRange(snowSpread.low, snowSpread.high, { rounding: "tenths" })
+        ? lengthRange(snowSpread.low, snowSpread.high, { rounding: "range" })
         : null,
-      middle: snowSpread ? snowText(snowSpread.middle) : null,
+      middle: snowSpread ? length(snowSpread.middle, { rounding: "range" }) : null,
     },
     snowMath: stakeMathText(
       hourly.water[hour] ?? null,

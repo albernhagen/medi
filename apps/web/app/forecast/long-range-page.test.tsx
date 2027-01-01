@@ -3,13 +3,13 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { SnowField, type ProbabilityPanel } from "./charts";
+import { SnowField } from "./charts";
+import { probabilityPanel, type ProbabilityPanel } from "./probability-panel";
 import { DayStrip } from "./day-strip-view";
-import type { ApiForecast, HourlyForecast, Value } from "./forecast";
-import { ForecastScreen, probabilityPanel } from "./forecast-screen";
+import type { HourlyForecast } from "./forecast";
+import { ForecastScreen } from "./forecast-screen";
 import { LIGHTS } from "./light";
-import { addDays } from "./long-range";
-import { sampleForecast, sampleProbabilities } from "./sample";
+import { sampleFourteenDays, sampleProbabilities } from "./sample";
 import { buildForecastView } from "./view";
 
 // The area page's header and sub nav read the app router, which only Next.js mounts.
@@ -26,53 +26,7 @@ const visible = (html: string) =>
     .join("")
     .replaceAll("&#x27;", "'");
 
-/**
- * Fourteen days from Monday 2026-12-28 for two models, each with 0.1″ of snow an hour. NBM runs all
- * 14 days; ECMWF stops at the end of day 10.
- */
-function fourteenDays(): ApiForecast {
-  const base = sampleForecast();
-  const dates = Array.from({ length: 14 }, (_, d) => addDays("2026-12-28", d));
-  const times = dates.flatMap((date) =>
-    Array.from({ length: 24 }, (_, h) => `${date}T${String(h).padStart(2, "0")}:00:00-07:00`),
-  );
-  const stopAt = 10 * 24;
-  const series = (v: number, ends: boolean): Value[] =>
-    times.map((_, i) => (ends && i >= stopAt ? null : v));
-  const model = (id: string, ends: boolean) => ({
-    model: id,
-    temperature: series(20, ends),
-    precipitation: series(0.01, ends),
-    snowWater: series(0.01, ends),
-    rainWater: series(0, ends),
-    snowfall: series(0.1, ends),
-    windSpeed: series(5, ends),
-    windGust: series(10, ends),
-    windDirection: series(270, ends),
-    snowDepth: series(2, ends),
-  });
-  const daily = (id: string, ends: boolean) => ({
-    model: id,
-    partial: dates.map(() => false),
-    snowfall: dates.map((_, d) => (ends && d >= 10 ? null : 2.4)),
-  });
-  return {
-    ...base,
-    models: [
-      { id: "NcepNbmConus", name: "NBM", primary: true, inConsensus: true },
-      { id: "EcmwIfs", name: "ECMWF", primary: false, inConsensus: true },
-    ],
-    hourly: { times, models: [model("NcepNbmConus", false), model("EcmwIfs", true)] },
-    daily: {
-      dates,
-      models: [daily("NcepNbmConus", false), daily("EcmwIfs", true)],
-      sunrise: dates.map((d) => `${d}T07:20:00-07:00`),
-      sunset: dates.map((d) => `${d}T16:50:00-07:00`),
-    },
-  };
-}
-
-const forecast = fourteenDays();
+const forecast = sampleFourteenDays();
 // Noon UTC on Monday is 5 AM at the point: Monday is day 1, Monday January 4 is day 8.
 const NOW = new Date("2026-12-28T12:00:00Z");
 const view = buildForecastView(forecast, NOW);
@@ -179,7 +133,7 @@ describe("the hourly charts on days 8 to 14", () => {
     }
   });
 
-  it("GivenTheEnsembles_WhenTheSnowTotalChartShows_ThenTheChanceBandsStillRunToDayFourteen", () => {
+  it("GivenTheEnsembles_WhenTheSnowTotalChartShows_ThenTheLikelyRangeStillRunsToDayFourteen", () => {
     const html = field(ready, 30);
     expect(lastX(row(html, "Snow total"), "band-outer")).toBeGreaterThan(xAt(html, 13 * 24));
   });
@@ -205,7 +159,7 @@ describe("the hourly charts on days 8 to 14", () => {
     // 0.1″ an hour for 205 hours.
     expect(snow).toMatch(/NBM\s*20\.5″/);
     expect(snow).toMatch(/ECMWF\s*20\.5″/);
-    expect(snow).toContain("Likely 20.5″");
+    expect(snow).toContain("Most likely 20.5″");
     expect(snow).toContain("Lowest to highest model");
     expect(snow).toContain("average of the models: 0.01″");
     // The stake's card on the chart has the same totals.

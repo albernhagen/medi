@@ -3,9 +3,22 @@
 // a chart is not an explanation: it stays in view beside the chart.
 import type { ReactNode } from "react";
 
-export function HowToRead({ children }: { children: ReactNode }) {
+export function HowToRead({
+  children,
+  open,
+  onToggle,
+}: {
+  children: ReactNode;
+  /** Only for one that can start open (MEDI-654): whether it is, and what a press makes it. */
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
+}) {
   return (
-    <details className="how-to-read">
+    <details
+      className="how-to-read"
+      open={open}
+      onToggle={onToggle && ((e) => onToggle(e.currentTarget.open))}
+    >
       <summary>How to read this</summary>
       <div className="how-to-read-body">{children}</div>
     </details>

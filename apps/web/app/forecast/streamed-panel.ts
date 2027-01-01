@@ -1,5 +1,5 @@
 "use client";
-// What the snow field gets after its first drawing: the chance bands' panel, and the other elevations'
+// What the snow field gets after its first drawing: the likely range's panel, and the other elevations'
 // lines (MEDI-653). When the page's data is loaded again (MEDI-647) or moves to another elevation, a
 // new answer may come after the new hours. Each is lists with one value an hour, so one made for
 // other hours or another elevation is not shown against the new ones.
