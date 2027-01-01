@@ -239,7 +239,7 @@ describe("snow range and bar", () => {
     );
   });
 
-  it("GivenDaysPastTenInches_WhenBuilt_ThenEveryBarIsOnOneScaleAndTheBiggestReachesTheEnd", () => {
+  it("GivenABiggestHighOnAStepOf5_WhenBuilt_ThenEveryBarIsOnOneScaleAndTheBiggestFillsIt", () => {
     const f = twoModels();
     f.daily.models[0]!.snowfall = [2, 3, 16];
     f.daily.models[1]!.snowfall = [6, 7, 40];
@@ -247,6 +247,18 @@ describe("snow range and bar", () => {
       { low: 5, high: 15 },
       { low: 7.5, high: 17.5 },
       { low: 40, high: 100 },
+    ]);
+  });
+
+  it("GivenABiggestHighBetweenStepsOf5_WhenBuilt_ThenItsBarIsTheLongestAndInProportionToTheTop", () => {
+    const f = twoModels();
+    f.daily.models[0]!.snowfall = [2, 3, 16];
+    f.daily.models[1]!.snowfall = [6, 7, 12];
+    // The top is 20″, so 16″ fills 80% of the track.
+    expect(toDayCards(f).map((c) => c.bar)).toEqual([
+      { low: 10, high: 30 },
+      { low: 15, high: 35 },
+      { low: 60, high: 80 },
     ]);
   });
 });
