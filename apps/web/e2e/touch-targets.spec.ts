@@ -114,7 +114,7 @@ test("GivenTheAreasTableWithNoMap_ThenNoHiddenShowOnMapButtonTakesTheFocus", asy
  * is nearer. The plain map is laid out under the base map with the same first view, so it gives both.
  */
 function touches(page: Page) {
-  return page.locator("#nearby-map .map-frame").evaluate((frame) => {
+  return page.locator("#nearby-map .map-frame:visible").evaluate((frame) => {
     const markers = [...frame.querySelectorAll('.map-area[role="button"]')].map((marker) => {
       const box = marker.querySelector(".map-pin")!.getBoundingClientRect();
       return {
@@ -154,7 +154,7 @@ for (const map of ["ready", "failed"] as const) {
     if (map === "failed") await context.route(BASE_STYLE_URL, (route) => route.abort());
     await page.goto(`${US}&view=snowpack`);
     await settled(page);
-    const frame = page.locator("#nearby-map .map-frame");
+    const frame = page.locator("#nearby-map .map-frame:visible");
     const show = () => frame.evaluate((box) => box.scrollIntoView({ block: "center" }));
     await show();
     await expect(frame).toHaveAttribute("data-base", map);

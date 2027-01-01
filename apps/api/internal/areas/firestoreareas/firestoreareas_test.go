@@ -282,7 +282,7 @@ func newArea(name string, offset time.Duration) areas.Area {
 func TestCreateThenList_GivenAnArea_ThenItIsStoredUnderTheUserAndReadBack(t *testing.T) {
 	f, store := newFake(t)
 	ctx := context.Background()
-	created, err := store.Create(ctx, "uid-1", newArea("Mesa Lakes", 0), areas.MaxAreas)
+	created, err := store.Create(ctx, "uid-1", newArea("Mesa Lakes", 0), areas.MaxAreas, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestCreateThenList_GivenAnArea_ThenItIsStoredUnderTheUserAndReadBack(t *tes
 func TestCreate_GivenAPersonWithAChoiceOfUnits_ThenTheirDocumentKeepsItsOtherFields(t *testing.T) {
 	f, store := newFake(t)
 	f.docs[root+"users/uid-1"] = json.RawMessage(`{"devicesChangedAt":{"timestampValue":"2026-12-26T09:00:00Z"},"units":{"stringValue":"metric"}}`)
-	if _, err := store.Create(context.Background(), "uid-1", newArea("Mesa Lakes", 0), areas.MaxAreas); err != nil {
+	if _, err := store.Create(context.Background(), "uid-1", newArea("Mesa Lakes", 0), areas.MaxAreas, false); err != nil {
 		t.Fatal(err)
 	}
 	user := string(f.docs[root+"users/uid-1"])
@@ -326,11 +326,11 @@ func TestCreate_GivenTheUserIsAtTheLimit_ThenErrLimitReachedAndRolledBack(t *tes
 	f, store := newFake(t)
 	ctx := context.Background()
 	for i := range 3 {
-		if _, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint(i), 0), 3); err != nil {
+		if _, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint(i), 0), 3, false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.Create(ctx, "uid-1", newArea("one more", 0), 3); !errors.Is(err, areas.ErrLimitReached) {
+	if _, err := store.Create(ctx, "uid-1", newArea("one more", 0), 3, false); !errors.Is(err, areas.ErrLimitReached) {
 		t.Errorf("err = %v, want ErrLimitReached", err)
 	}
 	if f.rollback != 1 {
@@ -343,7 +343,7 @@ func TestCreate_GivenAQueryAnswerWithoutACount_ThenNothingIsSaved(t *testing.T) 
 	for _, answer := range []string{`[]`, `[{"error":{"code":13,"status":"INTERNAL"}}]`, `{}`} {
 		f, store := newFake(t)
 		f.query = answer
-		if _, err := store.Create(context.Background(), "uid-1", newArea("Mesa", 0), areas.MaxAreas); err == nil {
+		if _, err := store.Create(context.Background(), "uid-1", newArea("Mesa", 0), areas.MaxAreas, false); err == nil {
 			t.Errorf("%s: no error", answer)
 		}
 		if len(f.docs) != 0 || f.rollback != 1 {
@@ -355,7 +355,7 @@ func TestCreate_GivenAQueryAnswerWithoutACount_ThenNothingIsSaved(t *testing.T) 
 func TestCreate_GivenACommitAbortedOnce_ThenItIsTriedAgainAndSaved(t *testing.T) {
 	f, store := newFake(t)
 	f.abort = 1
-	if _, err := store.Create(context.Background(), "uid-1", newArea("Mesa", 0), areas.MaxAreas); err != nil {
+	if _, err := store.Create(context.Background(), "uid-1", newArea("Mesa", 0), areas.MaxAreas, false); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := store.List(context.Background(), "uid-1")
@@ -367,7 +367,7 @@ func TestCreate_GivenACommitAbortedOnce_ThenItIsTriedAgainAndSaved(t *testing.T)
 func TestCreate_GivenEveryCommitAborted_ThenErrAbortedAfterTheLastTry(t *testing.T) {
 	f, store := newFake(t)
 	f.abort = 100
-	_, err := store.Create(context.Background(), "uid-1", newArea("Mesa", 0), areas.MaxAreas)
+	_, err := store.Create(context.Background(), "uid-1", newArea("Mesa", 0), areas.MaxAreas, false)
 	if !errors.Is(err, firestorerest.ErrAborted) {
 		t.Errorf("err = %v, want ErrAborted", err)
 	}
@@ -388,14 +388,14 @@ func TestCreate_GivenManyCreatesAtOnce_ThenTheLimitIsNeverPassed(t *testing.T) {
 	_, store := newFake(t)
 	ctx := context.Background()
 	for i := range 20 {
-		if _, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint(i), 0), areas.MaxAreas); err != nil {
+		if _, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint(i), 0), areas.MaxAreas, false); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var wg sync.WaitGroup
 	for i := range 15 {
 		wg.Go(func() {
-			_, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint("racing ", i), 0), areas.MaxAreas)
+			_, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint("racing ", i), 0), areas.MaxAreas, false)
 			if err != nil && !errors.Is(err, areas.ErrLimitReached) && !errors.Is(err, firestorerest.ErrAborted) {
 				t.Errorf("err = %v", err)
 			}
@@ -414,7 +414,7 @@ func TestCreate_GivenManyCreatesAtOnce_ThenTheLimitIsNeverPassed(t *testing.T) {
 func TestRename_GivenAnArea_ThenOnlyItsNameChanges(t *testing.T) {
 	_, store := newFake(t)
 	ctx := context.Background()
-	created, _ := store.Create(ctx, "uid-1", newArea("Old", 0), areas.MaxAreas)
+	created, _ := store.Create(ctx, "uid-1", newArea("Old", 0), areas.MaxAreas, false)
 	got, err := store.Rename(ctx, "uid-1", created.ID, "New")
 	if err != nil {
 		t.Fatal(err)
@@ -442,7 +442,7 @@ func TestCreate_GivenAnOfficialOrACustomPlace_ThenItsLinkAndElevationAreReadBack
 		area   areas.Area
 		stored string
 	}{{onPass("Red Mountain Pass"), `"official":{"booleanValue":true}`}, {custom, `"official":{"booleanValue":false}`}} {
-		created, err := store.Create(ctx, "uid-1", c.area, areas.MaxAreas)
+		created, err := store.Create(ctx, "uid-1", c.area, areas.MaxAreas, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -460,11 +460,11 @@ func TestCreate_GivenAnOfficialOrACustomPlace_ThenItsLinkAndElevationAreReadBack
 func TestCreate_GivenAnAreaOnTheSameOfficialPlace_ThenRefusedByNameAndRolledBack(t *testing.T) {
 	f, store := newFake(t)
 	ctx := context.Background()
-	if _, err := store.Create(ctx, "uid-1", onPass("Our pass"), areas.MaxAreas); err != nil {
+	if _, err := store.Create(ctx, "uid-1", onPass("Our pass"), areas.MaxAreas, false); err != nil {
 		t.Fatal(err)
 	}
 	var saved *areas.PlaceSavedError
-	if _, err := store.Create(ctx, "uid-1", onPass("Again"), areas.MaxAreas); !errors.As(err, &saved) || saved.AreaName != "Our pass" {
+	if _, err := store.Create(ctx, "uid-1", onPass("Again"), areas.MaxAreas, false); !errors.As(err, &saved) || saved.AreaName != "Our pass" {
 		t.Errorf("err = %v, want a refusal that names Our pass", err)
 	}
 	if f.rollback != 1 {
@@ -477,7 +477,7 @@ func TestCreate_GivenAnAreaOnTheSameOfficialPlace_ThenRefusedByNameAndRolledBack
 		uid  string
 		area areas.Area
 	}{{"uid-1", other}, {"uid-1", custom}, {"uid-1", custom}, {"uid-2", onPass("Theirs")}} {
-		if _, err := store.Create(ctx, c.uid, c.area, areas.MaxAreas); err != nil {
+		if _, err := store.Create(ctx, c.uid, c.area, areas.MaxAreas, false); err != nil {
 			t.Errorf("%s, %s: %v", c.uid, c.area.Name, err)
 		}
 	}
@@ -489,7 +489,7 @@ func TestCreate_GivenTheSameOfficialPlaceSavedManyTimesAtOnce_ThenOneArea(t *tes
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			_, err := store.Create(ctx, "uid-1", onPass("Our pass"), areas.MaxAreas)
+			_, err := store.Create(ctx, "uid-1", onPass("Our pass"), areas.MaxAreas, false)
 			var saved *areas.PlaceSavedError
 			if err != nil && !errors.As(err, &saved) && !errors.Is(err, firestorerest.ErrAborted) {
 				t.Errorf("err = %v", err)
@@ -499,6 +499,38 @@ func TestCreate_GivenTheSameOfficialPlaceSavedManyTimesAtOnce_ThenOneArea(t *tes
 	wg.Wait()
 	if list, err := store.List(ctx, "uid-1"); err != nil || len(list) != 1 {
 		t.Errorf("areas = %+v, %v; want one", list, err)
+	}
+}
+
+func TestCreate_GivenOnePerPointAndTheSamePointManyTimesAtOnce_ThenOneArea(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			_, err := store.Create(ctx, "uid-1", newArea("Camp", 0), areas.MaxAreas, true)
+			var saved *areas.PlaceSavedError
+			if err != nil && (!errors.As(err, &saved) || saved.AreaName != "Camp") && !errors.Is(err, firestorerest.ErrAborted) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if list, err := store.List(ctx, "uid-1"); err != nil || len(list) != 1 {
+		t.Fatalf("areas = %+v, %v; want one", list, err)
+	}
+
+	// Another point and another user are fine, and so is the same point without the rule.
+	other := newArea("Camp", 0)
+	other.Latitude += 0.001
+	for _, c := range []struct {
+		uid         string
+		area        areas.Area
+		onePerPoint bool
+	}{{"uid-1", other, true}, {"uid-2", newArea("Camp", 0), true}, {"uid-1", newArea("Camp", 0), false}} {
+		if _, err := store.Create(ctx, c.uid, c.area, areas.MaxAreas, c.onePerPoint); err != nil {
+			t.Errorf("%s at %g: %v", c.uid, c.area.Latitude, err)
+		}
 	}
 }
 
@@ -534,7 +566,7 @@ func TestGetAndSetPlace_GivenAnAreaOnAnOldSharedPlace_ThenUndecidedUntilItIsPutO
 func TestRenameAndDelete_GivenAnotherUsersOrAMissingArea_ThenErrNotFound(t *testing.T) {
 	_, store := newFake(t)
 	ctx := context.Background()
-	theirs, _ := store.Create(ctx, "uid-2", newArea("Theirs", 0), areas.MaxAreas)
+	theirs, _ := store.Create(ctx, "uid-2", newArea("Theirs", 0), areas.MaxAreas, false)
 	for _, id := range []string{theirs.ID, "AAAAAAAAAAAAAAAAAAAA"} {
 		if _, err := store.Rename(ctx, "uid-1", id, "x"); !errors.Is(err, areas.ErrNotFound) {
 			t.Errorf("rename %s: err = %v", id, err)
@@ -554,7 +586,7 @@ func TestEveryMethod_GivenAUserIDWithASlash_ThenErrInvalidUserWithoutACall(t *te
 	if _, err := store.List(ctx, "a/b"); !errors.Is(err, areas.ErrInvalidUser) {
 		t.Errorf("list: %v", err)
 	}
-	if _, err := store.Create(ctx, "..", newArea("x", 0), 25); !errors.Is(err, areas.ErrInvalidUser) {
+	if _, err := store.Create(ctx, "..", newArea("x", 0), 25, false); !errors.Is(err, areas.ErrInvalidUser) {
 		t.Errorf("create: %v", err)
 	}
 	if _, err := store.Rename(ctx, "a/b", "AAAAAAAAAAAAAAAAAAAA", "x"); !errors.Is(err, areas.ErrInvalidUser) {
@@ -580,7 +612,7 @@ func TestList_GivenFirestoreFails_ThenAnErrorWithoutTheUserID(t *testing.T) {
 func TestGet_GivenTheOwnerAnotherUserOrAMissingArea_ThenTheAreaOrErrNotFound(t *testing.T) {
 	_, store := newFake(t)
 	ctx := context.Background()
-	created, _ := store.Create(ctx, "uid-1", newArea("Mine", 0), areas.MaxAreas)
+	created, _ := store.Create(ctx, "uid-1", newArea("Mine", 0), areas.MaxAreas, false)
 	got, err := store.Get(ctx, "uid-1", created.ID)
 	if err != nil || !reflect.DeepEqual(got, created) {
 		t.Errorf("owner: got %+v, %v; want %+v", got, err, created)
@@ -601,7 +633,7 @@ func TestCreate_GivenElevations_ThenTheyAreReadBackInOrder(t *testing.T) {
 	a := newArea("Red Mountain Pass", 0)
 	a.ElevationFeet, a.ElevationKnown = 11018, true
 	a.Elevations = []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Skin top", Feet: 12518}}
-	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas)
+	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,7 +648,7 @@ func TestSetElevations_GivenAnArea_ThenOnlyTheElevationsChange(t *testing.T) {
 	ctx := context.Background()
 	a := newArea("Red Mountain Pass", 0)
 	a.ElevationFeet, a.ElevationKnown = 11018, true
-	created, _ := store.Create(ctx, "uid-1", a, areas.MaxAreas)
+	created, _ := store.Create(ctx, "uid-1", a, areas.MaxAreas, false)
 	list := []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Top", Feet: 12518}, {Label: "Trailhead", Feet: 9800}}
 	got, err := store.SetElevations(ctx, "uid-1", created.ID, list, false)
 	if err != nil {
@@ -641,7 +673,7 @@ func ptr[T any](v T) *T { return &v }
 func TestSetAlerts_GivenAnArea_ThenOnlyTheChangesAreStoredOnItsDocument(t *testing.T) {
 	f, store := newFake(t)
 	ctx := context.Background()
-	created, _ := store.Create(ctx, "uid-1", newArea("Mesa", 0), areas.MaxAreas)
+	created, _ := store.Create(ctx, "uid-1", newArea("Mesa", 0), areas.MaxAreas, false)
 	if created.Alerts != nil {
 		t.Fatalf("alerts at create = %+v", created.Alerts)
 	}
@@ -716,7 +748,7 @@ func TestCreate_GivenAlerts_ThenTheyAreReadBack(t *testing.T) {
 	_, store := newFake(t)
 	a := newArea("Mesa", 0)
 	a.Alerts = alerts.Changes{alerts.WeatherWarning: {Email: ptr(true)}}
-	created, err := store.Create(context.Background(), "uid-1", a, areas.MaxAreas)
+	created, err := store.Create(context.Background(), "uid-1", a, areas.MaxAreas, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -728,7 +760,7 @@ func TestCreate_GivenAlerts_ThenTheyAreReadBack(t *testing.T) {
 func TestGet_GivenAlertChoicesOfTheWrongKind_ThenTheyReadAsNotChanged(t *testing.T) {
 	f, store := newFake(t)
 	ctx := context.Background()
-	created, _ := store.Create(ctx, "uid-1", newArea("Mesa", 0), areas.MaxAreas)
+	created, _ := store.Create(ctx, "uid-1", newArea("Mesa", 0), areas.MaxAreas, false)
 	name := root + "users/uid-1/areas/" + created.ID
 	for stored, dailyUnread := range map[string]bool{
 		`{"stringValue":"all"}`: true,
@@ -759,14 +791,14 @@ func TestSetAllAlerts_GivenEveryAreaTheUserMaySave_ThenEachChangesAndNobodyElses
 	want := map[string]areas.Area{}
 	changes := alerts.Changes{alerts.NewForecast: {Phone: ptr(true)}}
 	for i := range areas.MaxAreas {
-		a, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint(i), 0), areas.MaxAreas)
+		a, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint(i), 0), areas.MaxAreas, false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		a.Alerts = changes
 		want[a.ID] = a
 	}
-	theirs, _ := store.Create(ctx, "uid-2", newArea("Theirs", 0), areas.MaxAreas)
+	theirs, _ := store.Create(ctx, "uid-2", newArea("Theirs", 0), areas.MaxAreas, false)
 
 	changed, err := store.SetAllAlerts(ctx, "uid-1", changes)
 	if err != nil {
@@ -800,8 +832,8 @@ func TestSetAllAlerts_GivenEveryAreaTheUserMaySave_ThenEachChangesAndNobodyElses
 func TestSetAllAlerts_GivenAnAreaDeletedMeanwhile_ThenItIsNotMadeAgain(t *testing.T) {
 	f, store := newFake(t)
 	ctx := context.Background()
-	kept, _ := store.Create(ctx, "uid-1", newArea("Kept", 0), areas.MaxAreas)
-	deleted, _ := store.Create(ctx, "uid-1", newArea("Deleted", 0), areas.MaxAreas)
+	kept, _ := store.Create(ctx, "uid-1", newArea("Kept", 0), areas.MaxAreas, false)
+	deleted, _ := store.Create(ctx, "uid-1", newArea("Deleted", 0), areas.MaxAreas, false)
 	f.beforeCommit = func() {
 		name := root + "users/uid-1/areas/" + deleted.ID
 		delete(f.docs, name)
@@ -819,7 +851,7 @@ func TestSetAllAlerts_GivenAnAreaDeletedMeanwhile_ThenItIsNotMadeAgain(t *testin
 func TestSetAllAlerts_GivenAnAreaThatCantBeReadOrABadUser_ThenAnErrorAndNothingChanges(t *testing.T) {
 	f, store := newFake(t)
 	ctx := context.Background()
-	created, _ := store.Create(ctx, "uid-1", newArea("Mesa", 0), areas.MaxAreas)
+	created, _ := store.Create(ctx, "uid-1", newArea("Mesa", 0), areas.MaxAreas, false)
 	f.docs[root+"users/uid-1/areas/AAAAAAAAAAAAAAAAAAAA"] = json.RawMessage(`{}`)
 	if _, err := store.SetAllAlerts(ctx, "uid-1", alerts.Changes{alerts.Daily: {Email: ptr(false)}}); err == nil {
 		t.Error("want an error")
@@ -838,7 +870,7 @@ func TestSetDefaultElevation_GivenAnArea_ThenOnlyTheDefaultChangesUntilItIsClear
 	a := newArea("Red Mountain Pass", 0)
 	a.ElevationFeet, a.ElevationKnown = 11018, true
 	a.Elevations = []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Top", Feet: 12518}}
-	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas)
+	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -889,7 +921,7 @@ func TestCreate_GivenADefaultElevation_ThenItIsReadBack(t *testing.T) {
 	top := 12518.0
 	a := newArea("Red Mountain Pass", 0)
 	a.DefaultElevationFeet = &top
-	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas)
+	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas, false)
 	if err != nil {
 		t.Fatal(err)
 	}

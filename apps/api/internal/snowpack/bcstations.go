@@ -2,6 +2,7 @@ package snowpack
 
 import (
 	"math"
+	"slices"
 	"time"
 )
 
@@ -79,6 +80,9 @@ type StationSeries struct {
 	DepthIn  []Reading
 	WaterIn  []Reading
 	AirTempF []Reading
+	// DepthLeftOut are the times of the depths the station sent that can't be right: less than the water in the
+	// snow (MEDI-934). DepthIn has none of them.
+	DepthLeftOut []time.Time
 }
 
 // NetworkReadings is the whole network's recent readings.
@@ -155,13 +159,20 @@ func mapRecordStations(raw []NetworkStation, network string, zone *time.Location
 }
 
 // mapHourly reads a station's current values: each the newest reading within BCMaxReadingAge of now. found
-// is false when none of them has one. Date is the newest depth's day, or else the newest reading's, in
-// Pacific Standard Time, and ReadingAt that reading's hour. The new snow is the rise in depth from 24, 72 and 168 hours before the newest
-// depth, never below 0, and nil when there is no depth then.
+// is false when none of them has one. When the newest depth was left out, there is no depth: an earlier one is
+// not the depth now. Date is the newest depth's day, or else the newest reading's, in Pacific Standard Time,
+// and ReadingAt that reading's hour. The new snow is the rise in depth from 24, 72 and 168 hours before the
+// newest depth, never below 0, and nil when there is no depth then.
 func mapHourly(series StationSeries, now time.Time) (StationReadings, bool) {
 	since := now.Add(-BCMaxReadingAge)
 	until := now.Add(bcFutureSlack)
 	depth := newestBetween(series.DepthIn, since, until)
+	leftOut := slices.ContainsFunc(series.DepthLeftOut, func(at time.Time) bool {
+		return !at.Before(since) && !at.After(until) && (depth == nil || at.After(depth.Time))
+	})
+	if leftOut {
+		depth = nil
+	}
 	water := newestBetween(series.WaterIn, since, until)
 	temp := newestBetween(series.AirTempF, since, until)
 	var newest *Reading
@@ -193,6 +204,7 @@ func mapHourly(series StationSeries, now time.Time) (StationReadings, bool) {
 		Date:         dated.Time.In(bcDayZone).Format(dateLayout),
 		ReadingAt:    dated.Time,
 		DepthIn:      valueOf(depth),
+		DepthLeftOut: leftOut,
 		NewSnow24hIn: rise(24),
 		NewSnow3dIn:  rise(72),
 		NewSnow7dIn:  rise(168),

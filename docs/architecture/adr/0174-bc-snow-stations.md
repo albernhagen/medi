@@ -1,6 +1,6 @@
 ---
 title: British Columbia's snow stations come from the province's open CSV files and station map
-status: proposed
+status: proposed; its 9 days of hourly readings superseded for snow water by ADR-0934, which keeps the whole season
 date: 2026-12-30
 ---
 

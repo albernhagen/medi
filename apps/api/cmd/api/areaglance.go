@@ -326,6 +326,18 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 		return
 	}
 
+	c.JSON(http.StatusOK, app.areaGlance(area, glanceSources{locations: app.locationService, today: app.todayService}))
+}
+
+// glanceSources are the parts of a glance that can call Open-Meteo: the site's, or the ones that spend from
+// Claude's share of the day's cap (compare_areas, MEDI-835).
+type glanceSources struct {
+	locations forecastPointLookup
+	today     weather.TodayService
+}
+
+// areaGlance puts one area's glance together, for the Areas page and for Claude.
+func (app *App) areaGlance(area areas.Area, from glanceSources) AreaGlanceResponse {
 	resp := AreaGlanceResponse{AreaID: area.ID, Source: openMeteoSource, Elevations: []AreaGlanceElevation{}}
 	// The snowpack runs beside the other parts and is read only once they are done, so a slow or failed
 	// snowpack source never holds them back or changes them.
@@ -339,7 +351,7 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		resp.Weather, resp.ElevationFeet, resp.Elevations, today = app.glanceWeather(area)
+		resp.Weather, resp.ElevationFeet, resp.Elevations, today = app.glanceWeather(area, from)
 	}()
 	go func() {
 		defer wg.Done()
@@ -365,7 +377,7 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 	resp.GoodSnow, resp.ThawNote = newAreaGlanceGoodSnow(today, danger), newAreaGlanceThawNote(today)
 	resp.RowDanger = dangerLevelOrNil(danger.RowDanger())
 	resp.Snowpack, resp.SnowpackStatus = newGlanceSnowpackPart(pendingSnowpack)
-	c.JSON(http.StatusOK, resp)
+	return resp
 }
 
 // clock is the current time, or the test's own.
@@ -430,9 +442,9 @@ func (app *App) forecastZone(f *avalanche.AvalancheForecast, area areas.Area) st
 // glanceWeather looks the area's point up (cached) and reads its weather at the area's default elevation,
 // with the snow ranges at each elevation the area follows. The elevation is the point's own, nil when the
 // point can't be looked up. The last value is the weather at the default elevation, nil when there is none.
-func (app *App) glanceWeather(area areas.Area) (AreaGlanceWeather, *float64, []AreaGlanceElevation, *weather.Today) {
+func (app *App) glanceWeather(area areas.Area, from glanceSources) (AreaGlanceWeather, *float64, []AreaGlanceElevation, *weather.Today) {
 	none := []AreaGlanceElevation{}
-	point, err := app.locationService.GetForecastPoint(area.Latitude, area.Longitude)
+	point, err := from.locations.GetForecastPoint(area.Latitude, area.Longitude)
 	switch {
 	case errors.Is(err, location.ErrNotCovered):
 		return AreaGlanceWeather{Status: glanceWeatherNotCovered}, nil, none, nil
@@ -450,7 +462,7 @@ func (app *App) glanceWeather(area areas.Area) (AreaGlanceWeather, *float64, []A
 			others = append(others, e.Feet)
 		}
 	}
-	today, err := app.todayService.GetToday(*point, others...)
+	today, err := from.today.GetToday(*point, others...)
 	if errors.Is(err, openmeteo.ErrDailyLimit) {
 		return newGlanceDailyLimit(err), &elevation, none, nil
 	}

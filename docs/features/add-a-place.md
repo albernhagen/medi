@@ -7,6 +7,7 @@ One in, one out: the first screen replaces the three steps with their Back, Skip
 ## Product
 
 - **Where it opens:** "Save this area" on a forecast page (a search result opens that page), Save on the card of a place clicked on a map, and Save in a forecast's nearby place list.
+  - Also a press on a row or a pin in the list a user with no areas [picks their first one from](official-places-picker.md) (MEDI-845). The place and its elevation are known then, so the sheet looks nothing up and asks nothing.
 - At the foot of a phone's screen, in the middle of a wider one. Nothing is saved until Save area. Cancel or Escape closes it.
 - **Buttons:** Cancel and Save area. They stay in view while the fields scroll.
 
@@ -20,6 +21,7 @@ From top to bottom:
 
 | The user…                                    | An official place…                    | Medi…                               |
 | -------------------------------------------- | ------------------------------------- | ----------------------------------- |
+| picked an official place from Medi's list    | is the one picked                     | uses it                             |
 | picked a place by name (search, nearby list) | of that name within 1 mile            | uses it                             |
 | picked a place by name                       | of another name, closer than 0.1 mile | uses it, and keeps the picked name  |
 | pressed a point on a map                     | closer than 0.1 mile                  | uses it                             |
@@ -78,10 +80,10 @@ To check it: `docker compose up --build`, sign in, open a forecast that isn't sa
 - **Already saved:** `savedOn` finds the user's area by its `placeId`, or at the same point. The API refuses a second save of an official place too.
 - **Sheet** (`add-place-sheet.tsx`): a client component on a native `<dialog>`, which keeps focus inside and gives it back to the button. It moves focus to the heading as it opens and once the area is saved, and to the name when that is refused.
 - **Saved screen** (`saved-place.tsx`): the confirmation, the rows and Done. A button that can't be pressed is marked `aria-disabled` and stays in place, so the keyboard keeps its place. The credit is shared with the forecast page (`forecast/places-credit.tsx`).
-- **Openers** (`save-area-form.tsx`): `useAddPlaceSheet` stops the form's post and opens the sheet, for `SaveAreaForm` and the maps' and list's `SaveButton`. `picked` tells the sheet that the user chose the place by its name.
+- **Openers** (`save-area-form.tsx`): `useAddPlaceSheet` stops the form's post and opens the sheet, for `SaveAreaForm` and the maps' and list's `SaveButton`. `picked` tells the sheet that the user chose the place by its name. `official-picker.tsx` opens the sheet itself and passes the place as `official`, which takes the place of the look-up.
 - **Server actions** (`actions.ts`): `sharedPlacesAction` (`GET /places/nearby`), `lookupPlaceAction` (`GET /location/forecast-point`, only when the pin itself can be saved), `addPlaceAction`, then `placesAroundAction` (`GET /places/around`) and `addNearbyAction`. The nearby places are asked for after the save, because Next.js sends one server action at a time. The two saves refresh no page: that would turn the page's Save into Rename and take the sheet away. For the same reason `proxy.ts` keeps Next.js from rendering the page again when it renews the session during an action. Done loads the forecast page as a whole. A signed-out user goes to sign in and back to the point's forecast.
 - **Adapter** (`apps/web/lib/medi-api-client.ts`): `getSharedPlaces` (10 seconds; one odd place makes the answer unreadable), and `createArea` with `placeId` and `elevations`.
-- **Requests:** 4 to 6 with the nearby list, 3 for each Add, then the 6 of the new area's [Overview](area-views.md) ([rate limit](rate-limit.md)).
+- **Requests:** 3 for an official place from the list, otherwise 4 to 6, with the nearby list, 3 for each Add, then the 6 of the new area's [Overview](area-views.md) ([rate limit](rate-limit.md)).
 - Tests: `add-place.test.ts`, `add-place-sheet.test.tsx` (presses, on a stand-in for the DOM), `page.test.tsx`, `request-count.test.tsx`, `lib/session-renewal.test.ts`, `lib/shared-places-client.test.ts`, `lib/areas-client.test.ts`.
 - The "Save this area" screen was checked in headless Firefox at 360 and 1280 px in both themes with a fake API: nothing scrolled sideways, and every control was at least 44 px tall. The saved screen was checked the same way, with a long name, an added place and a refusal; Done and Escape both opened the first area's forecast.
 - Decisions: [ADR-0241](../architecture/adr/0241-save-on-one-screen.md) for the Save screen, [ADR-0248](../architecture/adr/0248-nearby-places-are-added-one-at-a-time-after-the-save.md) for the saved screen. Official places and the user's own: [ADR-0355](../architecture/adr/0355-places-are-official-or-private.md). Security: [adding a place](../security/add-a-place.md).

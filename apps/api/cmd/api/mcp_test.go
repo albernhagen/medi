@@ -100,8 +100,12 @@ func newMCPFixture(t *testing.T, issuer string) *mcpFixture {
 	return f
 }
 
+// firebaseToken is a site token. Each email is an account of its own.
 func (f *mcpFixture) firebaseToken(email string) string {
-	return authtest.Signed(authtest.Claims(email, f.clock()))
+	claims := authtest.Claims(email, f.clock())
+	name, _, _ := strings.Cut(email, "@")
+	claims["sub"] = "uid-" + name
+	return authtest.Signed(claims)
 }
 
 func (f *mcpFixture) send(method, target, token, contentType, body string) *httptest.ResponseRecorder {

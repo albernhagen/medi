@@ -54,10 +54,12 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
 - **Loading:** each row streams in on its own. Until then it shows the area's name with its saved elevation, and a placeholder in each cell, three lines high like most loaded cells, so the table jumps little. The table re-sorts as rows arrive.
 - **A row didn't load:** each of its cells says "Didn't load". One part failing (weather or avalanche) shows in its own cells only; see [area-glance.md](area-glance.md).
 - **No areas, the first-area screen** (MEDI-666): when the list loaded and is empty, the page starts the user on their first area instead of showing a table.
-  - Under the heading, in order: "Where do you ride?", "Search for a pass, peak, ski area or town. Medi saves it and sends its forecast each morning.", a place search labelled "Find a place", "Or press any spot on the map below to save it.", then the map across the page's width.
+  - It offers Medi's checked list of places: a filter, the list and a map of their pins ([pick a first area](official-places-picker.md), MEDI-845). That replaces the "Find a place" box, which now shows only in the two cases below.
+  - **Any other place,** at `/areas?place=custom`, from the link "Somewhere else? Search the whole map or drop a pin". In order: "Where do you ride?", "Back to Medi's list of places", "Search for a pass, peak, ski area or town. Medi saves it and sends its forecast each morning.", a place search labelled "Find a place", "Or press any spot on the map below to save it.", then the map across the page's width. An address with a point, from "See on the map", opens this too, with the map on the point.
+  - **The list didn't load:** the same search and map, with one sentence in place of the link back: "Medi's list of places didn't load, so search for yours here or reload the page in a few minutes." Past the rate limit it says when to try again.
   - While it shows, the header has no search box, only the logo and Use my location, so there is one place to type (MEDI-723).
   - The search is the header's own box ([place search](place-search.md)): the same places, typing pause, keys and sentences, including the rate limit's. Its places list under it, and one opens its forecast, where Save this area is.
-  - `/areas-table` has no map, so it leaves out the line about pressing it; there the search opens the results page.
+  - `/areas-table`, the page without JavaScript, always shows the search. It has no map, so it leaves out the line about pressing it; there the search opens the results page.
   - It never shows when the list didn't load or was rate limited.
 - **The list didn't load** (API or database down): "Your areas didn't load", announced as an alert. The first-area screen never shows then.
 - **Rename and Delete** are on each saved area's forecast page, not on the Areas page (MEDI-318, MEDI-317): open the area from the table. The Areas page keeps one status line, which announces a delete made on a forecast page, such as "Deleted Mesa Lakes.", also when the last area goes.
@@ -85,7 +87,7 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
 - The page fits a 360 px screen with no sideways scrolling, also with a 60-character name: names, places, cells and the save messages wrap. If a column still can't fit, the table's own box scrolls sideways, never the page.
 - **Without JavaScript** (MEDI-322): `/areas` sends the browser to `/areas-table`, the same page rendered whole on the server with every row's numbers, every column and every elevation's row, with no column buttons. Weather and wind headings then have their group's name, "Wind Today"; see [areas map](areas-map.md).
 
-To check it: `docker compose up --build`, sign in at http://localhost:3000/sign-in (you land on `/areas`), search for Grand Mesa under "Where do you ride?" (it shows while you have no areas) or in the header, open its forecast, press Save this area, then Save area, then open Areas: the table shows it; sort by another column and reload to see the sort kept; open the area from the table and use Rename on its forecast page.
+To check it: `docker compose up --build`, sign in at http://localhost:3000/sign-in (you land on `/areas`), pick Grand Mesa under "Where do you ride?" (it shows while you have no areas), or search for it in the header, open its forecast and press Save this area. Then press Save area and open Areas: the table shows it; sort by another column and reload to see the sort kept; open the area from the table and use Rename on its forecast page.
 
 ## Architecture
 
@@ -99,7 +101,7 @@ To check it: `docker compose up --build`, sign in at http://localhost:3000/sign-
   - A glance that is already an answer, as on `/areas-table`, is drawn straight into the page.
   - The saved sort is read after the first paint, so the server's markup and the browser's agree.
   - The columns, sort rules, saved sort, open areas, lead sentence, cell words and elevation rows are pure functions in `app/areas/compare.ts`.
-- **First-area screen** (`FirstArea` in `app/areas/areas-view.tsx`): the header's `PlaceSearch` (`app/shell/place-search.tsx`) with its `label` set, which shows the label and names the second search on the page. The map keeps its place in the tree when the first area arrives, so a save sheet open on it stays open.
+- **First-area screen:** `page.tsx` asks for the official places only when the list of areas is empty and the address asks for no other place, and gives `AreasView` the [picker](official-places-picker.md). Without one, `FirstArea` in `app/areas/areas-view.tsx` shows: the header's `PlaceSearch` (`app/shell/place-search.tsx`) with its `label` set, which shows the label and names the second search on the page. The map keeps its place in the tree when the first area arrives, so a save sheet open on it stays open.
 - **Status line** (`app/areas/area-rows.tsx`, `AreaNotice`): a client component that reads, once, the sentence a forecast page left for the Areas page and announces it.
 - **Forecast page controls** (`app/areas/area-controls.tsx`, MEDI-317): a client component that holds the mode (view, edit, confirm), the focus moves and its status line, calling the server actions passed in from `app/areas/save-area.tsx`.
   - What it does with each answer (stay, keep the field, or go to the Areas page) is decided in the domain (`afterPageRename`, `afterPageDelete`). It reloads the page with the app router after a rename.

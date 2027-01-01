@@ -46,6 +46,7 @@ const LEFT_OUT = [
   ".data-age, .data-age-note, .refresh-button, .freshness-age",
   ".area-head-top button, .area-head-save, .area-manage, .elevation-switch",
   ".areas-map, .areas-map-column, .areas-view-switch, .show-on-map, .more-elevations",
+  ".official-columns",
 ].join();
 
 /** The page on screen as text, without its live parts. The parts that can expire are kept apart. */

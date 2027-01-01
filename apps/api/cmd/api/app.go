@@ -179,6 +179,8 @@ type App struct {
 	// claude is what Claude's tools call in place of locationService, weatherService and probabilityService: the
 	// same answers, with new Open-Meteo calls spent from Claude's share of the day's cap (MEDI-832, ADR-0365).
 	claude claudeWeather
+	// claudeAreas is the same for Claude's tools about a person's areas (MEDI-835).
+	claudeAreas claudeAreas
 	// mcp connects Claude to Medi: its OAuth sign-in and POST /mcp (MEDI-830, ADR-0333). Nil when
 	// MEDI_PUBLIC_URL is empty: none of its routes exist.
 	mcp *mcpConnection
@@ -347,7 +349,9 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	todaySvc, err := weather.NewTodayService(cfg, logger, budget, forecastCache, answers)
+	// Every tool Claude calls spends its Open-Meteo calls from this one share, a quarter of the cap (ADR-0365).
+	claudeShare := weather.MCPShare(budget, firestoreopenmeteo.NewMCP(fsClient))
+	todaySvc, claudeToday, err := weather.NewTodayServicesWithShare(cfg, logger, budget, claudeShare, forecastCache, answers)
 	if err != nil {
 		return nil, err
 	}
@@ -386,8 +390,6 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	// Every tool Claude calls spends its Open-Meteo calls from this one share, a quarter of the cap (ADR-0365).
-	claudeShare := weather.MCPShare(budget, firestoreopenmeteo.NewMCP(fsClient))
 	locationSvc, claudeLocations := location.NewLocationServicesWithShare(logger, cfg.App.UserAgent, tzSvc, budget, claudeShare)
 	areasSvc := newAreasService(fsClient, officialPlaces, areaLocator{locations: locationSvc})
 	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
@@ -418,8 +420,11 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	snowDepthSvc := snowpack.NewService(logger, cfg.App.UserAgent, bcClient)
 	// Forecast scores read past forecasts from Open-Meteo's Previous Runs API, one call per station a
 	// day, from a tenth of the budget so they can't stop the forecast (ADR-0160).
-	previousRuns := openmeteo.NewBudgetedPreviousRunsClient(openmeteo.NewClient(logger, cfg.App.UserAgent),
+	previousRunsClient := openmeteo.NewClient(logger, cfg.App.UserAgent)
+	previousRuns := openmeteo.NewBudgetedPreviousRunsClient(previousRunsClient,
 		budget.Share(cfg.OpenMeteo.DailyCap*forecastScoresCapShare, "forecast-scores"))
+	// Claude's scores reuse the site's, and spend a new one from Claude's share.
+	claudeRuns := sources.Forecasts{Provider: openmeteo.NewBudgetedPreviousRunsClient(previousRunsClient, claudeShare)}
 	snotelData := snotel.NewClient(logger, cfg.App.UserAgent)
 	stations, measured := newForecastScoreSources(snowDepthSvc, bcClient, snotelData)
 	scoresSvc := forecastscore.NewService(stations, measured, sources.Forecasts{Provider: previousRuns}, time.Now)
@@ -431,6 +436,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	stationWater := firestorestationwater.New(fsClient, time.Now)
 
 	discussionHistory := firestorediscussions.New(fsClient)
+	storedSummaries := firestoresummaries.New(fsClient)
 
 	snowSeasonSvc := snowpack.NewSeasonService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent)
 
@@ -476,12 +482,19 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		snowpackSummaries:         snowpack.NewSummaryKeeper(snowSeasonSvc, firestoresummary.New(fsClient), logger, time.Now),
 		adminStatus:               newAdminStatus(cfg, fsClient, logger),
 		historyService: history.NewService(firestorehistory.New(fsClient, time.Now), firestorerecords.New(fsClient, time.Now),
-			firestoresummaries.New(fsClient), snowpack.NewHistoryService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent),
+			storedSummaries, snowpack.NewHistoryService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent),
 			tzSvc, logger, time.Now),
 		forecastScoresService: scoresSvc,
 		benchmarkScores:       benchmarkSvc,
 		claude:                claudeSvc,
-		mcp:                   newMCPConnection(cfg, logger, fsClient, meSvc, nil),
+		claudeAreas: claudeAreas{
+			areas: newAreasService(fsClient, officialPlaces, areaLocator{locations: claudeLocations}),
+			today: claudeToday, scores: scoresSvc.WithForecasts(claudeRuns), benchmark: benchmarkSvc.WithForecasts(claudeRuns),
+			// The avalanche forecast is all it takes to find a stored summary and check it again.
+			bundles: summary.NewBuilder(summary.Sources{Avalanche: avalancheSvc}, time.Now), summaries: storedSummaries,
+			transcripts: firestorevideos.New(fsClient), videoSummaries: firestorevideosummaries.New(fsClient),
+		},
+		mcp: newMCPConnection(cfg, logger, fsClient, meSvc, nil),
 	}
 
 	// The summary: Claude's client counts its calls in Firestore, and one stored summary is kept per
@@ -498,7 +511,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			History:      history.SummaryDays{Service: app.historyService, Logger: logger},
 			Locations:    locationSvc,
 		}, time.Now)
-		app.summaryService = summary.NewService(firestoresummaries.New(fsClient), summary.NewWriter(claude, time.Now), time.Now, 0)
+		app.summaryService = summary.NewService(storedSummaries, summary.NewWriter(claude, time.Now), time.Now, 0)
 		// Video summaries count in their own daily cap as well as the shared one.
 		videoClaude := newSummaryClient(cfg, logger, summary.CallShare{
 			Own:    firestorecalls.NewIn(fsClient, firestorevideosummaries.CallCollection),
