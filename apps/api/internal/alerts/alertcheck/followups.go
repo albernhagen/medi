@@ -40,7 +40,7 @@ var ErrNotAsked = errors.New("the county was not looked up in this check")
 
 // Videos reads Chris Tomer's newest video and its stored summaries. It must never ask Claude.
 type Videos interface {
-	// Newest returns the newest video, or nil when none is recent enough to show.
+	// Newest returns the newest video, or nil when none is recent enough to tell as new.
 	Newest(ctx context.Context) (*Video, error)
 	// Place names the county a point is in, as Video.Summaries does, or "" when the lookup names none. It keeps
 	// each answer for the check. It returns an error wrapping ErrNotAsked when it has no answer and will not ask,

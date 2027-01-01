@@ -40,6 +40,27 @@ func TestService_GetTimezone(t *testing.T) {
 			longitude: 139.6503,
 			want:      "Asia/Tokyo",
 		},
+		// British Columbia keeps two times here. Parks Canada puts Glacier National Park on Pacific time
+		// (https://parks.canada.ca/pn-np/bc/glacier/visit/heures-hours) and the Town of Golden stays on
+		// Mountain time (https://www.golden.ca/node/1555). Newer tzf data gets the pass wrong (ADR-0946).
+		{
+			name:      "Rogers Pass summit, British Columbia",
+			latitude:  51.3009,
+			longitude: -117.5195,
+			want:      "America/Vancouver",
+		},
+		{
+			name:      "Rogers Pass snow station 2A34P",
+			latitude:  51.3015,
+			longitude: -117.5160,
+			want:      "America/Vancouver",
+		},
+		{
+			name:      "Golden, British Columbia",
+			latitude:  51.2980,
+			longitude: -116.9670,
+			want:      "America/Edmonton",
+		},
 	}
 
 	for _, tt := range tests {

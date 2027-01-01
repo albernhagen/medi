@@ -10,6 +10,7 @@ Defer to the repository root `AGENTS.md` for the rules every agent follows (bran
 make build              # Build API binary to bin/api
 make test               # Run all unit tests (excludes integration tests)
 make test-coverage      # Run tests with HTML coverage report
+make test-emulator      # Firestore adapter tests; needs the emulator (docker compose up -d --wait firebase-emulators); CI runs this
 make lint               # gofmt check, go vet and staticcheck (both with and without the integration tag); CI runs this
 make staticcheck        # staticcheck only, both ways, pinned version (needs proxy.golang.org on first run)
 make tools              # Install swag for Swagger generation
@@ -17,7 +18,7 @@ make tools              # Install swag for Swagger generation
 # Run a single test
 go test -run TestFunctionName ./internal/package/
 
-# Run integration tests (makes real HTTP calls to external APIs)
+# Run integration tests by hand (makes real HTTP calls to external APIs, so CI doesn't)
 go test -tags integration ./internal/...
 go test -tags integration -run TestCaptureSnapshots ./cmd/snapshot/
 
@@ -62,7 +63,7 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 - **Benchmark site forecasts**: `go run ./cmd/benchmark -project demo-medi` (with `MEDI_APP_ENVIRONMENT=local` and `FIRESTORE_EMULATOR_HOST`) stores every model's and ensemble's days 0 to 14 for the sites in `config.yaml` in `forecastRecords`, with at most three Open-Meteo calls a site from its own daily total of 450 (ADR-0237).
 - **Water factor report**: `go run ./cmd/waterreport -project demo-medi` (with `FIRESTORE_EMULATOR_HOST`) compares raw and adjusted water on held-out days, through `waterfactor.CompareHeldOut`. It reads only Firestore, writes nothing and must never call Open-Meteo (ADR-0207).
 - **Official places**: `go run ./cmd/officialplaces check -offline` checks `internal/officialplaces/places.yaml`; without `-offline` it also compares entries with the live lookups. Never change or reuse an entry's `id` (ADR-0336, `docs/runbooks/official-places.md`).
-- **Timezone lookup uses tzf library**: `timezone.NewService()` is a singleton that loads ~50MB of timezone polygon data via `sync.Once`.
+- **Timezone lookup uses tzf library**: `timezone.NewService()` is a singleton that loads ~50MB of timezone polygon data via `sync.Once`. Held at v1.0.2: newer data puts Rogers Pass on the wrong time (ADR-0946).
 
 ### Testing Patterns
 
@@ -71,6 +72,7 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 - **Mock providers** are defined inline in test files as simple structs implementing the provider interfaces.
 - **Snapshot-based tests** load JSON from `testdata/` directories via `os.ReadFile`, unmarshal to provider response types, and feed them through domain mapping functions.
 - **Integration tests** use `//go:build integration` build tag and make real HTTP calls. They are excluded from `make test` / `go test ./...`, which needs no network. `cmd/snapshot` (refreshes `testdata/` from the live APIs) is integration-only for the same reason.
+- **Firestore emulator tests** have the same build tag but are named `TestEmulator_...` and call no outside service. CI runs all of them on every pull request (the `firestore-emulator` job, `make test-emulator`), so never hand off or file a ticket to run them: with no emulator at hand, say so and let CI decide. `make test-emulator` fails if an integration test has another name in a package whose tests read `FIRESTORE_EMULATOR_HOST`, so put one that calls an outside service in another package.
 - **No real clock in mapping code**: `mapForecastAPIResponseToForecast` takes `now`; the weather service gets it from its `now` field (defaults to `time.Now`). Tests pass a fixed time so "current conditions" give the same result every day.
 - **Testdata request files** (`*_request.json`) document the HTTP request details (URL, method, query params) alongside response snapshots for reference.
 

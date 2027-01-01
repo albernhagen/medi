@@ -100,7 +100,7 @@ const charts = (html: string) =>
 describe("hour by hour: the range of days", () => {
   it("GivenFourteenDaysOfData_WhenEachRangeIsChosen_ThenTheChartsDayBandAndSliderFollowIt", () => {
     for (const days of [3, 7, 14] as const) {
-      const out = field({ days });
+      const out = field({ days, phone: false });
       expect(sliderMax(out)).toBe(days * 24 - 1);
       const cells = bandCells(out);
       expect(cells).toHaveLength(days);
@@ -114,7 +114,9 @@ describe("hour by hour: the range of days", () => {
   });
 
   it("GivenNoSavedChoice_WhenThePageOpens_ThenPhonesShowThreeDaysAndWiderScreensSeven", () => {
-    expect(bandCells(field({ phone: true }))).toHaveLength(3);
+    // On a phone the other days are past the screen's edge (chart-scroll-page.test.tsx).
+    expect(sliderMax(field({ phone: true }))).toBe(3 * 24 - 1);
+    expect(sliderMax(field({ phone: false }))).toBe(7 * 24 - 1);
     expect(bandCells(field({ phone: false }))).toHaveLength(7);
   });
 
@@ -137,8 +139,9 @@ describe("hour by hour: the range of days", () => {
 
   it("GivenAStakePastTheRange_WhenTheRangeIsShort_ThenTheStakeSitsOnItsLastHour", () => {
     expect(sliderValue(field({ days: 14, start: 200 }))).toBe(200);
-    expect(sliderValue(field({ days: 3, start: 200 }))).toBe(71);
-    expect(plain(field({ days: 3, start: 200 }))).toContain("Wed Dec 30, 11 PM");
+    const short = field({ days: 3, start: 200, phone: false });
+    expect(sliderValue(short)).toBe(71);
+    expect(plain(short)).toContain("Wed Dec 30, 11 PM");
   });
 
   it("GivenARangePastAModelsLastHour_WhenDrawn_ThenItsLineStopsThereAndNeverDropsToZero", () => {
@@ -152,7 +155,7 @@ describe("hour by hour: the range of days", () => {
     expect(Math.max(...xs)).toBeCloseTo((239 / 336) * 328, 0);
     expect(out).not.toMatch(/NaN|Infinity/);
     // Inside its run, the range ends before ECMWF does: no "ends" label.
-    expect(field({ days: 7 })).not.toContain("ECMWF ends");
+    expect(field({ days: 7, phone: false })).not.toContain("ECMWF ends");
   });
 
   it("GivenAnyRange_WhenDrawn_ThenTheNoteSaysLaterDaysReadAsBlocks", () => {
@@ -169,7 +172,7 @@ describe("hour by hour: under the last chart", () => {
 
   it("GivenAnyRange_WhenDrawn_ThenNoDayNamesRowFollowsTheLastChart", () => {
     for (const days of [3, 7, 14] as const) {
-      const out = field({ days, closed: [] });
+      const out = field({ days, closed: [], phone: false });
       expect(out).not.toContain("row-day-names");
       // Nothing drawn after the snow depth chart, the last one: every svg has gridlines.
       const last = out.slice(out.indexOf(">Snow depth<"));
@@ -208,7 +211,7 @@ describe("hour by hour: under the last chart", () => {
 
 describe("hour by hour: night", () => {
   it("GivenSunriseAndSunset_WhenDrawn_ThenEveryChartShadesEachNightBehindTheData", () => {
-    const out = field({ days: 3, closed: [] });
+    const out = field({ days: 3, closed: [], phone: false });
     const drawn = charts(out);
     // The weather row (MEDI-427), snow total, snowfall, temperature, freezing level, gusts, sky
     // and depth (MEDI-303).

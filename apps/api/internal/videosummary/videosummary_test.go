@@ -35,10 +35,21 @@ func transcript() videoforecast.Transcript {
 }
 
 type fakeTranscripts struct {
-	t     videoforecast.Transcript
-	found bool
-	err   error
-	calls int
+	t       videoforecast.Transcript
+	found   bool
+	err     error
+	calls   int
+	earlier []videoforecast.Video
+	lists   int
+}
+
+func (f *fakeTranscripts) Recent(_ context.Context, limit int) ([]videoforecast.Video, error) {
+	f.lists++
+	if !f.found {
+		return nil, f.err
+	}
+	all := append([]videoforecast.Video{f.t.Video}, f.earlier...)
+	return all[:min(limit, len(all))], f.err
 }
 
 func (f *fakeTranscripts) Newest(context.Context) (videoforecast.Transcript, bool, error) {
@@ -86,6 +97,18 @@ func (s *memory) Put(_ context.Context, v Summary) error {
 	defer s.mu.Unlock()
 	s.m[Key(v.VideoID, v.Place)] = v
 	return nil
+}
+
+func (s *memory) Find(_ context.Context, keys []string) (map[string]Summary, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]Summary{}
+	for _, key := range keys {
+		if v, ok := s.m[key]; ok {
+			out[key] = v
+		}
+	}
+	return out, s.fail
 }
 
 func (s *memory) OfVideo(_ context.Context, id string) (out []Summary, err error) {
@@ -146,7 +169,7 @@ func TestGet_WritesOnceThenReusesForTheSameVideoAndCounty(t *testing.T) {
 	svc, c, _, tr, _ := setup(good)
 	for range 2 {
 		got, err := svc.Get(context.Background(), sanJuan)
-		if err != nil || got == nil || !reflect.DeepEqual(got.Content, wanted()) || got.Video.ID != "aaaaaaaaaa1" {
+		if err != nil || !got.Found() || !reflect.DeepEqual(got.Content, wanted()) || got.Video.ID != "aaaaaaaaaa1" {
 			t.Fatalf("Get = %+v, %v", got, err)
 		}
 	}
@@ -164,7 +187,7 @@ func TestGet_TwoAreasOfACountyAtOnceMakeOneCall(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 5 {
 		wg.Go(func() {
-			if got, err := svc.Get(context.Background(), sanJuan); err != nil || got == nil {
+			if got, err := svc.Get(context.Background(), sanJuan); err != nil || !got.Found() {
 				t.Errorf("Get = %+v, %v", got, err)
 			}
 		})
@@ -179,7 +202,7 @@ func TestGet_NothingToShow(t *testing.T) {
 	t.Run("the video says nothing for the place, and is not asked again", func(t *testing.T) {
 		svc, c, _, _, _ := setup(`{"covered": false, "takeaway": ""}`)
 		for range 2 {
-			if got, err := svc.Get(context.Background(), sanJuan); got != nil || err != nil {
+			if got, err := svc.Get(context.Background(), sanJuan); got.Found() || err != nil {
 				t.Fatalf("Get = %+v, %v; want nothing", got, err)
 			}
 		}
@@ -187,21 +210,24 @@ func TestGet_NothingToShow(t *testing.T) {
 			t.Errorf("calls = %d, want 1", c.calls)
 		}
 	})
-	t.Run("over 48 hours old, also when stored", func(t *testing.T) {
+	t.Run("a video over MaxAge old is not asked about, but what is stored of it shows", func(t *testing.T) {
 		svc, c, _, _, now := setup(good)
 		*now = published.Add(MaxAge)
-		if got, err := svc.Get(context.Background(), sanJuan); got == nil || err != nil {
-			t.Fatalf("at 48 hours: %+v, %v", got, err)
+		if got, err := svc.Get(context.Background(), sanJuan); !got.Found() || err != nil {
+			t.Fatalf("at MaxAge: %+v, %v", got, err)
 		}
-		*now = published.Add(MaxAge + time.Second)
-		if got, err := svc.Get(context.Background(), sanJuan); got != nil || err != nil || c.calls != 1 {
-			t.Errorf("past 48 hours: %+v, %v, %d calls", got, err, c.calls)
+		*now = published.Add(90 * 24 * time.Hour)
+		if got, err := svc.Get(context.Background(), sanJuan); !got.Found() || got.Video != transcript().Video || err != nil {
+			t.Errorf("three months on: %+v, %v", got, err)
+		}
+		if got, err := svc.Get(context.Background(), summit); got.Found() || got.Newest != transcript().Video || err != nil || c.calls != 1 {
+			t.Errorf("a county with none: %+v, %v, %d calls", got, err, c.calls)
 		}
 	})
 	t.Run("no transcript", func(t *testing.T) {
 		svc, c, _, tr, _ := setup(good)
 		tr.found = false
-		if got, err := svc.Get(context.Background(), sanJuan); got != nil || err != nil || c.calls != 0 {
+		if got, err := svc.Get(context.Background(), sanJuan); got.Found() || err != nil || c.calls != 0 {
 			t.Errorf("Get = %+v, %v, %d calls", got, err, c.calls)
 		}
 	})
@@ -303,28 +329,31 @@ func TestCover(t *testing.T) {
 		if c.calls != 1+2*maxFailures {
 			t.Errorf("calls = %d, want one for the good county and two a try for the other", c.calls)
 		}
-		if got, err := svc.Get(ctx, sanJuan); got != nil || err != nil {
+		if got, err := svc.Get(ctx, sanJuan); got.Found() || err != nil {
 			t.Errorf("Get after giving up = %+v, %v", got, err)
 		}
 	})
 }
 
-func TestReader_ReadsTheTranscriptOnceAndNeverWrites(t *testing.T) {
-	_, _, m, tr, now := setup("")
+func TestReader_ListsTheVideosOnceAndNeverWrites(t *testing.T) {
+	_, _, m, tr, _ := setup("")
 	_ = m.Put(context.Background(), Summary{VideoID: "aaaaaaaaaa1", Place: sanJuan, Content: Content{Takeaway: "Stored."}, Format: CurrentFormat})
-	r := NewReader(tr, m, func() time.Time { return *now })
-	if got, err := r.Get(context.Background(), sanJuan); err != nil || got == nil || got.Takeaway != "Stored." {
+	tr.earlier = []videoforecast.Video{{ID: "aaaaaaaaaa0", PublishedAt: published.AddDate(0, 0, -1)}}
+	r := NewReader(tr, m)
+	if got, err := r.Get(context.Background(), sanJuan); err != nil || !got.Found() || got.Takeaway != "Stored." {
 		t.Fatalf("Get = %+v, %v", got, err)
 	}
-	if got, err := r.Get(context.Background(), summit); err != nil || got != nil {
-		t.Errorf("an unwritten place = %+v, %v; want nothing", got, err)
+	for range 3 {
+		if got, err := r.Get(context.Background(), summit); err != nil || got.Found() || got.Newest.ID != "aaaaaaaaaa1" {
+			t.Errorf("an unwritten place = %+v, %v; want only the newest video", got, err)
+		}
 	}
-	if tr.calls != 1 {
-		t.Errorf("transcript reads = %d, want 1", tr.calls)
+	if tr.calls != 0 || tr.lists != 2 {
+		t.Errorf("%d transcript reads and %d lists of videos, want none and 2: the newest, then the earlier ones", tr.calls, tr.lists)
 	}
 	_ = m.Put(context.Background(), Summary{VideoID: "aaaaaaaaaa1", Place: summit, Content: Content{Takeaway: "Old."}})
-	if got, err := r.Get(context.Background(), summit); err != nil || got != nil {
-		t.Errorf("a summary in the old format = %+v, %v; want nothing", got, err)
+	if got, err := r.Get(context.Background(), summit); err != nil || got.Takeaway != "Old." {
+		t.Errorf("a summary in the old format = %+v, %v; want it shown", got, err)
 	}
 }
 
@@ -360,22 +389,48 @@ func TestOldFormatIsWrittenAgainOnce(t *testing.T) {
 		t.Run("Get, "+name, func(t *testing.T) {
 			svc, c, m, _, _ := setup(good)
 			_ = m.Put(ctx, o)
+			want, calls := wanted(), 1
+			if !o.Empty() {
+				want, calls = o.Content, 0 // the page shows it at once; the job writes the new one
+			}
 			for range 2 {
-				if got, err := svc.Get(ctx, sanJuan); err != nil || got == nil || !reflect.DeepEqual(got.Content, wanted()) {
+				if got, err := svc.Get(ctx, sanJuan); err != nil || !reflect.DeepEqual(got.Content, want) {
 					t.Errorf("Get = %+v, %v", got, err)
 				}
 			}
-			if c.calls != 1 {
-				t.Errorf("calls = %d, want 1", c.calls)
+			if c.calls != calls {
+				t.Errorf("calls = %d, want %d", c.calls, calls)
 			}
 		})
 	}
-	t.Run("nothing shows while the day's limit is reached", func(t *testing.T) {
-		svc, c, m, _, _ := setup("")
-		_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: sanJuan, Content: Content{Takeaway: "Old."}})
-		c.err = summary.ErrLimitReached
-		if got, err := svc.Get(ctx, sanJuan); got != nil || !errors.Is(err, summary.ErrLimitReached) {
-			t.Errorf("Get = %+v, %v", got, err)
+	for name, answer := range map[string]any{"the day's limit is reached": summary.ErrLimitReached, "the answer is refused": refusedAlone, "the answer is not covered": notCovered} {
+		t.Run("the old text stays when "+name, func(t *testing.T) {
+			svc, c, m, tr, now := setup("")
+			_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: sanJuan, Content: Content{Takeaway: "Old."}, Format: 3})
+			inTurn(c, answer)
+			for range maxFailures + 1 {
+				svc = NewService(tr, m, svc.writer, func() time.Time { return *now })
+				_, _ = svc.Cover(ctx, &savedAreas{print: "a", places: []Place{sanJuan}})
+				if got, err := svc.Get(ctx, sanJuan); err != nil || got.Takeaway != "Old." {
+					t.Fatalf("Get = %+v, %v", got, err)
+				}
+			}
+			// The tries still count, and a good answer takes the old text's place.
+			if s := m.m[Key("aaaaaaaaaa1", sanJuan)]; answer == any(refusedAlone) && (s.Failures != maxFailures || s.Refusal != "takeaway: an amount that is not in the transcript") {
+				t.Errorf("stored = %+v", s)
+			}
+		})
+	}
+	t.Run("a good answer after a refused one replaces the old text", func(t *testing.T) {
+		svc, c, m, tr, now := setup("")
+		_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: sanJuan, Content: Content{Takeaway: "Old."}, Format: 3})
+		for _, answer := range []string{refusedAlone, good} {
+			inTurn(c, answer)
+			svc = NewService(tr, m, svc.writer, func() time.Time { return *now })
+			_, _ = svc.Cover(ctx, &savedAreas{print: "a", places: []Place{sanJuan}})
+		}
+		if s := m.m[Key("aaaaaaaaaa1", sanJuan)]; !reflect.DeepEqual(s.Content, wanted()) || !s.Earlier.Empty() || s.Refusal != "" {
+			t.Errorf("stored = %+v", s)
 		}
 	})
 }
@@ -587,7 +642,7 @@ func TestGet_WithNoRegionAsksAgainForARestOfTheStateAlone(t *testing.T) {
 		svc, c, _, _, _ := setup("")
 		asked := inTurn(c, alone, takeawayOnly("The southern mountains get 8 inches."))
 		got, err := svc.Get(context.Background(), montrose)
-		if want := (Content{Takeaway: "The southern mountains get 8 inches."}); err != nil || got == nil || !reflect.DeepEqual(got.Content, want) || len(*asked) != 2 {
+		if want := (Content{Takeaway: "The southern mountains get 8 inches."}); err != nil || !got.Found() || !reflect.DeepEqual(got.Content, want) || len(*asked) != 2 {
 			t.Fatalf("Get = %+v, %v, %d requests", got, err, len(*asked))
 		}
 		if note := strings.TrimPrefix((*asked)[1].System, SystemPrompt); !strings.Contains(note, errNoRegion.Error()) {
@@ -596,7 +651,7 @@ func TestGet_WithNoRegionAsksAgainForARestOfTheStateAlone(t *testing.T) {
 	})
 	t.Run("the same answer twice is not stored", func(t *testing.T) {
 		svc, _, m, _, _ := setup(alone)
-		if got, err := svc.Get(context.Background(), montrose); got != nil || !errors.Is(err, ErrBadAnswer) {
+		if got, err := svc.Get(context.Background(), montrose); got.Found() || !errors.Is(err, ErrBadAnswer) {
 			t.Errorf("Get = %+v, %v; want ErrBadAnswer", got, err)
 		}
 		if s := m.m[Key("aaaaaaaaaa1", montrose)]; s.Failures != 1 || !s.Empty() {
@@ -743,7 +798,7 @@ func TestGet_ShowsTheRestOfTheStateAlone(t *testing.T) {
 			svc, c, _, _, _ := setup("")
 			asked := inTurn(c, tc.answers...)
 			got, err := svc.Get(context.Background(), sanJuan)
-			if err != nil || got == nil || !reflect.DeepEqual(got.Content, want) || len(*asked) != tc.calls {
+			if err != nil || !got.Found() || !reflect.DeepEqual(got.Content, want) || len(*asked) != tc.calls {
 				t.Fatalf("Get = %+v, %v, %d requests", got, err, len(*asked))
 			}
 			if tc.calls == 2 {

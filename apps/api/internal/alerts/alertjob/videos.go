@@ -17,6 +17,9 @@ import (
 )
 
 const (
+	// maxVideoAge is how old a video may be and still be told as new. The site and the email show older ones
+	// (videosummary.MaxAge).
+	maxVideoAge = 48 * time.Hour
 	// maxLookups caps the place lookups of one check.
 	maxLookups = 60
 	// lookupPause keeps to Nominatim's one request a second.
@@ -54,14 +57,14 @@ type placeAnswer struct {
 	err   error
 }
 
-// Newest returns the newest video while it is recent enough to show, with its summaries in the format the site
-// shows. A county whose answers could not be used has no entry, as if it was not written yet.
+// Newest returns the newest video while it is at most maxVideoAge old, with its summaries in the current format. A
+// county whose answers could not be used has no entry, as if it was not written yet.
 func (s *savedVideos) Newest(ctx context.Context) (*alertcheck.Video, error) {
 	t, found, err := s.transcripts.Newest(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read the newest transcript: %w", err)
 	}
-	if !found || !videosummary.Current(t.Video, s.now()) {
+	if !found || s.now().Sub(t.Video.PublishedAt) > maxVideoAge {
 		return nil, nil
 	}
 	s.video = t.Video

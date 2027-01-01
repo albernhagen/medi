@@ -50,6 +50,7 @@ The prod check runs every 30 minutes, so a follow-up arrives within about 35 min
 ## Limits
 
 - **A video that the email already had is still told,** once. This happens when he publishes in the evening: the video job picks it up before the next email. It also happens on the day this is released.
+- **A video over 48 hours old is not told,** though the area page and the email still show its summary.
 - **An area saved after the message went out** gets none for that video.
 - **When the record of what the email carried can't be written,** or Resend answers that it had sent the email before, the person gets no late forecast that day ([R-MEDI-783](../security/risks/R-MEDI-783.md)).
 - The check finds an area's county with one lookup at OpenStreetMap, only for a video the person was not told about. When the video says nothing for any of their areas, that is recorded, and nothing is looked up again until a summary or an area changes.

@@ -109,6 +109,10 @@ func (s savedTranscript) Newest(context.Context) (videoforecast.Transcript, bool
 	return videoforecast.Transcript{Video: s.video}, s.found, nil
 }
 
+func (s savedTranscript) Recent(context.Context, int) ([]videoforecast.Video, error) {
+	return []videoforecast.Video{s.video}, nil
+}
+
 type savedSummaries []videosummary.Summary
 
 func (s savedSummaries) OfVideo(context.Context, string) ([]videosummary.Summary, error) {
@@ -140,7 +144,7 @@ func TestNewest_GivenStoredSummaries_ThenOnlyThoseTheSiteShowsCount(t *testing.T
 	if s := got.Summaries[videosummary.Key("abcdefghijk", list[1].Place)]; !s.Nothing {
 		t.Errorf("Grand: %+v", s)
 	}
-	for name, saved := range map[string]savedTranscript{"none": {}, "one too old to show": {videoforecast.Video{PublishedAt: now.Add(-49 * time.Hour)}, true}} {
+	for name, saved := range map[string]savedTranscript{"none": {}, "one too old to tell as new": {videoforecast.Video{PublishedAt: now.Add(-49 * time.Hour)}, true}} {
 		read.transcripts = saved
 		if got, err := read.Newest(context.Background()); got != nil || err != nil {
 			t.Errorf("%s: %+v, %v", name, got, err)
