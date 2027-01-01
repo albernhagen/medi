@@ -379,6 +379,24 @@ describe("the likely range and the model lines", () => {
     );
   });
 
+  it("GivenTheRangeHasNoTemperature_WhenDrawn_ThenTheRowSaysWhatItsShadingIs", () => {
+    const SHADING = "Shading: the lowest to the highest model.";
+    const p = structuredClone(sampleProbabilities(forecast));
+    p.models[1]!.hourly.temperature = p.models[1]!.hourly.temperature!.map(() => null);
+    const one = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
+    for (const model of [p.models[0]!, p.combined]) {
+      model.hourly.temperature = model.hourly.temperature!.map(() => null);
+    }
+    const none = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
+    for (const html of [field(one, { ensemble: "EcmwfEnsemble" }), field(none)]) {
+      const temperature = row(html, "Temperature");
+      expect(temperature).toContain('class="range"');
+      expect(plain(temperature)).toContain(SHADING);
+    }
+    // With the likely range drawn there is no model shading to explain.
+    expect(plain(row(field(ready), "Temperature"))).not.toContain(SHADING);
+  });
+
   it("GivenThePageIsWaiting_WhenItFirstRenders_ThenTheLinesShowAndTheBandsAreLoading", async () => {
     const screen = (probabilities: Promise<ProbabilityResult | null>) => (
       <ForecastScreen

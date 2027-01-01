@@ -2163,6 +2163,10 @@ export function SnowField({
                 {ready && ensemble && temperatureNote(ready, ensemble) ? (
                   <p className="field-quiet">{temperatureNote(ready, ensemble)}</p>
                 ) : null}
+                {/* Without bands the models' shading stays, and the note above the charts is gone. */}
+                {ensemble && !temperatureBands && shown.temperature.some((s) => s !== null) ? (
+                  <p className="field-quiet">Shading: the lowest to the highest model.</p>
+                ) : null}
                 <p className="field-quiet">
                   <Held longest={[`Dotted line: ${LONGEST.feelsLike}`, NO_FEELS_LIKE]}>
                     {read.temperature.feelsLike
