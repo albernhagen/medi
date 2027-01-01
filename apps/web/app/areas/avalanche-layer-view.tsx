@@ -1,0 +1,538 @@
+"use client";
+// The Areas map's Avalanches layer in the browser (MEDI-695): its switch and time range over the map, its
+// filters, key and pattern under it, the card for one avalanche, and when to ask for them. It asks only
+// while it is on and the base map has stood still, once for each view, range and set of filters, and drops
+// a request the map has moved past. The rules and sentences are in avalanche-layer.ts.
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { avalanchesFromBrowser } from "../../lib/avalanche-map-client";
+import { AspectRose } from "../forecast/aspect-rose";
+import { avalancheFacts, roseOf } from "../forecast/recent-avalanches";
+import { Credits } from "../forecast/recent-avalanches-view";
+import { DASHBOARD_PATH, signInPath } from "../sign-in/session";
+import { MAP_ID } from "./areas-map";
+import {
+  atSamePoint,
+  avalancheDay,
+  cardFacts,
+  CIRCLES,
+  countSentence,
+  countText,
+  failureText,
+  FILTERS,
+  fitsOneRequest,
+  groupCircles,
+  LAYER_UNAVAILABLE,
+  monthBars,
+  NEEDS_BASE_MAP,
+  NO_FILTERS,
+  NONE_REPORTED,
+  pastSeasons,
+  queryParams,
+  rangeDays,
+  rangeWords,
+  TOO_WIDE,
+  utcDay,
+  type AreaInView,
+  type AvalancheFilters,
+  type AvalancheMap,
+  type AvalancheMapResult,
+  type AvalancheRange,
+  type MapAvalanche,
+} from "./avalanche-layer";
+import { dotRadius, TRIGGER_KEY, type AvalancheMarks } from "./avalanche-layer-style";
+import "./avalanche-layer.css";
+import { onPhone } from "./phone-view";
+import type { MapLayer } from "./zone-map";
+
+/** How long the map stands still before the layer asks: a drag or a few zooms in a row ask once. */
+export const STILL_MS = 400;
+
+const FILTERS_ID = `${MAP_ID}-avalanche-filters`;
+
+/** An answer, with the view and the range it is for. */
+interface Answer {
+  key: string;
+  area: AreaInView;
+  when: string;
+  result: AvalancheMapResult;
+}
+
+function Controls({
+  on,
+  setOn,
+  range,
+  setRange,
+  filterCount,
+  filtersOpen,
+  openFilters,
+  filtersButton,
+}: {
+  on: boolean;
+  setOn: (on: boolean) => void;
+  range: AvalancheRange;
+  setRange: (range: AvalancheRange) => void;
+  filterCount: number;
+  filtersOpen: boolean;
+  openFilters: () => void;
+  filtersButton: RefObject<HTMLButtonElement | null>;
+}) {
+  return (
+    <div className="avalanche-controls">
+      <label className="avalanche-switch">
+        <input type="checkbox" checked={on} onChange={(event) => setOn(event.target.checked)} />
+        Avalanches
+      </label>
+      {on ? (
+        <>
+          <select
+            className="avalanche-select"
+            aria-label="Time range"
+            value={range}
+            onChange={(event) => setRange(event.target.value)}
+          >
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="season">This season</option>
+            <option value="all">All seasons</option>
+            <optgroup label="One season">
+              {pastSeasons(utcDay(new Date())).map(({ value, words }) => (
+                <option key={value} value={value}>
+                  {words}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+          <button
+            ref={filtersButton}
+            type="button"
+            className="button-quiet avalanche-filters-button"
+            aria-expanded={filtersOpen}
+            aria-controls={FILTERS_ID}
+            onClick={openFilters}
+          >
+            Filters{filterCount > 0 ? ` (${filterCount})` : ""}
+          </button>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** The five filters: in the page on a wide screen, a sheet at the foot of a phone's. */
+function Filters({
+  filters,
+  setFilters,
+  filterCount,
+  open,
+  onClose,
+}: {
+  filters: AvalancheFilters;
+  setFilters: (filters: AvalancheFilters) => void;
+  filterCount: number;
+  /** On a phone: whether the sheet shows. */
+  open: boolean;
+  onClose: () => void;
+}) {
+  const heading = useRef<HTMLHeadingElement | null>(null);
+  useEffect(() => {
+    if (open) heading.current?.focus();
+  }, [open]);
+  return (
+    <section
+      id={FILTERS_ID}
+      className="avalanche-filters avalanche-sheet"
+      data-open={open}
+      aria-labelledby={`${FILTERS_ID}-heading`}
+    >
+      <div className="avalanche-sheet-head">
+        <h3 id={`${FILTERS_ID}-heading`} ref={heading} tabIndex={-1}>
+          Filter avalanches
+        </h3>
+        {filterCount > 0 ? (
+          <button type="button" className="button-quiet" onClick={() => setFilters(NO_FILTERS)}>
+            Clear
+          </button>
+        ) : null}
+        <button type="button" className="button-quiet avalanche-sheet-close" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <div className="avalanche-filter-fields">
+        {FILTERS.map(({ name, label, options }) => (
+          <label key={name}>
+            {label}
+            <select
+              className="avalanche-select"
+              value={filters[name]}
+              onChange={(event) => setFilters({ ...filters, [name]: event.target.value })}
+            >
+              {options.map(([value, words]) => (
+                <option key={value} value={value}>
+                  {words}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** A dot as the map draws it, on the map's own light ground in both themes. */
+function Dot({ mark, size }: { mark: string; size: number | null }) {
+  const across = 2 * dotRadius(size);
+  return (
+    <span className="avalanche-swatch" aria-hidden="true">
+      <span
+        className={`avalanche-dot avalanche-dot-${mark}`}
+        style={{ width: across, height: across }}
+      />
+    </span>
+  );
+}
+
+function AvalancheKey() {
+  return (
+    <div className="avalanche-key">
+      <ul className="map-key" aria-label="Avalanche trigger key">
+        {TRIGGER_KEY.map(({ mark, words }) => (
+          <li key={mark}>
+            <Dot mark={mark} size={2} />
+            {words}
+          </li>
+        ))}
+      </ul>
+      <ul className="map-key" aria-label="Avalanche size key">
+        {[null, 1, 3, 5].map((size) => (
+          <li key={size ?? "none"}>
+            <Dot mark="natural" size={size} />
+            {size === null ? "No size" : `Size ${size}`}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Pattern({ map }: { map: AvalancheMap }) {
+  const rose = roseOf(map.summary.rose);
+  const months = monthBars(map.summary.months);
+  return (
+    <>
+      {rose.cells.length > 0 ? (
+        <>
+          <h4>By aspect and elevation</h4>
+          <div className="problem problem-head">
+            <AspectRose locations={new Set(rose.cells)} strengths={rose.strengths} />
+            <div className="problem-facts">
+              {rose.places.map((line) => (
+                <p key={line} className="note">
+                  {line}
+                </p>
+              ))}
+              <p className="note quiet">
+                The centre is above treeline, the outside below it. Stronger colour means more
+                avalanches. One reported without an aspect or an elevation isn&apos;t on it.
+              </p>
+            </div>
+          </div>
+        </>
+      ) : null}
+      {months.length > 0 ? (
+        <>
+          <h4>By month</h4>
+          <ul className="avalanche-months">
+            {months.map(({ month, count, share }) => (
+              <li key={month}>
+                <span>{month}</span>
+                <span className="avalanche-month-track" aria-hidden="true">
+                  <span style={{ width: `${share * 100}%` }} />
+                </span>
+                <span className="avalanche-month-count">{countText(count)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** Every dot as a button: the dots are drawn, so this is the way in from a keyboard or screen reader. */
+const AvalancheList = memo(function AvalancheList({
+  avalanches,
+  onOpen,
+}: {
+  avalanches: readonly MapAvalanche[];
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <details className="avalanche-list">
+      <summary>List of these avalanches</summary>
+      <ul>
+        {avalanches.map((avalanche) => (
+          <li key={avalanche.id}>
+            <button type="button" onClick={() => onOpen(avalanche.id)}>
+              {avalancheDay(avalanche.date)}
+              <span className="quiet"> {avalancheFacts(avalanche)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+});
+
+/** The pattern of everything in view, the avalanches as a list, and who they were reported to. */
+function Found({ map, onOpen }: { map: AvalancheMap; onOpen: (id: string) => void }) {
+  const count = map.summary.avalanches;
+  return (
+    <section className="avalanche-panel" aria-label="Avalanche pattern">
+      {count > 0 ? (
+        <>
+          <h3>
+            {count === 1
+              ? "Where this avalanche was"
+              : `Pattern of these ${countText(count)} avalanches`}
+          </h3>
+          <Pattern map={map} />
+        </>
+      ) : null}
+      {map.avalanches.length > 0 ? (
+        <AvalancheList avalanches={map.avalanches} onOpen={onOpen} />
+      ) : null}
+      {map.sources
+        .filter((source) => source.status !== "ok")
+        .map(({ id, name, status }) => (
+          <p key={id} className="map-note">
+            {status === "stale"
+              ? `Some reports to ${name} may be missing.`
+              : `Medi couldn't read ${name}, so its reports are missing.`}
+          </p>
+        ))}
+      <Credits credits={map.sources} />
+    </section>
+  );
+}
+
+/** One avalanche: its facts, the reporter's words as plain text and the link to the original. */
+function AvalancheCard({
+  avalanche,
+  sources,
+  together,
+  onOpen,
+  onClose,
+}: {
+  avalanche: MapAvalanche;
+  sources: AvalancheMap["sources"];
+  /** Every avalanche drawn at this point, this one included. */
+  together: readonly MapAvalanche[];
+  onOpen: (id: string) => void;
+  onClose: () => void;
+}) {
+  const card = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    // In braces: newer browsers answer with a promise, which React would take for the effect's clean-up.
+    card.current?.scrollIntoView({ block: "nearest" });
+    // Opened from the list below it, the card takes the focus, so the next Tab is on its buttons.
+    if (document.activeElement?.closest(".avalanche-list")) card.current?.focus();
+  }, [avalanche.id]);
+  const source = sources.find((s) => s.id === avalanche.source);
+  const at = together.indexOf(avalanche);
+  const next = together[(at + 1) % together.length]!;
+  return (
+    <section
+      ref={card}
+      tabIndex={-1}
+      className="map-card avalanche-card avalanche-sheet"
+      aria-label="Selected avalanche"
+      aria-live="polite"
+    >
+      <p className="map-card-name">Avalanche on {avalancheDay(avalanche.date)}</p>
+      <dl>
+        {cardFacts(avalanche).map(({ name, value }) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {avalanche.text ? <p className="avalanche-text">{avalanche.text}</p> : null}
+      {source ? <p className="quiet">Reported to {source.name}.</p> : null}
+      <div className="map-card-actions">
+        <a className="map-open" href={avalanche.url} rel="noreferrer">
+          {source?.url === avalanche.url ? "Source's reports page" : "Original report"}
+        </a>
+        {together.length > 1 ? (
+          <button type="button" className="button-quiet" onClick={() => onOpen(next.id)}>
+            Next here ({at + 1} of {together.length})
+          </button>
+        ) : null}
+        <button type="button" className="button-quiet" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** The layer for zone-map.tsx. `startOn` opens it turned on: the address named a point. */
+export function useAvalancheLayer(startOn: boolean): MapLayer {
+  const [on, setOn] = useState(startOn);
+  const [range, setRange] = useState<AvalancheRange>("7");
+  const [filters, setFilters] = useState(NO_FILTERS);
+  /** What the map shows since it stopped; null while it moves and before it has drawn. */
+  const [area, setArea] = useState<AreaInView | null>(null);
+  const [noBaseMap, setNoBaseMap] = useState(false);
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersButton = useRef<HTMLButtonElement | null>(null);
+  /** What had the focus when the card opened, to give it back. */
+  const opener = useRef<Element | null>(null);
+  const still = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const onArea = useCallback((next: AreaInView | null) => {
+    clearTimeout(still.current);
+    if (next) still.current = setTimeout(() => setArea(next), STILL_MS);
+    else setArea(null);
+  }, []);
+  useEffect(() => () => clearTimeout(still.current), []);
+
+  const tooWide = area !== null && !fitsOneRequest(area);
+  const key =
+    on && area && !tooWide
+      ? queryParams({ ...area, ...rangeDays(range, utcDay(new Date())), ...filters }).toString()
+      : null;
+  const answered = key !== null && answer?.key === key;
+  useEffect(() => {
+    if (!key || !area || answered) return;
+    const stop = new AbortController();
+    avalanchesFromBrowser((input, init) => fetch(input, init), key, stop.signal).then((result) => {
+      if (stop.signal.aborted) return;
+      if (result === "signed_out") {
+        window.location.assign(signInPath(DASHBOARD_PATH));
+        return;
+      }
+      setAnswer({ key, area, when: rangeWords(range), result });
+    });
+    return () => stop.abort();
+  }, [key, answered]);
+
+  const shown = on && !tooWide && answer?.result.ok ? answer.result.map : null;
+  const chosen = shown?.avalanches.find((avalanche) => avalanche.id === chosenId);
+  // An avalanche that has left the view is forgotten, or its card would come back without a press.
+  if (chosenId !== null && !chosen) setChosenId(null);
+  const circles = useMemo(
+    () => (shown && answer ? groupCircles(shown.groups, answer.area) : []),
+    [shown],
+  );
+  const marks = useMemo<AvalancheMarks | null>(
+    () => shown && { avalanches: shown.avalanches, circles, chosen: chosen?.id ?? null },
+    [shown, circles, chosen],
+  );
+
+  const open = useCallback((id: string) => {
+    // A step to the next avalanche at the point keeps the first one's opener.
+    if (!(document.activeElement as HTMLElement | null)?.closest(".avalanche-card")) {
+      opener.current = document.activeElement;
+    }
+    setChosenId(id);
+  }, []);
+  const closeCard = () => {
+    setChosenId(null);
+    (opener.current as HTMLElement | null)?.focus({ preventScroll: true });
+  };
+  const closeFilters = () => {
+    setFiltersOpen(false);
+    filtersButton.current?.focus({ preventScroll: true });
+  };
+  const turn = (next: boolean) => {
+    setOn(next);
+    setAnswer(null);
+    setChosenId(null);
+    setFiltersOpen(false);
+  };
+  const filterCount = Object.values(filters).filter(Boolean).length;
+
+  const failure = answered && !answer.result.ok ? answer.result : null;
+  const unread =
+    shown?.summary.avalanches === 0 && shown.sources.every((s) => s.status === "failed");
+  const status = () => {
+    if (noBaseMap) return NEEDS_BASE_MAP;
+    if (tooWide) return TOO_WIDE;
+    if (!answered) return "Loading avalanches.";
+    if (failure) return failureText(failure);
+    // Nothing was ever read, so "none reported" would be made up.
+    if (unread) return LAYER_UNAVAILABLE;
+    const { grouped, summary } = shown!;
+    if (summary.avalanches === 0) return NONE_REPORTED;
+    return `${countSentence(summary.avalanches, answer.when)}${grouped ? ` ${CIRCLES}` : ""}`;
+  };
+
+  return {
+    marks,
+    onAvalanche: open,
+    onArea,
+    onNoBaseMap: () => setNoBaseMap(true),
+    close: () => {
+      setChosenId(null);
+      setFiltersOpen(false);
+    },
+    // The key does what the Close button does, so the focus goes back where it came from.
+    escape: () => {
+      if (chosen) closeCard();
+      else if (filtersOpen) closeFilters();
+      else return false;
+      return true;
+    },
+    controls: (
+      <Controls
+        on={on}
+        setOn={turn}
+        range={range}
+        setRange={setRange}
+        filterCount={filterCount}
+        filtersOpen={filtersOpen}
+        openFilters={() => {
+          setChosenId(null);
+          setFiltersOpen(true);
+          // The sheet covers the foot of the screen, so the map goes to its top.
+          if (onPhone()) document.getElementById(MAP_ID)?.scrollIntoView({ block: "start" });
+        }}
+        filtersButton={filtersButton}
+      />
+    ),
+    card: chosen ? (
+      <AvalancheCard
+        avalanche={chosen}
+        sources={shown!.sources}
+        together={atSamePoint(shown!.avalanches, chosen)}
+        onOpen={open}
+        onClose={closeCard}
+      />
+    ) : null,
+    panel: on ? (
+      <div className="avalanche-panel">
+        <p className="map-note avalanche-status" role="status">
+          {status()}
+        </p>
+        {failure || unread ? (
+          <button type="button" className="button-quiet" onClick={() => setAnswer(null)}>
+            Try again
+          </button>
+        ) : null}
+        <AvalancheKey />
+        <Filters
+          filters={filters}
+          setFilters={setFilters}
+          filterCount={filterCount}
+          open={filtersOpen && !chosen}
+          onClose={closeFilters}
+        />
+      </div>
+    ) : null,
+    pattern: shown ? <Found map={shown} onOpen={open} /> : null,
+  };
+}

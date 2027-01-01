@@ -2,13 +2,15 @@
 // The Areas page map (MEDI-323): the shared zone map (zone-map.tsx) with the saved areas as pins.
 // Each pin carries its area's name and 7-day snow range; choosing one marks its table row, and
 // choosing a row marks its pin and centres the map (MEDI-322, area-choice.tsx). A phone doesn't show
-// the table with the map, so the marked pin has a card that leads back to its row (MEDI-649).
+// the table with the map, so the marked pin has a card that leads back to its row (MEDI-649). The
+// Avalanches layer (avalanche-layer-view.tsx, MEDI-695) is off until a person turns it on.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Measure } from "../../components/measure";
 import type { Coordinates } from "../../lib/coordinates";
 import { useAreaChoice } from "./area-choice";
 import { areaForecastPath } from "./areas";
 import { initialView, MAP_ID, type ZonesResult } from "./areas-map";
+import { useAvalancheLayer } from "./avalanche-layer-view";
 import { pinSnowText } from "./compare";
 import { useLoadedGlances, type Glances } from "./loaded-glances";
 import type { ZoneMapPin } from "./map-style";
@@ -70,7 +72,10 @@ export function AreasMap({
   zones: ZonesResult;
   /** The table's own glances by area id: each pin's snow range shows once its row's has loaded. */
   glances?: Glances;
-  /** Opens the map on this point and the zones round it, and a phone on its map (MEDI-693). */
+  /**
+   * Opens the map on this point and the zones round it with the Avalanches layer on, and a phone on its
+   * map: "See on the map" in an area's recent avalanches (MEDI-693, MEDI-695).
+   */
   around?: Coordinates | undefined;
   lookup: Lookup;
   save: SaveAction;
@@ -80,6 +85,7 @@ export function AreasMap({
   useEffect(() => {
     if (first) show("map");
   }, [first, show]);
+  const layer = useAvalancheLayer(first !== undefined);
   const loaded = useLoadedGlances(glances);
   const areaPins = useMemo<ZoneMapPin[]>(
     () =>
@@ -137,6 +143,7 @@ export function AreasMap({
       onPin={(id) => choose({ id, by: "map" })}
       lookup={lookup}
       save={save}
+      layer={layer}
     />
   );
 }

@@ -7,6 +7,7 @@ import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
 import { DASHBOARD_PATH, SESSION_COOKIE, signInPath } from "../sign-in/session";
 import type { ApiArea, AreasResult, AreasSource } from "./areas";
 import type { AvalancheZonesSource, PlaceLookupSource, ZonesResult } from "./areas-map";
+import type { AvalancheMapSource } from "./avalanche-layer";
 import type { ElevationsSource } from "./elevations";
 import type { NearbyPlacesSource } from "../forecast/nearby";
 import type { AlertChoicesSource } from "../notifications/alerts";
@@ -24,6 +25,7 @@ export type AreasApi = AreasSource &
   ElevationsSource &
   GlanceSource &
   AvalancheZonesSource &
+  AvalancheMapSource &
   PlaceLookupSource &
   SharedPlacesSource &
   NearbyPlacesSource &

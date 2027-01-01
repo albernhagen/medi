@@ -80,6 +80,11 @@ on_map() {
 on_map "groups" "" '.grouped and (.groups | length > 0) and .avalanches == [] and .summary.avalanches > 500'
 on_map "single avalanches" "&month=2" '(.grouped | not) and (.avalanches | length >= 100) and .groups == []'
 
+# The Areas map's Avalanches layer asks Medi's own route for the same.
+layer="/areas/avalanches?west=-125&south=36&east=-101&north=56&from=2010-10-01&to=$(date -u +%F)"
+page "$layer" '"grouped":true' '"count":'
+page "$layer&month=2" '"grouped":false' '"trigger":"'
+
 # The snow map: a tile of each layer, and both numbers at a point.
 for layer in depth water; do
   type=$(curl -fsS --max-time 30 -o /dev/null -w '%{content_type}' -H "Authorization: Bearer $token" \
