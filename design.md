@@ -388,7 +388,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - Signed out, only two pages show: the public marketing page at `/welcome` (MEDI-592), with a top bar and footer of its own, and sign-in. Sign-in has no page links (MEDI-413) and no top bar: one column, at most 352 px wide, centred on the screen, with the plate, the heading, one sentence and the button.
 - Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline. At 1000 px and narrower the search box takes the bar's full width under the name.
 - Phone: a bottom bar on the raised colour with a 1 px rule on top, each item an icon above its label.
-- The theme switch (light, dark) sits in the footer, under every signed-in page (MEDI-290). Signed-out pages, such as sign-in, have no switch and no footer bar (MEDI-483); they still follow the saved or system theme.
+- The theme switch (light, dark) sits in the footer, under every signed-in page (MEDI-290). Signed-out pages, such as sign-in, have no switch and no footer bar (MEDI-483); they still follow the saved or system theme. Beside the switch is "Connect Claude", a text link in the footer link colour, 44 px tall, to the page of the same name (MEDI-831, Andy: "Own page, linked in the footer").
 
 **Search box (MEDI-310)**
 

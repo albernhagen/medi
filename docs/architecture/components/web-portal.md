@@ -12,7 +12,9 @@ A service worker, `/sw.js`, also open without a session, shows phone notificatio
 
 `/welcome` is the one public page, a static marketing page ([ADR-0243](../adr/0243-public-marketing-page.md)): it uses only sample data kept in the repo, gets no cookie, and calls neither the API nor an outside host ([feature](../../features/welcome-page.md)). `/robots.txt` blocks nothing, and every other page says `noindex`.
 
-The same check sends an enforced content security policy on every answer: scripts only from Medi or with a fresh per-request nonce, and no outside host but `tiles.openfreemap.org` for the Areas map's tiles and fonts, `elevation-tiles-prod.s3.amazonaws.com` for its shaded terrain, and `accounts.google.com` as the sign-in form's redirect ([ADR-0169](../adr/0169-content-security-policy.md), [ADR-0180](../adr/0180-terrain-tiles-host.md), [security](../../security/content-security-policy.md)).
+Five addresses only Claude calls, such as `/mcp`, are open too: the web server passes them on to the API without reading a session or a cookie, and limits the calls that fail from one address ([ADR-0343](../adr/0343-connect-claude-through-the-web-server.md), [feature](../../features/mcp-connection.md)).
+
+The same check sends an enforced content security policy on every answer: scripts only from Medi or with a fresh per-request nonce, and no outside host but `tiles.openfreemap.org` for the Areas map's tiles and fonts, `elevation-tiles-prod.s3.amazonaws.com` for its shaded terrain, and `accounts.google.com` as the sign-in form's redirect; the form on `/connect` may also end at Claude's own hosts or at an app on the person's computer ([ADR-0169](../adr/0169-content-security-policy.md), [ADR-0180](../adr/0180-terrain-tiles-host.md), [security](../../security/content-security-policy.md)).
 
 The browser never calls the API ([ADR-0032](../adr/0032-web-calls-api-from-the-server.md), [ADR-0051](../adr/0051-live-forecast-point-in-the-address.md), [feature](../../features/live-forecast.md)).
 

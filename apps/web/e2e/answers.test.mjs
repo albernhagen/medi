@@ -1,7 +1,9 @@
 import { URL, URLSearchParams } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createMediApiClient, SignedOutError } from "../lib/medi-api-client";
+import { createOAuthClient } from "../lib/oauth-client";
 import { answerFor, movedToNow } from "./answers.mjs";
+import { claudeAnswerFor } from "./claude-answers.mjs";
 
 const US = { latitude: 37.8989, longitude: -107.7128 };
 const CANADA = { latitude: 51.3012, longitude: -117.5203 };
@@ -119,5 +121,40 @@ describe("movedToNow", () => {
       at: ["2026-12-31T08:00:00.000Z", null, 3],
       text: "Storm of 2026-12-27",
     });
+  });
+});
+
+describe("the stand-in API's answers to the consent page (MEDI-831)", () => {
+  const client = createOAuthClient({
+    baseUrl: "http://stand-in",
+    token: "a-token",
+    fetch: async (address, init) => {
+      const { pathname: path, searchParams: query } = new URL(address);
+      const call = { method: init.method ?? "GET", path, query, token: "a-token", body: init.body };
+      const { status, body } = claudeAnswerFor(call);
+      return new globalThis.Response(JSON.stringify(body), { status });
+    },
+  });
+  const request = {
+    response_type: "code",
+    client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+    redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+    code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+    code_challenge_method: "S256",
+    resource: "http://127.0.0.1:3100/mcp",
+    state: "state-1",
+  };
+
+  it("GivenARequest_WhenThePageChecksAndApprovesIt_ThenTheAppsOwnClientReadsTheAnswers", async () => {
+    expect(await client.check(new URLSearchParams(request).toString())).toEqual({
+      kind: "valid",
+      clientName: "Claude",
+      redirectHost: "claude.ai",
+    });
+    const { kind, redirectTo } = await client.approve(request);
+    expect(kind).toBe("approved");
+    expect(new URL(redirectTo).searchParams.get("state")).toBe("state-1");
+    const elsewhere = { ...request, redirect_uri: "https://evil.example/" };
+    expect(await client.approve(elsewhere)).toEqual({ kind: "invalid" });
   });
 });

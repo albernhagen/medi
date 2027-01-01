@@ -621,6 +621,13 @@ button:disabled {
   min-height: 44px;
 }
 
+.shell-foot .foot-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--footer-link);
+}
+
 .shell-foot :focus-visible {
   outline-color: var(--footer-link);
 }
