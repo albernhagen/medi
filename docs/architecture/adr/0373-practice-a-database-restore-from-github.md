@@ -15,7 +15,7 @@ The database is backed up every day ([ADR-0111](0111-alerts-backups-rollback-and
 - **`restore-practice.yml` is started by hand, on `main`, and waits for Andy** in the GitHub environment `apply`. It restores the newest backup into a separate database named `restore-practice`, counts the `users` and `invites` in it, and deletes it. It fails when the newest backup is older than 2 days, or when either count is 0.
 - **It runs as its own account, `medi-restore`, with no key.** Google lets a job become that account only if it is this workflow, on `main`, in that environment.
 - **Google enforces that the live database is out of reach.** One role lists backups and restores one into a new database; Google never restores over a database that exists. The other role, which reads and deletes, has a condition on the name `restore-practice`.
-- **The copy is deleted in a step of its own,** which also runs when the check fails, runs out of time or is cancelled. A run that finds an old copy deletes it first.
+- **The copy is deleted in a step of its own,** which also runs when the check fails, runs out of time or is cancelled. A run that finds an old copy deletes it first. GitHub stops a cancelled run after 5 minutes, so a run cancelled during a restore can leave the copy behind without saying so.
 - **Only counts, times and status numbers are printed,** never what Google answered.
 
 ## Options not taken

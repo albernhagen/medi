@@ -86,7 +86,9 @@ This shows that the newest backup works. It changes nothing on the live site. Ea
 2. Open the run, press **Review deployments** and approve `apply`.
 3. Wait for it to finish. It can take up to 2 hours, and nobody has to watch. The run's page then says "The backup from … works" and how many `users` and `invites` the copy holds. `users` counts the people who have saved an area, so it can be lower than `invites`.
 
-The run deletes the copy itself. Don't cancel it while it restores: Google may refuse to delete the copy until the restore is done.
+The run deletes the copy itself. Don't cancel it while it restores. Google may refuse to delete the copy until the restore is done, and GitHub stops a cancelled run after 5 minutes. So a cancelled run can leave the copy behind, with no message, holding all user data and costing money.
+
+If a run was cancelled, wait for the restore to finish (up to 2 hours). Then run the workflow again, which deletes the old copy first, or delete the database `restore-practice` in [Firestore](https://console.cloud.google.com/firestore). Never delete `(default)`, which is the live one.
 
 When the run fails, its page says why:
 
@@ -100,15 +102,24 @@ When the run fails, its page says why:
 
 This is the one job that still needs commands. Run them in [Cloud Shell](https://console.cloud.google.com/?cloudshell=true), in the browser, with the project picked.
 
-The app needs the data in `(default)`. That means deleting the live database, so everything written since the backup is lost and the site fails until it finishes. Only do it when the live data is already useless:
+The app needs the data in `(default)`. That means deleting the live database, so everything written since the backup is lost and the site fails until it finishes. Only do it when the live data is already useless.
 
-```sh
-gcloud firestore backups list --format="table(name,snapshotTime,state)"
-gcloud firestore databases update --database='(default)' --no-delete-protection
-gcloud firestore databases delete --database='(default)'
-# Google blocks the name for about 5 minutes after a delete
-gcloud firestore databases restore \
-  --source-backup=<name from the list> --destination-database='(default)'
-```
+1. List the backups. This changes nothing:
+
+   ```sh
+   gcloud firestore backups list --format="table(name,snapshotTime,state)"
+   ```
+
+2. Go on only if the list shows a `READY` backup from before the damage. Without one, stop here: step 4 deletes the live data for good.
+3. If you will use the newest backup, [practice it](#practice-it) first, and go on only when the run says it works. A practice tests only the newest backup, and refuses one older than 2 days without testing it.
+4. Delete the live database and restore the backup in its place:
+
+   ```sh
+   gcloud firestore databases update --database='(default)' --no-delete-protection
+   gcloud firestore databases delete --database='(default)'
+   # Google blocks the name for about 5 minutes after a delete
+   gcloud firestore databases restore \
+     --source-backup=<name from the list> --destination-database='(default)'
+   ```
 
 Then turn protection and the backup schedule back on: Actions, [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml), **Run workflow**, and approve it.
