@@ -9,7 +9,9 @@ const AREA = "/forecast?latitude=37.8989&longitude=-107.7128&area=red-mountain-p
 const LABELS = AREA_VIEWS.map((view) => VIEW_LABELS[view]);
 const WIDTHS = [360, 390];
 
-test.skip(({ viewport }) => viewport?.width !== 360, "the tests set their own width");
+test.beforeEach(() => {
+  test.skip(test.info().project.name !== "phone", "the tests set their own width");
+});
 
 async function signIn(context: BrowserContext, baseURL: string, token = "browser-test") {
   await keepInside(context, baseURL);
@@ -171,4 +173,264 @@ test("GivenAnOldSectionLink_WhenItNamesNoView_ThenItsOwnViewOpensAtIt", async ({
     await expect(page).toHaveURL(`${AREA}&view=${view}${hash}`);
     await expect(page.locator(hash)).toBeInViewport();
   }
+});
+
+// A tab pressed while the API is slow (MEDI-922): the screen changes at once, whatever the answers take.
+test.describe("a press on a tab with a slow API, at 390 px", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  const API = "http://127.0.0.1:3101";
+  const LATE_MS = 3_000;
+  /** Well inside the 3 seconds, so what shows by then didn't wait for the late answer. */
+  const SOON = { timeout: 2_000 };
+
+  /** Opens the area with quick answers, and gives the way to make this session's later ones slow. */
+  async function openArea(
+    { page, context, baseURL }: { page: Page; context: BrowserContext; baseURL: string },
+    address = AREA,
+  ) {
+    const token = `tabs-${crypto.randomUUID()}`;
+    await signIn(context, baseURL, token);
+    await page.goto(address);
+    await expect(tabs(page).locator(".danger-chip")).toHaveText("4");
+    await expect(tabs(page).locator(".area-nav-text")).toHaveText(LABELS);
+    await page.evaluate(() => document.fonts.ready);
+    return async (routes: Record<string, number>) => {
+      const body = JSON.stringify(routes);
+      const headers = { authorization: `Bearer ${token}` };
+      expect((await fetch(`${API}/test/delays`, { method: "PUT", headers, body })).ok).toBe(true);
+    };
+  }
+
+  const tab = (page: Page, view: AreaView) =>
+    tabs(page).getByRole("link", { name: VIEW_LABELS[view] });
+  const marked = (page: Page) => tabs(page).locator('[aria-current="page"] .area-nav-text');
+  const shapes = (page: Page) => page.locator(".area-view .skeletons");
+
+  /** Taps a tab; gives the ms until it is the marked one, with loading shapes where the old view was. */
+  async function tapAndTime(page: Page, view: AreaView): Promise<number> {
+    await tab(page, view).scrollIntoViewIfNeeded();
+    const took = page.evaluate(
+      (name) =>
+        new Promise<number>((resolve) => {
+          const start = (event: Event) => {
+            const look = () => {
+              const text = document.querySelector('.area-nav [aria-current="page"] .area-nav-text');
+              const view = document.querySelector(".area-view")!;
+              const done =
+                text?.textContent === name &&
+                view.querySelector(".skeletons") !== null &&
+                view.querySelector("section") === null;
+              if (done) resolve(performance.now() - event.timeStamp);
+              else requestAnimationFrame(look);
+            };
+            look();
+          };
+          window.addEventListener("click", start, { capture: true, once: true });
+        }),
+      VIEW_LABELS[view],
+    );
+    await tab(page, view).tap();
+    return took;
+  }
+
+  /** Where the area's name, the bar and each tab's name are, in px. */
+  const places = async (page: Page) => {
+    const { tabs: row, bottom } = await measure(page);
+    const name = await page.locator("h1").evaluate((h1) => h1.getBoundingClientRect().toJSON());
+    return { name, bottom, tabs: row.map(({ name: text, at }) => [text, at]) };
+  };
+
+  test("GivenEveryAnswerIsLate_WhenATabIsTapped_ThenItIsMarkedAndTheViewGivesWayAtOnce", async ({
+    page,
+    context,
+    baseURL,
+  }, testInfo) => {
+    const slow = await openArea({ page, context, baseURL: baseURL! });
+    for (const view of [...AREA_VIEWS.slice(1), AREA_VIEWS[0]]) {
+      await slow({});
+      await page.goto(`${AREA}&view=${view === "overview" ? "avalanche" : "overview"}`);
+      await expect(tabs(page).locator(".danger-chip")).toHaveText("4");
+      await expect(tabs(page).locator(".area-nav-text")).toHaveText(LABELS);
+      await slow({ "*": LATE_MS });
+      const before = await places(page);
+      expect(await tapAndTime(page, view), view).toBeLessThan(200);
+      expect(await places(page), view).toEqual(before);
+      await expect(tabs(page).locator(".danger-chip")).toHaveText("4");
+      await expect(page.getByRole("status").filter({ hasText: "Loading" })).toHaveText(
+        `Loading ${VIEW_LABELS[view]}`,
+      );
+      await expect(tab(page, view)).toBeFocused();
+      if (view === "avalanche" || view === "charts") {
+        await page.screenshot({ path: testInfo.outputPath(`area-nav-loading-${view}-390.png`) });
+      }
+    }
+  });
+
+  test("GivenEveryAnswerIsLate_WhenTheNewViewComes_ThenNoTabMovesAndTheFocusStays", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const slow = await openArea({ page, context, baseURL: baseURL! });
+    await slow({ "*": LATE_MS });
+    const before = await places(page);
+    // Tomer's tab itself waits for a late answer, in the page before and not in this one.
+    await tab(page, "tomer").tap();
+    await expect(shapes(page)).toBeVisible();
+    await expect(page.locator("#video-summary")).toBeVisible();
+    await expect(shapes(page)).toHaveCount(0);
+    expect(await places(page)).toEqual(before);
+    await expect(tab(page, "tomer")).toBeFocused();
+    await expect(page).toHaveURL(/view=tomer/);
+    // And back to one whose tabs wait again: the rating and every name stay up meanwhile.
+    await tab(page, "avalanche").tap();
+    await expect(page.locator("#avalanche")).toBeVisible();
+    expect(await places(page)).toEqual(before);
+    await expect(tabs(page).locator(".danger-chip")).toHaveText("4");
+    await expect(tab(page, "avalanche")).toBeFocused();
+  });
+
+  const SUMMARY = "Medi is making the AI summary for this area.";
+  for (const [what, route, view, first, waiting] of [
+    ["AiSummary", "/areas/red-mountain-pass/summary", "avalanche", "#avalanche-text", SUMMARY],
+    ["VideoSummary", "/areas/red-mountain-pass/video-summary", "avalanche", "#avalanche-text", ""],
+    ["VideoSummaryOfItsOwnView", "/areas/red-mountain-pass/video-summary", "tomer", "", "Loading"],
+    ["Activity", "/avalanche/activity", "avalanche", "#avalanche-text", "Loading"],
+    ["AvalancheForecast", "/avalanche/forecast", "avalanche", "#recent-avalanches", "Loading the"],
+  ] as const) {
+    test(`GivenOnlyThe${what}IsLate_WhenATabIsTapped_ThenTheRestShowsBeforeIt`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      const slow = await openArea({ page, context, baseURL: baseURL! });
+      await slow({ [route]: LATE_MS });
+      await tab(page, view).tap();
+      const status = page.getByRole("status").filter({ hasText: waiting });
+      if (waiting) await expect(status.first()).toBeVisible(SOON);
+      if (first) {
+        await expect(page.locator(first).first()).toBeVisible(SOON);
+        await expect(shapes(page)).toHaveCount(0);
+        if (waiting) await expect(status.first()).toBeVisible({ timeout: 1 });
+      }
+      await expect(tabs(page).locator(".area-nav-text")).toHaveText(LABELS);
+      await expect(tabs(page).locator(".danger-chip")).toHaveText("4");
+      // Then the late part comes too, and nothing is left loading.
+      if (waiting) await expect(status).toHaveCount(0);
+      await expect(page.locator(view === "tomer" ? "#video-summary" : "#avalanche")).toBeVisible();
+    });
+  }
+
+  test("GivenTwoQuickTaps_ThenTheLastOneWins_AndBackAndForwardAgree", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const slow = await openArea({ page, context, baseURL: baseURL! });
+    await slow({ "*": 1_000 });
+    const expectView = async (view: AreaView, section: string) => {
+      await expect(page.locator(section)).toBeVisible();
+      await expect(marked(page)).toHaveText(VIEW_LABELS[view]);
+      await expect(shapes(page)).toHaveCount(0);
+      expect(new URL(page.url()).searchParams.get("view") ?? "overview").toBe(view);
+    };
+    await tab(page, "avalanche").tap();
+    await tab(page, "discussion").tap();
+    await expect(marked(page)).toHaveText("Discussion");
+    await expectView("discussion", "#discussion");
+    await expect(page.locator("#avalanche")).toHaveCount(0);
+
+    await tab(page, "charts").tap();
+    await expectView("charts", "#hourly");
+    await page.goBack();
+    await expectView("discussion", "#discussion");
+    await page.goBack();
+    await expectView("overview", "#snow");
+    await page.goForward();
+    await expectView("discussion", "#discussion");
+
+    // Back to the tab that was open, before the other one came: it is as if nothing was pressed.
+    await tab(page, "history").tap();
+    await expect(shapes(page)).toBeVisible();
+    await tab(page, "discussion").tap();
+    await expectView("discussion", "#discussion");
+  });
+
+  test("GivenThePinnedBar_WhenATabIsTapped_ThenTheViewOpensAtItsTopAndTheAddressKeepsTheRest", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver" }).format();
+    const kept = `elevation=12518&day=${day}`;
+    const slow = await openArea(
+      { page, context, baseURL: baseURL! },
+      `${AREA}&view=overview&${kept}`,
+    );
+    await slow({ "*": 1_000 });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(page.locator(".area-nav.pinned")).toBeVisible();
+    const atTop = async () => {
+      await expect(page.locator(".area-nav.pinned")).toBeVisible();
+      const gap = await page.evaluate(() => {
+        const view = document.querySelector(".area-view")!.getBoundingClientRect();
+        return view.top - document.querySelector(".area-nav")!.getBoundingClientRect().bottom;
+      });
+      expect(Math.abs(gap), "the view starts under the bar").toBeLessThan(3);
+    };
+    // At the tab's place on the screen: Playwright's own tap first scrolls the page to where the bar
+    // would be if it weren't pinned.
+    const tapPinned = async (view: AreaView) => {
+      await tab(page, view).evaluate((link) => {
+        link.closest(".area-nav-row")!.scrollLeft = (link as HTMLElement).offsetLeft;
+      });
+      const box = (await tab(page, view).boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    // Charts has the elevation switch over its charts and not in the header, so the header's height
+    // changes when it comes, and again on the way back.
+    for (const [view, section] of [
+      ["charts", "#hourly"],
+      ["avalanche", "#avalanche"],
+    ] as const) {
+      await tapPinned(view);
+      await expect(shapes(page)).toBeVisible();
+      await atTop();
+      await expect(page.locator(section)).toBeVisible();
+      await atTop();
+      const { searchParams } = new URL(page.url());
+      expect(Object.fromEntries(searchParams)).toEqual({
+        latitude: "37.8989",
+        longitude: "-107.7128",
+        area: "red-mountain-pass",
+        elevation: "12518",
+        day,
+        view,
+      });
+    }
+  });
+
+  test("GivenThePageCantBeLoaded_WhenATabIsTapped_ThenNoShapesStay", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await openArea({ page, context, baseURL: baseURL! });
+    // A load of the page's data that fails is asked for again as a whole page.
+    await page.route(
+      (url) => url.searchParams.get("view") === "avalanche",
+      (route) => (route.request().headers()["rsc"] ? route.abort() : route.continue()),
+    );
+    await tab(page, "avalanche").tap();
+    // While the parts stream in, the page holds two of this: the loading line's and its answer's.
+    await expect(page.locator("#avalanche").first()).toBeVisible();
+    await expect(marked(page)).toHaveText("Avalanche");
+    await expect(shapes(page)).toHaveCount(0);
+
+    // With no connection at all, the browser says so itself.
+    await context.setOffline(true);
+    await tab(page, "charts").tap();
+    await expect(page.locator(".area-view")).toHaveCount(0);
+  });
 });
