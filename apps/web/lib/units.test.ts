@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   distance,
+  elevation,
   hasLength,
   length,
   lengthNumber,
@@ -145,6 +146,29 @@ describe("temperatures and wind (MEDI-641)", () => {
     expect(speed(32.4)).toBe("32 mph");
     expect(speedRange(26.4, 37.9)).toBe("26–38");
     expect(speedRange(8.1, 8.4)).toBe("8");
+  });
+});
+
+describe("metric temperatures, wind and elevations (MEDI-897)", () => {
+  it("GivenATemperature_ThenWholeCelsiusAndZeroHasNoMinus", () => {
+    expect(temperature(32, "metric")).toBe("0°");
+    expect(temperature(31.5, "metric")).toBe("0°");
+    expect(temperature(21.4, "metric")).toBe("-6°");
+    expect(temperatureRange(18.6, 23.2, "metric")).toBe("-7 to -5°");
+    expect(temperatureRange(33.8, 41, "metric")).toBe("1–5°");
+  });
+
+  it("GivenAWind_ThenWholeKilometresAnHour", () => {
+    expect(speed(10, "metric")).toBe("16 km/h");
+    expect(speedRange(26.4, 37.9, "metric")).toBe("42–61");
+  });
+
+  it("GivenAnElevation_ThenWholeFeetOrMetresWithACommaInThousands", () => {
+    expect(elevation(11018)).toBe("11,018 ft");
+    expect(elevation(11018, "metric")).toBe("3,358 m");
+    expect(elevation(900.4)).toBe("900 ft");
+    expect(elevation(900, "metric")).toBe("274 m");
+    expect(elevation(-1, "metric")).toBe("0 m");
   });
 });
 

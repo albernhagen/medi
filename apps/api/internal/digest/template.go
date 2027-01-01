@@ -133,6 +133,10 @@ type Outlook struct {
 	// GoodSnow is why the next 3 days are good snow, such as "9″ of dry snow by Friday, light wind"; empty
 	// when they aren't.
 	GoodSnow string
+	// GoodSnowIn and GoodSnowDay are that sentence's snow in inches, before rounding, and its day, such as
+	// "Friday"; zero and empty without one. The email's text doesn't use them yet.
+	GoodSnowIn  float64
+	GoodSnowDay string
 }
 
 // SnowSpan is the models' snow over a window, in inches.

@@ -389,6 +389,9 @@ func outlookFrom(t *weather.Today, g avalanche.DangerGlance) *digest.Outlook {
 	today, tomorrow := g.KnownDanger(t.Date, t.TimeZone)
 	o := &digest.Outlook{Snow24h: span(t.Next24h), Snow3d: span(t.Next3d), Snow7d: span(t.Next7d),
 		GoodSnow: t.GoodSnowReason(weather.AvalancheDanger{Today: int(today), Tomorrow: int(tomorrow), Warning: g.Warning})}
+	if o.GoodSnow != "" {
+		o.GoodSnowIn, o.GoodSnowDay = t.GoodSnow.AverageInches, t.GoodSnow.LastDay.String()
+	}
 	if t.Thaw != nil {
 		o.ThawNote = t.Thaw.Text()
 	}

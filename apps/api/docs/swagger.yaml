@@ -480,6 +480,23 @@ definitions:
     type: object
   main.AreaGlanceGoodSnow:
     properties:
+      averageInches:
+        description: |-
+          AverageInches and LastDay are the sentence's snow, before rounding, and its day, so a client can write it
+          in its own units (MEDI-897).
+        example: 9.2
+        type: number
+      lastDay:
+        enum:
+        - Sunday
+        - Monday
+        - Tuesday
+        - Wednesday
+        - Thursday
+        - Friday
+        - Saturday
+        example: Friday
+        type: string
       reason:
         description: Reason is one short plain sentence.
         example: 9″ of dry snow by Friday, light wind
@@ -2582,6 +2599,15 @@ definitions:
       uid:
         example: Hk3x9
         type: string
+      units:
+        description: |-
+          Units are what this account reads Medi in: its saved choice; else metric when it has saved areas and all
+          are in Canada; else imperial, also when Medi could not find out within 2 seconds.
+        enum:
+        - imperial
+        - metric
+        example: imperial
+        type: string
     type: object
   main.MountainWeatherForecast:
     properties:
@@ -3711,6 +3737,15 @@ definitions:
         type: string
       url:
         example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538
+        type: string
+    type: object
+  main.UnitsBody:
+    properties:
+      units:
+        enum:
+        - imperial
+        - metric
+        example: metric
         type: string
     type: object
   main.UpdateAreaRequest:
@@ -5891,8 +5926,9 @@ paths:
     get:
       description: 'Returns the caller the sign-in check found: a Firebase ID token
         (signature, issuer, audience, expiry and a verified email) for an email on
-        the invite list. Every route but /health, /ping, /mcp and the open OAuth ones
-        makes the same check and gives the same 401, 403 and 503 answers.'
+        the invite list, and the units the account reads Medi in. Every route but
+        /health, /ping, /mcp and the open OAuth ones makes the same check and gives
+        the same 401, 403 and 503 answers.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -5920,6 +5956,50 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Who is signed in
+      tags:
+      - auth
+  /me/units:
+    put:
+      consumes:
+      - application/json
+      description: Saves inches (imperial) or metric on the signed-in user's own account.
+        GET /me then returns it.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: The choice
+        in: body
+        name: units
+        required: true
+        schema:
+          $ref: '#/definitions/main.UnitsBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.UnitsBody'
+        "400":
+          description: invalid_request or invalid_units; nothing saved
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_invited, or invalid_user
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: 'units_unavailable: the choice could not be saved'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Choose the units to read Medi in
       tags:
       - auth
   /oauth/approve:

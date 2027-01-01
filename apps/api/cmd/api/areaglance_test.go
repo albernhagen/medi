@@ -585,7 +585,7 @@ func TestGetAreaGlance_GivenGoodSnow_ThenTheReasonOnlyWhenTheDangerIsKnownAndBel
 	publishedThisEvening.forecast.ExpiresTime = publishedThisEvening.forecast.PublishedTime.Add(24 * time.Hour)
 	partlyRated := forecast(low, low)
 	partlyRated.forecast.DangerRatings = []avalanche.DangerRating{{ValidDay: "current", Lower: low}, {ValidDay: "tomorrow", Lower: low}}
-	const reason = `"goodSnow":{"reason":"9″ of dry snow by Friday, light wind"}`
+	const reason = `"goodSnow":{"reason":"9″ of dry snow by Friday, light wind","averageInches":9.2,"lastDay":"Friday"}`
 	for _, tc := range []struct {
 		name      string
 		today     *stubTodayService

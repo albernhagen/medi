@@ -55,7 +55,7 @@ func (d AvalancheDanger) belowHigh() bool {
 }
 
 // GoodSnowReason is one short sentence on why the next 3 days are good snow, or "" when any part of the rule
-// isn't met or isn't known.
+// isn't met or isn't known. With a reason, t.GoodSnow holds its snow and its day.
 func (t Today) GoodSnowReason(danger AvalancheDanger) string {
 	in := t.GoodSnow
 	if in == nil || !danger.belowHigh() ||

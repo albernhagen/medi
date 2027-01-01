@@ -74,6 +74,10 @@ type AreaGlanceResponse struct {
 type AreaGlanceGoodSnow struct {
 	// Reason is one short plain sentence.
 	Reason string `json:"reason" example:"9″ of dry snow by Friday, light wind"`
+	// AverageInches and LastDay are the sentence's snow, before rounding, and its day, so a client can write it
+	// in its own units (MEDI-897).
+	AverageInches float64 `json:"averageInches" example:"9.2"`
+	LastDay       string  `json:"lastDay" example:"Friday" enums:"Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday"`
 }
 
 // AreaGlanceThawNote is the first day the freezing level is above the area's default elevation.
@@ -601,7 +605,7 @@ func newAreaGlanceGoodSnow(t *weather.Today, g avalanche.DangerGlance) *AreaGlan
 	if reason == "" {
 		return nil
 	}
-	return &AreaGlanceGoodSnow{Reason: reason}
+	return &AreaGlanceGoodSnow{Reason: reason, AverageInches: t.GoodSnow.AverageInches, LastDay: t.GoodSnow.LastDay.String()}
 }
 
 func newAreaGlanceThawNote(t *weather.Today) *AreaGlanceThawNote {
