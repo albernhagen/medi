@@ -442,6 +442,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 **Forecast discussion**
 
+- The forecast office that wrote it is one line under the heading at row heading size, such as "NWS Grand Junction", or its code, "NWS GJT", when the name isn't known (MEDI-882).
 - Every section the office wrote, in order and word for word, under its own heading with its period and issue time. Never cut it.
 - The key messages show first, or the first section when there are none. Every other section is under "Read the full discussion", which starts open and closes in place, with no navigation (MEDI-757, MEDI-290, replacing the earlier rule that nothing hides behind a button).
 

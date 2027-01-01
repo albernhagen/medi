@@ -67,6 +67,7 @@ function discussionAnswer(now) {
   const { productText } = testData("weather/testdata/nws_afd_response.json");
   return {
     officeId: "GJT",
+    officeName: "Grand Junction",
     productName: "Area Forecast Discussion",
     issuedAt: new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString(),
     text: productText,

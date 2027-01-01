@@ -261,10 +261,13 @@ type Observation struct {
 
 // DiscussionSection is the NWS office's Area Forecast Discussion.
 type DiscussionSection struct {
-	Missing  string     `json:"missing,omitempty"`
-	OfficeID string     `json:"officeId,omitempty"`
-	IssuedAt *time.Time `json:"issuedAt"`
-	Text     *Text      `json:"text"`
+	Missing  string `json:"missing,omitempty"`
+	OfficeID string `json:"officeId,omitempty"`
+	// OfficeName is the office's place name, for the daily email only. It is not in the JSON, so it changes
+	// neither the summary's input nor its hash.
+	OfficeName string     `json:"-"`
+	IssuedAt   *time.Time `json:"issuedAt"`
+	Text       *Text      `json:"text"`
 }
 
 // TownForecastSection is Environment Canada's nearest town forecast, a valley forecast for the town.

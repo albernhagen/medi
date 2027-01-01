@@ -185,7 +185,7 @@ export type ForecastView = ReturnType<typeof buildForecastView>;
 /** The discussion as the page shows it: its sections, and the issue time in the point's zone. */
 export function buildDiscussionView(discussion: ApiDiscussion, zone: string): DiscussionView {
   return {
-    office: discussion.officeId,
+    office: `NWS ${discussion.officeName || discussion.officeId}`,
     issued: dated("weatherOffice", discussion.issuedAt, zone),
     url: discussion.url,
     sections: discussionSections(discussion.text),

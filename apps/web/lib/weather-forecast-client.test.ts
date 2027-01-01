@@ -266,6 +266,7 @@ describe("toApiForecast", () => {
 /** GET /weather/discussion's answer, as the API sends it. */
 const discussionBody = () => ({
   officeId: "GJT",
+  officeName: "Grand Junction",
   productName: "Area Forecast Discussion",
   issuedAt: "2026-02-19T20:25:00Z",
   text: "000\nFXUS65 KGJT 192357\nAFDGJT\n\n.KEY MESSAGES...\nSnow tonight. \n",
@@ -328,6 +329,15 @@ describe("toApiDiscussion", () => {
       expect(toApiDiscussion(b)).toBeUndefined();
     }
     expect(toApiDiscussion(null)).toBeUndefined();
+  });
+
+  it("GivenNoUsableOfficeName_WhenChecked_ThenItIsEmptyAndTheDiscussionStays (MEDI-882)", () => {
+    for (const officeName of [undefined, null, 7, "  ", "x".repeat(201)]) {
+      expect(toApiDiscussion({ ...discussionBody(), officeName })).toEqual({
+        ...discussionBody(),
+        officeName: "",
+      });
+    }
   });
 
   it("GivenNoProductName_WhenChecked_ThenNamesItAnAreaForecastDiscussion", () => {

@@ -287,9 +287,9 @@ func TestForecastFromGivenAUSAreaThenTheDiscussionWithItsOffice(t *testing.T) {
 	b := redMountainBundle()
 	issued := time.Date(2026, 12, 27, 13, 0, 0, 0, time.UTC)
 	b.Region = summary.RegionUS
-	b.Discussion = summary.DiscussionSection{OfficeID: "GJT", IssuedAt: &issued, Text: &summary.Text{Text: "Full text."}}
+	b.Discussion = summary.DiscussionSection{OfficeID: "GJT", OfficeName: "Grand Junction", IssuedAt: &issued, Text: &summary.Text{Text: "Full text."}}
 	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
-	if fc.Discussion == nil || fc.Discussion.OfficeID != "GJT" || fc.Discussion.Text != "Full text." || !fc.Discussion.IssuedAt.Equal(issued) {
+	if fc.Discussion == nil || fc.Discussion.OfficeID != "GJT" || fc.Discussion.OfficeName != "Grand Junction" || fc.Discussion.Text != "Full text." || !fc.Discussion.IssuedAt.Equal(issued) {
 		t.Errorf("discussion = %+v", fc.Discussion)
 	}
 	if fc.Town != nil || len(fc.Alerts) != 0 || fc.AlertsNote != "" {
