@@ -2,8 +2,9 @@
 // The area page's Maps view in the browser (MEDI-811, docs/features/area-maps.md): the choice of background
 // and what shows on it, NOAA's snow and the stations on the shared map (areas/zone-map.tsx), the key, the
 // cards and where it all comes from. It asks Medi's own routes for NOAA's snow at the area's point and for
-// the stations once each time the page's data loads, and for NOAA's snow at each place pressed. The rules
-// and sentences are in maps.ts.
+// the stations once each time the page's data loads, and for NOAA's snow at each place pressed. The reported
+// avalanches (MEDI-812) are the Areas map's layer (areas/avalanche-layer-view.tsx), which asks where the map
+// stops, and again there when the page's data loads. The rules and sentences are in maps.ts.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useUnits } from "../../components/account-units";
 import { Cell, Measure } from "../../components/measure";
@@ -12,6 +13,8 @@ import { snowPointFromBrowser, stationsFromBrowser } from "../../lib/maps-client
 import type { UnitSystem } from "../../lib/units";
 import { savedAt, type ApiArea } from "../areas/areas";
 import { viewAcross, type ZonesResult } from "../areas/areas-map";
+import { NEAR_RANGES } from "../areas/avalanche-layer";
+import { Reported, useAvalanches } from "../areas/avalanche-layer-view";
 import { SNOW_MAP_MIN_ZOOM } from "../areas/map-style";
 import type { SaveAction } from "../areas/save-button";
 import { PlaceCard, ZoneMap, ZonesNote, type Lookup, type MapLayer } from "../areas/zone-map";
@@ -31,6 +34,7 @@ import {
   keyUnit,
   MAP_MILES,
   mapPins,
+  mapRange,
   measuredBesideText,
   noColourText,
   noSnowDataText,
@@ -210,6 +214,20 @@ function Controls({
               {label}
             </label>
           ))}
+          {choices.shown.avalanches ? (
+            <select
+              className="avalanche-select maps-range"
+              aria-label="Time range"
+              value={choices.range}
+              onChange={(event) => choose({ ...choices, range: mapRange(event.target.value) })}
+            >
+              {NEAR_RANGES.map(([value, words]) => (
+                <option key={value} value={value}>
+                  {words}
+                </option>
+              ))}
+            </select>
+          ) : null}
         </div>
       </fieldset>
       <p id={`${id}-off`} className="map-note maps-off" role="status">
@@ -281,6 +299,8 @@ export function MapsView({
   zones,
   areas,
   otherMaps,
+  reports,
+  areasMapHref,
   first,
   loadedAt,
   lookup,
@@ -296,6 +316,10 @@ export function MapsView({
   zones: ZonesResult;
   areas: readonly ApiArea[];
   otherMaps: readonly SourceLink[];
+  /** Where else the reported avalanches are listed, for those Medi doesn't have. */
+  reports: { text: string; url: string };
+  /** The Areas map on this point with its Avalanches on: the filters and older seasons are there. */
+  areasMapHref: string;
   /** The choices in the address when the page loaded. */
   first: MapChoices;
   /** When the server made the page: a new one means its data was loaded again (MEDI-647). */
@@ -312,6 +336,17 @@ export function MapsView({
   const [broken, setBroken] = useState<object | null>(null);
   const [stationId, setStationId] = useState<string | null>(null);
   const [places, setPlaces] = useState<NearbyPlacesResult | null>(null);
+  const avalanches = useAvalanches({
+    on: choices.shown.avalanches,
+    range: choices.range,
+    signInTo: forecastPath({
+      latitude: String(point.latitude),
+      longitude: String(point.longitude),
+    }),
+    // The dots stand on the snow's colours.
+    ringed: true,
+    loadedAt,
+  });
   const here = usePointAnswer<SnowPointResult>(askSnow, point, `${loadedAt} ${tries}`);
   const around = usePointAnswer<MapStationsResult>(askStations, point, `${loadedAt} ${tries}`);
 
@@ -319,6 +354,7 @@ export function MapsView({
     setChoices(next);
     rememberChoices(next);
     if (!next.shown.stations) setStationId(null);
+    if (next.shown.avalanches !== choices.shown.avalanches) avalanches.forget();
   };
   const { shown } = choices;
   const wantsPlaces = shown.places && !places?.ok;
@@ -372,7 +408,21 @@ export function MapsView({
     [point, name, stations, near, areas, station, system],
   );
   const [view] = useState(() => viewAcross(point, MAP_MILES));
-  const openStation = useCallback((id: string) => setStationId(id), []);
+  // One card at a time: a station's and an avalanche's each close the other.
+  const openStation = useCallback(
+    (id: string) => {
+      avalanches.dismiss();
+      setStationId(id);
+    },
+    [avalanches.dismiss],
+  );
+  const openAvalanche = useCallback(
+    (id: string) => {
+      setStationId(null);
+      avalanches.open(id);
+    },
+    [avalanches.open],
+  );
 
   const beside = around?.ok ? measuredBesideText(around.stations, system) : null;
   const stationsSay =
@@ -407,16 +457,28 @@ export function MapsView({
     hideZones: background !== "danger",
     snow,
     onSnowFailed: () => setBroken(snow),
-    onNoBaseMap: () => setNoBaseMap(true),
+    onNoBaseMap: () => {
+      setNoBaseMap(true);
+      avalanches.onNoBaseMap();
+    },
+    marks: avalanches.marks,
+    onArea: avalanches.onArea,
+    onAvalanche: openAvalanche,
     key: layer ? <SnowKey layer={layer} system={system} /> : <ZonesNote zones={zones} />,
-    card: station ? (
-      <StationCard station={station} system={system} onClose={() => setStationId(null)} />
-    ) : null,
+    card:
+      avalanches.card ??
+      (station ? (
+        <StationCard station={station} system={system} onClose={() => setStationId(null)} />
+      ) : null),
     aboutPlace: (at) => <EstimateAt point={at} system={system} />,
-    close: () => setStationId(null),
-    escape: () => {
-      if (!station) return false;
+    close: () => {
       setStationId(null);
+      avalanches.dismiss();
+    },
+    escape: () => {
+      if (avalanches.chosen) avalanches.closeCard();
+      else if (station) setStationId(null);
+      else return false;
       return true;
     },
     panel: (
@@ -462,6 +524,22 @@ export function MapsView({
             ))
           : null}
         {near.length > 0 ? <PlacesCredit /> : null}
+        {shown.avalanches ? (
+          <section className="avalanche-panel" aria-label="Reported avalanches">
+            {avalanches.summary}
+            {avalanches.shown ? <Reported map={avalanches.shown} onOpen={openAvalanche} /> : null}
+            <p className="map-note">
+              Medi may not have every report. The center&apos;s own list:{" "}
+              <a href={reports.url} rel="noreferrer">
+                {reports.text}
+              </a>
+              .
+            </p>
+            <a className="standalone-link" href={areasMapHref}>
+              All seasons and filters
+            </a>
+          </section>
+        ) : null}
       </div>
     ),
     pattern: (
@@ -488,9 +566,13 @@ export function MapsView({
           Map
         </h3>
       }
-      shows={`${name} with its snow, snow stations and avalanche zones`}
+      shows={`${name} with its snow, snow stations${
+        shown.avalanches ? ", reported avalanches" : ""
+      } and avalanche zones`}
       // The plain map has no two-finger move: its buttons are a phone's way to change it.
-      help={`The ringed dot is this area. Select a square for that snow station's measurements, or any other place for its snow and avalanche danger. On a phone, ${
+      help={`The dot with the blue ring is this area. Select a square for that snow station's measurements, ${
+        shown.avalanches ? "a ringed dot for a reported avalanche, " : ""
+      }or any other place for its snow and avalanche danger. On a phone, ${
         noBaseMap ? "use the + and − buttons to zoom the map" : "use two fingers to move the map"
       }.`}
       pins={pins}

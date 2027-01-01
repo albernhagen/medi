@@ -56,7 +56,7 @@ class FakeMap {
   /** The avalanche or circle under a press, where no pin is. */
   hitMark: unknown[] = [];
   queryRenderedFeatures(_point: unknown, options: { layers: string[] }) {
-    if (options.layers[0] === AVALANCHE_LAYER.points) return this.hitMark;
+    if (options.layers.includes(AVALANCHE_LAYER.points)) return this.hitMark;
     if (!options.layers.includes(LAYER.pinLabels)) {
       expect(options.layers).toEqual([LAYER.pins, LAYER.stations]);
       return this.hitDot ? this.hit : [];
@@ -376,6 +376,22 @@ describe("startBaseMap with the Avalanches layer (MEDI-695)", () => {
     handle.setAvalanches(null);
     expect(map.data.get(AVALANCHES_SOURCE)).toMatchObject({ features: [] });
     expect(map.data.get(GROUPS_SOURCE)).toMatchObject({ features: [] });
+  });
+
+  it("GivenRingedDots_ThenTheRingIsAddedUnderThem_AndAPressOnItOpensTheAvalanche (MEDI-812)", async () => {
+    const { heard, map, handle } = await startWithLayer();
+    handle.setAvalanches({ ...marks, ringed: true });
+    expect(map.added.slice(2, 4)).toEqual([
+      { id: AVALANCHE_LAYER.rings, before: LAYER.stations },
+      { id: AVALANCHE_LAYER.points, before: LAYER.stations },
+    ]);
+    const asked = vi.spyOn(map, "queryRenderedFeatures");
+    map.hitMark = [{ properties: { id: "x.1" } }];
+    map.fire("click", at(50, 10));
+    expect(asked.mock.calls.flatMap(([, options]) => options.layers)).toContain(
+      AVALANCHE_LAYER.rings,
+    );
+    expect(heard.avalanches).toEqual(["x.1"]);
   });
 
   it("GivenAPressOnAnAvalanche_ThenItIsOpened_AndOnACircle_ThenTheMapComesCloser", async () => {

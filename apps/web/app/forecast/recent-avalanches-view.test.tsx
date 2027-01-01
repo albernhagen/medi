@@ -38,7 +38,7 @@ async function show(first: RecentShown) {
         forecast={forecast}
         load={load}
         failureUrl="https://avalanche.org/"
-        mapLink="/areas?latitude=1&longitude=2"
+        query="latitude=1&longitude=2&view=avalanche&avalanches=off&area=a1"
       />,
     ),
   );
@@ -52,6 +52,18 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => page.root.unmount());
   vi.unstubAllGlobals();
+});
+
+describe("See on the map", () => {
+  it("GivenTheMapsSwitchWasTurnedOff_ThenTheLinkOpensThisAreasMapsWithAvalanchesOn (MEDI-812)", async () => {
+    await show(week());
+    const [link] = page.container.all(
+      (n) => n.nodeName === "a" && n.textContent === "See on the map",
+    );
+    expect(link!.attributes.get("href")).toBe(
+      "/forecast?latitude=1&longitude=2&view=maps&area=a1#maps",
+    );
+  });
 });
 
 describe("the 7 and 30 day switch", () => {
