@@ -15,9 +15,12 @@ const WIDTH = 360;
 const PER_HOUR = WIDTH / 72;
 
 /** Fourteen days whose second week is snowier, and 40 degrees warmer, than the first. */
-function fourteenDays(): ApiForecast {
+function fourteenDays(from = 1): ApiForecast {
   const base = sampleForecast();
-  const dates = Array.from({ length: 14 }, (_, d) => `2027-01-${String(d + 1).padStart(2, "0")}`);
+  const dates = Array.from(
+    { length: 14 },
+    (_, d) => `2027-01-${String(from + d).padStart(2, "0")}`,
+  );
   const times = dates.flatMap((date) =>
     Array.from({ length: 24 }, (_, h) => `${date}T${String(h).padStart(2, "0")}:00:00-07:00`),
   );
@@ -55,10 +58,12 @@ function fourteenDays(): ApiForecast {
 const view = buildForecastView(fourteenDays(), new Date("2027-01-01T12:00:00Z"));
 const { times } = view.hourly;
 
-const field = (props: { day?: string; days?: RangeDays; start?: number } = {}) => (
+const field = (
+  props: { day?: string; days?: RangeDays; start?: number; forecast?: typeof view } = {},
+) => (
   <SnowField
-    hourly={view.hourly}
-    days={view.fieldDays}
+    hourly={(props.forecast ?? view).hourly}
+    days={(props.forecast ?? view).fieldDays}
     start={props.start ?? 20}
     startDay={props.day ?? null}
     startDays={props.days}
@@ -109,6 +114,21 @@ describe("swiping", () => {
   let page = {} as FakePage;
   let frames: ((ms: number) => void)[] = [];
   let clock = 0;
+  /** The phone width's media query. `turn` changes what it answers, as turning the phone does. */
+  let narrow = true;
+  let onTurn: (() => void)[] = [];
+  const turn = (to: "portrait" | "landscape") =>
+    act(async () => {
+      narrow = to === "portrait";
+      onTurn.forEach((listener) => listener());
+    });
+  const range = (days: string) =>
+    page.container.all(
+      (n) => n.nodeName === "input" && (n as unknown as { value: string }).value === days,
+    )[0]!;
+  const chosenDays = () =>
+    ["3", "7", "14"].find((days) => (range(days) as unknown as { checked: boolean }).checked);
+  const max = () => Number(slider().attributes.get("max"));
 
   const withClass = (name: string) =>
     page.container.all((n) => (n.attributes.get("class") ?? "").split(" ").includes(name));
@@ -157,9 +177,13 @@ describe("swiping", () => {
     page = await mountOnFakeDom();
     frames = [];
     clock = 1000;
+    narrow = true;
+    onTurn = [];
     vi.stubGlobal("matchMedia", () => ({
-      matches: true,
-      addEventListener: () => {},
+      get matches() {
+        return narrow;
+      },
+      addEventListener: (_: string, listener: () => void) => onTurn.push(listener),
       removeEventListener: () => {},
     }));
     vi.stubGlobal("requestAnimationFrame", (frame: (ms: number) => void) => frames.push(frame));
@@ -247,16 +271,52 @@ describe("swiping", () => {
   it("GivenAnotherRange_WhenChosen_ThenAChosenTimeOnTheScreenStaysOnIt", async () => {
     await page.send("keydown", slider(), { key: "End" });
     expect(first()).toBe(264);
-    const range = (days: string) =>
-      page.press(
-        page.container.all(
-          (n) => n.nodeName === "input" && (n as unknown as { value: string }).value === days,
-        )[0]!,
-      );
-    await range("14");
+    await page.press(range("14"));
     expect([first(), withClass("chart-track").length]).toEqual([0, 0]);
-    await range("3");
+    await page.press(range("3"));
     expect(first()).toBe(264);
     expect(shown()).toBe(hourWords(times[335]!));
+  });
+
+  it("GivenAPinOnDayTen_WhenThePhoneTurnsAndBack_ThenThePinAndItsDayStay", async () => {
+    for (let i = 0; i < 3; i += 1) {
+      await swipe(350, 30);
+      await glide();
+    }
+    await tap(150);
+    const pinned = shown();
+    const left = first();
+    expect(pinned).toContain("January 10");
+    await turn("landscape");
+    expect([shown(), isPinned(), chosenDays(), max()]).toEqual([pinned, true, "14", 335]);
+    await turn("portrait");
+    expect([shown(), isPinned(), chosenDays(), first()]).toEqual([pinned, true, "3", left]);
+  });
+
+  it("GivenADayFromOverview_WhenThePhoneTurns_ThenTheRangeHoldsIt", async () => {
+    await act(async () => page.root.render(null));
+    await act(async () => page.root.render(field({ day: "2027-01-10", start: 9 * 24 + 15 })));
+    const day = shown();
+    await turn("landscape");
+    expect([shown(), chosenDays(), max()]).toEqual([day, "14", 335]);
+    // A range chosen now is the reader's, and replaces the widened one.
+    await page.press(range("3"));
+    expect([chosenDays(), max()]).toEqual(["3", 71]);
+  });
+
+  it("GivenAChosenTimeInTheFirstWeek_WhenThePhoneTurns_ThenTheRangeIsSevenDays", async () => {
+    await turn("landscape");
+    expect([shown(), chosenDays(), max()]).toEqual([hourWords(times[20]!), "7", 167]);
+  });
+
+  it("GivenAScrolledChart_WhenTheForecastReloadsADayLater_ThenTheSameHoursStayOnScreen", async () => {
+    await swipe(350, 30);
+    await glide();
+    const left = first();
+    expect(left).toBe(320 / PER_HOUR);
+    const later = buildForecastView(fourteenDays(2), new Date("2027-01-02T12:00:00Z"));
+    expect(later.hourly.times[left - 24]).toBe(times[left]);
+    await act(async () => page.root.render(field({ forecast: later })));
+    expect(first()).toBe(left - 24);
   });
 });

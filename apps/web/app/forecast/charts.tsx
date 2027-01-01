@@ -116,6 +116,7 @@ import {
   defaultRange,
   PHONE_QUERY,
   firstRange,
+  rangeShowing,
   groupHeaders,
   nightsWithin,
   rangeHours,
@@ -1780,7 +1781,10 @@ export function SnowField({
   // The range: the reader's saved choice once the browser has read it, else the width's default
   // (MEDI-301). A day chosen on Overview past the range also sets it, without saving it. Every chart, the day band and the slider take the range's first hours.
   const [savedRange, setSavedRange] = useState<RangeDays | null>(null);
-  const span = savedRange ?? startDays ?? defaultRange(phone);
+  // Set when a phone turns to a wider layout: the range that holds the chosen time (MEDI-916).
+  const [widened, setWidened] = useState<RangeDays | null>(null);
+  const picked = savedRange ?? startDays ?? defaultRange(phone);
+  const span = !phone && widened !== null && widened > picked ? widened : picked;
   const dates = useMemo(() => days.map((d) => d.date), [days]);
   // How many hours a range fits on the screen, and how many the charts then have: on a phone every
   // one, past the screen's edges (MEDI-916).
@@ -1809,6 +1813,7 @@ export function SnowField({
     setOverlay((o) => nextOverlay(o, event));
   }, []);
   useOutsidePress(TAP_KEEPS_STAKE, (mouse) => send({ kind: "outside", mouse }));
+  const [wasPhone, setWasPhone] = useState(phone);
   // The data was loaded again: the hour counts from the old first hour, so it moves to the same
   // date and hour in the new ones before anything is drawn. A pin goes with it, unless that hour is
   // gone or the forecast is now for another elevation.
@@ -1820,15 +1825,22 @@ export function SnowField({
     if (allHours.times[next] !== last || drawn.elevation !== elevation) send({ kind: "release" });
     setLeft(hourAfterReload(drawn.times[shownHours.first], allHours.times, 0));
     setDrawn({ times: allHours.times, dates, elevation });
-  } else if (time.pinned && time.hour >= hours) {
-    // A narrower window now shows fewer days, and the pinned hour isn't one of them.
+  } else if (wasPhone === phone && time.pinned && time.hour >= hours) {
+    // The pinned hour is past the range's end. Not asked while the layout changes: see below.
     send({ kind: "release" });
+  }
+  // A wider layout ends at the range's last day. A day reached on the phone stays in it, pin and all.
+  if (wasPhone !== phone) {
+    setWasPhone(phone);
+    const chosen = allHours.times[time.hour]?.slice(0, 10) ?? "";
+    setWidened(phone ? null : rangeShowing(dates, picked, chosen));
   }
   // A stake past the range's end sits on its last hour.
   const hour = clampHour(time.hour, hours);
   const { pinned } = time;
   const chooseRange = (next: RangeDays) => {
     setSavedRange(next);
+    setWidened(null);
     writeRange(storage(), next);
     send({ kind: "release" });
     if (!phone) send({ kind: "move", hour: clampHour(time.hour, fits(next)) });

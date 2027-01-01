@@ -24,6 +24,7 @@ Before, a phone fitted the chosen days into about 330 px: 3 days could be read b
 - **The edges:** a 32 px fade where there are more days. Scale labels and line names stay at the screen's edge, the names level with their lines.
 - **The vertical scale** of each chart fits the days on screen. It changes once, when the scroll stops, and no row changes height.
 - **A day pressed on Overview** opens in the middle of the screen, or as near as the first and last day allow. The days choice stays as it was. Above 700 px such a day still widens the range.
+- **Turning the phone** past 700 px: if the chosen time is on a day past the range, the range widens to 7 or 14 days to hold it, and a pin stays. The wider range isn't saved, and turning back restores the phone's days choice.
 - Another choice of days keeps the chosen time on the screen if it was there.
 
 One in, one out: this adds no screen, setting or endpoint. On phones it replaces the axis that ended with the chosen days.
