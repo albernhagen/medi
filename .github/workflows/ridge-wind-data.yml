@@ -1,0 +1,100 @@
+name: Ridge wind data
+
+# MEDI-905: compares each model's wind with ridge weather stations, then opens a PR that adds the
+# error statistics to docs/spikes/data/ridge-wind.json. Runs when the script or this file lands on
+# main, or from the Actions page. The script stops before 150 weighted Open-Meteo calls. If any call
+# fails, the job fails before anything is committed. If the push or the PR fails, the file is uploaded
+# as an artifact instead. Station readings are never written to disk, committed or uploaded.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/ridge-wind-data/**"
+      - ".github/workflows/ridge-wind-data.yml"
+  workflow_dispatch:
+    inputs:
+      end_date:
+        description: "Last day to fetch, YYYY-MM-DD, two to six days ago. Empty: two days ago (UTC)."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ridge-wind-data
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # push the data branch
+      pull-requests: write # open the data PR
+    env:
+      DATA_FILE: docs/spikes/data/ridge-wind.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the data (stops before 150 weighted Open-Meteo calls)
+        id: fetch
+        env:
+          END_DATE: ${{ inputs.end_date }}
+        run: |
+          set -euo pipefail
+          node scripts/ridge-wind-data/fetch.mjs --out "$DATA_FILE" --end-date "$END_DATE"
+          if [ -n "$(git status --porcelain -- "$DATA_FILE")" ]; then
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing to add: \`${DATA_FILE}\` already has these days." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Open a PR with the data
+        id: pr
+        if: steps.fetch.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          start="$(jq -r '.runs[-1].dates[0]' "$DATA_FILE")"
+          end="$(jq -r '.runs[-1].dates[-1]' "$DATA_FILE")"
+          # The attempt keeps a re-run from pushing to the branch an earlier attempt left.
+          branch="MEDI-905/ridge-wind-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add "$DATA_FILE"
+          git commit -m "MEDI-905: Add ridge wind errors, ${start} to ${end}"
+          body="How far each model's wind was from ridge weather stations, ${start} to ${end}, to decide whether Medi could show a wind per elevation. Fetched by run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. No app code changes and no station readings.
+
+          A PR opened with the workflow's token does not start CI on its own: close and reopen it to run the checks."
+          if gh auth setup-git && git push origin "$branch" \
+            && url="$(gh pr create --base main --head "$branch" \
+              --title "MEDI-905: Add ridge wind errors, ${start} to ${end}" --body "$body")"; then
+            echo "opened=true" >> "$GITHUB_OUTPUT"
+            echo "Opened ${url} with the ridge wind errors, ${start} to ${end}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "opened=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the data when no PR could be opened
+        if: steps.pr.outputs.opened == 'false'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ridge-wind-data
+          path: ${{ env.DATA_FILE }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Say so in the run summary
+        if: steps.pr.outputs.opened == 'false'
+        run: |
+          {
+            echo "Pushing the branch or opening the PR failed. The step's log says why. The data is uploaded"
+            echo "as the artifact \`ridge-wind-data\` (kept 30 days). Download it from this run and add it"
+            echo "at \`${DATA_FILE}\` in a PR."
+          } >> "$GITHUB_STEP_SUMMARY"
