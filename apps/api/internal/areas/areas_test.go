@@ -371,6 +371,47 @@ func (s raceStore) Create(context.Context, string, areas.Area, int) (areas.Area,
 	return areas.Area{}, s.err
 }
 
+func TestCreate_GivenOnePerPoint_ThenAPointTheUserHasIsRefusedByTheAreasName(t *testing.T) {
+	svc, store, locator := newService()
+	ctx := context.Background()
+	camp := areas.NewArea{Name: "Camp", Latitude: 39.1, Longitude: -107.6}
+	if _, err := svc.Create(ctx, "uid-1", camp); err != nil {
+		t.Fatal(err)
+	}
+	lookups := locator.calls
+	again := areas.NewArea{Name: "Camp again", Latitude: 39.1000001, Longitude: -107.6, OnePerPoint: true}
+	var saved *areas.PlaceSavedError
+	if _, err := svc.Create(ctx, "uid-1", again); !errors.As(err, &saved) || saved.AreaName != "Camp" {
+		t.Errorf("err = %v, want already saved as Camp", err)
+	}
+	if len(store.Users["uid-1"]) != 1 || locator.calls != lookups {
+		t.Errorf("%d areas and %d more lookups, want 1 and 0", len(store.Users["uid-1"]), locator.calls-lookups)
+	}
+
+	// An area of the user's own at an official place's point is that place too.
+	if _, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "The pass", Latitude: redMountain.Latitude, Longitude: redMountain.Longitude}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, "uid-1", areas.NewArea{PlaceID: redMountain.ID, OnePerPoint: true}); !errors.As(err, &saved) || saved.AreaName != "The pass" {
+		t.Errorf("err = %v, want already saved as The pass", err)
+	}
+
+	// Another point, another user, and the site, which doesn't set it, are not refused.
+	again.Latitude = 39.1001
+	for name, create := range map[string]func() error{
+		"another point": func() error { _, err := svc.Create(ctx, "uid-1", again); return err },
+		"another user": func() error {
+			_, err := svc.Create(ctx, "uid-2", areas.NewArea{Name: "Camp", Latitude: 39.1, Longitude: -107.6, OnePerPoint: true})
+			return err
+		},
+		"the site": func() error { _, err := svc.Create(ctx, "uid-1", camp); return err },
+	} {
+		if err := create(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestCreate_GivenTheStoreRefusesTheSave_ThenItsError(t *testing.T) {
 	for _, want := range []error{areas.ErrLimitReached, &areas.PlaceSavedError{AreaName: "Our pass"}} {
 		svc := areas.NewService(raceStore{areastest.NewStore(), want}, areastest.Places{redMountain}, &fakeLocator{}, nil)

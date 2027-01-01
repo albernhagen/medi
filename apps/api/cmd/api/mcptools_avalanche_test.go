@@ -715,14 +715,16 @@ func TestGetRegionalDiscussion_GivenNoText_ThenTheStatusAndTheLink(t *testing.T)
 func TestAvalancheTools_DescriptionsAskForTheLinkAndNoSafetyDecision(t *testing.T) {
 	tools := newAvalancheTools(t)
 	list := tools.send(http.MethodPost, "/mcp", tools.token, "application/json", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`).Body.String()
-	for _, name := range []string{"get_avalanche_forecast", "list_avalanche_danger", "list_nearby_avalanches", "get_regional_discussion"} {
+	for _, name := range []string{"get_avalanche_forecast", "list_avalanche_danger", "list_nearby_avalanches", "get_regional_discussion",
+		// The area tools that give a center's words or ratings.
+		"compare_areas", "get_area_summary", "get_area_history"} {
 		if !strings.Contains(list, `"name":"`+name+`"`) {
 			t.Errorf("no tool %s", name)
 		}
 	}
 	for _, want := range []string{"give its link", "Never present this as a safety decision"} {
-		if n := strings.Count(list, want); n != 4 {
-			t.Errorf("%q is in %d descriptions, want 4", want, n)
+		if n := strings.Count(list, want); n != 7 {
+			t.Errorf("%q is in %d descriptions, want 7", want, n)
 		}
 	}
 	if !slices.IsSortedFunc(avalancheTextLimits, func(a, b int) int { return b - a }) {

@@ -233,15 +233,36 @@ func (l *List) Get(id string) (Place, bool) {
 	return l.places[i], true
 }
 
+// samePlaceMiles is how close a point must be to a place to count as it, whatever its name.
+const samePlaceMiles = 0.1
+
+// SameWholeName reports whether two names are the same, word for word. Case and punctuation don't count, and
+// "Mt." is "Mount".
+func SameWholeName(a, b string) bool { return words(a) != "" && words(a) == words(b) }
+
+// ForArea returns the place to save an area on when the user gave its name and point: Named's, else the nearest
+// one closer than samePlaceMiles. False means the area is a place of the user's own. These are the web's rules
+// for a place picked by name (placeToSave in apps/web/app/areas/add-place.ts, MEDI-488).
+func (l *List) ForArea(name string, latitude, longitude float64) (Place, bool) {
+	if p, ok := l.Named(name, latitude, longitude); ok {
+		return p, true
+	}
+	// A point out of range is near no place.
+	near, _ := l.Near(latitude, longitude, samePlaceMiles)
+	if len(near) == 0 || near[0].DistanceMiles >= samePlaceMiles {
+		return Place{}, false
+	}
+	return near[0].Place, true
+}
+
 // Named returns the nearest place within MatchMiles of a point whose name, or one of its other names, is the
 // name, or false for none. Case and punctuation don't count, and "Mt." is "Mount". Unlike sameName it must be
 // the whole name: "Wolf Creek Pass parking" is somewhere of the user's own.
 func (l *List) Named(name string, latitude, longitude float64) (Place, bool) {
 	// A point out of range is near no place.
 	near, _ := l.Near(latitude, longitude, MatchMiles)
-	want := words(name)
 	for _, p := range near {
-		if want != "" && (words(p.Name) == want || slices.ContainsFunc(p.AlsoCalled, func(n string) bool { return words(n) == want })) {
+		if SameWholeName(p.Name, name) || slices.ContainsFunc(p.AlsoCalled, func(n string) bool { return SameWholeName(n, name) }) {
 			return p.Place, true
 		}
 	}

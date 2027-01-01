@@ -17,6 +17,8 @@ Every route needs a valid sign-in token; without one it answers 401 `unauthentic
 
 `GET` and `PUT /areas/alert-choices` and `PUT /areas/{id}/alert-choices` read and set which alerts the user wants for each area ([alert choices](alert-choices.md)).
 
+Claude can list, compare and add a person's areas too ([Claude's area tools](claude-area-tools.md)).
+
 An area is `{"id", "name", "latitude", "longitude", "placeName", "official", "placeId", "elevationFeet", "elevations", "defaultElevationFeet", "createdAt"}`. `placeName` is the name the location lookup gave the point when it was saved. `official` is true when the area is on one of the [official places](official-places.md), and `placeId` is then that place's ID; otherwise it is `""`, and the area is the user's own place. `elevationFeet` is the elevation of the area's point.
 
 - **Official or custom:** with `placeId`, the area takes that official place's point and elevation, and keeps `name`, or takes the official name when it is left out. An unknown ID is 400 `place_not_found`, and an official place the user already has is 409 `place_already_saved`, with the user's name for that area in the error. Without `placeId`, the area is a custom place that only this user sees ([places](place-registry.md)).

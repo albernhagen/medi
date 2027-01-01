@@ -97,6 +97,8 @@ type Service struct {
 	forecast ForecastWater
 	now      func() time.Time
 	cache    *ttlcache.Cache[Result]
+	// first, when set, is another service's cache, read before this one's own.
+	first *ttlcache.Cache[Result]
 }
 
 // NewService builds the service on its three sources and a clock. now nil means time.Now.
@@ -105,6 +107,15 @@ func NewService(stations StationFinder, measured MeasuredWater, forecast Forecas
 		now = time.Now
 	}
 	return &Service{stations: stations, measured: measured, forecast: forecast, now: now, cache: ttlcache.New[Result](MaxCachedStations)}
+}
+
+// WithForecasts returns a service on the same stations and measured water that asks forecast for past forecasts.
+// It reuses the scores s has, and keeps its own answers and failures to itself, so a call its forecast source
+// refuses never stops s.
+func (s *Service) WithForecasts(forecast ForecastWater) *Service {
+	out := NewService(s.stations, s.measured, forecast, s.now)
+	out.first = s.cache
+	return out
 }
 
 // Scores returns the scores for the point. No station in range is a Result with StatusNoStation, not an
@@ -123,16 +134,22 @@ func (s *Service) Scores(latitude, longitude float64) (Result, error) {
 	from, to := dates[0], dates[len(dates)-1]
 	// Scores belong to the station and day, so areas near the same station share them.
 	key := st.Triplet + "|" + to
-	got, err := s.cache.Load(key, now, func() (Result, error) {
-		return s.score(st, dates)
-	}, func(_ Result, err error) time.Duration {
+	got, found := Result{}, false
+	if s.first != nil {
+		got, found = s.first.Get(key, now)
+	}
+	if !found {
+		got, err = s.cache.Load(key, now, func() (Result, error) {
+			return s.score(st, dates)
+		}, func(_ Result, err error) time.Duration {
+			if err != nil {
+				return retryTTL
+			}
+			return ScoresTTL
+		})
 		if err != nil {
-			return retryTTL
+			return Result{}, err
 		}
-		return ScoresTTL
-	})
-	if err != nil {
-		return Result{}, err
 	}
 	// The distance is the caller's point's, not the one that filled the cache.
 	station := *got.Station

@@ -51,7 +51,8 @@ var (
 	ErrPlaceNotFound = errors.New("no official place has that ID")
 )
 
-// PlaceSavedError means the user already has an area on the official place they asked to save.
+// PlaceSavedError means the user already has an area on the official place they asked to save, or at the point
+// with NewArea.OnePerPoint.
 type PlaceSavedError struct {
 	// AreaName is the user's own name for the area they have.
 	AreaName string
@@ -120,6 +121,17 @@ type NewArea struct {
 	PlaceID   string
 	// Elevations are the elevations to follow; empty means only the place's own. See NormaliseElevations.
 	Elevations []Elevation
+	// OnePerPoint refuses a point the user has an area at already, also a place of their own. Claude's save_area
+	// sets it, so a call sent twice doesn't save twice (MEDI-835). On the site the user sees their areas.
+	OnePerPoint bool
+}
+
+// samePointDegrees is how close two points are one, about a meter: SAME_POINT in apps/web/app/areas/areas.ts.
+const samePointDegrees = 1e-5
+
+// at reports whether the area is at the point.
+func (a Area) at(latitude, longitude float64) bool {
+	return math.Abs(a.Latitude-latitude) < samePointDegrees && math.Abs(a.Longitude-longitude) < samePointDegrees
 }
 
 // Place is the part of an official place an area needs.
@@ -359,6 +371,13 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 		// The store checks this again, but can't tell for an area that is still undecided.
 		for _, a := range existing {
 			if s.decide(a).PlaceID == in.PlaceID {
+				return Area{}, &PlaceSavedError{AreaName: a.Name}
+			}
+		}
+	}
+	if in.OnePerPoint {
+		for _, a := range existing {
+			if a.at(in.Latitude, in.Longitude) {
 				return Area{}, &PlaceSavedError{AreaName: a.Name}
 			}
 		}

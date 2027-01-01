@@ -106,15 +106,20 @@ func (app *App) handleGetAreaVideoSummary(c *gin.Context) {
 	case err != nil:
 		app.logger.Error("no video summary could be made", "error", err)
 	case shown != nil:
-		resp.Summary, resp.Amounts, resp.DependsOn = shown.Takeaway, shown.Amounts, shown.DependsOn
-		resp.Changed, resp.WindAndTemperature = shown.Changed, shown.WindAndTemperature
-		if shown.RestOfState != "" {
-			resp.RestOfState, resp.State = shown.RestOfState, place.State
-		}
-		for _, s := range shown.Storms {
-			resp.Storms = append(resp.Storms, AreaVideoStorm(s))
-		}
-		resp.Video = &AreaVideo{Title: shown.Video.Title, URL: videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt.UTC()}
+		resp.fill(shown, place)
 	}
 	c.JSON(http.StatusOK, resp)
+}
+
+// fill sets the video and what it says for the place.
+func (r *AreaVideoSummaryResponse) fill(shown *videosummary.Shown, place videosummary.Place) {
+	r.Summary, r.Amounts, r.DependsOn = shown.Takeaway, shown.Amounts, shown.DependsOn
+	r.Changed, r.WindAndTemperature = shown.Changed, shown.WindAndTemperature
+	if shown.RestOfState != "" {
+		r.RestOfState, r.State = shown.RestOfState, place.State
+	}
+	for _, s := range shown.Storms {
+		r.Storms = append(r.Storms, AreaVideoStorm(s))
+	}
+	r.Video = &AreaVideo{Title: shown.Video.Title, URL: videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt.UTC()}
 }
