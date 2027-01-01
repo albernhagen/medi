@@ -138,7 +138,7 @@ type Outlook struct {
 	// when they aren't.
 	GoodSnow string
 	// GoodSnowIn and GoodSnowDay are that sentence's snow in inches, before rounding, and its day, such as
-	// "Friday"; zero and empty without one. The email's text doesn't use them yet.
+	// "Friday"; zero and empty without one. A metric email writes its own sentence from them.
 	GoodSnowIn  float64
 	GoodSnowDay string
 }
@@ -312,12 +312,17 @@ const (
 	// moreNote follows the names of the areas with no room for a block.
 	moreNote = "Their rows above have today's danger and snow. Open each in Medi for the rest."
 	// quietRule follows the quiet areas' names: what makes an area quiet.
-	quietRule = "No warning or alert, danger 2 Moderate or lower or no rating, and under 1 inch of snow in the next 3 days."
+	quietRule       = quietRuleStart + "1 inch" + quietRuleEnd
+	quietRuleMetric = quietRuleStart + "2.5 cm" + quietRuleEnd
+	quietRuleStart  = "No warning or alert, danger 2 Moderate or lower or no rating, and under "
+	quietRuleEnd    = " of snow in the next 3 days."
 )
 
 // view is what both templates render. Every string is final: cleaned, cut and worded.
 type view struct {
 	Count string
+	// Metric picks the metric wording of the sentences that are part of the templates.
+	Metric bool
 	// NotOut is the note naming the areas whose avalanche forecast was not out; empty for none.
 	NotOut string
 	// OpenMeteo is true when any area shows Open-Meteo weather, which needs the credit.
@@ -502,20 +507,21 @@ type bandView struct {
 // busy areas, each at its limits) does it end the blocks early: the areas past the last block that
 // fits keep their table row and are named in one line, like the quiet areas.
 //
-// now is when the email is sent, which "today" and "yesterday" in its freshness lines count from.
+// now is when the email is sent, which "today" and "yesterday" in its freshness lines count from. Snow is in
+// inches and gusts in mph; a run writes each person's own units (Units).
 func Compose(to string, list []AreaForecast, now time.Time) (Message, error) {
-	return writeEmail(to, list, now, false)
+	return writeEmail(to, list, now, false, units{})
 }
 
 // writeEmail is Compose for a person who may have areas left out of the email because their daily email is
-// off (MEDI-586). With someLeftOut the opening line counts only the areas in the email.
-func writeEmail(to string, list []AreaForecast, now time.Time, someLeftOut bool) (Message, error) {
+// off (MEDI-586), in that person's units. With someLeftOut the opening line counts only the areas in the email.
+func writeEmail(to string, list []AreaForecast, now time.Time, someLeftOut bool, u units) (Message, error) {
 	sorted := append([]AreaForecast(nil), list...)
 	sortByWeekSnow(sorted)
 	var msg Message
 	for blocks := len(sorted); blocks >= 0; blocks-- {
 		var err error
-		msg, err = render(to, sorted, now, blocks, someLeftOut)
+		msg, err = render(to, sorted, now, blocks, someLeftOut, u)
 		if err != nil || len(msg.HTML) < MaxHTMLBytes {
 			return msg, err
 		}
@@ -524,8 +530,8 @@ func writeEmail(to string, list []AreaForecast, now time.Time, someLeftOut bool)
 }
 
 // render writes both parts, with at most maxBlocks short blocks.
-func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, someLeftOut bool) (Message, error) {
-	v := view{Count: fmt.Sprintf("You have %d saved areas in Medi.", len(sorted))}
+func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, someLeftOut bool, u units) (Message, error) {
+	v := view{Count: fmt.Sprintf("You have %d saved areas in Medi.", len(sorted)), Metric: u.metric}
 	switch {
 	case someLeftOut:
 		v.Count = fmt.Sprintf("This email covers %d of your saved areas.", len(sorted))
@@ -535,11 +541,11 @@ func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, some
 	var notOut, quiet, more []string
 	v.AreasURL, v.NotificationsURL = portalPage(sorted, "/areas"), portalPage(sorted, "/notifications")
 	for _, ar := range sorted {
-		area := areaOf(ar, now)
+		area := areaOf(ar, now, u)
 		if !area.Quiet && len(v.Areas) < maxBlocks {
 			area.Anchor = fmt.Sprintf("area-%d", len(v.Areas)+1)
 		}
-		v.Rows = append(v.Rows, rowOf(ar, area))
+		v.Rows = append(v.Rows, rowOf(ar, area, u))
 		// A block that says its forecast is an older one, or has the day's, needs no note. An area with no
 		// block does, and so does one whose "for today" forecast ends this morning.
 		if ar.Forecast.NotOut && (area.Fresh == "" || area.NewerDue || area.Anchor == "") {
@@ -596,8 +602,8 @@ func isQuiet(r Forecast) bool {
 	return o != nil && o.Snow3d != nil && o.Snow3d.HighIn < quietSnowIn
 }
 
-// areaOf is one area's short block in an email sent at now.
-func areaOf(ar AreaForecast, now time.Time) areaView {
+// areaOf is one area's short block in an email sent at now, with its weather in u.
+func areaOf(ar AreaForecast, now time.Time, u units) areaView {
 	a, r := ar.Area, ar.Forecast
 	v := areaView{Name: clean(a.Name), Place: clean(a.PlaceName)}
 	if v.Name == "" {
@@ -664,7 +670,7 @@ func areaOf(ar AreaForecast, now time.Time) areaView {
 		if i == emailDays(MaxWeatherDays) {
 			break
 		}
-		v.Weather = append(v.Weather, weatherLine(d, loc))
+		v.Weather = append(v.Weather, weatherLine(d, loc, u))
 	}
 	if len(v.Weather) == 0 {
 		v.WeatherNote = clean(r.WeatherNote)
@@ -742,8 +748,8 @@ const dash = "–"
 // ground is the email's background, for a row with no danger colour.
 const ground = "#FFFFFF"
 
-// rowOf is the area's row in the overview table.
-func rowOf(ar AreaForecast, area areaView) rowView {
+// rowOf is the area's row in the overview table, with its snow in u.
+func rowOf(ar AreaForecast, area areaView, u units) rowView {
 	link := area.PortalURL
 	if link == "" {
 		link = "#" + area.Anchor
@@ -762,8 +768,8 @@ func rowOf(ar AreaForecast, area areaView) rowView {
 		r.Edge = d.colour
 	}
 	if o := fc.Outlook; o != nil {
-		r.Snow24h, r.Snow3d, r.Snow7d = snowCell(o.Snow24h), snowCell(o.Snow3d), snowCell(o.Snow7d)
-		r.Thaw, r.GoodSnow = clean(o.ThawNote), clean(o.GoodSnow)
+		r.Snow24h, r.Snow3d, r.Snow7d = snowCell(o.Snow24h, u), snowCell(o.Snow3d, u), snowCell(o.Snow7d, u)
+		r.Thaw, r.GoodSnow = clean(o.ThawNote), u.goodSnow(*o)
 	}
 	warning := fc.Warning
 	for _, a := range fc.Alerts {
@@ -786,25 +792,86 @@ func dangerCell(level int) string {
 	return bandOf(Band{Level: level}).Rating
 }
 
-// snowCell is the models' average with the likely range, such as "6″" and "5–8″".
-func snowCell(s *SnowSpan) snowView {
+// snowCell is the models' average with the likely range, such as "6″" and "5–8″", or "15 cm" and "13–20 cm".
+func snowCell(s *SnowSpan, u units) snowView {
 	if s == nil {
 		return snowView{Average: dash}
 	}
-	return snowView{Average: inches(s.AverageIn) + inchMark, Likely: inchRange(inches(s.LikelyLowIn), inches(s.LikelyHighIn))}
+	return snowView{Average: u.snow(s.AverageIn), Likely: u.snowRange(s.LikelyLowIn, s.LikelyHighIn)}
 }
 
-// inchMark is the double prime the HTML part writes after inches, with no space (design.md, Numbers
-// and units). The plain-text part writes a straight double quote instead; see straightQuote.
-const inchMark = "″"
+// units writes snow and wind for one reader: in inches and mph, or with metric in centimetres and km/h. The
+// rounding in metric is the web formatter's (apps/web/lib/units.ts).
+type units struct{ metric bool }
 
-// inchRange is "low–high″" with the mark once, after the higher end, or "n″" when both ends show
-// the same.
-func inchRange(low, high string) string {
-	if low == high {
-		return low + inchMark
+const (
+	// inchMark is the double prime the HTML part writes after inches, with no space (design.md, Numbers
+	// and units). The plain-text part writes a straight double quote instead; see straightQuote.
+	inchMark = "″"
+	// cmMark follows centimetres, in both parts.
+	cmMark = " cm"
+
+	cmPerInch = 2.54
+	kmPerMile = 1.609344
+)
+
+// mark is what follows a length of snow.
+func (u units) mark() string {
+	if u.metric {
+		return cmMark
 	}
-	return low + "–" + high + inchMark
+	return inchMark
+}
+
+// amount is a length of snow, given in inches, as a number in the reader's unit.
+func (u units) amount(in float64) string {
+	if u.metric {
+		return rounded(in * cmPerInch)
+	}
+	return rounded(in)
+}
+
+// snow is a length of snow, given in inches: "6″" or "15 cm".
+func (u units) snow(in float64) string { return u.amount(in) + u.mark() }
+
+// snowRange is a range of snow, given in inches: "5–8″" or "13–20 cm".
+func (u units) snowRange(low, high float64) string {
+	return rangeOf(u.amount(low), u.amount(high), u.mark())
+}
+
+// daySnow is a weather line's range of snow, given in inches: "0.7–7.9″", always in tenths, or "2–20 cm".
+func (u units) daySnow(low, high float64) string {
+	if u.metric {
+		return u.snowRange(low, high)
+	}
+	return rangeOf(fmt.Sprintf("%.1f", low), fmt.Sprintf("%.1f", high), inchMark)
+}
+
+// gusts is a range of gusts, given in mph: "20 to 35 mph" or "32 to 56 km/h".
+func (u units) gusts(low, high float64) string {
+	unit := " mph"
+	if u.metric {
+		low, high, unit = low*kmPerMile, high*kmPerMile, " km/h"
+	}
+	return span(math.Round(low), math.Round(high), "%.0f") + unit
+}
+
+// goodSnow is why the area has good snow, or "". weather.GoodSnowReason writes the sentence in inches; the
+// metric one has the same words, which a test in cmd/digest checks.
+func (u units) goodSnow(o Outlook) string {
+	if !u.metric || o.GoodSnow == "" {
+		return clean(o.GoodSnow)
+	}
+	return u.snow(o.GoodSnowIn) + " of dry snow by " + clean(o.GoodSnowDay) + ", light wind"
+}
+
+// rangeOf is "low–high" with the mark once, after the higher end, or "n" with the mark when both ends show
+// the same.
+func rangeOf(low, high, mark string) string {
+	if low == high {
+		return low + mark
+	}
+	return low + "–" + high + mark
 }
 
 // straightQuote writes inches as the plain-text part does: 35" for 35″, since a plain-text mail
@@ -814,26 +881,31 @@ func straightQuote(s string) string {
 }
 
 var (
-	inchRangeWords = regexp.MustCompile(`(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)″`)
-	inchWords      = regexp.MustCompile(`(\d+(?:\.\d+)?)″`)
+	snowRangeWords = regexp.MustCompile(`(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)(″| cm\b)`)
+	snowWords      = regexp.MustCompile(`(\d+(?:\.\d+)?)(?:″| cm\b)`)
 )
 
-// spokenInches is what a screen reader should say for text holding inches: "2–9″" is "2 to 9
-// inches", "1″" is "1 inch". The HTML part gives it as the accessible name of a value standing alone.
-func spokenInches(s string) string {
-	s = inchRangeWords.ReplaceAllString(s, "$1 to $2″")
-	return inchWords.ReplaceAllStringFunc(s, func(m string) string {
-		n := strings.TrimSuffix(m, inchMark)
-		if n == "1" {
-			return n + " inch"
+// spokenSnow is what a screen reader should say for text holding snow: "2–9″" is "2 to 9 inches", "1″" is
+// "1 inch" and "5–23 cm" is "5 to 23 centimetres". The HTML part gives it as the accessible name of a value
+// standing alone.
+func spokenSnow(s string) string {
+	s = snowRangeWords.ReplaceAllString(s, "$1 to $2$3")
+	return snowWords.ReplaceAllStringFunc(s, func(m string) string {
+		n, metric := strings.CutSuffix(m, cmMark)
+		one, many := " centimetre", " centimetres"
+		if !metric {
+			n, one, many = strings.TrimSuffix(m, inchMark), " inch", " inches"
 		}
-		return n + " inches"
+		if n == "1" {
+			return n + one
+		}
+		return n + many
 	})
 }
 
-// inches shows snow in whole inches, a tenth under 1 inch, and 0 under a twentieth, so a cell stays
-// narrow enough for a phone.
-func inches(v float64) string {
+// rounded shows snow in whole numbers, a tenth under 1, and 0 under a twentieth, so a cell stays narrow
+// enough for a phone.
+func rounded(v float64) string {
 	switch tenths := math.Round(v*10) / 10; {
 	case tenths <= 0:
 		return "0"
@@ -1002,8 +1074,9 @@ func paragraphs(s string, limit int) ([]string, string) {
 	return out, ""
 }
 
-// weatherLine is one day, such as "Today: 0.7–7.9″ of snow (Light), gusts 20 to 35 mph from NW".
-func weatherLine(d WeatherDay, loc *time.Location) string {
+// weatherLine is one day, such as "Today: 0.7–7.9″ of snow (Light), gusts 20 to 35 mph from NW", or in metric
+// "Today: 2–20 cm of snow (Light), gusts 32 to 56 km/h from NW".
+func weatherLine(d WeatherDay, loc *time.Location, u units) string {
 	label := "Today"
 	if !d.Today {
 		label = clean(d.Date)
@@ -1018,14 +1091,13 @@ func weatherLine(d WeatherDay, loc *time.Location) string {
 	case *d.SnowHighIn < 0.05:
 		parts = append(parts, "no snow")
 	default:
-		low, high := fmt.Sprintf("%.1f", *d.SnowLowIn), fmt.Sprintf("%.1f", *d.SnowHighIn)
-		parts = append(parts, inchRange(low, high)+" of snow")
+		parts = append(parts, u.daySnow(*d.SnowLowIn, *d.SnowHighIn)+" of snow")
 	}
 	if t := clean(d.SnowType); t != "" {
 		parts[0] += " (" + t + ")"
 	}
 	if d.GustLowMph != nil && d.GustHighMph != nil {
-		g := "gusts " + span(math.Round(*d.GustLowMph), math.Round(*d.GustHighMph), "%.0f") + " mph"
+		g := "gusts " + u.gusts(*d.GustLowMph, *d.GustHighMph)
 		if w := clean(d.WindFrom); w != "" {
 			g += " from " + w
 		}
@@ -1074,7 +1146,7 @@ var textTemplate = texttemplate.Must(texttemplate.New("text").Funcs(texttemplate
 {{.Count}}
 
 ` + overviewTitle + `
-` + overviewKey + `
+` + overviewKeyEither + `
 {{range $i, $r := .Rows}}{{if $i}}
 {{end}}{{with $r}}
 {{.Name}}
@@ -1205,7 +1277,7 @@ Open in Medi
 {{.More}}
 {{end}}{{if .Quiet}}
 {{.Quiet}}
-` + quietRule + `
+` + quietRuleEither + `
 {{end}}{{end}}
 {{- if .AreasURL}}
 ------------------------------------------------------------
@@ -1228,8 +1300,16 @@ Weather data by Open-Meteo.com, CC BY 4.0
 
 // The overview table's title and key, the same in both parts.
 const (
-	overviewTitle = "Overview, most snow in 7 days first"
-	overviewKey   = "Snow in inches for the next 24 hours, 3 days and 7 days: the models' average, then the likely range (the middle half of the models). Danger is the day's highest at any elevation."
+	overviewTitle     = "Overview, most snow in 7 days first"
+	overviewKey       = "Snow in inches" + overviewKeyEnd
+	overviewKeyMetric = "Snow in centimetres" + overviewKeyEnd
+	overviewKeyEnd    = " for the next 24 hours, 3 days and 7 days: the models' average, then the likely range (the middle half of the models). Danger is the day's highest at any elevation."
+)
+
+// Each sentence in the reader's units, as template text.
+const (
+	overviewKeyEither = `{{if .Metric}}` + overviewKeyMetric + `{{else}}` + overviewKey + `{{end}}`
+	quietRuleEither   = `{{if .Metric}}` + quietRuleMetric + `{{else}}` + quietRule + `{{end}}`
 )
 
 // Colours and sizes follow design.md: ink on a white ground, quiet text, 1 px rules, the danger
@@ -1240,7 +1320,7 @@ const (
 // the numbers are short and every cell can wrap. The average is 16 px over a likely range at 14 px, and
 // the row's danger colour is its first cell's left border, as wide in every row so the names line up.
 var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate.FuncMap{
-	"spoken": spokenInches,
+	"spoken": spokenSnow,
 }).Parse(`{{define "snow"}}<td align="right" style="padding:8px 4px">{{if .Likely}}<strong role="img" aria-label="{{spoken .Average}}" style="font-size:16px">{{.Average}}</strong><br><span role="img" aria-label="likely {{spoken .Likely}}" style="color:#55575C">{{.Likely}}</span>{{else}}{{.Average}}{{end}}</td>{{end}}{{define "danger"}}{{if eq . "` + dash + `"}}{{.}}{{else}}<strong style="font-weight:800">{{.}}</strong>{{end}}{{end}}<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1254,7 +1334,7 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 <h1 style="margin:0;font-size:24px;font-weight:750;line-height:1.25">Your Medi areas</h1>
 <p style="margin:4px 0 0;font-size:14px;color:#55575C">{{.Count}}</p>
 <h2 style="margin:24px 0 4px;font-size:20px;font-weight:750;line-height:1.25">` + overviewTitle + `</h2>
-<p style="margin:0 0 8px;font-size:14px;color:#55575C">` + overviewKey + `</p>
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">` + overviewKeyEither + `</p>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;font-size:14px;line-height:1.35">
 <tr>
 <th scope="col" style="padding:6px 4px 6px 8px;border-left:6px solid ` + ground + `;text-align:left;color:#55575C">Area and danger</th>
@@ -1372,7 +1452,7 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 {{- end}}
 {{- if .Quiet}}
 <p style="margin:0;font-weight:700">{{.Quiet}}</p>
-<p style="margin:4px 0 0;font-size:14px;color:#55575C">` + quietRule + `</p>
+<p style="margin:4px 0 0;font-size:14px;color:#55575C">` + quietRuleEither + `</p>
 {{- end}}
 </div>
 {{- end}}

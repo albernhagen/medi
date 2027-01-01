@@ -9,6 +9,8 @@ Covers `PUT /me/units`, the `units` in `GET /me`'s answer and the `units` field 
 | `PUT /me/units` | A signed-in, invited user | The sign-in middleware (ADR-0062); the user ID comes only from the verified token | Writes one field of the caller's own `users/{uid}`    |
 | `GET /me`       | A signed-in, invited user | The same                                                                          | Reads the caller's own choice and, without one, areas |
 
+The daily email job also reads the choice, for the accounts of each person it is about to email (MEDI-900, [daily-digest.md](daily-digest.md)). It never writes it.
+
 ## Mitigations in place
 
 - **Nobody else's account.** The route takes no user ID, in the address or the body. The ID from the token is checked before it becomes a Firestore path.

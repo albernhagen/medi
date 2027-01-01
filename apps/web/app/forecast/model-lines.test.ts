@@ -3,13 +3,12 @@ import {
   HIDDEN_KEY,
   MODEL_GUIDES,
   allOn,
+  byName,
   closesCard,
   endHour,
   endLabels,
   guideFacts,
   keep,
-  keyGroups,
-  keyOrder,
   endLabelBaselines,
   lineNames,
   nameAction,
@@ -69,23 +68,21 @@ describe("model guides", () => {
     expect(guideFacts("conventional", undefined)).toBe("Conventional.");
   });
 
-  it("GivenModelsOfEachKind_WhenGrouped_ThenBlendConventionalThenAiAndEmptyGroupsGo", () => {
-    const models = [
-      { id: "a", kind: "conventional" as const },
-      { id: "b", kind: "ai" as const },
-      { id: "c", kind: "blend" as const },
-      { id: "d", kind: "conventional" as const },
-    ];
-    expect(keyGroups(models).map((g) => [g.label, g.models.map((m) => m.id)])).toEqual([
-      ["Blend", ["c"]],
-      ["Conventional", ["a", "d"]],
-      ["AI", ["b"]],
+  it("GivenModelsInAnyOrder_WhenListed_ThenAlphabeticalByNameIgnoringCase", () => {
+    const names = ["NBM", "ECMWF", "AIFS", "gfs", "GEM", "AIGFS", "RRFS", "ICON", "HRRR"];
+    const models = names.map((name) => ({ name }));
+    expect(byName(models).map((m) => m.name)).toEqual([
+      "AIFS",
+      "AIGFS",
+      "ECMWF",
+      "GEM",
+      "gfs",
+      "HRRR",
+      "ICON",
+      "NBM",
+      "RRFS",
     ]);
-    expect(keyGroups(models.filter((m) => m.kind !== "blend")).map((g) => g.label)).toEqual([
-      "Conventional",
-      "AI",
-    ]);
-    expect(keyOrder(models).map((m) => m.id)).toEqual(["c", "a", "d", "b"]);
+    expect(models.map((m) => m.name)).toEqual(names);
   });
 
   it("GivenAnOpenCard_WhenEscapeIsPressed_ThenItCloses", () => {

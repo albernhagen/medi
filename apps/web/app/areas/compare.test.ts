@@ -476,6 +476,28 @@ describe("cell words", () => {
     expect(snowCell(snow(6))).toEqual({ average: "6″", likely: null, modelsSplit: false });
   });
 
+  it("GivenThe14DayPeriod_ThenItsCellSaysHowManyModels_AndADashWithoutIt", () => {
+    const next14d = { ...snow(14.5, 9, 21), models: 3 };
+    const cell = { average: "15″", likely: "9–21″", modelsSplit: false, models: "3 models" };
+    expect(mainSnowCell(glance({ next14d }), "next14d")).toEqual(cell);
+    expect(mainSnowCell(glance({ next14d: null, next7d: snow(6) }), "next14d")).toBe("–");
+    // From an API before MEDI-766.
+    expect(mainSnowCell(glance({ next7d: snow(6) }), "next14d")).toBe("–");
+  });
+
+  it("GivenThe14DayPeriods_WhenItsHeadingIsPressed_ThenTheMostSnowFirstAndNoPeriodLast", () => {
+    const sort = nextSort({ key: "area", direction: "ascending" }, "next14d");
+    expect(sort).toEqual({ key: "next14d", direction: "descending" });
+    const two = (average: number) => ({ next14d: { ...snow(average), models: 3 } });
+    const rows = [
+      row("None", glance({ next7d: snow(30) })),
+      row("Less", glance(two(4))),
+      row("Most", glance(two(18))),
+    ];
+    expect(names(sortRows(rows, sort))).toEqual(["Most", "Less", "None"]);
+    expect(names(sortRows(rows, nextSort(sort, "next14d")))).toEqual(["Less", "Most", "None"]);
+  });
+
   it("GivenTheWeatherHasNoNumbers_ThenEachWeatherCellSaysWhy", () => {
     const week = { next7d: snow(6, 4, 8) };
     expect(mainSnowCell(glance(week), "next7d")).toMatchObject({ average: "6″" });
@@ -805,7 +827,10 @@ describe("an area's other elevations (MEDI-637)", () => {
     {
       elevations: [
         elevation("Pass", 11018, own.next7d),
-        elevation("Ski line", 12500, { ...snow(9, 7, 12), modelsSplit: true }),
+        {
+          ...elevation("Ski line", 12500, { ...snow(9, 7, 12), modelsSplit: true }),
+          next14d: { ...snow(16, 11, 24), models: 2 },
+        },
         elevation("9,500 ft", 9500, null),
       ],
     },
@@ -836,6 +861,7 @@ describe("an area's other elevations (MEDI-637)", () => {
       next24h: { average: "3″", likely: "2–4″", modelsSplit: false },
       next3d: "–",
       next7d: { average: "9″", likely: "7–12″", modelsSplit: true },
+      next14d: { average: "16″", likely: "11–24″", modelsSplit: false, models: "2 models" },
       // The API works the days' temperatures and sky out at the default elevation only.
       highToday: [{ parts: ["–"], spoken: "not worked out for this elevation", look: "quiet" }],
       highTomorrow: cells.highToday,
@@ -845,13 +871,16 @@ describe("an area's other elevations (MEDI-637)", () => {
       gustTomorrow: "same",
       gustDayAfter: "same",
     });
-    expect(rows[1]!.cells.find((c) => c.column.key === "next7d")?.cell).toBe("–");
+    for (const key of ["next7d", "next14d"]) {
+      expect(rows[1]!.cells.find((c) => c.column.key === key)?.cell).toBe("–");
+    }
     expect(rows[1]!.week).toBeNull();
   });
 
   it("GivenNoGlanceNoNumbersOrOneElevation_ThenNoSubRows", () => {
     const list = three.elevations!;
-    const blank = list.map((e) => ({ ...e, next24h: null, next3d: null, next7d: null }));
+    const none = { next24h: null, next3d: null, next7d: null, next14d: null };
+    const blank = list.map((e) => ({ ...e, ...none }));
     for (const g of [
       null,
       glance(),

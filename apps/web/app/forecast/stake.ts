@@ -30,7 +30,7 @@ import {
   type SnowBlockWords,
 } from "./hourly-charts";
 import type { ChartId } from "./hour-by-hour";
-import { NAME_ROOM } from "./model-lines";
+import { byName, NAME_ROOM } from "./model-lines";
 
 /**
  * The hour the stake starts at: the last hour of the day with the most snow (the largest middle
@@ -256,21 +256,24 @@ const reading = (m: ModelSeries, value: Value, text: (v: number) => string): Mod
 });
 
 /**
- * Everything the reading columns show for one hour, for the models in `hourly`: pass it through
- * showOnly first and the readings list only the lines that are on.
+ * Everything the reading columns and stake cards show for one hour, for the models in `hourly`: pass
+ * it through showOnly first and they list only the lines that are on. Every list of models is in
+ * `byName` order, whatever the values.
  */
 export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
-  const named = hourly.models;
+  const named = byName(hourly.models);
   const snowSpread = hourly.snowTotal[hour] ?? null;
   const tempSpread = hourly.temperature[hour] ?? null;
-  const withDepth = depthModels(hourly);
+  const withDepth = byName(depthModels(hourly));
   const wind = hourly.wind[hour] ?? null;
   const direction = hourly.direction[hour] ?? null;
   const block = blockAt(snowBlocks(hourly), hour);
-  const freezing = freezingModels(hourly).map((m) =>
+  const freezing = byName(freezingModels(hourly)).map((m) =>
     reading(m, m.hours[hour]?.freezingLevel ?? null, feetText),
   );
-  const gusts = gustModels(hourly).map((m) => reading(m, m.hours[hour]?.gust ?? null, degrees));
+  const gusts = byName(gustModels(hourly)).map((m) =>
+    reading(m, m.hours[hour]?.gust ?? null, degrees),
+  );
   const span = (models: ModelReading[], text: (v: number) => string) => {
     const values = models.flatMap((m) => (m.value === null ? [] : [m.value]));
     if (values.length === 0) return null;
@@ -295,7 +298,9 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
     ),
     snowfall: {
       ...snowBlockWords(block),
-      models: (block?.models ?? []).map(({ model, snow }) => reading(model, snow, snowText)),
+      models: byName(
+        (block?.models ?? []).map(({ model, snow }) => reading(model, snow, snowText)),
+      ),
     },
     temperature: {
       models: named.map((m) => reading(m, m.hours[hour]?.temperature ?? null, degrees)),
@@ -371,11 +376,6 @@ export const LONGEST = {
   ),
 } as const;
 
-/** Readings highest first, the order their dots sit on the stake. Models with no value go last. */
-export function dotOrder(models: ModelReading[]): ModelReading[] {
-  return [...models].sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity) || 0);
-}
-
 /** Space between the stake and its card, and the widest a card gets, in px. */
 export const CARD_GAP = 14;
 export const CARD_WIDTH = 190;
@@ -423,13 +423,13 @@ export interface TableRow {
 const water2 = (value: Value) => (value === null ? null : length(value, WATER));
 
 /**
- * The snow by model table: every model by day, each total rounded once, with its water over the same
- * hours. A last row gives the average of the models in consensus that have a snow total that day, and
+ * The snow by model table: every model by day, in `byName` order, each total rounded once, with its
+ * water over the same hours. A last row gives the average of the models in consensus that have a snow total that day, and
  * the average water of those same models, so the row's two numbers describe one set of models.
  */
 export function snowTable(days: SnowDay[]): TableRow[] {
   const first = days[0]?.byModel ?? [];
-  const rows: TableRow[] = first.map(({ model }) => {
+  const rows: TableRow[] = byName(first.map((b) => b.model)).map((model) => {
     const of = (d: SnowDay) => d.byModel.find((b) => b.model.id === model.id);
     return {
       key: model.key,

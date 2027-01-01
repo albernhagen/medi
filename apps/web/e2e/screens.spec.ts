@@ -200,7 +200,7 @@ const COLUMN_BUTTONS = [
   ["Weather", ["Weather Today", "Weather Tomorrow", /^Weather \w{3}$/, "Freezing level"]],
   ["Wind", ["Wind Today", "Wind Tomorrow", /^Wind \w{3}$/]],
   ["Snowpack", ["Snowpack"]],
-  ["Snow", ["Last 24 h", "Next 24 h", "3 days", "7 days"]],
+  ["Snow", ["Last 24 h", "Next 24 h", "3 days", "7 days", "14 days"]],
 ] as const;
 
 for (const colorScheme of ["light", "dark"] as const) {

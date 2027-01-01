@@ -61,6 +61,7 @@ Top to bottom:
 | Next 24 h | The models' average snow, the likely range (25% to 75%) under it, "Models split" when they are far apart                                                                                                                                      |
 | 3 days    | The same                                                                                                                                                                                                                                      |
 | 7 days    | The same, with a bar of the likely range on one scale for every row                                                                                                                                                                           |
+| 14 days   | The same to the end of the forecast's 14th day, with how many models reach that far, "3 models"; a dash under 2 (MEDI-766)                                                                                                                    |
 | Weather   | Today, tomorrow and the day after: the sky word, the average high and low, the high's likely range. Then today's daytime freezing level with its likely range (MEDI-641)                                                                      |
 | Wind      | The same three days: the average peak gust with its direction and hour, its likely range, the average wind (MEDI-641)                                                                                                                         |
 
