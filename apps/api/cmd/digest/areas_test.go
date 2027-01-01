@@ -21,7 +21,7 @@ func TestSavedAreasGivesTheDailyEmailChoice(t *testing.T) {
 		"unread":              {area: areas.Area{DailyEmailUnread: true}, unread: true},
 	} {
 		store := areastest.NewStore()
-		if _, err := store.Create(context.Background(), "uid", c.area, 1); err != nil {
+		if _, err := store.Create(context.Background(), "uid", c.area, 1, false); err != nil {
 			t.Fatal(err)
 		}
 		list, err := savedAreas{store: store}.List(context.Background(), "uid")

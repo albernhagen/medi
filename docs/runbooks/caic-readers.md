@@ -2,11 +2,11 @@
 
 CAIC is the Colorado Avalanche Information Center. The same people get its full Regional Discussion on the forecast page. They also see the avalanches reported to it, in three places:
 
-- The forecast page's "[Recent avalanches nearby](../features/avalanche-activity.md)" block shows facts, counts and links, and none of a report's own words. It reads `GET /avalanche/activity`.
+- The forecast page's "[Recent reports nearby](../features/avalanche-activity.md)" block shows facts, counts and links, and each report's title, zone and text. It reads `GET /avalanche/activity`.
 - The [Areas map's](../features/areas-map.md) Avalanches layer shows each report's text, up to 1,000 bytes of it, on the card a press on a dot opens. It reads `GET /avalanche/map`.
 - [Claude](../features/claude-avalanche-tools.md), when they have connected it, gets the avalanches near a place with each report's text, and the discussion.
 
-They get the field reports without an avalanche from `GET /avalanche/activity` and from Claude. No page shows those yet.
+The field reports without an avalanche are in the first and the third of these.
 
 This page also says how to [start reading the avalanches again](#start-reading-the-avalanches-again) after CAIC refused Medi, how to [link older avalanches to their field reports](#link-avalanches-stored-before-field-reports), and how to [stop and delete them](#stop-and-delete-the-avalanches).
 

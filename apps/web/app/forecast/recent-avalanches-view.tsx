@@ -1,20 +1,26 @@
 "use client";
-// "Recent avalanches nearby" in the browser (MEDI-693): the 7 and 30 day switch, which loads this block
-// alone, and what it shows for the range. Everything it says is worked out in recent-avalanches.ts; the
-// server sends no reporter's words. No danger colours here (design.md, Colour).
+// "Recent reports nearby" in the browser (MEDI-693, MEDI-764): the 7 and 30 day switch, which loads this
+// block alone, and what it shows for the range: the avalanches, then the field reports. Everything it says
+// is worked out in recent-avalanches.ts. Titles, zones and texts are strangers' plain text: React renders
+// them as text, never as HTML. No danger colours here (design.md, Colour).
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
 import { UntilExpiry } from "../../components/until-expiry";
 import { AspectRose } from "./aspect-rose";
+import { MIN_NAME, MIN_URL, type ReportsShown } from "./avalanche-reports";
 // The switch has the elevation switch's look, and like it is left out of a page kept for no connection.
 import "./by-elevation.css";
 import { FreshnessLine } from "./freshness-line";
 import { HowToRead } from "./how-to-read";
 import {
   ACTIVITY_DAYS,
-  AVALANCHES_SHOWN_FIRST,
   matchWords,
+  publicFieldReports,
+  SHOWN_FIRST,
+  textPreview,
+  withPublicDetails,
   type ActivityDays,
+  type FieldReport,
   type ForecastProblems,
   type ListedAvalanche,
   type RecentShown,
@@ -27,7 +33,7 @@ export function RecentFrame({ children }: { children: ReactNode }) {
       className="recent-avalanches"
       aria-labelledby="recent-avalanches-heading"
     >
-      <h2 id="recent-avalanches-heading">Recent avalanches nearby</h2>
+      <h2 id="recent-avalanches-heading">Recent reports nearby</h2>
       {children}
     </section>
   );
@@ -36,7 +42,7 @@ export function RecentFrame({ children }: { children: ReactNode }) {
 export function RecentLoading() {
   return (
     <p className="note quiet" role="status">
-      Loading the avalanches reported nearby.
+      Loading the reports nearby.
     </p>
   );
 }
@@ -54,6 +60,96 @@ function Avalanche({ avalanche }: { avalanche: ListedAvalanche }) {
         </a>
       </p>
     </li>
+  );
+}
+
+/** The first lines of a report's text; "Show more" opens all of it, also without JavaScript. */
+function ReportText({ text, day }: { text: string; day: string }) {
+  const preview = textPreview(text);
+  if (preview === null) return <p className="quoted-text">{text}</p>;
+  return (
+    <div>
+      <p className="quoted-text report-preview">{preview}</p>
+      <details className="report-text">
+        <summary>
+          <span className="when-closed">Show more</span>
+          <span className="when-open">Show less</span>
+          <span className="visually-hidden"> of the report from {day}</span>
+        </summary>
+        <p className="quoted-text">{text}</p>
+      </details>
+    </div>
+  );
+}
+
+function Report({ report }: { report: FieldReport }) {
+  const { day, away, title, context, signs, text, url, original } = report;
+  return (
+    <li className="report">
+      <p className="note quiet">
+        {day}, {away}
+        {report.approximate ? ", location approximate" : ""}.
+      </p>
+      {title ? <h4>{title}</h4> : null}
+      {context ? <p className="note quiet">{context}</p> : null}
+      <p className="note">{report.sawAvalanche ? "Avalanche seen" : "No avalanche reported"}</p>
+      {report.avalanches.length > 0 ? (
+        <ul className="report-avalanches">
+          {report.avalanches.map((words, i) => (
+            <li key={i}>{words}.</li>
+          ))}
+        </ul>
+      ) : null}
+      {signs ? <p>{signs}.</p> : null}
+      {text ? <ReportText text={text} day={day} /> : null}
+      <p className="note">
+        <a className="standalone-link" href={url} rel="noreferrer">
+          {original ? "Original report" : "Source's reports page"}
+          <span className="visually-hidden"> of the field report from {day}</span>
+        </a>
+      </p>
+    </li>
+  );
+}
+
+/** The first five, the rest behind "Show all": a native disclosure, so it works without JavaScript. */
+function Newest({ items, all }: { items: ReactNode[]; all: string }) {
+  return (
+    <>
+      <ol className="report-list">{items.slice(0, SHOWN_FIRST)}</ol>
+      {items.length > SHOWN_FIRST ? (
+        <details className="report-more">
+          <summary>{all}</summary>
+          <ol className="report-list" start={SHOWN_FIRST + 1}>
+            {items.slice(SHOWN_FIRST)}
+          </ol>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
+/** The "Field reports" list, or nothing without a report. `count` is how many were found. */
+function FieldReports({ reports, count }: { reports: FieldReport[]; count: number }) {
+  if (reports.length === 0) return null;
+  return (
+    <>
+      <h3 className="row-heading">Field reports</h3>
+      <p className="note quiet">
+        In the observers&apos; own words. These are not an avalanche center&apos;s forecasts.
+      </p>
+      <Newest
+        all={`Show all ${reports.length} field reports`}
+        items={reports.map((report) => (
+          <Report key={`${report.source}-${report.id}`} report={report} />
+        ))}
+      />
+      {count > reports.length ? (
+        <p className="note quiet">
+          The list has {reports.length} of {count} field reports.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -79,9 +175,7 @@ export function Credits({ credits }: { credits: { name: string; url: string }[] 
 type Shown = Extract<RecentShown, { kind: "shown" }>;
 
 function Found({ shown, forecast }: { shown: Shown; forecast: ForecastProblems | null }) {
-  const { count, pattern, rose, places, cells, listed } = shown;
-  const first = listed.slice(0, AVALANCHES_SHOWN_FIRST);
-  const rest = listed.slice(AVALANCHES_SHOWN_FIRST);
+  const { count, pattern, rose, places, cells, listed, fieldSentence } = shown;
   const match = forecast ? matchWords(cells, forecast, cells.length < count) : null;
   return (
     <>
@@ -103,21 +197,13 @@ function Found({ shown, forecast }: { shown: Shown; forecast: ForecastProblems |
           </div>
         </div>
       ) : null}
-      <ol className="report-list">
-        {first.map((avalanche) => (
+      <p>{fieldSentence}</p>
+      <Newest
+        all={`Show all ${listed.length}`}
+        items={listed.map((avalanche) => (
           <Avalanche key={avalanche.key} avalanche={avalanche} />
         ))}
-      </ol>
-      {rest.length > 0 ? (
-        <details className="report-more">
-          <summary>Show all {listed.length}</summary>
-          <ol className="report-list" start={first.length + 1}>
-            {rest.map((avalanche) => (
-              <Avalanche key={avalanche.key} avalanche={avalanche} />
-            ))}
-          </ol>
-        </details>
-      ) : null}
+      />
       {count > listed.length ? (
         <p className="note quiet">
           The list has the newest {listed.length} of {count}.
@@ -127,37 +213,74 @@ function Found({ shown, forecast }: { shown: Shown; forecast: ForecastProblems |
   );
 }
 
-function Body({
+function Failure({
   shown,
-  forecast,
   failureUrl,
 }: {
-  shown: RecentShown;
-  forecast: ForecastProblems | null;
+  shown: Exclude<RecentShown, Shown>;
   failureUrl: string;
 }) {
   if (shown.kind === "rate_limited") {
     return <TooManyRequestsState retryAfterSeconds={shown.retryAfterSeconds} url={failureUrl} />;
   }
-  if (shown.kind === "failed") {
+  return (
+    <ErrorState
+      source="Recent reports"
+      url={failureUrl}
+      reason="Medi couldn't load the reports nearby. Try again in a few minutes"
+    />
+  );
+}
+
+function Body({
+  shown,
+  days,
+  forecast,
+  published,
+  failureUrl,
+}: {
+  shown: RecentShown;
+  days: ActivityDays;
+  forecast: ForecastProblems | null;
+  published: ReportsShown | null;
+  failureUrl: string;
+}) {
+  if (shown.kind !== "shown") {
+    // A Canadian point's public reports still show: they came with the page, for 7 days.
+    const own = days === ACTIVITY_DAYS[0] ? publicFieldReports(published) : [];
     return (
-      <ErrorState
-        source="Recent avalanches"
-        url={failureUrl}
-        reason="Medi couldn't load the avalanches reported nearby. Try again in a few minutes"
-      />
+      <>
+        <Failure shown={shown} failureUrl={failureUrl} />
+        <FieldReports
+          reports={own}
+          count={published?.kind === "list" ? published.total : own.length}
+        />
+        {/* No activity answer, so no sources to credit: these reports still need theirs. */}
+        <Credits credits={own.length > 0 ? [{ name: MIN_NAME, url: MIN_URL }] : []} />
+      </>
     );
   }
+  const fieldReports = withPublicDetails(shown.fieldReports, published);
+  const noDetails = published?.kind === "failed" || published?.kind === "rate_limited";
   return (
     <>
       {shown.count === 0 ? (
-        <p>
-          No avalanches reported nearby in the last {shown.days} days. Few people report here, so
-          this does not mean none happened.
-        </p>
+        <>
+          <p>
+            No avalanches reported nearby in the last {shown.days} days. Few people report here, so
+            this does not mean none happened.
+          </p>
+          <p>{shown.fieldSentence}</p>
+        </>
       ) : (
         <Found shown={shown} forecast={forecast} />
       )}
+      <FieldReports reports={fieldReports} count={shown.fieldCount} />
+      {noDetails && fieldReports.length > 0 ? (
+        <p className="note">
+          Medi couldn&apos;t load all of the public reports&apos; details, such as the activities.
+        </p>
+      ) : null}
       {shown.late.map(({ name, readAt }) => (
         <p key={name} className="note">
           {readAt ? (
@@ -185,6 +308,7 @@ type Answers = Partial<Record<ActivityDays, RecentShown>>;
 export function RecentAvalanches({
   first,
   forecast,
+  published = null,
   load,
   failureUrl,
   mapLink,
@@ -192,6 +316,8 @@ export function RecentAvalanches({
   first: RecentShown;
   /** The forecast's problems, or null when none is in force. */
   forecast: ForecastProblems | null;
+  /** A Canadian point's public reports, of the last 7 days; null elsewhere. */
+  published?: ReportsShown | null;
   load: (days: ActivityDays) => Promise<RecentShown>;
   /** Where to look when Medi has no answer. */
   failureUrl: string;
@@ -259,7 +385,13 @@ export function RecentAvalanches({
         </div>
       </div>
       {shown ? (
-        <Body shown={shown} forecast={forecast} failureUrl={failureUrl} />
+        <Body
+          shown={shown}
+          days={days}
+          forecast={forecast}
+          published={published}
+          failureUrl={failureUrl}
+        />
       ) : (
         <RecentLoading />
       )}

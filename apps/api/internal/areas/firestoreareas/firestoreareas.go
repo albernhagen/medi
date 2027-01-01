@@ -440,8 +440,8 @@ func (s *Store) Get(ctx context.Context, userID, areaID string) (areas.Area, err
 }
 
 // Create saves the area under a new ID unless the user has max areas already, or one on the same official
-// place.
-func (s *Store) Create(ctx context.Context, userID string, area areas.Area, max int) (areas.Area, error) {
+// place, or with onePerPoint one at the same point.
+func (s *Store) Create(ctx context.Context, userID string, area areas.Area, max int, onePerPoint bool) (areas.Area, error) {
 	if err := checkIDs(userID); err != nil {
 		return areas.Area{}, err
 	}
@@ -455,14 +455,15 @@ func (s *Store) Create(ctx context.Context, userID string, area areas.Area, max 
 			return nil, err
 		}
 		docs, err := s.queryAreas(ctx, userID, tx.ID, map[string]any{
-			"select": map[string]any{"fields": []map[string]any{{"fieldPath": "name"}, {"fieldPath": "official"}, {"fieldPath": "placeId"}}},
-			"limit":  max,
+			"select": map[string]any{"fields": []map[string]any{{"fieldPath": "name"}, {"fieldPath": "official"}, {"fieldPath": "placeId"},
+				{"fieldPath": "latitude"}, {"fieldPath": "longitude"}}},
+			"limit": max,
 		})
 		if err != nil {
 			return nil, err
 		}
 		for _, d := range docs {
-			if area.Link == areas.LinkOfficial && onPlace(d, area.PlaceID) {
+			if area.Link == areas.LinkOfficial && onPlace(d, area.PlaceID) || onePerPoint && atPoint(d, area) {
 				saved := &areas.PlaceSavedError{}
 				if name := d.Fields["name"].StringValue; name != nil {
 					saved.AreaName = *name
@@ -511,6 +512,13 @@ func (s *Store) readUser(ctx context.Context, userID, transaction string) error 
 func onPlace(d document, placeID string) bool {
 	official, id := d.Fields["official"].BooleanValue, d.Fields["placeId"].StringValue
 	return official != nil && *official && id != nil && *id == placeID
+}
+
+// atPoint reports whether an area document is at the area's point.
+func atPoint(d document, area areas.Area) bool {
+	latitude, latOK := d.Fields["latitude"].number()
+	longitude, lonOK := d.Fields["longitude"].number()
+	return latOK && lonOK && area.At(latitude, longitude)
 }
 
 // queryAreas reads the user's area documents in the transaction. query holds what the caller adds to the

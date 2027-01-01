@@ -81,3 +81,24 @@ func TestGetToday_GivenTheGlanceShareIsUsedUp_ThenNoCallAndTheDailyLimitWhileThe
 		t.Errorf("the page was refused with %v of 1000 used: %v", budget.Used(), err)
 	}
 }
+
+// Claude's today service spends from Claude's share and not the glance's, over the glance's own answers (ADR-0365).
+func TestNewTodayServicesWithShare_GivenClaudesShare_ThenOneSetOfAnswersAndTwoBudgets(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	now := func() time.Time { return time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC) }
+	budget := openmeteo.NewDailyBudget(1000, now, logger)
+	claudes := budget.Share(100, "mcp")
+	site, shared, err := NewTodayServicesWithShare(&config.Config{}, logger, budget, claudes, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := func(svc TodayService) *openmeteo.CachingClient {
+		return svc.(*todayService).fetcher.(*openmeteo.CachingClient)
+	}
+	if client(shared).Budget() != claudes {
+		t.Error("the shared service doesn't spend from the share it was given")
+	}
+	if got := client(site).Budget(); got == claudes || got.Limit() != 250 {
+		t.Errorf("the site's service spends from a budget of %v, want its own 250", got.Limit())
+	}
+}

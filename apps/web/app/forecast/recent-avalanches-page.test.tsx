@@ -12,7 +12,9 @@ import {
 import ForecastPage from "./page";
 import { sampleAvalancheBody, sampleForecast } from "./sample";
 
-// "Recent avalanches nearby" in the Avalanche view (MEDI-693), over a stand-in for the API.
+// "Recent reports nearby" in the Avalanche view (MEDI-693, MEDI-764), over a stand-in for the API, for a
+// US point: an account that reads CAIC gets its records, any other doesn't. reports-page.test.tsx has a
+// Canadian point.
 
 const session = vi.hoisted(() => ({ token: "token-1" as string | null }));
 vi.mock("next/headers", () => ({
@@ -73,7 +75,6 @@ beforeEach(() => {
       if (url.includes("/avalanche/activity")) return activity();
       if (url.includes("/avalanche/forecast")) return avalanche();
       if (url.includes("/weather/forecast")) return weather();
-      if (url.includes("/avalanche/reports")) return reply({ reports: [], total: 0 });
       return reply({ code: "source_failed" }, 502);
     }),
   );
@@ -98,18 +99,13 @@ const block = (html: string) => {
   const from = html.indexOf('aria-label="Days to show"');
   return html.slice(from, html.indexOf("See on the map", from));
 };
-const canadian = () => {
-  const f = sampleForecast();
-  return reply({ ...f, point: { ...f.point, countryCode: "CA" } });
-};
-
 describe("ForecastPage with recent avalanches", () => {
   it("GivenAvalanchesNearby_ThenThePatternTheRoseTheNewestFiveAndTheCreditsShow", async () => {
     const html = await open();
     expect(urls.filter((url) => url.includes("activity"))).toEqual([
       "/avalanche/activity?days=7&latitude=39.11539&longitude=-107.6584",
     ]);
-    expect(html).toContain('<h2 id="recent-avalanches-heading">Recent avalanches nearby</h2>');
+    expect(html).toContain('<h2 id="recent-avalanches-heading">Recent reports nearby</h2>');
     const own = block(html);
     const words = plain(own);
     expect(words).toContain("Most on north to east slopes near treeline. 2 triggered by people.");
@@ -117,7 +113,11 @@ describe("ForecastPage with recent avalanches", () => {
     // The same drawing as the forecast's problem: four of its 24 cells are on.
     expect(own.match(/class="rose-on"/g)).toHaveLength(4);
     expect(own.match(/class="rose-off"/g)).toHaveLength(20);
-    const [first, rest] = [own.slice(0, own.indexOf('<details class="report-more"')), own];
+    const avalanches = own.slice(0, own.indexOf(">Field reports</h3>"));
+    const [first, rest] = [
+      avalanches.slice(0, avalanches.indexOf('<details class="report-more"')),
+      avalanches,
+    ];
     expect(first.match(/<li class="report">/g)).toHaveLength(5);
     expect(rest.match(/<li class="report">/g)).toHaveLength(6);
     expect(words).toContain("Show all 6");
@@ -128,16 +128,89 @@ describe("ForecastPage with recent avalanches", () => {
     expect(own).not.toMatch(/danger-\d/);
   });
 
-  it("GivenReportersWords_ThenNoneReachThePage", async () => {
-    expect(await open()).not.toMatch(/Jane Invented|onerror|Somewhere/);
+  it("GivenFieldReports_ThenTheSentenceCountsTheSignsAndTheNewestFiveShowWithShowAll", async () => {
+    const cracking = { sign: "cracking", strength: "Moderate" };
+    const collapsing = { sign: "collapsing", strength: "" };
+    const text = "Cold and clear.\nOne whumpf.\nFacets under the slab.\nTurned around early.";
+    const reports = [
+      reportBody(1, [avalancheBody()], { instability: [cracking, collapsing], text }),
+      reportBody(2, [], {
+        instability: [cracking],
+        approximateLocation: true,
+        region: "Front Range",
+        title: "Berthoud Pass",
+        text: "Quiet.",
+      }),
+      reportBody(3, [], { instability: [{ sign: "none", strength: "" }] }),
+      ...[4, 5, 6, 7, 8].map((n) => reportBody(n, [])),
+    ];
+    activity = () => reply(activityBody(reports));
+    const own = block(await open());
+    const words = plain(own);
+    expect(words).toContain(
+      "8 field reports within 31 miles in the last 7 days. 2 noted cracking and 1 noted collapsing.",
+    );
+    // After the avalanche sentence, rose and match line, before the avalanche list.
+    expect(words.indexOf("match today")).toBeLessThan(words.indexOf("8 field reports"));
+    expect(own.indexOf("field reports within")).toBeLessThan(own.indexOf('<li class="report">'));
+    const list = own.slice(own.indexOf(">Field reports</h3>"));
+    const first = list.slice(0, list.indexOf('<details class="report-more"'));
+    expect(first.match(/<li class="report">/g)).toHaveLength(5);
+    expect(list.match(/<li class="report">/g)).toHaveLength(8);
+    expect(plain(list)).toContain("Show all 8 field reports");
+    expect(plain(list)).toContain("Thursday, Feb 19, 3.2 miles away.");
+    expect(plain(list)).toContain("Signs of instability: Cracking (Moderate), Collapsing.");
+    expect(plain(list)).toContain("No signs of instability.");
+    expect(plain(list)).toContain("Avalanche seen");
+    expect(plain(list)).toContain("No avalanche reported");
+    expect(plain(list)).toContain("Front Range.");
+    expect(list).toContain("<h4>Berthoud Pass</h4>");
+    expect(list).toContain('href="https://avalanche.state.co.us/invented/2"');
+    // The first three lines, and all of it behind "Show more", which needs no JavaScript.
+    expect(list).toContain(
+      '<p class="quoted-text report-preview">Cold and clear.\nOne whumpf.\nFacets under the slab. …</p>',
+    );
+    expect(plain(list)).toContain("Show more");
+    expect(list).toContain(`<p class="quoted-text">${text}</p>`);
+    expect(list).toContain('<p class="quoted-text">Quiet.</p>');
+    // Only the report the source flagged.
+    expect(plain(list).match(/location approximate/g)).toHaveLength(1);
+    expect(plain(list)).toMatch(/Wednesday, Feb 18, [\d.]+ miles away, location approximate\./);
   });
 
-  it("GivenACanadianPoint_ThenTheBlockShowsAndThePublicReportsStay", async () => {
-    weather = canadian;
+  it("GivenReportersWords_ThenTheyShowAsTextAndNeverAsHtml", async () => {
     const html = await open();
-    expect(plain(block(html))).toContain("6 avalanches reported");
-    // overview-page.test.tsx holds the order of the view's sections.
-    expect(html).toContain('<section class="avalanche-reports"');
+    const own = block(html);
+    expect(own).toContain("&lt;script&gt;alert(1)&lt;/script&gt; met Jane Invented");
+    expect(own).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(own).toContain("&lt;b&gt;Somewhere&lt;/b&gt;");
+    expect(own).not.toMatch(/<script>alert|<img src=x|<b>Somewhere/);
+  });
+
+  it("GivenNoSigns_ThenSaysNoneWereNoted", async () => {
+    expect(plain(block(await open()))).toContain(
+      "6 field reports within 31 miles in the last 7 days. None noted cracking or collapsing.",
+    );
+  });
+
+  it("GivenAnAccountThatIsntACaicReader_ThenItsListHasWhatTheApiSentAndNoCaic", async () => {
+    const sources = [sourceBody()];
+    const own = { source: "avcan", url: "https://avalanche.ca/min", text: "Settled snow." };
+    activity = () => reply(activityBody([reportBody(1, [], own)], { sources }));
+    const words = plain(block(await open()));
+    expect(words).toContain("1 field report within 31 miles in the last 7 days.");
+    expect(words).toContain("Settled snow.");
+    expect(words).toContain("Source's reports page");
+    expect(words).not.toContain("Colorado");
+  });
+
+  it("GivenNoFieldReports_ThenSaysSoAndTheAvalanchePartStays", async () => {
+    activity = () => reply(activityBody([]));
+    const own = block(await open());
+    const words = plain(own);
+    expect(words).toContain("No avalanches reported nearby in the last 7 days.");
+    expect(words).toContain("No field reports nearby in the last 7 days.");
+    expect(own).not.toContain(">Field reports</h3>");
   });
 
   it("GivenNothingReported_ThenSaysItDoesNotMeanNoneHappened", async () => {
@@ -146,7 +219,7 @@ describe("ForecastPage with recent avalanches", () => {
     expect(plain(own)).toContain(
       "No avalanches reported nearby in the last 7 days. Few people report here, so this does not mean none happened.",
     );
-    expect(own).not.toMatch(/rose-on|class="report"/);
+    expect(own).not.toMatch(/rose-on/);
     expect(plain(own)).toContain("Counts only what was reported to");
   });
 
@@ -172,7 +245,7 @@ describe("ForecastPage with recent avalanches", () => {
   });
 
   it.each([
-    ["fails", () => reply({ code: "store_unavailable" }, 503), "Recent avalanches didn't load"],
+    ["fails", () => reply({ code: "store_unavailable" }, 503), "Recent reports didn't load"],
     [
       "is rate limited",
       () => reply({ code: "rate_limited" }, 429, { "Retry-After": "40" }),
@@ -209,7 +282,7 @@ describe("recentAvalanchesAction", () => {
     const shown = await ask(30);
     expect(urls).toEqual(["/avalanche/activity?days=30&latitude=39.11539&longitude=-107.6584"]);
     expect(shown).toMatchObject({ kind: "shown", days: 30, count: 6 });
-    expect(JSON.stringify(shown)).not.toMatch(/Jane|onerror|Somewhere/);
+    expect(shown).toMatchObject({ fieldCount: 6 });
   });
 
   it("GivenAnythingElseFromTheBrowser_ThenNoCall", async () => {

@@ -53,7 +53,7 @@ func TestEmulator_GivenCreateRenameDelete_ThenListFollows(t *testing.T) {
 	store := emulatorStore(t)
 	ctx := context.Background()
 	uid, other := testUser(t, store), testUser(t, store)
-	created, err := store.Create(ctx, uid, newArea("Mesa Lakes", 0), areas.MaxAreas)
+	created, err := store.Create(ctx, uid, newArea("Mesa Lakes", 0), areas.MaxAreas, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestEmulator_GivenAnAreaPutOnAnOfficialPlaceThenMadeCustom_ThenTheListFollo
 	store := emulatorStore(t)
 	ctx := context.Background()
 	uid := testUser(t, store)
-	old, err := store.Create(ctx, uid, newArea("Our pass", 0), areas.MaxAreas)
+	old, err := store.Create(ctx, uid, newArea("Our pass", 0), areas.MaxAreas, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestEmulator_GivenAnAreaPutOnAnOfficialPlaceThenMadeCustom_ThenTheListFollo
 		t.Errorf("official = %+v, %v", got, err)
 	}
 	var saved *areas.PlaceSavedError
-	if _, err := store.Create(ctx, uid, onPass("Again"), areas.MaxAreas); !errors.As(err, &saved) || saved.AreaName != "Our pass" {
+	if _, err := store.Create(ctx, uid, onPass("Again"), areas.MaxAreas, false); !errors.As(err, &saved) || saved.AreaName != "Our pass" {
 		t.Errorf("second save: %v", err)
 	}
 	if _, err := store.SetPlace(ctx, uid, old.ID, "", 11017); err != nil {
@@ -110,7 +110,7 @@ func TestEmulator_GivenCreatesAtOnce_ThenTheLimitHolds(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Go(func() {
-			_, err := store.Create(ctx, uid, newArea(fmt.Sprint(i), 0), max)
+			_, err := store.Create(ctx, uid, newArea(fmt.Sprint(i), 0), max, false)
 			if err != nil && !errors.Is(err, areas.ErrLimitReached) && !errors.Is(err, firestorerest.ErrAborted) {
 				t.Errorf("create: %v", err)
 			}
@@ -130,11 +130,11 @@ func TestEmulator_GivenAlertsSetOnOneThenAllAreas_ThenListFollows(t *testing.T) 
 	store := emulatorStore(t)
 	ctx := context.Background()
 	uid := testUser(t, store)
-	first, err := store.Create(ctx, uid, newArea("First", 0), areas.MaxAreas)
+	first, err := store.Create(ctx, uid, newArea("First", 0), areas.MaxAreas, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Create(ctx, uid, newArea("Second", 0), areas.MaxAreas); err != nil {
+	if _, err := store.Create(ctx, uid, newArea("Second", 0), areas.MaxAreas, false); err != nil {
 		t.Fatal(err)
 	}
 	one := alerts.Changes{alerts.Danger: {Email: ptr(true), Level: ptr(3)}}

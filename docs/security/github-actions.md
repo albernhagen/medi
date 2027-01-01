@@ -11,6 +11,7 @@ Covers what runs in GitHub Actions and the settings that protect `main`. The dep
 | Actions: `agent-run`, `system-security-review` | Dispatch (control plane, repo writers) or schedule           | Call platform workflows at `@main`; OIDC `id-token: write`                   | Secrets passed by name; platform code is trusted (R5)        |
 | Actions: `dependabot-auto-merge`               | Dependabot's own pushes to a same-repo PR touching npm files | `contents: write`, `pull-requests: write`; runs the base commit's action     | Merges npm patches and 1.0+ minors once required checks pass |
 | Actions: `check-time`, `context-budget-trim`   | Hourly schedule or dispatch; push to `main`                  | `checks: write` + `actions: read`; `issues: write`; default-branch code only | No PR code runs with these tokens                            |
+| Actions: `codeql-go` (Go scan)                 | `pull_request`, push to `main`, weekly schedule, dispatch    | `contents: read`, `security-events: write` (upload results); no secrets      | Compiles the PR's Go code in `apps/api`; 20-minute limit     |
 
 ## Open risks
 

@@ -78,7 +78,7 @@ type stores struct {
 	}
 	areas interface {
 		List(ctx context.Context, userID string) ([]areas.Area, error)
-		Create(ctx context.Context, userID string, area areas.Area, max int) (areas.Area, error)
+		Create(ctx context.Context, userID string, area areas.Area, max int, onePerPoint bool) (areas.Area, error)
 	}
 	// signIn makes the person's account on the Auth emulator, or finds it, and returns its user ID.
 	signIn func(ctx context.Context, email string) (string, error)
@@ -184,7 +184,7 @@ func seed(ctx context.Context, s stores, now time.Time) error {
 			}
 			// A second apart, so that they are listed in this order.
 			a.CreatedAt = now.UTC().Truncate(time.Second).Add(time.Duration(i-len(p.areas)) * time.Second)
-			if _, err := s.areas.Create(ctx, userID, a, areas.MaxAreas); err != nil {
+			if _, err := s.areas.Create(ctx, userID, a, areas.MaxAreas, false); err != nil {
 				return fmt.Errorf("save %s for %s: %w", a.Name, p.email, err)
 			}
 		}

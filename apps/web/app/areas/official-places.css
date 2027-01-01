@@ -1,0 +1,135 @@
+/* The first-area screen's official places (MEDI-845): the filter and the list, then the map, side by
+   side above 1000 px, with the way to any other place under the list. Above 700 px every state is open, so the list scrolls in a box of its own and
+   the map and the link under it stay near. A phone's states are collapsed, and the page scrolls. */
+.official-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4) var(--space-8);
+  min-width: 0;
+}
+
+.official-columns .areas-map {
+  align-content: start;
+  margin-block: 0;
+}
+
+.official-list {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* Keeps its line with no filter, so the list doesn't move at the first letter. */
+.official-list [role="status"] {
+  min-height: 1.5em;
+}
+
+.official-list [role="status"],
+.official-groups summary span,
+.official-about {
+  color: var(--quiet);
+  font-size: var(--text-sm);
+}
+
+.official-groups {
+  border-block: 1px solid var(--rule);
+}
+
+.official-groups details + details {
+  border-top: 1px solid var(--rule);
+}
+
+.official-groups summary {
+  min-height: 44px;
+  padding: 10px var(--space-1);
+  cursor: pointer;
+}
+
+.official-groups h3 {
+  display: inline;
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+.official-groups h4 {
+  margin: var(--space-2) var(--space-1) 0;
+  color: var(--quiet);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.official-groups ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  column-gap: var(--space-4);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.official-groups li {
+  min-width: 0;
+}
+
+.official-groups li button {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-2) var(--space-1);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.official-groups li button span {
+  display: block;
+}
+
+.official-groups .official-name {
+  font-weight: 700;
+}
+
+.official-groups li button:hover .official-name {
+  text-decoration: underline;
+}
+
+/* Inside the box and the list's edges, so neither cuts it. */
+.official-groups :focus-visible {
+  outline-offset: -2px;
+}
+
+@media (min-width: 701px) {
+  .official-groups {
+    height: 440px;
+    overflow-y: auto;
+    /* A row that gets the focus isn't under its state's pinned name. */
+    scroll-padding-top: 48px;
+  }
+
+  .official-groups summary {
+    position: sticky;
+    top: 0;
+    background: var(--ground);
+  }
+}
+
+@media (min-width: 1001px) {
+  .official-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+  }
+
+  .official-columns > .areas-map {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  /* As tall as the filter and the list beside it. */
+  .official-columns .map-frame,
+  .official-columns .map-frame-loading {
+    height: 550px;
+  }
+}

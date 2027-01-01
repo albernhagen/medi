@@ -225,3 +225,24 @@ func TestService_GivenASourceFails_ThenTheErrorIsWrapped(t *testing.T) {
 		t.Errorf("err = %v, want it to wrap the station error", err)
 	}
 }
+
+func TestWithForecasts_GivenTheFirstServicesScores_ThenReusedAndItsOwnRefusalStaysItsOwn(t *testing.T) {
+	dates := Window(fixedNow(), nil)
+	water := series(dates, func(i int) float64 { return float64(i%3) * 0.1 })
+	site := NewService(fakeStations{st: Station{Triplet: "713:CO:SNTL"}}, &fakeMeasured{daily: water},
+		&fakeForecast{forecasts: []ModelForecast{{Model: "gfs_seamless", DaysAhead: 1, Daily: water}}}, fixedNow)
+	refused := errors.New("the share is used up")
+	other := site.WithForecasts(&fakeForecast{err: refused})
+
+	if _, err := other.Scores(39, -107); !errors.Is(err, refused) {
+		t.Fatalf("err = %v, want the refusal", err)
+	}
+	if _, err := site.Scores(39, -107); err != nil {
+		t.Fatalf("the first service got the other's refusal: %v", err)
+	}
+	// Now the first service has them, and nothing needs to be asked.
+	got, err := other.Scores(39, -107)
+	if err != nil || len(got.Scores) != 1 || got.Scores[0].Days != 60 || got.To != "2026-12-29" {
+		t.Errorf("got %+v, %v; want the first service's scores", got, err)
+	}
+}

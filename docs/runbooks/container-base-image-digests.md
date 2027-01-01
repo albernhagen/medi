@@ -19,9 +19,35 @@ The Dockerfiles pin each base image by tag and digest (`image:tag@sha256:...`), 
 
 The emulator image comes from one community maintainer (R-MEDI-19 in `docs/security/local-emulators.md`). Before moving it to a new tag, read what changed in its source repository since the pinned one.
 
+## What Dependabot updates
+
+Dependabot (`.github/dependabot.yml`) checks the three Dockerfiles weekly and opens one grouped PR, so the two Go Dockerfiles get the same images. It waits 7 days after a release.
+
+| Update                                                                     | Who                                      |
+| -------------------------------------------------------------------------- | ---------------------------------------- |
+| New digests for `golang`, `distroless` and `node` in the three Dockerfiles | Dependabot                               |
+| A new Go minor or major version (such as `golang:1.26` to `1.27`)          | By hand, together with `apps/api/go.mod` |
+| A new Node major version (such as `node:24` to `26`)                       | By hand, together with `.nvmrc`          |
+| `andreysenov/firebase-tools` and `axllent/mailpit` in `compose.yaml`       | By hand                                  |
+
+Review a Dependabot PR with a new `golang` digest as a trust change before it merges: it changes which certificate authorities production trusts. After the deploy, look for `x509:` errors (next section). Nothing enforces this review (`docs/security/risks/R-MEDI-471.md`).
+
+## Trusted certificate authorities
+
+The API image and the test tools' image take `/etc/ssl/certs/ca-certificates.crt`, the list of certificate authorities Go trusts, from their build stage (`golang:1.26-alpine`), not from distroless ([ADR-0382](../architecture/adr/0382-api-trusts-the-build-images-certificate-list.md)).
+
+Why: distroless carries Debian's list, which can be months behind. The newest `static-debian12` and `static-debian13` images lacked the root "SwissSign RSA TLS Root CA 2022 - 1" (MEDI-917). The certificate of `www.env.gov.bc.ca`, British Columbia's snow readings, leads to that root, so every reading failed in production. Tests and laptops use their own, newer list and don't show this.
+
+- A new `golang` digest is how the list gets newer. A new distroless digest doesn't change it.
+- A newer list can also drop roots. After deploying a new `golang` digest, look in the API's and jobs' logs for `x509:` errors.
+- `apps/api/cmd/rootcheck` runs in the build stage and stops the image build when the list lacks that root (SHA-256 fingerprint `193144F431E0FDDB740717D4DE926A571133884B4360D30E272913CBE660CE41`). If it fails, pick a `golang` digest whose list has the root. If the province has moved to another root, change the name and fingerprint in `apps/api/cmd/rootcheck/main.go`.
+- A source that fails with `x509: certificate signed by unknown authority` may need a newer `golang` digest. Never turn certificate checks off or add an exception for one host.
+
 ## When
 
-- A base image has a security fix you want, or the Go or Node version moves (`apps/api/go.mod`, `.nvmrc`).
+- The Go or Node version moves (`apps/api/go.mod`, `.nvmrc`).
+- A `compose.yaml` image needs an update.
+- A base image has a security fix, or the API needs a newer list of certificate authorities (above), and you can't wait for Dependabot's weekly PR.
 
 ## Steps
 

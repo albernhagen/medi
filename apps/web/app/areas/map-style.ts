@@ -145,6 +145,8 @@ export interface StylePin extends Coordinates {
 export interface ZoneMapPin extends StylePin {
   /** What the pin is, for its tooltip and a screen reader. */
   about: string;
+  /** The page has a button for it too, so the Tab key passes the pin by. */
+  listed?: boolean;
   /** The place's facts: pressing the pin opens its card with them, and no lookup is made. */
   facts?: PlaceFacts;
 }

@@ -2,7 +2,8 @@
 // ADR-0115): each UTC day is one Firestore document {collection}/{YYYY-MM-DD}, whose integer field
 // count is the weighted Open-Meteo calls spent that day. The digest command counts in
 // digestOpenMeteoCalls (New), the API in apiOpenMeteoCalls (NewAPI), and the digest's backfill share
-// in backfillOpenMeteoCalls as well (NewBackfill, MEDI-356), and the benchmark command in
+// in backfillOpenMeteoCalls as well (NewBackfill, MEDI-356), Claude's share of the API's in
+// mcpOpenMeteoCalls as well (NewMCP, MEDI-832), and the benchmark command in
 // benchmarkOpenMeteoCalls (NewBenchmark, MEDI-367). Each process starts at zero in
 // memory; this total makes the cap a daily one across digest runs and API restarts. It reuses
 // firestoresends' transaction, so two processes at once can't both pass the cap. firestore.rules
@@ -29,6 +30,9 @@ const (
 	// BackfillCollection holds the digest's backfill share's documents, one per UTC day (MEDI-356). They
 	// count the same calls as Collection, so the share holds across the morning's runs.
 	BackfillCollection = "backfillOpenMeteoCalls"
+	// MCPCollection holds the documents of Claude's share, one per UTC day (MEDI-832). They count the same calls
+	// as APICollection, so the share holds across API restarts and instances.
+	MCPCollection = "mcpOpenMeteoCalls"
 	// BenchmarkCollection holds the benchmark command's documents, one per UTC day (MEDI-367).
 	BenchmarkCollection = "benchmarkOpenMeteoCalls"
 )
@@ -57,6 +61,11 @@ func NewAPI(client *firestorerest.Client) *Total {
 // NewBackfill returns the Total of the digest's backfill share over a Firestore client.
 func NewBackfill(client *firestorerest.Client) *Total {
 	return &Total{counter: firestoresends.NewIn(client, BackfillCollection), name: "backfill"}
+}
+
+// NewMCP returns the Total of Claude's share of the API's calls over a Firestore client.
+func NewMCP(client *firestorerest.Client) *Total {
+	return &Total{counter: firestoresends.NewIn(client, MCPCollection), name: "Claude share"}
 }
 
 // NewBenchmark returns the benchmark command's Total over a Firestore client. Its first refused call ends

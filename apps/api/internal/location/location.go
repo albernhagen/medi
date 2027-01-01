@@ -81,6 +81,10 @@ type locationService struct {
 	// Separate caches, so one provider failing doesn't throw away the other's answer.
 	elevations *ttlcache.Cache[*elevationAnswer]
 	places     *ttlcache.Cache[*openstreetmap.LookupAPIResponse]
+	// siteElevations is set on a service from NewLocationServicesWithShare that spends from the share: the other
+	// service's elevations, read before its own. It never adds to them, so a fallback its share refused can't
+	// fail a page.
+	siteElevations *ttlcache.Cache[*elevationAnswer]
 }
 
 // elevationAnswer is a point's elevation and where it came from.
@@ -99,6 +103,22 @@ func NewLocationService(logger *slog.Logger, userAgent string, timeZoneProvider 
 		openstreetmap.NewClient(logger, userAgent),
 		timeZoneProvider,
 	)
+}
+
+// NewLocationServicesWithShare is NewLocationService and a second service whose elevation fallback spends from
+// share, a share of budget, in place of budget. The second reuses every answer the first has.
+func NewLocationServicesWithShare(logger *slog.Logger, userAgent string, timeZoneProvider TimeZoneProvider, budget, share *openmeteo.DailyBudget) (site, shared Service) {
+	s := NewLocationService(logger, userAgent, timeZoneProvider, budget).(*locationService)
+	return s, s.withFallback(openmeteo.NewBudgetedElevationClient(openmeteo.NewClient(logger, userAgent), share))
+}
+
+// withFallback is s with another fallback, sharing s's places and reading its elevations.
+func (s *locationService) withFallback(fallback FallbackElevationProvider) *locationService {
+	out := *s
+	out.fallbackElevation = fallback
+	out.siteElevations = s.elevations
+	out.elevations = ttlcache.New[*elevationAnswer](MaxCachedPoints)
+	return &out
 }
 
 // NewLocationServiceWithProviders creates a new location service with custom providers
@@ -164,6 +184,12 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 	// Get elevation data
 	go func() {
 		defer close(elevationDone)
+		if s.siteElevations != nil {
+			if known, ok := s.siteElevations.Get(key, now); ok {
+				elevationResp = known
+				return
+			}
+		}
 		elevationResp, elevationErr = s.elevations.Load(key, now,
 			func() (*elevationAnswer, error) {
 				return s.fetchElevation(roundedLat, roundedLon, func() (*openstreetmap.LookupAPIResponse, error) {

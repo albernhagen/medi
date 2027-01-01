@@ -48,6 +48,7 @@ function fakeApi(options: {
   create?: () => Promise<Response>;
   change?: () => Promise<Response>;
   glance?: (id: string) => Promise<Response>;
+  official?: () => Promise<Response>;
 }) {
   const stored: Record<string, unknown>[] = [];
   return vi.fn(async (url: string, init?: RequestInit) => {
@@ -77,6 +78,7 @@ function fakeApi(options: {
       return Promise.resolve(new Response(null, { status: 204 }));
     }
     if (path === "/areas") return options.list ? options.list() : reply({ areas: stored });
+    if (path === "/places/official" && options.official) return options.official();
     if (path === "/weather/forecast") return reply(sampleForecast());
     return reply({}, 502);
   });
@@ -105,11 +107,87 @@ const form = (fields: Record<string, string>) => {
 };
 
 describe("AreasPage", () => {
-  it("GivenNoAreas_WhenOpened_ThenAsksForTheFirstOneWithASearchAndNoCoordinateFields", async () => {
-    const html = await open();
-    expect(plain(html)).toContain("Where do you ride?");
-    expect(html.match(/<input /g)).toHaveLength(1);
-    expect(html).not.toMatch(/latitude|longitude/i);
+  describe("with no areas (MEDI-845)", () => {
+    const pass = {
+      id: "red-mountain-pass-co",
+      name: "Red Mountain Pass",
+      alsoCalled: [],
+      kind: "pass",
+      latitude: 37.898,
+      longitude: -107.713,
+      elevationFeet: 11018,
+      region: "San Juans",
+      state: "Colorado",
+      country: "US",
+    };
+    const withList = () => {
+      fetch = fakeApi({ official: () => reply({ places: [pass] }) });
+      vi.stubGlobal("fetch", fetch);
+    };
+    const asked = (path: string) =>
+      fetch.mock.calls.filter(([url]) => new URL(url).pathname === path).length;
+    const openAt = async (params: Record<string, string>) =>
+      renderToStaticMarkup(await AreasPage({ searchParams: Promise.resolve(params) }));
+
+    it("GivenTheOfficialList_WhenOpened_ThenItsPlacesAndAFilterInPlaceOfTheSearch", async () => {
+      withList();
+      const html = await open();
+      expect(plain(html)).toContain("Where do you ride?");
+      expect(plain(html)).toContain("Red Mountain Pass Pass, 11,018 ft");
+      expect(html.match(/<input /g)).toHaveLength(1);
+      expect(plain(html)).toContain("Filter by name");
+      expect(plain(html)).not.toContain("Find a place");
+      expect(html).toContain('href="/areas?place=custom"');
+    });
+
+    it("GivenTheListCantBeRead_WhenOpened_ThenTheSearchAndOneSentence", async () => {
+      const html = await open();
+      expect(plain(html)).toContain("Medi&#x27;s list of places didn&#x27;t load");
+      expect(html).toMatch(/<label for="[^"]+">Find a place<\/label>/);
+      expect(html.match(/<input /g)).toHaveLength(1);
+      expect(plain(html)).not.toContain("Filter by name");
+      expect(plain(html)).not.toContain("Back to");
+      expect(html).not.toMatch(/latitude|longitude/i);
+    });
+
+    it("GivenTheRateLimit_WhenOpened_ThenTheSentenceSaysWhenToTryAgain", async () => {
+      const limited = new Response(JSON.stringify({ code: "rate_limited" }), {
+        status: 429,
+        headers: { "Retry-After": "40" },
+      });
+      vi.stubGlobal("fetch", fakeApi({ official: async () => limited }));
+      const text = plain(await open());
+      expect(text).toContain("Try again in 40 seconds.");
+      expect(text).not.toContain("didn&#x27;t load");
+      expect(text).toContain("Find a place");
+    });
+
+    it.each([
+      ["Somewhere else", { place: "custom" }],
+      ["See on the map, with its point", { latitude: "37.9", longitude: "-107.7" }],
+    ])("Given %s_ThenTheSearchAndTheMap_AndTheListIsntAskedFor", async (_from, params) => {
+      withList();
+      const html = await openAt(params);
+      expect(plain(html)).toContain("Find a place");
+      expect(plain(html)).toContain("Or press any spot on the map below to save it.");
+      expect(html).toContain(
+        '<a class="button-quiet" href="/areas">Back to Medi&#x27;s list of places</a>',
+      );
+      expect(plain(html)).not.toContain("Filter by name");
+      expect(asked("/places/official")).toBe(0);
+    });
+
+    it("GivenAnArea_WhenOpened_ThenTheListIsntAskedFor", async () => {
+      withList();
+      await saveAreaAction(
+        SAVE_IDLE,
+        form({ name: "Mesa Lakes", latitude: "39.11539", longitude: "-107.6584" }),
+      );
+      const html = await openAt({ place: "custom" });
+      expect(plain(html)).toContain("Mesa Lakes");
+      expect(plain(html)).not.toMatch(/Where do you ride|Back to Medi/);
+      expect(asked("/places/official")).toBe(0);
+    });
   });
 
   it("GivenAnAreaSavedFromAForecast_WhenOpened_ThenTheListShowsIt", async () => {

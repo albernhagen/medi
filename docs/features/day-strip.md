@@ -35,3 +35,4 @@ One in, one out: the strip replaces the "Snow by day" row that sat at the top of
 - `apps/web/app/globals.css` and `forecast/overview.css` (the rows, and a card's spacing): `.day-strip`, `.day-cards` and `.day-card`.
 - Tests: `day-strip.test.ts` (cards, partial days, uncovered days, 14 at most, words, bar, sky, sentence, the stake hour), `day-strip-page.test.tsx` (the page's strip, card contents, the marked card and its link, no "Snow by day" row, the layout rules) and `weather-forecast-client.test.ts` (the new fields).
 - No API change: the Go API already sends these fields (MEDI-275).
+- Claude's `get_forecast` gives the same numbers from a copy of these rules in Go, `apps/api/internal/weather/daily_consensus.go` ([Claude's weather tools](claude-weather-tools.md)). Change both together.

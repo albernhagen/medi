@@ -14,6 +14,7 @@ Covers `apps/api/Dockerfile`, `apps/web/Dockerfile`, `compose.yaml` and the API'
 
 - Both images run as non-root users (API uid 65532, web uid 1000). The API runtime is distroless: no shell or package manager.
 - Base images are pinned by digest, so a moved tag can't change what gets built.
+- The certificate authorities the API trusts come from the build image (`golang:1.26-alpine`), copied over distroless's older Debian list, which lacked a root that British Columbia's snow readings need (MEDI-917). The image's digest pins the list. The build fails if the list lacks that root (`apps/api/cmd/rootcheck`). Certificate checks stay on, with no exception for any host ([ADR-0382](../architecture/adr/0382-api-trusts-the-build-images-certificate-list.md)).
 - Compose drops all Linux capabilities and sets `no-new-privileges` for both services. Both root filesystems are read-only; the web container's only writable path is a 64 MB tmpfs for Next.js's cache.
 - The web runtime files are owned by root, so the app user can't rewrite them.
 - The `compose-smoke` CI job builds both images and runs the stack on every PR, so a bad digest or a broken healthcheck fails the PR.
@@ -21,7 +22,7 @@ Covers `apps/api/Dockerfile`, `apps/web/Dockerfile`, `compose.yaml` and the API'
 
 ## Open risks
 
-| ID          | Risk                                                                           | Severity | Status | Owner | Mitigation / next step                                                                     |
-| ----------- | ------------------------------------------------------------------------------ | -------- | ------ | ----- | ------------------------------------------------------------------------------------------ |
-| R-MEDI-16   | Pinned base images miss security fixes because nothing bumps the digests       | medium   | open   | Andy  | Add Dependabot's `docker` ecosystem for `apps/api` and `apps/web`; until then, the runbook |
-| R-MEDI-16-2 | The API has no auth; publishing port 8080 beyond 127.0.0.1 exposes every route | medium   | open   | Andy  | Keep the 127.0.0.1 binding; put the API behind the portal's session check before deploy    |
+| ID          | Risk                                                                           | Severity | Status    | Owner | Mitigation / next step                                                                   |
+| ----------- | ------------------------------------------------------------------------------ | -------- | --------- | ----- | ---------------------------------------------------------------------------------------- |
+| R-MEDI-16   | Pinned base images miss security fixes because nothing bumps the digests       | medium   | mitigated | Andy  | Dependabot proposes new digests weekly for the three Dockerfiles; `compose.yaml` by hand |
+| R-MEDI-16-2 | The API has no auth; publishing port 8080 beyond 127.0.0.1 exposes every route | medium   | open      | Andy  | Keep the 127.0.0.1 binding; put the API behind the portal's session check before deploy  |

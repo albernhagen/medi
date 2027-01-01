@@ -45,7 +45,7 @@ The check fails when a screen:
 
 `alerts-back.spec.ts` also changes an alert, opens a forecast and presses the browser's Back button: the Alerts page must show the saved change, and the next save must keep it.
 
-`recent-avalanches.spec.ts` opens the Avalanche view, in light and dark at both sizes, and presses 30 days in [Recent avalanches nearby](avalanche-activity.md) (MEDI-693): only that block changes, and nothing scrolls sideways. It also follows "See on the map". It saves `recent-avalanches` screenshots.
+`recent-avalanches.spec.ts` opens the Avalanche view, in light and dark at both sizes, and presses 30 days in [Recent reports nearby](avalanche-activity.md) (MEDI-693, MEDI-764): only that block changes, and nothing scrolls sideways. It opens a report with "Show more", and checks that a Canadian point's public reports show once. It also follows "See on the map". It saves `recent-avalanches` screenshots.
 
 `avalanche-layer.spec.ts` opens the Areas map from "See on the map" with its [Avalanches layer](areas-map.md) on (MEDI-695), in light and dark at both sizes. It presses a dot, uses a filter, opens and closes the phone's sheet, presses a circle, and counts the requests: one for each view, none while the layer is off. It saves `avalanche-layer` screenshots.
 
@@ -54,6 +54,8 @@ The check fails when a screen:
 `offline-pages.spec.ts` opens Areas and a forecast's views as the installed app, switches the network off and opens the [kept copies](offline-pages.md): the banner, the danger, no danger once the avalanche forecast's time has passed, Medi's page for an address with no copy, and nothing left after sign-out, a session that ended or another account.
 
 `install-note.spec.ts` opens Areas at 360 by 640 on a touch screen, in light and dark (MEDI-752): the [install note](install-as-app.md) is below the table and nothing scrolls sideways; Dismiss removes it, focuses the heading without going back to the top, and it stays away after a reload. It saves `install-note` screenshots.
+
+`official-places.spec.ts` opens Areas as a user with no areas (MEDI-845), in light and dark at both sizes: the [official places](official-places-picker.md) from the API's own file, the filter, which must send no request, and the Save sheet from a row and from a pin. Nothing may scroll sideways and every control must be 44 px tall. It also follows "Somewhere else?" and back, opens the page when the list doesn't load, and uses the list with no WebGL. The made-up sessions `no-areas` and `no-areas-no-list` have no areas. It saves `first-area` screenshots.
 
 How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.
 
@@ -83,3 +85,4 @@ The repo is public: fixtures hold no real account, email or secret.
 - **Stand-in API** (`stand-in-api.mjs`, with its answers in `answers.mjs` and `recorded-weather.mjs`): two places with a fixture file each. The weather, the avalanche zones and the weather office's discussion come from the recorded answers in `apps/api/internal/**/testdata`. The weather was recorded at Grand Mesa and serves for both places. The chances and the sky are made up from its hours, and the season's snowpack is the unit tests' made-up one. The numbers are for looking at, not for checking a forecast.
 - **Outside services** (`outside-hosts.ts`): the browser's calls to the map's two tile hosts get a blank map style and flat terrain, and any other outside address is refused. The map still draws the zones and pins itself.
 - Vitest runs the `*.test.*` files in `apps/web/e2e/`, and Playwright runs the `*.spec.ts` ones.
+- **Streamed parts** (MEDI-931): while part of a page streams in, React holds it in a hidden element, so an id or class can match twice, and Playwright fails a check on one element that matches two. End such a locator with `:visible`, but not in a check that something is absent or hidden. Locators by role leave hidden copies out by themselves. `addHiddenCopy` (`hidden-copy.ts`) makes the second copy in a test.

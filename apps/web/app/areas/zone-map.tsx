@@ -1,6 +1,6 @@
 "use client";
-// The map the Areas page (areas-map-view.tsx) and the forecast page's nearby section
-// (forecast/nearby-view.tsx, MEDI-306) share: each avalanche zone filled with today's danger colour,
+// The map the Areas page (areas-map-view.tsx, and official-picker.tsx with no areas) and the forecast
+// page's nearby section (forecast/nearby-view.tsx, MEDI-306) share: each avalanche zone filled with today's danger colour,
 // the caller's pins, and a five-level key under it. A press on a pin does what the caller says, or
 // opens the place's card when the pin carries its facts. A click or tap away from a pin drops a
 // temporary pin and opens a card with the place name and elevation (one lookup through a server
@@ -276,7 +276,7 @@ function PlainPin({
   const press = pin.does
     ? {
         role: "button",
-        tabIndex: 0,
+        tabIndex: pin.listed ? -1 : 0,
         "aria-pressed": pin.chosen === true,
         "aria-label": `${spokenLengths(pin.about)}: ${pin.does}`,
         onClick: onChoose,
@@ -396,8 +396,11 @@ export function ZoneMap({
   pinCard?: ReactNode;
   /** The name of the user's area at a point, or null, for the card's Save. */
   savedAs?: (point: Coordinates) => string | null;
-  lookup: Lookup;
-  save: SaveAction;
+  /**
+   * The lookup and save of a pressed place. Without the two, only the pins can be pressed (MEDI-845).
+   */
+  lookup?: Lookup;
+  save?: SaveAction;
   layer?: MapLayer;
 }) {
   const [view, setView] = useState<MapView>(() => first ?? initialView(pins));
@@ -439,6 +442,7 @@ export function ZoneMap({
 
   /** Drops the temporary pin and makes this click's one lookup. A later click wins. */
   function pick(point: Coordinates) {
+    if (!lookup) return;
     layer?.close();
     const mine = ++seq.current;
     setPicked({ point, seq: mine });
@@ -661,7 +665,7 @@ export function ZoneMap({
     <Fragment key="card">
       {layer?.card ? (
         layer.card
-      ) : picked ? (
+      ) : picked && save ? (
         <PlaceCard
           key={picked.seq}
           point={picked.point}

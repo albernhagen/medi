@@ -44,3 +44,19 @@ func TestLoad_IsBounded(t *testing.T) {
 		t.Error("the entry expiring soonest should have been evicted")
 	}
 }
+
+func TestGet_GivesOnlyAValueThatHasNotExpired(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := New[int](2)
+	minute := func(int, error) time.Duration { return time.Minute }
+	_, _ = c.Load("value", now, func() (int, error) { return 7, nil }, minute)
+	_, _ = c.Load("failure", now, func() (int, error) { return 7, errors.New("down") }, minute)
+	if v, ok := c.Get("value", now); v != 7 || !ok {
+		t.Errorf("value = %d, %v", v, ok)
+	}
+	for key, at := range map[string]time.Time{"value": now.Add(time.Minute), "failure": now, "other": now} {
+		if v, ok := c.Get(key, at); v != 0 || ok {
+			t.Errorf("%s at %v = %d, %v, want none", key, at, v, ok)
+		}
+	}
+}

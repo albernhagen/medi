@@ -256,47 +256,54 @@ func bindAreaBody(c *gin.Context, v any) bool {
 
 // writeAreasError answers an error from the areas service.
 func (app *App) writeAreasError(c *gin.Context, err error) {
+	status, body := app.areasError(err, c.FullPath())
+	c.JSON(status, body)
+}
+
+// areasError is the status and the words for an error from the areas service, for a route and for Claude's tools.
+// It logs one that is Medi's own trouble; from is the route or tool it happened in.
+func (app *App) areasError(err error, from string) (int, ErrorResponse) {
 	var saved *areas.PlaceSavedError
 	switch {
 	case errors.As(err, &saved):
-		c.JSON(http.StatusConflict, ErrorResponse{Error: saved.Error(), Code: errorCodePlaceSaved})
+		return http.StatusConflict, ErrorResponse{Error: saved.Error(), Code: errorCodePlaceSaved}
 	case errors.Is(err, areas.ErrInvalidName):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidName.Error(), Code: errorCodeInvalidName})
+		return http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidName.Error(), Code: errorCodeInvalidName}
 	case errors.Is(err, areas.ErrInvalidPoint):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidPoint.Error(), Code: errorCodeInvalidPoint})
+		return http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidPoint.Error(), Code: errorCodeInvalidPoint}
 	case errors.Is(err, areas.ErrNotCovered):
-		c.JSON(http.StatusUnprocessableEntity, ErrorResponse{Error: areas.ErrNotCovered.Error(), Code: errorCodeNotCovered})
+		return http.StatusUnprocessableEntity, ErrorResponse{Error: areas.ErrNotCovered.Error(), Code: errorCodeNotCovered}
 	case errors.Is(err, areas.ErrLimitReached):
-		c.JSON(http.StatusConflict, ErrorResponse{Error: "you have the most saved areas allowed; delete one first", Code: errorCodeAreaLimit})
+		return http.StatusConflict, ErrorResponse{Error: "you have the most saved areas allowed; delete one first", Code: errorCodeAreaLimit}
 	case errors.Is(err, areas.ErrPlaceNotFound):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrPlaceNotFound.Error(), Code: errorCodePlaceNotFound})
+		return http.StatusBadRequest, ErrorResponse{Error: areas.ErrPlaceNotFound.Error(), Code: errorCodePlaceNotFound}
 	case errors.Is(err, areas.ErrTooManyElevations):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrTooManyElevations.Error(), Code: errorCodeTooManyElevations})
+		return http.StatusBadRequest, ErrorResponse{Error: areas.ErrTooManyElevations.Error(), Code: errorCodeTooManyElevations}
 	case errors.Is(err, areas.ErrInvalidElevation):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidElevation.Error(), Code: errorCodeInvalidElevation})
+		return http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidElevation.Error(), Code: errorCodeInvalidElevation}
 	case errors.Is(err, areas.ErrInvalidElevationLabel):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidElevationLabel.Error(), Code: errorCodeInvalidElevationTag})
+		return http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidElevationLabel.Error(), Code: errorCodeInvalidElevationTag}
 	case errors.Is(err, areas.ErrNotAreaElevation):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrNotAreaElevation.Error(), Code: errorCodeNotAreaElevation})
+		return http.StatusBadRequest, ErrorResponse{Error: areas.ErrNotAreaElevation.Error(), Code: errorCodeNotAreaElevation}
 	case errors.Is(err, areas.ErrNoOwnElevation):
-		c.JSON(http.StatusConflict, ErrorResponse{Error: "this area's own elevation is not known yet; try again shortly", Code: errorCodeNoOwnElevation})
+		return http.StatusConflict, ErrorResponse{Error: "this area's own elevation is not known yet; try again shortly", Code: errorCodeNoOwnElevation}
 	case errors.Is(err, alerts.ErrUnknownType):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: alerts.ErrUnknownType.Error(), Code: errorCodeInvalidAlertType})
+		return http.StatusBadRequest, ErrorResponse{Error: alerts.ErrUnknownType.Error(), Code: errorCodeInvalidAlertType}
 	case errors.Is(err, alerts.ErrInvalidLevel):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: alerts.ErrInvalidLevel.Error(), Code: errorCodeInvalidAlertLevel})
+		return http.StatusBadRequest, ErrorResponse{Error: alerts.ErrInvalidLevel.Error(), Code: errorCodeInvalidAlertLevel}
 	case errors.Is(err, alerts.ErrInvalidInches):
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: alerts.ErrInvalidInches.Error(), Code: errorCodeInvalidAlertInches})
+		return http.StatusBadRequest, ErrorResponse{Error: alerts.ErrInvalidInches.Error(), Code: errorCodeInvalidAlertInches}
 	case errors.Is(err, areas.ErrNotFound):
-		c.JSON(http.StatusNotFound, ErrorResponse{Error: areas.ErrNotFound.Error(), Code: errorCodeAreaNotFound})
+		return http.StatusNotFound, ErrorResponse{Error: areas.ErrNotFound.Error(), Code: errorCodeAreaNotFound}
 	case errors.Is(err, areas.ErrInvalidUser):
-		c.JSON(http.StatusForbidden, ErrorResponse{Error: areas.ErrInvalidUser.Error(), Code: errorCodeInvalidUser})
+		return http.StatusForbidden, ErrorResponse{Error: areas.ErrInvalidUser.Error(), Code: errorCodeInvalidUser}
 	case errors.Is(err, areas.ErrLookupFailed):
 		app.logger.Error("could not look up the point for a saved area", "error", err)
-		c.JSON(http.StatusBadGateway, ErrorResponse{Error: "failed to look up the point"})
+		return http.StatusBadGateway, ErrorResponse{Error: "failed to look up the point"}
 	default:
 		// The store's errors never hold the user ID or the URL (firestorerest).
-		app.logger.Error("could not read or change saved areas", "path", c.FullPath(), "error", err)
-		c.JSON(http.StatusServiceUnavailable, ErrorResponse{Error: "saved areas can't be reached right now", Code: errorCodeAreasDown})
+		app.logger.Error("could not read or change saved areas", "path", from, "error", err)
+		return http.StatusServiceUnavailable, ErrorResponse{Error: "saved areas can't be reached right now", Code: errorCodeAreasDown}
 	}
 }
 

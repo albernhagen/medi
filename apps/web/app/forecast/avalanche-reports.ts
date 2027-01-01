@@ -1,6 +1,7 @@
 // Domain for the public reports on a Canadian forecast page (MEDI-77): the API's GET
 // /avalanche/reports answer (docs/features/avalanche-canada-reports.md), when to ask for it and
-// what the page shows from it. Pure functions only: no React, no fetch, no clock.
+// what the page shows from it, in the Field reports list (recent-avalanches.ts, MEDI-764). Pure functions
+// only: no React, no fetch, no clock.
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import type { ForecastState } from "./forecast";
@@ -9,8 +10,8 @@ import type { RateLimited } from "../../lib/rate-limit";
 
 /** Avalanche Canada's Mountain Information Network, where the public posts the reports. */
 export const MIN_URL = "https://avalanche.ca/min";
-/** How many reports show before "Show all". */
-export const REPORTS_SHOWN_FIRST = 5;
+/** The credit's words, as the activity answer names this source. */
+export const MIN_NAME = "Avalanche Canada Mountain Information Network";
 
 export interface ApiReportedAvalanche {
   /** Avalanche Canada's codes, or empty: "1", "W, NW", "belowTreeline", "natural", "stormSlab". */
@@ -145,7 +146,7 @@ export type ReportsShown =
   | { kind: "failed" }
   | { kind: "rate_limited"; retryAfterSeconds: number | null }
   | { kind: "none" }
-  | { kind: "list"; first: ReportShown[]; rest: ReportShown[]; total: number };
+  | { kind: "list"; reports: ReportShown[]; total: number };
 
 function shownReport(r: ApiPublicReport): ReportShown {
   const activities = r.activities.map((a, i) => (i ? codeWords(a).toLowerCase() : codeWords(a)));
@@ -169,7 +170,7 @@ function shownReport(r: ApiPublicReport): ReportShown {
   };
 }
 
-/** What the reports section shows: a failure, that there are none, or the newest 5 and the rest. */
+/** What the public reports answer says: a failure, that there are none, or the reports. */
 export function reportsShown(result: PublicReportsResult | null): ReportsShown {
   if (result && !result.ok && "failure" in result) {
     return { kind: "rate_limited", retryAfterSeconds: result.retryAfterSeconds };
@@ -178,11 +179,9 @@ export function reportsShown(result: PublicReportsResult | null): ReportsShown {
   const { reports, total } = result.reports;
   // Reports were found but none could be read: that isn't "no one has posted".
   if (reports.length === 0) return { kind: total > 0 ? "failed" : "none" };
-  const all = reports.map(shownReport);
   return {
     kind: "list",
-    first: all.slice(0, REPORTS_SHOWN_FIRST),
-    rest: all.slice(REPORTS_SHOWN_FIRST),
+    reports: reports.map(shownReport),
     total: Math.max(total, reports.length),
   };
 }
