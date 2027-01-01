@@ -393,6 +393,10 @@ func TestTheProductionImageHasNeitherTool(t *testing.T) {
 		t.Error("apps/api/.dockerignore does not leave out internal/mockseason/, the made-up season")
 	}
 	for _, line := range strings.Split(string(dockerfile), "\n") {
+		// The trusted certificate list is the one other thing it takes from the build stage (MEDI-917).
+		if line == "COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt" {
+			continue
+		}
 		if strings.HasPrefix(line, "COPY --from=build") && !strings.HasPrefix(line, "COPY --from=build /out/") {
 			t.Errorf("this copies more than one named binary: %s", line)
 		}
