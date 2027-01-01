@@ -15,7 +15,7 @@ Covers `list_areas`, `compare_areas`, `save_area`, `get_area_summary`, `get_area
 
 - **Nobody reads or writes another person's areas.** The user ID comes only from the token. No tool takes one. An ID of someone else's area gets the same "area not found" as a made-up one; tests compare the two.
 - **The owner's tool doesn't exist for anyone else.** It is on a server of its own, so it is missing from their list and a call finds no such tool.
-- **Claude can only add an area.** Deleting, renaming, alert choices and invites have no tool. The limit of 25 areas and of one area for each official place are the site's, checked in the same Firestore transaction. A name that fits several places saves nothing.
+- **Claude can only add an area.** Deleting, renaming, alert choices and invites have no tool. The limit of 25 areas and of one area for each official place are the site's. `save_area` also keeps one area per point. All three are checked in the Firestore transaction that creates the area, so a call sent twice at once saves once. A name that fits several places saves nothing.
 - **A text can't easily make Claude save something.** Texts from avalanche centers and videos come back as plain text without invisible characters. The description of `save_area` says to use it only when the person asks. Claude's own apps can also ask the person before a tool that isn't read-only.
 - **No AI request can be started,** so a chat can't use up the small monthly budget for summaries.
 - **A used-up share for Claude never stops the Areas page or the forecast scores.** Their budgets are separate, and a refusal isn't kept where the site would read it.

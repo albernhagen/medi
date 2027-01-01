@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -367,7 +368,7 @@ type raceStore struct {
 	err error
 }
 
-func (s raceStore) Create(context.Context, string, areas.Area, int) (areas.Area, error) {
+func (s raceStore) Create(context.Context, string, areas.Area, int, bool) (areas.Area, error) {
 	return areas.Area{}, s.err
 }
 
@@ -409,6 +410,39 @@ func TestCreate_GivenOnePerPoint_ThenAPointTheUserHasIsRefusedByTheAreasName(t *
 		if err := create(); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// bothLooking holds each lookup until two calls are in one, so both have listed the areas before either saves.
+type bothLooking struct{ arrived *sync.WaitGroup }
+
+func (l bothLooking) Lookup(float64, float64) (areas.Lookup, error) {
+	l.arrived.Done()
+	l.arrived.Wait()
+	return areas.Lookup{PlaceName: "Grand Mesa", ElevationFeet: 10000}, nil
+}
+
+func TestCreate_GivenOnePerPointSentAgainDuringTheLookup_ThenOneArea(t *testing.T) {
+	var arrived sync.WaitGroup
+	arrived.Add(2)
+	store := areastest.NewStore()
+	svc := areas.NewService(store, areastest.Places{redMountain}, bothLooking{&arrived}, nil)
+	errs := make([]error, 2)
+	var done sync.WaitGroup
+	for i := range errs {
+		done.Go(func() {
+			_, errs[i] = svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Camp", Latitude: 39.1, Longitude: -107.6, OnePerPoint: true})
+		})
+	}
+	done.Wait()
+
+	var saved *areas.PlaceSavedError
+	first, second := errs[0], errs[1]
+	if first != nil {
+		first, second = second, first
+	}
+	if first != nil || !errors.As(second, &saved) || saved.AreaName != "Camp" || len(store.Users["uid-1"]) != 1 {
+		t.Errorf("errs = %v, %d areas; want one saved and one refused as Camp", errs, len(store.Users["uid-1"]))
 	}
 }
 

@@ -283,7 +283,7 @@ func TestSavedAreasGivesTheDefaultElevationOnlyWhenItIsNotThePlacesOwn(t *testin
 		"removed": {ElevationKnown: true, ElevationFeet: 11018, Elevations: elevations, DefaultElevationFeet: &gone},
 		"unknown": {Elevations: elevations, DefaultElevationFeet: &top},
 	} {
-		if _, err := store.Create(context.Background(), uid, a, 1); err != nil {
+		if _, err := store.Create(context.Background(), uid, a, 1, false); err != nil {
 			t.Fatal(err)
 		}
 		list, err := savedAreas{store: store}.List(context.Background(), uid)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"net/http"
 	"slices"
 	"strconv"
@@ -293,8 +294,9 @@ func (at *areaTools) liveCompare(t *testing.T, host *countingHost) (budget, clau
 
 // tableText is a number as the Areas table writes it: lengthNumber and the whole numbers of lib/units.ts.
 func tableText(v float64) string {
-	if math.Abs(v) < 0.95 {
-		return strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64)
+	if v < 0.95 {
+		// Number(v.toFixed(1)): the exact value rounded, without a trailing ".0".
+		return strings.TrimSuffix(new(big.Rat).SetFloat64(v).FloatString(1), ".0")
 	}
 	return strconv.FormatFloat(math.Floor(v+0.5), 'f', -1, 64)
 }
@@ -447,6 +449,8 @@ func TestTableRounding_GivenNumbers_ThenAsTheAreasTableWritesThem(t *testing.T) 
 	for _, c := range []struct{ got, want float64 }{
 		{tableInches(0.04), 0}, {tableInches(0.94), 0.9}, {tableInches(0.96), 1}, {tableInches(6.46), 6}, {tableInches(6.5), 7},
 		{tableWhole(-2.5), -2}, {tableWhole(-0.4), 0}, {tableTenths(11.84), 11.8},
+		// As toFixed(1): 0.35, 0.15 and 0.85 are stored a little under the half, and 0.25 is exactly on it.
+		{tableInches(0.35), 0.3}, {tableInches(0.15), 0.1}, {tableInches(0.85), 0.8}, {tableInches(0.25), 0.3}, {tableTenths(0.75), 0.8},
 	} {
 		if c.got != c.want || math.Signbit(c.got) != math.Signbit(c.want) {
 			t.Errorf("got %v, want %v", c.got, c.want)
@@ -709,5 +713,18 @@ func TestNewApp_GivenTheRealWiring_ThenClaudesAreaToolsHaveServicesOfTheirOwn(t 
 	if c.areas == nil || c.areas == app.areasService || c.today == nil || c.today == app.todayService ||
 		c.scores == nil || c.scores == app.forecastScoresService || c.benchmark == nil || c.benchmark == app.benchmarkScores {
 		t.Error("a service is missing, or is the site's")
+	}
+}
+
+// A station 10 miles or more away reads in whole miles on the Areas table (milesText in compare.ts).
+func TestCompareAreas_GivenStationsOverAndUnderTenMiles_ThenTheDistancesTheAreasTableShows(t *testing.T) {
+	for miles, want := range map[float64]float64{23.4: 23, 10.5: 11, 9.94: 9.9, 0.35: 0.3} {
+		got := newCompareToolArea(areas.Area{}, AreaGlanceResponse{
+			Station:  &AreaGlanceStation{DistanceMiles: miles},
+			Snowpack: &AreaGlanceSnowpack{DistanceMiles: miles},
+		})
+		if got.Measured.DistanceMiles != want || got.Snowpack.DistanceMiles != want {
+			t.Errorf("%g miles: measured %g and snowpack %g, want %g", miles, got.Measured.DistanceMiles, got.Snowpack.DistanceMiles, want)
+		}
 	}
 }

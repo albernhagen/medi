@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -364,14 +366,14 @@ func newCompareToolArea(a areas.Area, g AreaGlanceResponse) compareToolArea {
 		out.Days[i] = newCompareToolDay(d)
 	}
 	if st := g.Station; st != nil {
-		out.Measured = &compareToolStation{Name: plainWords(st.Name), DistanceMiles: tableTenths(st.DistanceMiles), Date: st.Date}
+		out.Measured = &compareToolStation{Name: plainWords(st.Name), DistanceMiles: tableMiles(st.DistanceMiles), Date: st.Date}
 		if st.NewSnow24hInches != nil {
 			out.Measured.NewSnow24h = new(tableTenths(*st.NewSnow24hInches))
 		}
 	}
 	if p := g.Snowpack; p != nil {
 		out.Snowpack = &compareToolPack{Percent: p.PercentOfNormal, WaterInches: tableTenths(p.WaterInches), Station: plainWords(p.StationName),
-			DistanceMiles: tableTenths(p.DistanceMiles), Date: p.Date}
+			DistanceMiles: tableMiles(p.DistanceMiles), Date: p.Date}
 	}
 	if g.ThawNote != nil {
 		out.ThawNote = g.ThawNote.Text
@@ -458,10 +460,27 @@ func highestBand(day *AreaGlanceBands) *compareToolRating {
 	return newCompareToolRating(highest)
 }
 
-// tableWhole, tableTenths and tableInches round as the Areas table does (apps/web/lib/units.ts). JavaScript rounds
-// a half up, also below zero. Adding 0 turns -0 into 0.
-func tableWhole(v float64) float64  { return math.Floor(v+0.5) + 0 }
-func tableTenths(v float64) float64 { return tableWhole(v*10) / 10 }
+// tableWhole, tableTenths, tableInches and tableMiles round as the Areas table does (apps/web/lib/units.ts).
+// tableWhole is JavaScript's Math.round, which rounds a half up, also below zero. tableTenths is toFixed(1), which
+// rounds the exact binary value: 0.35 is a little under the half, so 0.3. Adding 0 turns -0 into 0.
+func tableWhole(v float64) float64 { return math.Floor(v+0.5) + 0 }
+func tableTenths(v float64) float64 {
+	exact := new(big.Rat).SetFloat64(v)
+	if exact == nil { // not a finite number
+		return v
+	}
+	// FloatString rounds a half away from zero, as toFixed does. Its text always parses.
+	tenths, _ := strconv.ParseFloat(exact.FloatString(1), 64)
+	return tenths + 0
+}
+
+// tableMiles is a station's distance (milesText in compare.ts): one decimal under 10 miles, whole from there.
+func tableMiles(v float64) float64 {
+	if v >= 10 {
+		return tableWhole(v)
+	}
+	return tableTenths(v)
+}
 
 // tableInches is one decimal under an inch and whole inches from there.
 func tableInches(v float64) float64 {
