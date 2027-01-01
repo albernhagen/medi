@@ -137,7 +137,8 @@ function fakeFetch({ answer = () => undefined, empty, hours, cost = 1.2 } = {}) 
 }
 
 const isHistorical = (url) => url.startsWith("https://historical-forecast-api.open-meteo.com/");
-const isOpenMeteo = (url) => new URL(url).host.endsWith("open-meteo.com");
+const OPEN_METEO_HOSTS = new Set(["api.open-meteo.com", "historical-forecast-api.open-meteo.com"]);
+const isOpenMeteo = (url) => OPEN_METEO_HOSTS.has(new URL(url).host);
 const run = (options) =>
   fetchRun({ dates: DATES, now: NOW, sites: [RED_MOUNTAIN], models: ["gfs_seamless"], ...options });
 const tempOut = () => join(mkdtempSync(join(tmpdir(), "ridge-wind-")), "data", "ridge-wind.json");
