@@ -12,7 +12,7 @@ One in, one out: this adds no screen, link, setting, store or endpoint. Nothing 
 - **A model with no factor** counts with its raw numbers in both totals, so the two differ only by the factors, never by which models they include. A model left out of the average (AIGFS) is in neither.
 - **How snow is worked out** explains it: what a factor is, that the snow part of the adjusted water times the same hourly ratio is the adjusted snow, each model's factor, the station, and which models have none. NBM and RRFS send their own snowfall, but their adjusted snow uses the hourly ratio, so it says their snow can change by more or less than the factor.
 - **No adjustment:** "No terrain adjustment is available here." with the raw total and no second figure. It shows when no factor is stored for the point, none is usable, the API couldn't read it, or the answer's adjustment is missing or invalid. The page doesn't say which.
-- The storm headline, the 14 days, the model lines, the table and the daily email use raw numbers only. The charts have adjusted chance bands of their own ([ensemble terrain correction](ensemble-terrain-correction.md)).
+- The storm headline, the 14 days, the model lines, the table and the daily email use raw numbers only. The charts have an adjusted likely range of their own ([ensemble terrain correction](ensemble-terrain-correction.md)).
 
 ## Architecture
 

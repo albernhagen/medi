@@ -1,16 +1,14 @@
-// The snow field's layer choices, kept on the device (MEDI-300): whether the model lines and the
-// chance bands show, and which ensemble the bands and chance rows come from. Pure, so it is tested
-// with a fake store; the field passes the browser's localStorage.
+// What the device remembers about the snow field's likely range (MEDI-300, MEDI-654): which model
+// family the range and the chance rows come from, and whether its explainer has been shown. Pure, so
+// it is tested with a fake store; the field passes the browser's localStorage.
 
 export interface ChartChoices {
-  lines: boolean;
-  bands: boolean;
-  /** The chosen ensemble's id, or null for all of them together. */
+  /** The chosen model family's id, or null for all of them together. */
   ensemble: string | null;
 }
 
-/** What the field shows with no saved choice: lines and bands from all ensembles together. */
-export const DEFAULT_CHOICES: Readonly<ChartChoices> = { lines: true, bands: true, ensemble: null };
+/** What the field shows with no saved choice: the range from all model families together. */
+export const DEFAULT_CHOICES: Readonly<ChartChoices> = { ensemble: null };
 
 /** The localStorage key holding the choices. */
 export const CHOICES_KEY = "medi.chartChoices";
@@ -18,7 +16,10 @@ export const CHOICES_KEY = "medi.chartChoices";
 /** The part of the browser's storage the choices use, so tests can pass a fake. */
 export type ChoiceStore = Pick<Storage, "getItem" | "setItem">;
 
-/** The stored choices, each field falling back to its default when missing or of the wrong type. */
+/**
+ * The stored choice, or the default when it is missing or of the wrong type. Choices stored before
+ * MEDI-654 also say whether the model lines and the range were off; those are ignored, so both show.
+ */
 export function parseChoices(stored: string): ChartChoices {
   let value: unknown;
   try {
@@ -28,8 +29,6 @@ export function parseChoices(stored: string): ChartChoices {
   }
   const v = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
   return {
-    lines: typeof v.lines === "boolean" ? v.lines : DEFAULT_CHOICES.lines,
-    bands: typeof v.bands === "boolean" ? v.bands : DEFAULT_CHOICES.bands,
     ensemble: typeof v.ensemble === "string" ? v.ensemble : DEFAULT_CHOICES.ensemble,
   };
 }
@@ -50,5 +49,26 @@ export function writeChoices(store: ChoiceStore | null, choices: ChartChoices): 
     store?.setItem(CHOICES_KEY, JSON.stringify(choices));
   } catch {
     // Nothing to do: the choices stay as made on this page.
+  }
+}
+
+/** The localStorage key that says a phone has shown the explainer, so it starts closed after that. */
+export const HELP_SEEN_KEY = "medi.rangeHelpSeen";
+
+/** Whether this device has shown the explainer before; false when storage is missing or throws. */
+export function readHelpSeen(store: ChoiceStore | null): boolean {
+  try {
+    return (store?.getItem(HELP_SEEN_KEY) ?? null) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Remembers that the explainer was shown; without storage it opens again on the next visit. */
+export function writeHelpSeen(store: ChoiceStore | null): void {
+  try {
+    store?.setItem(HELP_SEEN_KEY, "1");
+  } catch {
+    // Nothing to do: it opens and closes all the same.
   }
 }

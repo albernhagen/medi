@@ -3,12 +3,13 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { SnowField, type ProbabilityPanel } from "./charts";
+import { SnowField } from "./charts";
 import { DayStrip } from "./day-strip-view";
 import type { ApiForecast, HourlyForecast, Value } from "./forecast";
-import { ForecastScreen, probabilityPanel } from "./forecast-screen";
+import { ForecastScreen } from "./forecast-screen";
 import { LIGHTS } from "./light";
 import { addDays } from "./long-range";
+import { probabilityPanel, type ProbabilityPanel } from "./probabilities";
 import { sampleForecast, sampleProbabilities } from "./sample";
 import { buildForecastView } from "./view";
 
@@ -81,7 +82,11 @@ const ready = probabilityPanel(
   { ok: true, probabilities: sampleProbabilities(forecast) },
   view.hourly.times,
 );
-const failed: ProbabilityPanel = { status: "failed", message: "Medi couldn't load them." };
+const failed: ProbabilityPanel = {
+  status: "failed",
+  message: "Couldn't load the likely range.",
+  canRetry: true,
+};
 
 const cards = (html: string) => html.split('<div class="day-card"').slice(1);
 const strip = renderToStaticMarkup(
@@ -123,7 +128,7 @@ describe("the 14-day strip on days 8 to 14", () => {
   });
 });
 
-const field = (panel: ProbabilityPanel | undefined, start: number, choices = {}) =>
+const field = (panel: ProbabilityPanel | undefined, start: number) =>
   renderToStaticMarkup(
     <SnowField
       hourly={view.hourly}
@@ -134,7 +139,6 @@ const field = (panel: ProbabilityPanel | undefined, start: number, choices = {})
       startWidth={936}
       startDays={14}
       probabilities={panel}
-      startChoices={choices}
     />,
   );
 
@@ -179,7 +183,7 @@ describe("the hourly charts on days 8 to 14", () => {
     }
   });
 
-  it("GivenTheEnsembles_WhenTheSnowTotalChartShows_ThenTheChanceBandsStillRunToDayFourteen", () => {
+  it("GivenTheEnsembles_WhenTheSnowTotalChartShows_ThenTheLikelyRangeStillRunsToDayFourteen", () => {
     const html = field(ready, 30);
     expect(lastX(row(html, "Snow total"), "band-outer")).toBeGreaterThan(xAt(html, 13 * 24));
   });
@@ -205,7 +209,7 @@ describe("the hourly charts on days 8 to 14", () => {
     // 0.1″ an hour for 205 hours.
     expect(snow).toMatch(/NBM\s*20\.5″/);
     expect(snow).toMatch(/ECMWF\s*20\.5″/);
-    expect(snow).toContain("Likely 20.5″");
+    expect(snow).toContain("Most likely 20.5″");
     expect(snow).toContain("Lowest to highest model");
     expect(snow).toContain("average of the models: 0.01″");
     // The stake's card on the chart has the same totals.
@@ -225,17 +229,9 @@ describe("the hourly charts on days 8 to 14", () => {
     expect(snow).toMatch(/ECMWF\s*—/);
   });
 
-  it("GivenAnyLayersAndChances_WhenTheStakeIsPastDaySeven_ThenNothingSaysSnowIsHidden", () => {
-    const states: [ProbabilityPanel | undefined, object][] = [
-      [ready, {}],
-      [ready, { bands: false }],
-      [ready, { lines: false }],
-      [ready, { lines: false, bands: false }],
-      [failed, {}],
-      [undefined, {}],
-    ];
-    for (const [panel, choices] of states) {
-      expect(visible(field(panel, DAY_NINE_NOON, choices))).not.toMatch(HIDDEN);
+  it("GivenAnyChances_WhenTheStakeIsPastDaySeven_ThenNothingSaysSnowIsHidden", () => {
+    for (const panel of [ready, failed, undefined]) {
+      expect(visible(field(panel, DAY_NINE_NOON))).not.toMatch(HIDDEN);
     }
   });
 });
@@ -308,7 +304,7 @@ describe("the readings as the stake moves (MEDI-620)", () => {
   };
 
   /** Each chart's reading column at one hour, without the pinned date and time (MEDI-423). */
-  const readings = (start: number, panel?: ProbabilityPanel, choices = {}, phone = false) =>
+  const readings = (start: number, panel?: ProbabilityPanel, phone = false) =>
     renderToStaticMarkup(
       <SnowField
         hourly={hourly}
@@ -319,7 +315,6 @@ describe("the readings as the stake moves (MEDI-620)", () => {
         startClosed={[]}
         light={light}
         probabilities={panel}
-        startChoices={choices}
         elevation={view.elevation}
       />,
     )
@@ -350,13 +345,10 @@ describe("the readings as the stake moves (MEDI-620)", () => {
     });
   };
 
-  const states: [string, ProbabilityPanel | undefined, object, boolean][] = [
-    ["lines and bands", holes(ready), {}, false],
-    ["lines and bands on a phone", holes(ready), {}, true],
-    ["lines only", holes(ready), { bands: false }, false],
-    ["bands only", holes(ready), { lines: false }, false],
-    ["neither", holes(ready), { lines: false, bands: false }, false],
-    ["no chances", failed, {}, false],
+  const states: [string, ProbabilityPanel | undefined, boolean][] = [
+    ["the likely range", holes(ready), false],
+    ["the likely range on a phone", holes(ready), true],
+    ["no likely range", failed, false],
   ];
 
   // Every 11th hour across the 14 days, so the changing data's gaps all come up, with the hours each
@@ -376,11 +368,11 @@ describe("the readings as the stake moves (MEDI-620)", () => {
 
   it.each(cases)(
     "GivenTheStakeMovedAcross14Days_WhenDrawnWith_%s_FromHour%iTo%i_ThenOnlyHeldTextAndValuesChange",
-    (_, _from, _to, hours, panel, choices, phone) => {
-      const first = readings(0, panel, choices, phone).map(frameOf);
+    (_, _from, _to, hours, panel, phone) => {
+      const first = readings(0, panel, phone).map(frameOf);
       expect(first.length).toBeGreaterThanOrEqual(8);
       for (const hour of hours) {
-        const now = readings(hour, panel, choices, phone);
+        const now = readings(hour, panel, phone);
         expect(now.map(frameOf)).toEqual(first);
         for (const held of now
           .join("")

@@ -1,16 +1,21 @@
-// The snow field's chance bands and model lines on one chart (MEDI-91, MEDI-300): the two layer
-// checkboxes, the ensemble choice, the key, the chance rows and what shows when the chances don't
-// load.
+// The snow field's likely range and model lines on one chart (MEDI-91, MEDI-300, MEDI-654): the key, the
+// explainer with the choice of model family, the chance rows and what shows when the range doesn't load.
 import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
 import type { ChartChoices } from "../../lib/chart-choices";
-import { SnowField, type ProbabilityPanel } from "./charts";
-import { ForecastScreen, probabilityPanel } from "./forecast-screen";
-import { pickEnsemble, type ProbabilityResult } from "./probabilities";
+import { SnowField } from "./charts";
+import { ForecastScreen } from "./forecast-screen";
+import {
+  pickEnsemble,
+  probabilityPanel,
+  type ProbabilityPanel,
+  type ProbabilityResult,
+} from "./probabilities";
 import { sampleForecast, sampleProbabilities } from "./sample";
+import type { ChartId } from "./hour-by-hour";
 import { dayCells } from "./stake";
 import { buildForecastView } from "./view";
 
@@ -76,7 +81,7 @@ const streamed = async (node: ReactNode) => {
   return new Response(prelude).text();
 };
 
-describe("chance bands and model lines", () => {
+describe("the likely range and the model lines", () => {
   it("GivenNoSavedChoice_WhenTheFieldOpens_ThenTheSnowTotalShowsBandsBehindTheModelLines", () => {
     expect(ready.status).toBe("ready");
     const html = field(ready);
@@ -91,91 +96,114 @@ describe("chance bands and model lines", () => {
     expect(marks.every((at) => at >= 0)).toBe(true);
     // Drawn in this order, so the lines sit on top of the bands.
     expect([...marks].sort((a, b) => a - b)).toEqual(marks);
-    // Bands and the models' shading never share a chart.
+    // Bands and the models' shading never share a chart, and nothing above them explains a shading.
+    expect(plain(html)).not.toContain("Shading: lowest to highest of");
+    expect(plain(row(html, "Snow depth"))).toContain("Shading: the lowest to the highest model.");
     expect(snow).not.toContain('class="range"');
     expect(snow).not.toContain('class="solid"');
     // The gusts have bands too; the precipitation row stays bars.
     expect(row(html, "Wind gusts")).toContain('class="band-outer"');
     expect(row(html, "Snowfall per 6 hours")).not.toContain("band-");
-    expect(html).toMatch(/type="checkbox" checked=""[^>]*\/>Model lines/);
-    expect(html).toMatch(/type="checkbox"[^>]*checked=""\/>Chance bands from/);
-    expect(html).not.toContain("view-switch");
-    expect(plain(html)).not.toContain("Chart view");
+    // The only checkboxes are the model key's, one a model.
+    const boxes = [...html.matchAll(/<input[^>]*type="checkbox"[^>]*>/g)].map((m) => m[0]);
+    expect(boxes).toHaveLength(view.hourly.models.length);
+    for (const box of boxes) expect(box).toMatch(/aria-label="[^"]+ line"/);
   });
 
-  it("GivenTheEnsembleSelect_WhenRendered_ThenAllTogetherIsFirstAndChosenThenEachEnsembleWithItsRuns", () => {
+  it("GivenTheExplainer_WhenTheRangeIsThere_ThenItSitsByTheSnowTotalWithTheRunsAndThePicker", () => {
     const html = field(ready);
-    const options = [...html.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</g)].map((m) => [
+    expect(html.split('class="range-help"')).toHaveLength(2);
+    const snow = row(html, "Snow total");
+    const help = snow.slice(snow.indexOf('class="range-help"'));
+    expect(help).toContain('<details class="how-to-read" open=""><summary>How to read this');
+    expect(plain(help)).toContain(
+      "Each weather model is run about 20 to 50 times, each with a slightly different start. Medi collects 82 of those runs. The bright band is where half of them land and the wider, darker band is where 8 in 10 land. A narrow band means the runs agree. A wide one means the storm could still go either way.",
+    );
+    const id = /<label for="([^"]+)">Likely range based on<\/label>/.exec(help)![1]!;
+    expect(help).toContain(`<select id="${id}"`);
+    const options = [...help.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</g)].map((m) => [
       m[1],
       m[2],
     ]);
     expect(options).toEqual([
-      ["combined", "Both ensembles together"],
-      ["GfsEnsemble", "GFS ensemble, 31 runs"],
-      ["EcmwfEnsemble", "ECMWF ensemble, 51 runs"],
+      ["combined", "All model families"],
+      ["GfsEnsemble", "GFS, 31 runs"],
+      ["EcmwfEnsemble", "ECMWF, 51 runs"],
     ]);
-    expect(html).toMatch(/<option value="combined" selected="">/);
-    expect(html).toMatch(/role="status">From both ensembles together, 82 runs\.</);
+    expect(help).toMatch(/<option value="combined" selected="">/);
+    expect(plain(html)).toContain("Likely range from all model families, 82 runs.");
   });
 
-  it("GivenTheKey_WhenBandsAreReady_ThenItExplainsBothBandsInPlainWordsBesideTwoSwatches", () => {
+  it("GivenAWideScreen_WhenDrawn_ThenTheExplainerIsAlwaysOpenThere", () => {
+    const snow = row(field(ready, {}, false, 936), "Snow total");
+    const help = snow.slice(snow.indexOf('class="range-help"'));
+    expect(help).not.toContain("<details");
+    expect(plain(help)).toContain("How to read this");
+    expect(plain(help)).toContain("Medi collects 82 of those runs.");
+  });
+
+  it.each<[string, ChartId[], string]>([
+    ["the snow total", ["snow"], "Temperature"],
+    ["the snow total and temperature", ["snow", "temperature"], "Wind gusts"],
+    ["every chart with the range", ["snow", "temperature", "wind"], "Chance of snow by day"],
+  ])("GivenTheReaderClosed_%s_WhenDrawn_ThenTheExplainerMovesOn", (_, closed, heading) => {
+    const html = renderToStaticMarkup(
+      <SnowField
+        hourly={view.hourly}
+        days={view.fieldDays}
+        start={35}
+        startClosed={closed}
+        probabilities={ready}
+      />,
+    );
+    expect(html.split('class="range-help"')).toHaveLength(2);
+    expect(row(html, heading)).toContain('class="range-help"');
+  });
+
+  it("GivenTheKey_WhenTheRangeIsThere_ThenItNamesEachMarkInPlainWordsBesideItsSwatch", () => {
     const html = field(ready);
-    const key = html.slice(html.indexOf('aria-label="Chance bands"'));
-    expect(plain(key)).toContain(
-      "8 in 10 runs fall in the wide band.Half fall in the bright band.",
-    );
-    expect(key.indexOf('class="swatch band-outer"')).toBeLessThan(
-      key.indexOf("8 in 10 runs fall in the wide band."),
-    );
-    expect(key).toContain('class="swatch band-inner"');
-    expect(plain(html)).not.toContain("percentile");
+    const from = html.indexOf('aria-label="Key to the likely range"');
+    const items = html
+      .slice(from, html.indexOf("</ul>", from))
+      .split("<li>")
+      .slice(1)
+      .map((item) => [/class="(swatch [a-z-]+|line-sample)"/.exec(item)?.[1], plain(item)]);
+    expect(items).toEqual([
+      ["swatch band-inner", "Most likely: half of the runs land here"],
+      ["swatch band-outer", "Possible: 8 in 10 runs"],
+      ["swatch band-middle", "Middle run"],
+      ["line-sample", "Each model&#x27;s main forecast"],
+    ]);
   });
 
-  it("GivenEachLayerSwitchedOff_WhenDrawn_ThenThatLayerLeavesEveryChartAndTheLayoutStays", () => {
-    const both = field(ready);
-    const noLines = field(ready, { lines: false });
-    const noBands = field(ready, { bands: false });
-    const neither = field(ready, { lines: false, bands: false });
-    for (const html of [noLines, noBands, neither]) {
-      expect(layout(html)).toEqual(layout(both));
-      expect(headings(html)).toEqual(headings(both));
-    }
-    for (const html of [noLines, neither]) {
-      for (const heading of ["Snow total", "Snow depth", "Temperature"]) {
-        expect(row(html, heading)).not.toContain('class="line model-');
-        expect(row(html, heading)).not.toContain('class="range"');
-      }
-      expect(plain(row(html, "Temperature"))).toContain("Model lines are off.");
-    }
-    expect(row(noLines, "Snow total")).toContain('class="band-outer"');
-    for (const html of [noBands, neither]) {
-      expect(row(html, "Snow total")).not.toContain("band-");
-      expect(row(html, "Wind gusts")).not.toContain("band-");
-    }
-    // With the bands off, the snow total is the models' chart as before: shading and middle line.
-    expect(row(noBands, "Snow total")).toContain('class="range"');
-    expect(row(noBands, "Snow total")).toContain('class="middle"');
-  });
-
-  it("GivenTheStake_WhenBandsAreOn_ThenReadsTheLikelyRangeAndWithLinesOnTheModelRange", () => {
+  it("GivenTheStake_WhenRead_ThenItSaysTheMostLikelyRangeAndWhatTheModelsSay", () => {
     const band = readyView!.ensembles[0]!.snowTotal[35]!;
     const f = (v: number) => v.toFixed(1);
-    const likely = `Likely ${f(band.innerLow)}–${f(band.innerHigh)}″`;
-    const both = visible(row(field(ready, {}, false), "Snow total"));
-    expect(plain(row(field(ready, {}, false), "Snow total"))).toContain(
-      `${f(band.innerLow)} to ${f(band.innerHigh)} inches`,
-    );
-    expect(both).toContain(likely);
-    expect(both).toMatch(/All models \d/);
-    const bandsOnly = visible(row(field(ready, { lines: false }, false), "Snow total"));
-    expect(bandsOnly).toContain(likely);
-    expect(bandsOnly).not.toContain("All models");
-    const linesOnly = plain(row(field(ready, { bands: false }, false), "Snow total"));
-    expect(linesOnly).not.toContain("Likely");
-    expect(linesOnly).toContain("(dotted)");
+    const likely = `Most likely ${f(band.innerLow)}–${f(band.innerHigh)}″`;
+    const snow = row(field(ready, {}, false), "Snow total");
+    expect(plain(snow)).toContain(`${f(band.innerLow)} to ${f(band.innerHigh)} inches`);
+    expect(visible(snow)).toContain(likely);
+    expect(visible(snow)).toMatch(/Models say \d/);
     // The card beside the stake says the same.
     const card = field(ready, {}, false, 936).split('<div class="stake-card"')[1]!;
     expect(visible(card)).toContain(likely);
+  });
+
+  it("GivenARangeFromNothing_WhenRead_ThenItsLowEndIsAPlainZero", () => {
+    const p = structuredClone(sampleProbabilities(forecast));
+    p.combined.hourly.snowTotal[35] = { p10: 0, p25: 0, p50: 0, p75: 0.1, p90: 0.4, members: 82 };
+    const hourly = structuredClone(view.hourly);
+    hourly.snowTotal[35] = { low: 0, middle: 0.2, high: 0.9 };
+    const html = renderToStaticMarkup(
+      <SnowField
+        hourly={hourly}
+        days={view.fieldDays}
+        start={35}
+        probabilities={probabilityPanel({ ok: true, probabilities: p }, view.hourly.times)}
+      />,
+    );
+    expect(visible(row(html, "Snow total"))).toContain("Most likely 0–0.1″");
+    expect(visible(row(html, "Snow total"))).toContain("Models say 0–0.9″");
   });
 
   it("GivenOneEnsembleChosen_WhenDrawn_ThenTheBandsAndChanceRowsAreItsAloneAndItIsNamed", () => {
@@ -187,11 +215,12 @@ describe("chance bands and model lines", () => {
     const panel = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
     const html = field(panel, { ensemble: "GfsEnsemble" }, false);
     expect(html).toMatch(/<option value="GfsEnsemble" selected="">/);
-    expect(html).toMatch(/role="status">From the GFS ensemble, 31 runs\.</);
-    expect(visible(row(html, "Snow total"))).toContain("Likely 0.4–0.6″");
+    expect(plain(html)).toContain("Likely range from GFS, 31 runs.");
+    expect(plain(html)).toContain("Medi collects 31 of those runs.");
+    expect(visible(row(html, "Snow total"))).toContain("Most likely 0.4–0.6″");
     const chances = plain(html.slice(html.indexOf('class="chance-rows"')));
     expect(chances).toContain("Thu Feb 19: 12%");
-    expect(plain(row(html, "Chance of snow by day"))).toContain("From the GFS ensemble.");
+    expect(plain(row(html, "Chance of snow by day"))).toContain("From GFS. A dash");
   });
 
   it("GivenChancesFromAnotherTime_WhenOverAnHourApart_ThenTheirOwnTimeShows", () => {
@@ -215,7 +244,15 @@ describe("chance bands and model lines", () => {
     const labels = [...rows.matchAll(/<p class="chance-label">(.*?)<\/p>/g)].map((m) =>
       visible(m[1]!),
     );
-    expect(labels).toEqual(["1″ or more", "6″ or more", "12″ or more"]);
+    // Each says the chance on the stake's day, in full.
+    const at = view.hourly.times[35]!.slice(0, 10);
+    const day = readyView!.ensembles[0]!.days.find((d) => d.date === at)!;
+    const chance = day.chances.map((c) => (c! > 0 && c! < 0.5 ? "&lt;1" : Math.round(c!)));
+    expect(labels).toEqual([
+      `1″ or more: ${chance[0]}% on Fri Feb 20`,
+      `6″ or more: ${chance[1]}% on Fri Feb 20`,
+      `12″ or more: ${chance[2]}% on Fri Feb 20`,
+    ]);
     expect(rows).toContain('aria-label="Chance of 1 inch or more"');
     // The chance rows sit right under the stake row with its day band.
     expect(html.indexOf('class="day-band"')).toBeLessThan(html.indexOf('class="chance-rows"'));
@@ -237,43 +274,42 @@ describe("chance bands and model lines", () => {
     expect(plain(html)).toContain("about 25 km across, so they can miss local mountain effects");
   });
 
-  it("GivenChances_WhenDrawn_ThenTheHelpSaysTheMembersAreAnchoredToTheirParentModel", () => {
-    const html = field(ready);
-    expect(plain(html)).toContain("anchored to their parent model");
+  it("GivenChances_WhenDrawn_ThenTheHelpSaysTheRunsSitAroundTheMainForecast", () => {
+    expect(plain(field(ready))).toContain("around each model&#x27;s main forecast. Each day,");
   });
 
-  it("GivenTheChancesFailed_WhenDrawn_ThenTheLinesShowAndTheBandControlsAreOffWithAMessage", () => {
+  it("GivenTheRangeFailed_WhenDrawn_ThenTheLinesShowWithTheReasonAndNoKeyOrPicker", () => {
     for (const result of [
       { ok: false, failure: "unavailable" },
       { ok: false, failure: "daily_limit" },
       null,
     ] as (ProbabilityResult | null)[]) {
-      const panel = probabilityPanel(result, view.hourly.times);
-      const html = field(panel);
+      const html = field(probabilityPanel(result, view.hourly.times));
+      expect(plain(html)).toContain("Couldn&#x27;t load the likely range.");
       expect(plain(html)).toContain("The model lines still show.");
-      expect(html).toMatch(/type="checkbox"[^>]*disabled=""[^>]*\/>Chance bands from/);
-      expect(html).toMatch(/<select[^>]*disabled=""/);
-      expect(html).toMatch(/type="checkbox" checked=""[^>]*\/>Model lines/);
       expect(html).toContain('class="line model-nbm"');
       expect(html).not.toContain('band-outer"');
       expect(html).not.toContain("chance-rows");
+      expect(html).not.toContain("range-help");
+      expect(html).not.toContain("<select");
       expect(layout(html)).toEqual(layout(field(ready)));
     }
   });
 
-  it("GivenProbabilitiesForOtherHours_WhenPaired_ThenSaysTheyDidntLineUp", () => {
+  it("GivenProbabilitiesForOtherHours_WhenPaired_ThenSaysToReloadThePage", () => {
     const p = sampleProbabilities(forecast);
     const panel = probabilityPanel(
       { ok: true, probabilities: { ...p, times: p.times.slice(1) } },
       view.hourly.times,
     );
     expect(panel).toMatchObject({ status: "failed" });
-    expect(plain(field(panel))).toContain("didn&#x27;t line up");
+    expect(plain(field(panel))).toContain("Reload the page to see both.");
   });
 
-  it("GivenNoPanel_WhenDrawn_ThenThereAreNoLayerControlsAndTheLinesShowWhateverWasSaved", () => {
-    const html = field(undefined, { lines: false });
-    expect(html).not.toContain("layer-controls");
+  it("GivenNoPanel_WhenDrawn_ThenTheLinesShowWithNoWordAboutTheRange", () => {
+    const html = field(undefined);
+    expect(html).not.toContain("range-status");
+    expect(html).not.toContain("range-help");
     expect(row(html, "Snow total")).toContain('class="line model-nbm"');
   });
 
@@ -285,7 +321,7 @@ describe("chance bands and model lines", () => {
     expect(row(html, "Wind gusts")).not.toContain("band-");
     expect(row(html, "Wind gusts")).toContain('class="line model-');
     expect(plain(row(html, "Wind gusts"))).toContain(
-      "The ECMWF ensemble sends no gusts, so this row has no bands.",
+      "The ECMWF runs have no gusts, so this chart has no likely range.",
     );
     expect(row(html, "Snow total")).toContain('class="band-outer"');
     expect(layout(html)).toEqual(layout(field(ready)));
@@ -293,7 +329,7 @@ describe("chance bands and model lines", () => {
 
   it("GivenTemperatureBands_WhenOn_ThenTheySitBehindTheLinesInPlaceOfTheShading", () => {
     const band = readyView!.ensembles[0]!.temperature[35]!;
-    const likely = `Likely ${Math.round(band.innerLow)} to ${Math.round(band.innerHigh)}°F`;
+    const likely = `Most likely ${Math.round(band.innerLow)} to ${Math.round(band.innerHigh)}°F`;
     const html = field(ready, {}, false, 936);
     const temperature = row(html, "Temperature");
     const chart = temperature.slice(temperature.indexOf('<div class="plot'));
@@ -312,23 +348,7 @@ describe("chance bands and model lines", () => {
     expect(temperature).not.toContain('class="range"');
     // The reading column and the stake's card say the likely range beside the models' own.
     expect(visible(temperature).split(likely)).toHaveLength(3);
-    expect(visible(temperature)).toMatch(/All models \d/);
-    const bandsOnly = row(field(ready, { lines: false }, false, 936), "Temperature");
-    expect(bandsOnly).toContain('class="band-outer"');
-    expect(bandsOnly).toContain('class="dot band-dot"');
-    expect(visible(bandsOnly).split(likely)).toHaveLength(3);
-  });
-
-  it("GivenTheBandsSwitchedOff_WhenDrawn_ThenTheTemperatureChartIsTheModelsOwnOnTheSameScale", () => {
-    const on = row(field(ready), "Temperature");
-    const off = row(field(ready, { bands: false }), "Temperature");
-    expect(off).not.toContain("band-");
-    expect(off).not.toContain(" rim");
-    expect(off).toContain('class="range"');
-    expect(plain(off)).not.toContain("Likely");
-    // The same model line in the same place: the scale did not move.
-    const line = (html: string) => /class="line model-nbm" d="([^"]+)"/.exec(html)![1];
-    expect(line(off)).toBe(line(on));
+    expect(visible(temperature)).toMatch(/Models say \d/);
   });
 
   it("GivenABandColderThanEveryModel_WhenDrawn_ThenTheTemperatureScaleTakesItIn", () => {
@@ -352,12 +372,29 @@ describe("chance bands and model lines", () => {
     expect(temperature).not.toContain("band-");
     expect(temperature).toContain('class="range"');
     expect(plain(temperature)).toContain(
-      "The ECMWF ensemble sends no temperature, so this row has no bands.",
+      "The ECMWF runs have no temperature, so this chart has no likely range.",
     );
     expect(plain(row(field(panel), "Temperature"))).toContain(
-      "Temperature bands come from the GFS ensemble only.",
+      "The likely temperature range comes from GFS only.",
     );
-    expect(plain(row(field(panel, { bands: false }), "Temperature"))).not.toContain("bands");
+  });
+
+  it("GivenTheRangeHasNoTemperature_WhenDrawn_ThenTheRowSaysWhatItsShadingIs", () => {
+    const SHADING = "Shading: the lowest to the highest model.";
+    const p = structuredClone(sampleProbabilities(forecast));
+    p.models[1]!.hourly.temperature = p.models[1]!.hourly.temperature!.map(() => null);
+    const one = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
+    for (const model of [p.models[0]!, p.combined]) {
+      model.hourly.temperature = model.hourly.temperature!.map(() => null);
+    }
+    const none = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
+    for (const html of [field(one, { ensemble: "EcmwfEnsemble" }), field(none)]) {
+      const temperature = row(html, "Temperature");
+      expect(temperature).toContain('class="range"');
+      expect(plain(temperature)).toContain(SHADING);
+    }
+    // With the likely range drawn there is no model shading to explain.
+    expect(plain(row(field(ready), "Temperature"))).not.toContain(SHADING);
   });
 
   it("GivenThePageIsWaiting_WhenItFirstRenders_ThenTheLinesShowAndTheBandsAreLoading", async () => {
@@ -370,9 +407,9 @@ describe("chance bands and model lines", () => {
       />
     );
     const first = renderToStaticMarkup(screen(new Promise(() => {})));
-    expect(plain(first)).toContain("Loading the chance bands.");
+    expect(plain(first)).toContain("Loading the likely range.");
     expect(first).toContain('class="line model-nbm"');
-    expect(first).toMatch(/type="checkbox"[^>]*disabled=""[^>]*\/>Chance bands from/);
+    expect(first).not.toContain("range-help");
 
     // Once the answer is in, the stream still holds one field and not a second one that would
     // replace it and reset the stake. The browser hands that field the answer.
@@ -381,7 +418,7 @@ describe("chance bands and model lines", () => {
       Promise.reject(new Error("lost")),
     ]) {
       const page = await streamed(screen(answer));
-      expect(page.split('class="layer-controls"')).toHaveLength(2);
+      expect(page.split('class="range-status"')).toHaveLength(2);
       expect(page).toContain("<h1>Grand Mesa</h1>");
     }
   });
@@ -413,14 +450,16 @@ describe("chance bands and model lines", () => {
     const rows = chances(wide);
     expect(rows).toContain('class="chance-cells short"');
     expect(rows).toContain('<span aria-hidden="true">100</span>');
-    expect(visible(rows)).not.toContain("%");
+    expect(visible(rows).replace(/or more: [^%]*%/g, "")).not.toContain("%");
     // A screen reader still hears the whole value.
     expect(plain(rows)).toContain("100%");
-    expect(plain(row(wide, "Chance of snow by day"))).toContain("The numbers are percent.");
+    expect(plain(row(wide, "Chance of snow by day"))).toContain(
+      "The numbers under each row are percent.",
+    );
     const week = draw(7);
     expect(week).not.toContain('class="chance-cells short"');
     expect(visible(chances(week))).toContain("100%");
-    expect(week).not.toContain("The numbers are percent.");
+    expect(week).not.toContain("The numbers under each row are percent.");
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.chance-cells\.short li \{[^}]*padding: 0;/);
   });
@@ -430,8 +469,9 @@ describe("chance bands and model lines", () => {
     const widths = [...html.matchAll(/<svg width="(\d+)"/g)].map((m) => Number(m[1]));
     expect(Math.max(...widths)).toBeLessThanOrEqual(328);
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
-    // The controls wrap, the select can shrink, and each day's cell clips rather than widens.
-    expect(css).toMatch(/\.layer-controls \{[^}]*flex-wrap: wrap;/);
+    // The status line and the picker wrap, the select can shrink, and each day's cell clips rather than widens.
+    expect(css).toMatch(/\.range-status \{[^}]*flex-wrap: wrap;/);
+    expect(css).toMatch(/\.range-picker \{[^}]*flex-wrap: wrap;/);
     expect(css).toMatch(/\.ensemble-select \{[^}]*max-width: 100%;/);
     expect(css).toMatch(/\.chance-cells li \{[^}]*min-width: 0;[^}]*overflow: hidden;/);
     // The chance rows use the field's own colours, which are the same in both themes.
@@ -507,7 +547,7 @@ describe("adjusted chances", () => {
     const band = readyView!.ensembles[0]!.snowTotal[35]!;
     // The raw row keeps its raw bands and the model lines.
     expect(visible(snow)).toContain(
-      `Likely ${band.innerLow.toFixed(1)}–${band.innerHigh.toFixed(1)}″`,
+      `Most likely ${band.innerLow.toFixed(1)}–${band.innerHigh.toFixed(1)}″`,
     );
     expect(visible(snow)).not.toContain("12.1–14.6″");
     expect(snow).toContain('class="line model-');
@@ -530,15 +570,6 @@ describe("adjusted chances", () => {
     };
     expect(ticks("Snow total").length).toBeGreaterThan(1);
     expect(ticks("Snow total")).toEqual(ticks(ADJUSTED));
-  });
-
-  it("GivenBandsSwitchedOff_WhenDrawn_ThenTheAdjustedRowStaysAndSaysSo", () => {
-    const on = field(panel, {}, false, 936);
-    const off = field(panel, { bands: false }, false, 936);
-    expect(layout(off)).toEqual(layout(on));
-    expect(headings(off)).toEqual(headings(on));
-    expect(row(off, ADJUSTED)).not.toContain("band-");
-    expect(plain(row(off, ADJUSTED))).toContain("Chance bands are off.");
   });
 
   it("GivenTheSnowTotalClosed_WhenDrawn_ThenTheAdjustedBandsCloseWithIt", () => {

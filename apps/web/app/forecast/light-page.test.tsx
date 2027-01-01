@@ -198,10 +198,10 @@ describe("the Light strip on the forecast page", () => {
       />,
     );
 
-  // The page draws the charts one way without the chance bands and another while they stream in.
+  // The page draws the charts one way without the likely range and another while they stream in.
   it.each([
-    ["no chance bands", () => page()],
-    ["the chance bands on the way", () => page(new Promise(() => {}))],
+    ["no likely range", () => page()],
+    ["the likely range on the way", () => page(new Promise(() => {}))],
   ])("Given_%s_WhenThePageIsDrawn_ThenTheStripHasTheForecastsOwnLight", (_, draw) => {
     const html = draw();
     expect(strip(html)).toMatch(/class="light-cell light-/);

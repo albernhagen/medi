@@ -68,7 +68,7 @@ One in, one out: "By elevation" and its switch (MEDI-653) replace the header's s
   - `load.ts`: `loadElevationForecasts` asks for the other elevations once the shown one is in, only in Charts or when the shown one failed. They stream in.
   - `by-elevation.ts` works out the table's numbers and words. `by-elevation-slot.tsx` streams them into `by-elevation-view.tsx`: one table, which `by-elevation.css` lays out as rows or columns.
   - `elevation-choice.tsx` holds the elevation shown and "Make default", for the table and `elevation-switch.tsx`.
-  - `elevation-lines.ts` has the other elevations' lines on the snow total chart. `streamed-panel.ts` keeps the chance bands and lines of one elevation off another's charts.
+  - `elevation-lines.ts` has the other elevations' lines on the snow total chart. `streamed-panel.ts` keeps the likely range and lines of one elevation off another's charts.
 - **Web, editor**: `app/areas/elevations-editor.tsx`, and `app/areas/actions.ts` (`setElevationsAction`, `setDefaultElevationAction`).
 - **Web, Areas table**: `app/areas/compare.ts` (`areaFacts`, `subRows`, `weekScale`, the open areas), `app/areas/areas-table.tsx` (`ElevationRow`).
 - **Adapter**: `lib/medi-api-client.ts` sends `elevationFeet`, reads `derived`, `derivedFromElevation` and `notes` on the forecast, `elevations` on areas and the glance, and calls `PUT /areas/{id}/elevations` and `PATCH /areas/{id}`.

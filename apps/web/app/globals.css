@@ -40,7 +40,7 @@
   --model-gfs: #ff74bd;
   --model-icon: #d4b0ff;
 
-  /* Ensemble percentile bands on the field (MEDI-91, design.md: Ensemble percentiles). The band
+  /* The likely range's bands on the field (MEDI-91, design.md: The likely range). The band
      edges are BANDS in app/forecast/probabilities.ts; change both together. */
   --band-outer: #80a8f2;
   --band-inner: #d2e1fc;
@@ -1737,7 +1737,7 @@ button:disabled {
   stroke-linecap: round;
 }
 
-/* Over the chance bands, a rim of the field colour keeps the two white lines readable (MEDI-854). */
+/* Over the likely range, a rim of the field colour keeps the two white lines readable (MEDI-854). */
 .plot .feels-like.rim {
   stroke: var(--field);
   stroke-width: 5;
@@ -1766,7 +1766,7 @@ button:disabled {
   stroke-linejoin: round;
 }
 
-/* A rim of the field colour, so both read over the pale chance bands. */
+/* A rim of the field colour, so both read over the pale bands. */
 .plot .other-elevation-rim {
   stroke: var(--field);
   stroke-width: 4;
@@ -1920,7 +1920,7 @@ button:disabled {
   fill: var(--on-field-quiet);
 }
 
-/* Percentile bands: no outline on their edges. The median is black over a white rim, so it shows on
+/* The likely range: no outline on the bands' edges. The middle run is black over a white rim, so it shows on
    both bands and on the bare field. */
 .plot .band-outer {
   fill: var(--band-outer);
@@ -1965,9 +1965,9 @@ button:disabled {
   outline: 1px solid var(--on-field);
 }
 
-/* Under the model key (MEDI-300): the "Model lines" and "Chance bands from" checkboxes, the
-   ensemble select and the key to the bands. Everything wraps, so 360 px never scrolls sideways. */
-.layer-controls {
+/* Above the hourly charts (MEDI-654): what the likely range comes from, or why it isn't there, with
+   "Try again". Everything wraps, so 360 px never scrolls sideways. */
+.range-status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1975,34 +1975,62 @@ button:disabled {
   min-width: 0;
 }
 
-.layer-bands {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
+.range-status > .field-quiet {
+  margin: 0;
 }
 
-.layer-check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+.range-status button {
   min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--on-field-quiet);
+  border-radius: var(--radius);
+  background: none;
   color: var(--on-field);
-  font-weight: 600;
+  font: inherit;
+  font-weight: 700;
   cursor: pointer;
 }
 
-.layer-check input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--on-field);
+.range-status button[aria-disabled="true"] {
+  color: var(--on-field-quiet);
+  cursor: default;
 }
 
-.layer-check.disabled {
-  color: var(--on-field-quiet);
-  cursor: not-allowed;
+/* The likely range's key and explainer (MEDI-654), by the first open chart that draws it: under the
+   chart, beside the rest of its readings. On a phone it follows the chart. */
+.range-help {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  grid-column: 2;
+  padding-top: var(--space-3);
+}
+
+.field-row:has(> .range-help) {
+  grid-template-rows: auto 1fr;
+}
+
+.field-row:has(> .range-help) > .reading {
+  grid-row: 1 / span 2;
+}
+
+.forecast .range-help-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.range-help .how-to-read-body {
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.range-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
 }
 
 .ensemble-select {
@@ -2026,7 +2054,6 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
-  flex-basis: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2036,11 +2063,7 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.layer-controls > .field-quiet {
-  flex-basis: 100%;
-  margin: 0;
+  font-size: var(--text-sm);
 }
 
 /* Each day's chance of 1, 6 and 12 inches, three rows under the day band. Each cell is as wide
@@ -3174,6 +3197,20 @@ button:disabled {
   .field-row {
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--space-2);
+  }
+
+  /* Under the chart, on the screen's one column. */
+  .range-help {
+    grid-column: auto;
+    padding-top: 0;
+  }
+
+  .field-row:has(> .range-help) {
+    grid-template-rows: none;
+  }
+
+  .field-row:has(> .range-help) > .reading {
+    grid-row: auto;
   }
 
   /* The four words on one line at 360 px, over the strip. */

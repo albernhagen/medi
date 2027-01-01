@@ -81,7 +81,7 @@ The day's answer in about three phone screens. A part with no data is left out, 
 
 - A new section declares its view in `apps/web/app/forecast/page-sections.ts`.
 - A view never holds more than four readings or links in one group. Tables, the charts' per-model readings and lists of stations, places or reports are data and aren't counted (Medi's choice).
-- What explains a section goes in one closed "How to read this" disclosure per section, at its top. What names a colour, a line or a number stays in view.
+- What explains a section goes in one closed "How to read this" disclosure per section, at its top. What names a colour, a line or a number stays in view. One exception (MEDI-654, approved by Andy as a mock on 2026-12-30): the likely range in Charts has a second one, by the first chart that draws it, which is always open above 700 px and open the first time on a phone.
 
 **By elevation (MEDI-653, approved by Andy as a mock on 2026-12-30)**
 
@@ -247,7 +247,7 @@ The same in both themes, on the field.
 - **Name press:** pressing a name leaves only that model on ("Show only ECMWF"). Pressing it again while it is the only one on turns every model back on ("ECMWF: show all models").
 - **Show all:** a 44 px button with a 1 px outline in field quiet text; quiet and disabled while every model is on.
 - **About card:** opens over the charts under the row: the name, then kind, grid and range ("Blend, 2.5 km grid, 11 days."), then one or two sentences on what the model is. One card at a time; Escape or Close shuts it. Black `#0A0A0A` with a 1 px outline in field quiet text and white text, like the stake card.
-- **One choice for every chart.** There is no choice per chart. The shading, the middle line and the "every model has this" fill follow the models that are on, from models in consensus only; the shading note sits above the hourly charts. The readings beside each chart list only the models that are on. The 14-day strip, the headline and the snow by model table always use every model: turning a model off changes what the charts draw, not the forecast.
+- **One choice for every chart.** There is no choice per chart. The shading, the middle line and the "every model has this" fill follow the models that are on, from models in consensus only; the shading note sits above the hourly charts until the likely range is drawn, whose key takes its place (MEDI-654). The readings beside each chart list only the models that are on. The 14-day strip, the headline and the snow by model table always use every model: turning a model off changes what the charts draw, not the forecast.
 - Which models are off is kept on the device (localStorage), and every model is on when it can't be read.
 
 ### Line names
@@ -282,13 +282,13 @@ The same in both themes, on the field.
   - A dotted line for the middle (median) of all models.
   - A line per model on top. A line stops where its model's data stops, with a small "<name> ends" label there; it never drops to zero.
   - The scale starts at 0 to 10″ and grows for bigger storms.
-  - **Other elevations (MEDI-653):** a 1.5 px line in field quiet text for each other elevation's average, with its feet written on the line. This elevation's average is the dotted line in 4 px dots, and shows with the bands on too. Both have a rim in the field colour so they read over the bands.
-  - With chance bands on (MEDI-300), the bands sit behind the model lines in place of the lowest-model line, the range shading and the dotted middle line.
-- **Snow depth, 128 px tall (MEDI-190):** in both views, the same model lines, dots and stake card in the model colours, over range shading from the lowest to the highest model. No pole and no ensemble bands. The scale starts at 0 and rounds up to at least 10″, with steps that fit up to 200″. Readings in whole inches. A model with no depth at all has no line or reading; when no model has depth, the row is left out. One quiet line in the reading column says the depths are each model's estimate for its grid square, not a measurement.
+  - **Other elevations (MEDI-653):** a 1.5 px line in field quiet text for each other elevation's average, with its feet written on the line. This elevation's average is the dotted line in 4 px dots, and shows with the likely range too. Both have a rim in the field colour so they read over the bands.
+  - Once the likely range has loaded (MEDI-300, MEDI-654), its bands sit behind the model lines in place of the lowest-model line, the range shading and the dotted middle line.
+- **Snow depth, 128 px tall (MEDI-190):** in both views, the same model lines, dots and stake card in the model colours, over range shading from the lowest to the highest model. No pole and no likely range. The scale starts at 0 and rounds up to at least 10″, with steps that fit up to 200″. Readings in whole inches. A model with no depth at all has no line or reading; when no model has depth, the row is left out. One quiet line in the reading column says the depths are each model's estimate for its grid square, not a measurement.
 - **Snowfall per 6 hours, 112 px tall (MEDI-303):** for each 6-hour block from local midnight, a pale bar (white at 35%) to the highest model in consensus and a bright white bar to the lowest. The reading gives the range, "Water in it: about 0.20″, at 12 to 1", and "rain up to 0.05″" when a model has rain in the block. It replaced water per hour.
-- **Temperature, 128 px tall:** the same model lines and range shading, a dashed white line labelled "Freezing, 32°F", and feels-like as one dotted white line (MEDI-303). With chance bands on and an ensemble that sends temperature, the bands sit behind the lines in place of the shading (MEDI-854), and the freezing and feels-like lines get a rim in the field colour so they read over the bright band.
+- **Temperature, 128 px tall:** the same model lines and range shading, a dashed white line labelled "Freezing, 32°F", and feels-like as one dotted white line (MEDI-303). When the chosen runs have temperature, the likely range sits behind the lines in place of the shading (MEDI-854), and the freezing and feels-like lines get a rim in the field colour so they read over the bright band. When the range has loaded but those runs have no temperature, the shading stays and the reading column says "Shading: the lowest to the highest model." (MEDI-654).
 - **Freezing level, 128 px tall (MEDI-303):** a line per model that sends it, and a dashed white line at the point's elevation labelled "This point, 11,122 ft". The note says rain can reach the point where a line is above the dashed one; past the models' range the reading says so.
-- **Wind gusts, 148 px tall (MEDI-303):** a gust line per model that sends gusts, the models' middle wind as a 3 px white line, and the direction in words at the stake. A note names the models with no gusts. Arrows above the row point the way the wind blows. With chance bands on and an ensemble that sends gusts, the gust bands sit behind the lines.
+- **Wind gusts, 148 px tall (MEDI-303):** a gust line per model that sends gusts, the models' middle wind as a 3 px white line, and the direction in words at the stake. A note names the models with no gusts. Arrows above the row point the way the wind blows. When the chosen runs have gusts, their likely range sits behind the lines.
 - **Sky, 70 px tall (MEDI-303), open at first (MEDI-621):** three rows of cells for cloud at high, middle and low levels, one cell per 3 hours, white with more opacity for more cloud; an hour with no value has no cell. The reading is Mostly clear, Partly cloudy, Mostly cloudy or Overcast, then chance of precipitation, humidity and visibility.
 - A large readout that is zero, such as "0.0″", is drawn at the reading size, not the summary size.
 
@@ -310,9 +310,9 @@ The same in both themes, on the field.
 - It starts at the hour the snow is mostly done: 11 PM Friday in the sample. **New (Medi's choice):** the general rule is the last hour of the day with the most snow.
 - For screen readers, the slider announces the day and hour, and the readings are text, so the drawings are hidden from screen readers.
 
-### Ensemble percentiles
+### The likely range
 
-**Approved by Andy on 2026-12-26 (MEDI-69), from screenshots of the live page.** When a chart shows ensemble members, draw two nested bands instead of one. The outer (wide) band runs from the 10th to the 90th percentile, the inner (bright) band from the 25th to the 75th. The median stays the middle line. Band edges have no outline. Ensemble bands and the lowest-to-highest model shading never share one chart.
+**Approved by Andy on 2026-12-26 (MEDI-69), from screenshots of the live page.** When a chart shows the many runs of the models, draw two nested bands instead of one. The outer (wide) band runs from the 10th to the 90th percentile, the inner (bright) band from the 25th to the 75th. The median stays the middle line. Band edges have no outline. These bands and the lowest-to-highest model shading never share one chart.
 
 Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 
@@ -327,20 +327,21 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - Tick labels keep their field-colour rim, so they stay readable over the bands.
 - The band edges live in one place (`BANDS` in `apps/web/app/forecast/probabilities.ts`) and the colours in three tokens (`--band-outer`, `--band-inner`, `--band-middle`).
 
-### Chance bands and model lines
+### The likely range's words and place
 
-**MEDI-300, replacing the MEDI-91 view switch.** Bands and lines share the charts that have chances, and each layer can be switched off.
+**MEDI-654, approved by Andy as a mock on 2026-12-30, replacing MEDI-300's two checkboxes.** Andy on the old words: "I also don't know what this is. Assuming this is the probabilities?"
 
-- Above the hourly charts: a "Model lines" checkbox, a "Chance bands from" checkbox and a select of ensembles, "All five ensembles together" first (the count follows the API), then each ensemble by name with its runs ("GFS ensemble, 31 runs"). Checkboxes are 20 px, in a 44 px tall label; the select is 44 px tall with a 1 px outline in field quiet text and a 6 px radius. All of them wrap at 360 px.
-- No saved choice: both ticked, bands from all together. The checkboxes and the ensemble are kept on the device.
-- The key, two swatches with plain words: "8 in 10 runs fall in the wide band. Half fall in the bright band." A quiet line under it names the chosen ensemble and its runs.
-- Bands draw behind the lines on the snow total, on temperature when the ensemble sends it (MEDI-854), and on wind and gusts when it sends gusts. Other charts show lines only. Switching a layer off never changes a row, its height or its scale.
-- The stake's reading gives the likely range (the bright band) when bands are on, and the model range when lines are on.
-- While the chances load, or when they fail, the band checkbox and the select are turned off in field quiet text with a sentence saying why; the lines still show.
-- **Chance of snow by day:** three rows under the day band, "1″ or more", "6″ or more" and "12″ or more", each day's cell as wide as its day on the charts. A cell is the chance in white, weight 700, over a 4 px bar: white for the chance on a 20% white track. No danger colours. A dash where the ensemble doesn't cover the whole day.
+- **Always on.** Once it has loaded, the range is drawn behind the model lines on the snow total, on temperature when the runs have it (MEDI-854) and on gusts when they have them. No checkbox hides the range or the lines; the model key still switches single models. Other charts show lines only.
+- **Words.** Never "ensemble", "chance bands" or "percentile" in text a reader sees or hears. An ensemble is a model family, named as its model ("GFS", "ECMWF AI"), and its members are runs.
+- **Key,** under the first open chart that draws the range, in view: "Most likely: half of the runs land here" (bright band), "Possible: 8 in 10 runs" (darker band), "Middle run" and "Each model's main forecast".
+- **"How to read this"** follows the key, in 14 px text at most 70 characters wide. Above 700 px it is plain text, always there. On phones it is a disclosure, open the first time on that device and closed after that. In it, "Likely range based on" and a select: "All model families" first, then each family with its runs ("GFS, 31 runs"). The select is 44 px tall with a 1 px outline in field quiet text and a 6 px radius. The choice is kept on the device.
+- With the snow total closed, the key and the explainer move to the next open chart with the range: temperature, then gusts, then the chances.
+- **Readings at the stake:** "Most likely 3.1–7.0″" and "Models say 0–9.2″" ("Models shown say" while a model is off). A low end of zero is a plain 0.
+- **Above the hourly charts,** one quiet line: "Likely range from all model families, 185 runs.", that it is loading, or why it isn't there. A failure another try can fix has a "Try again" button (44 px, 1 px outline), which goes quiet and ignores presses while it runs. The others give the next step in words and no button.
+- **Chance of snow by day:** three rows under the day band for 1, 6 and 12 inches. Each row's label says the chance on the stake's day, "1″ or more: 22% on Thu Feb 19". Each day's cell is as wide as its day on the charts: the chance in white, weight 700, over a 4 px bar, white for the chance on a 20% white track. No danger colours. A dash where the runs don't cover the whole day.
 - **Adjusted chances (MEDI-339):** when a station factor changes the chances, the three rows are labelled "Raw" and three more follow, labelled "Adjusted for terrain", with a quiet explanation naming the factor and the station. Adjusted numbers are 14 px like raw ones (nothing is smaller) but weight 400, so raw stays the main figure, and they are never shown without it. With no factor, only the raw rows show.
-- **Adjusted bands (MEDI-633):** with the adjusted chances, a row headed "Snow total, adjusted for terrain" follows the snow total. Its chart is the snow total's, on the same scale, with the adjusted bands and no model lines, since those are raw. The two sets of bands never share a chart. It opens and closes with the snow total. With the bands off, the row keeps its place and says so.
-- Under the field, a quiet note that ensembles are coarse (about 25 km) and can miss local mountain effects, and a second one that the snow bands and chances use members anchored to their parent model (MEDI-853).
+- **Adjusted range (MEDI-633):** with the adjusted chances, a row headed "Snow total, adjusted for terrain" follows the snow total. Its chart is the snow total's, on the same scale, with the adjusted bands and no model lines, since those are raw. The two sets of bands never share a chart. It opens and closes with the snow total.
+- In the section's own "How to read this", a note that the runs use a coarse grid (about 25 km) and can miss local mountain effects, and a second one that the range and the chances sit around each model's main forecast (MEDI-853).
 
 ### Nearby stations and places
 
