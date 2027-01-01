@@ -26,6 +26,10 @@ const NO_ELEVATIONS = "no-elevations";
 /** This token gets the avalanche forecast late, so a test sees the page before the rating. */
 const SLOW_DANGER = { token: "slow-danger", ms: 2_500 };
 
+/** How long each route waits before it answers, by token: `{ "/areas": 3000 }`, or "*" for every route.
+    A test sets it through PUT /test/delays once its page has loaded, for what a slow tab change does. */
+const delays = new Map();
+
 /**
  * A token that starts with this gets no probabilities the first time it asks, and for "daily-limit-" none
  * at all that day, for the likely range's errors and "Try again" (MEDI-654).
@@ -112,6 +116,12 @@ function withDefaults({ status, body }, token) {
 }
 
 async function answer(request, path, query, token) {
+  if (path === "/test/delays" && request.method === "PUT") {
+    delays.set(token, await readJson(request));
+    return { status: 204 };
+  }
+  const slow = delays.get(token);
+  if (slow) await wait(slow[path] ?? slow["*"] ?? 0);
   if (path === "/mcp" || path.startsWith("/oauth/")) {
     const { method, headers } = request;
     const body = await readText(request);

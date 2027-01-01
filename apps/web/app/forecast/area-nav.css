@@ -205,7 +205,6 @@
 }
 
 .area-nav a:hover,
-.area-nav a:has(.pending),
 .area-nav a[aria-current="page"] {
   color: var(--ink);
 }
