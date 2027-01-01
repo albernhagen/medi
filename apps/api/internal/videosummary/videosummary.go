@@ -137,14 +137,22 @@ type Summary struct {
 	FailedBefore int
 	// Earlier is this video's text in an earlier format, kept while Content is empty (ADR-0952).
 	Earlier Content
+	// EarlierFormat is the format Earlier was written in; 0 when Earlier is empty or its format wasn't stored.
+	EarlierFormat int
 }
 
 // text is what can be shown of the summary, in the newest format there is.
 func (s Summary) text() Content {
+	text, _ := s.textAndFormat()
+	return text
+}
+
+// textAndFormat is text and the format it was written in.
+func (s Summary) textAndFormat() (Content, int) {
 	if s.empty() {
-		return s.Earlier
+		return s.Earlier, s.EarlierFormat
 	}
-	return s.Content
+	return s.Content, s.Format
 }
 
 // settled is false while another request may still give a summary. Cover asks again for a settled one that is due.
@@ -459,7 +467,8 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 	if err != nil || done(out) {
 		return out, false, err
 	}
-	failures, earlier := 0, out.text()
+	failures := 0
+	earlier, earlierFormat := out.textAndFormat()
 	if out.Format == CurrentFormat {
 		failures = out.Failures
 	}
@@ -481,7 +490,9 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 		}
 	}
 	if out.empty() {
-		out.Earlier = earlier
+		if !earlier.empty() {
+			out.Earlier, out.EarlierFormat = earlier, earlierFormat
+		}
 	}
 	if err != nil {
 		if ctx.Err() == nil {

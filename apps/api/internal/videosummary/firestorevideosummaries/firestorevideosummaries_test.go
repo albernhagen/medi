@@ -56,6 +56,7 @@ func TestPutThenGet(t *testing.T) {
 		want := videosummary.Summary{VideoID: "aaaaaaaaaa1", Place: place, Content: content, Format: videosummary.CurrentFormat, Failures: i, Refusal: "no words", FailedBefore: i + 1, MadeAt: time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)}
 		if i == 3 {
 			want.Earlier = videosummary.Content{Takeaway: "The old wording.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}}, Changed: "Slower."}
+			want.EarlierFormat = 4
 		}
 		if err := store.Put(ctx, want); err != nil {
 			t.Fatal(err)
@@ -197,7 +198,9 @@ func TestBadAnswersAndKeysAreErrors(t *testing.T) {
 		"a bad format": `{"fields":{"videoId":{"stringValue":"a"},"county":{"stringValue":""},"state":{"stringValue":"a"},"country":{"stringValue":"a"},"text":{"stringValue":""},` +
 			`"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"},"format":{"integerValue":"x"}}}`,
 		"a bad failedBefore": `{"fields":{"videoId":{"stringValue":"a"},"county":{"stringValue":""},"state":{"stringValue":"a"},"country":{"stringValue":"a"},"text":{"stringValue":""},` +
-			`"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"},"failedBefore":{"integerValue":"-1"}}}`} {
+			`"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"},"failedBefore":{"integerValue":"-1"}}}`,
+		"a bad earlierFormat": `{"fields":{"videoId":{"stringValue":"a"},"county":{"stringValue":""},"state":{"stringValue":"a"},"country":{"stringValue":"a"},"text":{"stringValue":""},` +
+			`"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"},"earlierFormat":{"integerValue":"x"}}}`} {
 		store := newStore(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, answer) })
 		if _, _, err := store.Get(ctx, "k"); err == nil {
 			t.Errorf("%s: no error", name)

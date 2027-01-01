@@ -15,7 +15,8 @@ var errNoUnit = errors.New("a snow amount with no unit")
 
 // withUnits returns text without the sentences, or parts before a semicolon, that hold a snow amount with no unit,
 // and whether it left any out. A number is never cut out of a sentence: the words around it would then say
-// something he didn't.
+// something he didn't. When a part to leave out holds a condition, it returns nothing: the condition may be on an
+// amount that would stay, which would then read as certain.
 //
 // It knows a bare amount by what stands around a number: "10 by Friday" and "5 to 9 at the pass" are amounts,
 // "2 storms", "12 hours" and "gusts near 50" are not. In the wind and temperature line every number is taken for
@@ -30,7 +31,7 @@ func withUnits(text string, snowSaid bool) (kept string, cut bool) {
 	}
 	slices.Sort(ends)
 	var parts []string
-	start := 0
+	start, conditional := 0, false
 	for _, end := range append(ends, len(text)) {
 		part := strings.TrimSpace(text[start:end])
 		start = end
@@ -38,12 +39,16 @@ func withUnits(text string, snowSaid bool) (kept string, cut bool) {
 		case part == "":
 		case bareAmount(part, snowSaid):
 			cut = true
+			conditional = conditional || condition.MatchString(part)
 		default:
 			parts = append(parts, part)
 		}
 	}
 	if !cut {
 		return text, false
+	}
+	if conditional {
+		return "", true
 	}
 	kept = strings.Join(parts, " ")
 	if rest, ok := strings.CutSuffix(kept, ";"); ok {
@@ -59,6 +64,13 @@ func withUnits(text string, snowSaid bool) (kept string, cut bool) {
 var (
 	clockTime = regexp.MustCompile(`\d{1,2}:\d{2}`)
 	dashRange = regexp.MustCompile(`(\d)\s*[-–]\s*(\d)`)
+	// condition is a word that puts a condition on what is said.
+	condition = regexp.MustCompile(`(?i)\b(only|if|unless|otherwise)\b`)
+	// signFraction is the part of "2½" or "2 and ½" after the whole number. It is part of that number.
+	signFraction = regexp.MustCompile(`(\d)\s*(?:and\s+)?[½¼¾⅓⅔⅛]`)
+	// odds are two numbers that say how sure he is. A dash counts only from the higher number down: "40-60" may
+	// be a snow range.
+	odds = regexp.MustCompile(`\b(?:50\s*(?:[-–/]|to)\s*50|(?:60\s*[-–/]\s*40|70\s*[-–/]\s*30|80\s*[-–/]\s*20|90\s*[-–/]\s*10)|40/60|30/70|20/80|10/90)\b`)
 	// token is a number with any letters on it ("20s", "10cm"), a word, or one other character.
 	token = regexp.MustCompile(`\d+(?:\.\d+)?\p{L}*|\p{L}+(?:['’]\p{L}+)*|\S`)
 	digit = regexp.MustCompile(`^\d+(\.\d+)?$`)
@@ -96,6 +108,7 @@ var (
 // bareAmount reports whether one sentence holds a snow amount with no unit.
 func bareAmount(sentence string, snowSaid bool) bool {
 	s := strings.ReplaceAll(thousands.ReplaceAllString(sentence, "$1$2"), "U.S.", "US")
+	s = odds.ReplaceAllString(signFraction.ReplaceAllString(s, "$1"), " odds ")
 	s = dashRange.ReplaceAllString(clockTime.ReplaceAllString(s, " time "), "$1 to $2")
 	dates := datePattern.FindAllStringIndex(s, -1)
 	at := token.FindAllStringIndex(s, -1)

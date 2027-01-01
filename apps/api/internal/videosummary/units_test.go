@@ -10,7 +10,8 @@ import (
 // MEDI-985. Invented talk with every number the answers below use.
 const saidNumbers = "Invented talk. Revelstoke gets 5 to 9 inches, Kicking Horse 10 by the ninth, maybe 15 or 20. 8, 9, 70, 800. " +
 	"Gusts near 50, highs in the 20s, 12 hours slower, snow level 7000, above 9000 feet, Highway 550 and I 70. " +
-	"A 40 percent chance, 1 in 3, 2 storms, 3 days, around 2 in the afternoon, Kettle Gap 8 out of 10, 5 and a half inches."
+	"A 40 percent chance, 1 in 3, 2 storms, 3 days, around 2 in the afternoon, Kettle Gap 8 out of 10, 5 and a half inches. " +
+	"Maybe a foot, 2½ feet, 1½ to 2 feet. He puts it at 50/50, or 60-40, or 50 to 50."
 
 // parseLine returns what parse keeps of one line, beside a good takeaway.
 func parseLine(t *testing.T, field, text string) (kept string, dropped []drop) {
@@ -79,6 +80,13 @@ func TestParse_KeepsAmountsWithAUnitAndOtherNumbers(t *testing.T) {
 		"Starting around 2 in the afternoon on Jan 9.",
 		"He calls it 8 out of 10.",
 		"The one on Jan 9 is the one to watch.",
+		"Kicking Horse: 2½ feet by Jan 9.",
+		"Kicking Horse: 1½ to 2 feet.",
+		"Kicking Horse: 2 and ½ feet by Jan 9.",
+		"He puts it at 50/50.",
+		"He puts it at 50-50 for now.",
+		"He calls it 50 to 50.",
+		"He leans 60-40 for the south.",
 	} {
 		// windAndTemperature takes its numbers as wind or temperature, so amounts is the strict line.
 		if kept, dropped := parseLine(t, "amounts", text); kept != text || len(dropped) != 0 {
@@ -94,11 +102,27 @@ func TestParse_KeepsAmountsWithAUnitAndOtherNumbers(t *testing.T) {
 	}
 }
 
+// The part that goes may hold the condition on an amount that would stay.
+func TestParse_DropsTheLineWhenTheAmountLeftOutCarriesACondition(t *testing.T) {
+	for _, text := range []string{
+		"Revelstoke: 5 to 9 inches; only with a southern track, otherwise 8.",
+		"Revelstoke: 5 to 9 inches. If the low stays north, 8.",
+		"Revelstoke: 5 to 9 inches. Unless it splits, Kicking Horse gets 10.",
+	} {
+		if kept, dropped := parseLine(t, "amounts", text); kept != "" || len(dropped) != 1 || dropped[0].reason != errNoUnit {
+			t.Errorf("%q: parse = %q, %v", text, kept, dropped)
+		}
+	}
+}
+
 func TestParse_SnowAmountsWithNoUnitInTheTakeawayAndStorms(t *testing.T) {
 	answer := `{"covered": true, "takeaway": "The next storm is Jan 9. Kicking Horse could get 10.",
 		"storms": [{"when": "Jan 9", "what": "The one to watch. Kicking Horse gets 10."}]}`
+	// A takeaway that lost a sentence is asked for again; what is left of it is kept in case that fails too.
 	got, dropped, err := parse(answer, saidNumbers, true)
-	if err != nil || got.Takeaway != "The next storm is Jan 9." || len(got.Storms) != 1 || got.Storms[0].What != "The one to watch." || len(dropped) != 2 {
+	if err == nil || err.Error() != "videosummary: the answer failed a check: takeaway: a snow amount with no unit" ||
+		got.Takeaway != "The next storm is Jan 9." || len(got.Storms) != 1 || got.Storms[0].What != "The one to watch." ||
+		len(dropped) != 1 || dropped[0].field != "storms" {
 		t.Errorf("parse = %+v, %v, %v", got, dropped, err)
 	}
 	// A takeaway that is nothing but the amount is asked for again, and a storm with no words left drops the list.
@@ -120,6 +144,7 @@ func TestParse_LeavesOutALineThatOnlySaysHeGaveNothing(t *testing.T) {
 		"No date given.",
 		"No wind or amount given.",
 		"He did not say how sure he is.",
+		"He mentions Colorado with no figure.",
 		// The amount goes, and then only the words before it are left.
 		"No amount given for the San Juans. Statewide, 10 by Jan 9.",
 	} {
@@ -138,6 +163,8 @@ func TestParse_LeavesOutALineThatOnlySaysHeGaveNothing(t *testing.T) {
 		"He gives no new snow to Kettle Gap.",
 		"Favored, with no figure.",
 		"He mentions 2 storms with no total.",
+		"He mentions a foot at Wolf Creek with no total.",
+		"He names the San Juans the winner with no number.",
 	} {
 		if kept, dropped := parseLine(t, "amounts", text); kept != text {
 			t.Errorf("%q: parse = %q, %v", text, kept, dropped)
@@ -161,6 +188,60 @@ func TestBorrowed_PrefersTheCurrentRules(t *testing.T) {
 	}
 }
 
+func TestGet_AsksAgainForATakeawayThatLostASentence(t *testing.T) {
+	const cut = `{"covered": true, "takeaway": "Snow Jan 9. Kicking Horse could get 10."}`
+	const whole = `{"covered": true, "takeaway": "Snow Jan 9 for Kicking Horse."}`
+	for name, tc := range map[string]struct{ second, want string }{
+		"the second answer is whole":      {whole, "Snow Jan 9 for Kicking Horse."},
+		"the second answer is cut too":    {cut, "Snow Jan 9."},
+		"the second answer can't be read": {"x", "Snow Jan 9."},
+	} {
+		svc, c, _, _, _ := setup("")
+		asked := inTurn(c, cut, tc.second)
+		got, err := svc.Get(context.Background(), ouray)
+		if err != nil || got.Takeaway != tc.want || len(*asked) != 2 {
+			t.Errorf("%s: %+v, %v, %d requests", name, got.Content, err, len(*asked))
+		}
+	}
+}
+
+// Text from before format 4 was for one county, and stays there, whatever the format of the document holding it.
+func TestBorrowed_NotTheEarlierTextOfOneCounty(t *testing.T) {
+	ctx := context.Background()
+	old := Content{Takeaway: "Snow for the passes."}
+	for name, stored := range map[string]Summary{
+		"format 3":                {Format: 3, Content: old},
+		"a refused rewrite of 3":  {Format: CurrentFormat, Failures: 1, Earlier: old, EarlierFormat: 3},
+		"a refused 4 that kept 3": {Format: 4, Failures: 1, Earlier: old, EarlierFormat: 3},
+		"no format stored":        {Format: CurrentFormat, Failures: 1, Earlier: old},
+	} {
+		_, _, m, tr, _ := setup("")
+		stored.VideoID, stored.Place = "aaaaaaaaaa1", mineral
+		_ = m.Put(ctx, stored)
+		if got, err := NewReader(tr, m).Get(ctx, ouray); err != nil || got.Found() {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+}
+
+// A rewrite that gives no text keeps the old text with its format, through the tries after it too.
+func TestEnsure_KeepsTheFormatOfTheTextItKeeps(t *testing.T) {
+	ctx := context.Background()
+	svc, _, m, _, now := setup("x")
+	old := Summary{VideoID: "aaaaaaaaaa1", Place: mineral, Format: 3, Content: Content{Takeaway: "Old."}}
+	_ = m.Put(ctx, old)
+	for try := 1; try <= 2; try++ {
+		if _, _, err := svc.ensure(ctx, transcript(), mineral, true); err == nil {
+			t.Fatalf("try %d: no error", try)
+		}
+		got, _, _ := m.Get(ctx, Key(old.VideoID, mineral))
+		if got.Failures != try || got.Earlier.Takeaway != "Old." || got.EarlierFormat != 3 {
+			t.Errorf("try %d: %+v", try, got)
+		}
+		*now = now.Add(failureWait)
+	}
+}
+
 // MEDI-985. New rules are a new format. Until a county is written again, its region still shows what is stored:
 // a summary since format 4 was written for the whole region, and one whose rewrite was refused keeps its text.
 func TestBorrowed_KeepsShowingAfterTheRulesChange(t *testing.T) {
@@ -168,8 +249,10 @@ func TestBorrowed_KeepsShowingAfterTheRulesChange(t *testing.T) {
 	old := Content{Takeaway: "Snow for the San Juans."}
 	for name, stored := range map[string]Summary{
 		"format 4":                    {Format: 4, Content: old},
-		"its rewrite was refused":     {Format: CurrentFormat, Failures: 1, Earlier: old},
-		"its rewrite was not covered": {Format: CurrentFormat, Earlier: old},
+		"its rewrite was refused":     {Format: CurrentFormat, Failures: 1, Earlier: old, EarlierFormat: 4},
+		"its rewrite was not covered": {Format: CurrentFormat, Earlier: old, EarlierFormat: 4},
+		// After the next change of format, the refused document is an older one itself.
+		"an older refused rewrite": {Format: 4, Failures: 1, Earlier: old, EarlierFormat: 4},
 	} {
 		_, _, m, tr, _ := setup("")
 		stored.VideoID, stored.Place = "aaaaaaaaaa1", mineral

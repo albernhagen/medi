@@ -29,7 +29,7 @@ The newest one Medi has, until a newer one replaces it (MEDI-907). The first of 
 3. the county's newest earlier summary;
 4. the region's newest earlier summary.
 
-The county's own summary counts also when it is in an earlier format. One from another county counts from format 4 on, the first that was written for the whole region, and without the lines that name that county. One in the current format comes before an older one, so changing the rules blanks nothing while the job writes the summaries again. Medi looks for the county in the newest 100 videos and for the region in the newest 14.
+The county's own summary counts also when it is in an earlier format. One from another county counts from format 4 on, the first that was written for the whole region, and without the lines that name that county. This goes by the format of the text, also when it is the text a rewrite was to replace. One in the current format comes before an older one, so changing the rules blanks nothing while the job writes the summaries again. Medi looks for the county in the newest 100 videos and for the region in the newest 14.
 
 The video's date always shows. When the video is older than yesterday's, in the area's time zone, the block opens with "From his video of Mon, Dec 28. Medi has no newer summary for this area yet." When there is a newer video without a summary for the area, a link names it: "Watch his newest video, Thu, Dec 31". Dates in an old summary can be in the past; they stay as written.
 
@@ -75,9 +75,9 @@ Code then checks every field: plain text, no links, no amount that isn't in the 
 
 It doesn't check these, so only the prompt guards them: a number he did say but for another place, period or unit, such as the "two" of "two and a half feet"; a number below ten in words with no unit near it; "a half" or another part with a word before the unit that is not on the check's short list (`describing` in `writer.go`), such as "a half or more feet"; words with no amount, such as "feet of snow"; and doubts left out, such as "less than".
 
-**A snow amount with no unit is left out** (MEDI-985, `units.go`): "Kicking Horse: 10 by the close of Jan 9" doesn't say inches or centimeters. The whole sentence goes, or the part before or after a semicolon, and the rest of the line stays. Code never cuts just the number, which would leave words that say something else. A takeaway with nothing left is asked for once more, and a storm with no words left drops the Storms line.
+**A snow amount with no unit is left out** (MEDI-985, `units.go`): "Kicking Horse: 10 by the close of Jan 9" doesn't say inches or centimeters. The whole sentence goes, or the part before or after a semicolon, and the rest of the line stays. Code never cuts just the number, which would leave words that say something else. When the part to go holds "only", "if", "unless" or "otherwise", the whole line goes: the condition may be on an amount that would stay. A takeaway that loses anything this way is asked for once more, and what is left of it is kept only when the second answer gives no takeaway either. A storm with no words left drops the Storms line.
 
-Code takes a number for a bare amount by what follows it, such as "by", "at", "of snow", a comma or the end of the sentence. A counted thing ("2 storms", "12 hours"), a date, a time, a road, and a wind, temperature or elevation number are not amounts. In Wind and temperature only a number said to be snow counts. It doesn't see an amount with no number and no unit, such as "double digits", or a number followed by a word that is not on its list (`afterBare`). It also doesn't check that an added unit is the right one. Only the prompt guards those.
+Code takes a number for a bare amount by what follows it, such as "by", "at", "of snow", a comma or the end of the sentence. A counted thing ("2 storms", "12 hours"), odds ("50/50", "60-40"), a date, a time, a road, and a wind, temperature or elevation number are not amounts. In Wind and temperature only a number said to be snow counts. It doesn't see an amount with no number and no unit, such as "double digits", or a number followed by a word that is not on its list (`afterBare`). It also doesn't check that an added unit is the right one. Only the prompt guards those.
 
 The transcript's timestamps don't count as spoken numbers. A field over its limit loses whole sentences from its end, so the prompt asks for a few words fewer than the limit.
 
@@ -102,7 +102,7 @@ All of it stays inside the day's 15 requests. His next video comes out a few hou
 
 ## Changing the fields
 
-Each stored summary has a format number (`CurrentFormat` in `apps/api/internal/videosummary/videosummary.go`, now 5). A summary with another number, or none, is written again by the next job run, once, inside the daily limits. Until then the page and the email show it as it is. When the new answer can't be used, the old text stays, in the document's `earlier` field. Raise the number when the fields, their meaning or what the prompt asks for change. The mark that a video is covered holds the number too, so it can't hide old summaries.
+Each stored summary has a format number (`CurrentFormat` in `apps/api/internal/videosummary/videosummary.go`, now 5). A summary with another number, or none, is written again by the next job run, once, inside the daily limits. Until then the page and the email show it as it is. When the new answer can't be used, the old text stays, in the document's `earlier` field, with its format in `earlierFormat`. Raise the number when the fields, their meaning or what the prompt asks for change. The mark that a video is covered holds the number too, so it can't hide old summaries.
 
 A video summary counts in the shared 40 Claude requests a day and in its own limit of 15.
 

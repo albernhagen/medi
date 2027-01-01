@@ -102,7 +102,7 @@ func pick(ctx context.Context, list videoLister, store Store, p Place) (Shown, e
 }
 
 // borrowed returns what the video says for p's mountain region, from another county's summary, or nothing. Only
-// one from regionFormat on counts: since then the counties of a region are asked about with the same region,
+// text from regionFormat on counts: since then the counties of a region are asked about with the same region,
 // so the text is for all of it, and before that it was for the one county. A summary in CurrentFormat comes
 // first; without one, the older text shows until it is written again (ADR-0975).
 func borrowed(ctx context.Context, store Store, v videoforecast.Video, p Place) (Content, error) {
@@ -119,17 +119,12 @@ func borrowed(ctx context.Context, store Store, v videoforecast.Video, p Place) 
 		return cmp.Or(cmp.Compare(a.rank(), b.rank()), cmp.Compare(a.Place.County, b.Place.County))
 	})
 	for _, s := range all {
-		if s.Format < regionFormat || !strings.EqualFold(s.Place.State, p.State) || !strings.EqualFold(s.Place.Country, p.Country) {
+		text, format := s.textAndFormat()
+		if format < regionFormat || !strings.EqualFold(s.Place.State, p.State) || !strings.EqualFold(s.Place.Country, p.Country) {
 			continue
 		}
 		if theirs, _, ok := region.Of(s.Place.County, s.Place.State, s.Place.Country); !ok || theirs.Name != in.Name {
 			continue
-		}
-		text := s.Content
-		// A rewrite that was refused keeps the text it was to replace. In an older format, Earlier may be from
-		// before regionFormat.
-		if s.Format == CurrentFormat {
-			text = s.text()
 		}
 		if text = text.without(s.Place.County); !text.empty() {
 			return text, nil

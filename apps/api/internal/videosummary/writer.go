@@ -181,8 +181,9 @@ func NewWriter(claude summary.Summarizer, logger *slog.Logger) *Writer {
 // Write returns the summary of t for p, or the zero Content when the video says nothing for it. A line that
 // fails a check is left out. When the takeaway fails, it asks once more; when that gives no takeaway either,
 // it returns the lines that passed, of the second answer or else of the first, and only with none of those an
-// error. failed is each rule an answer broke, fit for the log. The error is the Summarizer's, ErrTooLong or
-// ErrBadAnswer.
+// error. A takeaway that lost a sentence for a snow amount with no unit fails too; what is left of it is one of
+// the lines that passed. failed is each rule an answer broke, fit for the log. The error is the Summarizer's,
+// ErrTooLong or ErrBadAnswer.
 func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place) (out Content, failed []string, err error) {
 	req, err := NewRequest(t, p)
 	if err != nil {
@@ -349,7 +350,8 @@ func (e *refusedError) Unwrap() error { return ErrBadAnswer }
 var errNoRegion = errors.New("without a Region line, what he says for the state goes in the other fields")
 
 // parse checks Claude's answer against the transcript it was given. A bad field is dropped. For a bad
-// takeaway the error is a refusedError, and the Content holds the lines that passed. An answer may have no
+// takeaway the error is a refusedError, and the Content holds the lines that passed. A takeaway that lost a
+// sentence is a bad one, since what is left may not name the storm; the Content holds what is left. An answer may have no
 // takeaway when restOfState is all it holds: he spoke only of other parts of the state. hasRegion is false when the
 // request named no region; restOfState is then a bad field.
 func parse(answer, transcript string, hasRegion bool) (Content, []drop, error) {
@@ -404,6 +406,9 @@ func parse(answer, transcript string, hasRegion bool) (Content, []drop, error) {
 	case out.Takeaway == "":
 		noTakeaway = true
 		refused = &refusedError{"takeaway", errors.New("no words")}
+	case len(trimmed) > 0:
+		// Only the takeaway has been read, so the note is its own, and the refusal says it.
+		refused, trimmed = &refusedError{"takeaway", errNoUnit}, nil
 	}
 	cut := false
 	if out.Storms, cut, err = storms(in.Storms, transcript); err != nil {
@@ -497,7 +502,7 @@ var missingClause = regexp.MustCompile(`^(?:` + strings.Join([]string{
 	` no` + missingThing + `* (?:snow(?:fall)? )?(?:details?|information|info|comparisons?|mention|amounts?|figures?|totals?|estimates?|numbers?|dates?|timing)(?: made)?(?: yet)?`,
 	// "with no figure", "he mentions Colorado with no figure"; a clause with a number in it says more
 	`(?: and)?` + noAmount,
-	`[^0-9]* (?:mentions?|mentioned|names|named)[^0-9]*` + noAmount,
+	`(?: and)?(?: he)?(?: also)? (?:mentions?|mentioned|names|named)(?: ` + tailWord + `){1,10}` + noAmount,
 	// "temperatures were not mentioned", "not given"
 	missingThing + `*` + missingIs + ` not` + missingTold,
 	// "he gives no wind or temperature", "he makes no comparison", "he says nothing about wind"
