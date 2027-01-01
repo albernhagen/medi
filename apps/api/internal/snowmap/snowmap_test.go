@@ -5,12 +5,14 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 )
 
-// fakeSource counts its calls. Each answers after wait.
+// fakeSource counts its calls. A tile answers after wait, a valid time after validWait, and with hang a tile
+// fails only when its deadline passes.
 type fakeSource struct {
 	picture      []byte
 	values       map[Layer]*float64
@@ -19,14 +21,20 @@ type fakeSource struct {
 	valueErr     error
 	validErr     error
 	wait         time.Duration
+	validWait    time.Duration
+	hang         bool
 	tiles        int
 	points       int
-	validTimes   int
+	validTimes   atomic.Int32
 	lastLatitude float64
 }
 
-func (f *fakeSource) Tile(context.Context, Tile) ([]byte, error) {
+func (f *fakeSource) Tile(ctx context.Context, _ Tile) ([]byte, error) {
 	f.tiles++
+	if f.hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	time.Sleep(f.wait)
 	return f.picture, f.tileErr
 }
@@ -38,8 +46,10 @@ func (f *fakeSource) Inches(_ context.Context, layer Layer, latitude, _ float64)
 }
 
 func (f *fakeSource) ValidAt(_ context.Context, layer Layer) (time.Time, error) {
-	f.validTimes++
-	return f.valid[layer], f.validErr
+	f.validTimes.Add(1)
+	at, err := f.valid[layer], f.validErr
+	time.Sleep(f.validWait)
+	return at, err
 }
 
 func inches(v float64) *float64 { return &v }
@@ -73,8 +83,8 @@ func TestTile_GivenNoSuchTile_ThenAnErrorAndNoCall(t *testing.T) {
 			t.Errorf("%+v: err = %v, want ErrInvalidTile", bad, err)
 		}
 	}
-	if source.tiles != 0 || source.validTimes != 0 {
-		t.Errorf("the source was called %d times", source.tiles+source.validTimes)
+	if source.tiles != 0 || source.validTimes.Load() != 0 {
+		t.Errorf("the source was called %d times", source.tiles+int(source.validTimes.Load()))
 	}
 	for _, good := range []Tile{{Depth, 4, 0, 0}, {Depth, 4, 15, 15}, {Water, 7, 127, 127}} {
 		if _, err := s.Tile(good); err != nil {
@@ -110,13 +120,13 @@ func TestTile_AsksOnceForEachAnalysis(t *testing.T) {
 	get()
 	now = now.Add(validFor - time.Second)
 	get()
-	if source.tiles != 1 || source.validTimes != 1 {
-		t.Errorf("within the hour: %d tiles and %d valid times asked, want 1 and 1", source.tiles, source.validTimes)
+	if source.tiles != 1 || source.validTimes.Load() != 1 {
+		t.Errorf("within the hour: %d tiles and %d valid times asked, want 1 and 1", source.tiles, source.validTimes.Load())
 	}
 	now = now.Add(48 * time.Hour)
 	get()
-	if source.tiles != 1 || source.validTimes != 2 {
-		t.Errorf("same analysis: %d tiles and %d valid times asked, want 1 and 2", source.tiles, source.validTimes)
+	if source.tiles != 1 || source.validTimes.Load() != 2 {
+		t.Errorf("same analysis: %d tiles and %d valid times asked, want 1 and 2", source.tiles, source.validTimes.Load())
 	}
 	source.valid[Depth] = noon
 	now = now.Add(validFor)
@@ -183,11 +193,121 @@ func TestTile_GivenTheValidTimeCantBeRead(t *testing.T) {
 	if got, err := s.Tile(tile); err != nil || string(got) != "png" || source.tiles != 1 {
 		t.Errorf("known before: got %q, err %v, %d tiles asked; want the kept picture", got, err, source.tiles)
 	}
-	asked := source.validTimes
+	asked := source.validTimes.Load()
 	source.validErr, source.valid[Depth] = nil, noon
 	now = now.Add(validRetry)
-	if _, err := s.Tile(tile); err != nil || source.validTimes != asked+1 || source.tiles != 2 {
+	if _, err := s.Tile(tile); err != nil || source.validTimes.Load() != asked+1 || source.tiles != 2 {
 		t.Errorf("NOAA is back: err %v, %d tiles asked; want the new analysis's", err, source.tiles)
+	}
+}
+
+func TestSlowValidTime_GivenAnswersInMemory_ThenTheyAreNotHeldUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := newFake()
+		s := NewService(source, slog.New(slog.DiscardHandler), time.Now)
+		answer := func(step string, want time.Duration, get func() error) {
+			t.Helper()
+			start := time.Now()
+			if err := get(); err != nil {
+				t.Errorf("%s: %v", step, err)
+			}
+			if took := time.Since(start); took != want {
+				t.Errorf("%s: answered after %v, want %v", step, took, want)
+			}
+		}
+		getTile := func() error { _, err := s.Tile(tile); return err }
+		getPoint := func() error { _, err := s.Point(37.9, -107.7); return err }
+		answer("first tile", 0, getTile)
+		answer("first point", 0, getPoint)
+
+		time.Sleep(validFor)
+		source.validWait, source.validErr = 10*time.Second, errors.New("no answer")
+		answer("tile as NOAA stops answering", staleWait, getTile)
+		answer("tile while that check runs", staleWait, getTile)
+		answer("point as NOAA stops answering, a second for each layer", 2*staleWait, getPoint)
+		time.Sleep(30 * time.Second) // the check failed, and another is due
+
+		answer("the tile that starts the next check", staleWait, getTile)
+		answer("tile while a retry runs", 0, getTile)
+		answer("point that starts the water's retry", staleWait, getPoint)
+		answer("point while both retries run", 0, getPoint)
+		if source.validTimes.Load() != 6 || source.tiles != 1 || source.points != 2 {
+			t.Errorf("%d valid times, %d tiles and %d values asked; want 6, 1 and 2",
+				source.validTimes.Load(), source.tiles, source.points)
+		}
+		time.Sleep(time.Minute)
+	})
+}
+
+func TestTile_GivenASlowSource_ThenOneDeadlineForTheWholeAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		validWait time.Duration
+		tiles     int
+	}{
+		"slow valid time, then a hung tile": {9 * time.Second, 1},
+		"hung valid time":                   {time.Minute, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				source := newFake()
+				source.validWait, source.hang = tc.validWait, true
+				s := NewService(source, slog.New(slog.DiscardHandler), time.Now)
+				start := time.Now()
+				took := make(chan time.Duration, 2)
+				get := func() {
+					if got, err := s.Tile(tile); err == nil {
+						t.Errorf("got %q, want an error", got)
+					}
+					took <- time.Since(start)
+				}
+				go get()
+				time.Sleep(8 * time.Second)
+				go get() // joins the first caller's answer
+				for range 2 {
+					if got := <-took; got != fetchTimeout {
+						t.Errorf("answered after %v, want %v", got, fetchTimeout)
+					}
+				}
+				if source.tiles != tc.tiles {
+					t.Errorf("%d tiles asked, want %d", source.tiles, tc.tiles)
+				}
+				time.Sleep(time.Minute)
+			})
+		})
+	}
+}
+
+func TestValidTime_GivenNotConfirmedForADay_ThenNothingIsServed(t *testing.T) {
+	source, now := newFake(), noon
+	s := serviceAt(source, &now)
+	get := func() (error, error) {
+		_, tileErr := s.Tile(tile)
+		_, pointErr := s.Point(37.9, -107.7)
+		return tileErr, pointErr
+	}
+	if tileErr, pointErr := get(); tileErr != nil || pointErr != nil {
+		t.Fatal(tileErr, pointErr)
+	}
+	down := errors.New("the answer has no valid time")
+	source.validErr = down
+	now = noon.Add(maxUnconfirmed - time.Second)
+	if tileErr, pointErr := get(); tileErr != nil || pointErr != nil {
+		t.Errorf("under a day: %v, %v; want the kept answers", tileErr, pointErr)
+	}
+	now = noon.Add(maxUnconfirmed)
+	for range 2 { // before the next check, and with it
+		if tileErr, pointErr := get(); !errors.Is(tileErr, down) || !errors.Is(pointErr, down) {
+			t.Errorf("a day old: %v, %v; want the check's error", tileErr, pointErr)
+		}
+		now = now.Add(validRetry)
+	}
+	if source.tiles != 1 || source.points != 2 {
+		t.Errorf("%d tiles and %d values asked, want 1 and 2", source.tiles, source.points)
+	}
+	source.validErr = nil
+	now = now.Add(validRetry)
+	if tileErr, pointErr := get(); tileErr != nil || pointErr != nil {
+		t.Errorf("NOAA is back: %v, %v", tileErr, pointErr)
 	}
 }
 
@@ -238,7 +358,7 @@ func TestPoint_Errors(t *testing.T) {
 			t.Errorf("%v: err = %v, want ErrInvalidPoint", at, err)
 		}
 	}
-	if source.points+source.validTimes != 0 {
+	if source.points != 0 || source.validTimes.Load() != 0 {
 		t.Error("the source was called for a point that doesn't exist")
 	}
 	source.valueErr = errors.New("status 500")

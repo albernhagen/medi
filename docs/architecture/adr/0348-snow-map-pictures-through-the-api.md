@@ -23,7 +23,7 @@ The browser could ask that service itself, as it does for the map's background. 
 
 **Zoom 4 to 7 only, 1024 pixels a tile.** At zoom 7 such a tile already shows every 1 km cell, so the web app enlarges it from there on. That leaves about 400 tiles a layer over the whole grid.
 
-**Kept by the analysis's valid time.** Tiles and point answers have that time in their key. It is asked for at most once an hour for each layer, so a new analysis shows within an hour. When the check fails, the last known time is used and the check is repeated after 15 seconds. Old pictures are not cleared: nobody asks for them again, and the least recently used go first.
+**Kept by the analysis's valid time.** Tiles and point answers have that time in their key. It is asked for at most once an hour for each layer, so a new analysis shows within an hour. When the check fails or takes over a second, the last known time is used, and a failed check is repeated after 15 seconds. A time NOAA last gave 24 hours ago or more is no longer used: both routes answer 502, so old pictures and dates are not served as current. An answer waits up to that second, and is not simply given the last time, because Cloud Run gives almost no CPU to a check that no request is waiting for. Old pictures are not cleared: nobody asks for them again, and the least recently used go first.
 
 **Limits.** 32 MB of pictures and 2,000 point answers in memory, 2 requests to NOAA at once, and 5,000 a UTC day per process. Callers who want the same tile at the same time share one request.
 

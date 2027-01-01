@@ -37,7 +37,7 @@ Both routes need a sign-in and count toward the [rate limit](rate-limit.md).
 - Show `source` with the map and the numbers.
 - A missing or out-of-range point answers 400.
 
-When NOAA fails twice in a row, both routes answer 502 with the code `source_failed`.
+When NOAA fails twice in a row, both routes answer 502 with the code `source_failed`. They also answer 502, for answers in memory too, when NOAA hasn't given the analysis's valid time for 24 hours.
 
 **Coverage.** The lower 48 states and Canada to about 54 degrees north, on a grid of about 1 km. Northern British Columbia, Yukon and Alaska have no data. The analysis comes from a model and measurements, so it can differ from a station: on 2026-12-30 it was within 0.4 inches of water at four SNOTEL stations.
 
@@ -65,8 +65,8 @@ Water has other steps, which are not written down yet. They are in the service's
 - `apps/api/cmd/api/snowmap.go` reads the request and writes the answer.
 - `apps/api/internal/snowmap` (domain) checks the tile or point, keeps answers in memory and owns the `Source` port. `tilecache.go` holds up to 32 MB of pictures.
 - `apps/api/internal/providers/nohrsc` implements `Source` over NOAA's ArcGIS map service: pictures from `/export`, values from `/identify`, valid times from `/2/query` (depth) and `/6/query` (water). It converts metres of depth and millimetres of water to inches, and accepts only a PNG of the asked size.
-- **Memory:** answers are kept until there is a new analysis, which is checked at most once an hour. Failures are not kept, except that a failed check is not repeated for 15 seconds. A point is rounded to a thousandth of a degree, about 100 m, so that close points share an answer.
-- **Limits:** 2 requests to NOAA at once, 5 seconds each, one retry, 12 seconds in all for one answer, and 5,000 requests a UTC day per process.
+- **Memory:** answers are kept until there is a new analysis, which is checked at most once an hour. Failures are not kept, except that a failed check is not repeated for 15 seconds. While a check is slow or failing, the last valid time stands in, for at most 24 hours after NOAA last gave it: an answer in memory waits at most 1 second for each layer's check. A point is rounded to a thousandth of a degree, about 100 m, so that close points share an answer.
+- **Limits:** 2 requests to NOAA at once, 5 seconds each, one retry, 12 seconds in all for one answer (the wait for the valid time included), and 5,000 requests a UTC day per process.
 - **Made-up data:** `apps/api/cmd/mockproviders/snowmap.go` ([made-up data](mock-data.md)).
 - **Tests:** in the same folders. Their values were read from the live service on 2026-12-31; the pictures are blank ones, because the build can't reach NOAA. `go test -tags integration ./internal/providers/nohrsc` asks the live service.
 - Why the API serves the pictures: [ADR-0348](../architecture/adr/0348-snow-map-pictures-through-the-api.md). Security: [snow map](../security/snow-map.md).
