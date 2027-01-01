@@ -103,7 +103,7 @@ func (app *App) handleGetAvalancheMap(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: problem})
 		return
 	}
-	access := avalanchelog.Access{CAIC: app.isCAICReader(c)}
+	access := avalanchelog.Access{CAIC: app.isCAICReader(c.Request.Context())}
 	answer, err := app.avalancheLog.Map(c.Request.Context(), q, access)
 	var wrong avalanchelog.QueryError
 	switch {

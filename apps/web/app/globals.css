@@ -621,6 +621,13 @@ button:disabled {
   min-height: 44px;
 }
 
+.shell-foot .foot-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--footer-link);
+}
+
 .shell-foot :focus-visible {
   outline-color: var(--footer-link);
 }
@@ -3400,8 +3407,10 @@ body:has(.sign-in-door) {
 
 /* Public reports near a Canadian point (MEDI-77), under the avalanche forecast. Titles and comments
    are strangers' text: a long word or link breaks rather than push the page sideways at 360 px.
-   Reports are split by a rule, in ink on the ground: never a danger colour (design.md, Colour). */
-.avalanche-reports {
+   Reports are split by a rule, in ink on the ground: never a danger colour (design.md, Colour).
+   "Recent avalanches nearby" (MEDI-693), above them, has the same column and list. */
+.avalanche-reports,
+.recent-avalanches {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);

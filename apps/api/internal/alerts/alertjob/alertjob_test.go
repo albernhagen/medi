@@ -19,10 +19,13 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/digest"
 	"medi/internal/firestorerest"
+	"medi/internal/providers/eccc"
+	"medi/internal/providers/nws"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/push"
 	"medi/internal/push/pushtest"
+	"medi/internal/weather"
 )
 
 const root = "/v1/projects/demo-medi/databases/(default)/documents"
@@ -138,19 +141,31 @@ type denver struct{}
 
 func (denver) GetTimezone(float64, float64) (string, error) { return "America/Denver", nil }
 
-// savedAnswer is an Open-Meteo answer of three days from 2026-12-30 with 0.02 in of water and 0.2 in of snow
-// an hour from GFS.
+// warnings is one weather warning everywhere.
+func warnings(float64, float64) ([]weather.WeatherAlert, error) {
+	return []weather.WeatherAlert{{ID: "urn:oid:1", Type: "warning", Name: "Winter Storm Warning", Severity: "severe", Status: "issued", Issuer: "NWS Grand Junction CO"}}, nil
+}
+
+// savedAnswer is an Open-Meteo answer of three days from 2026-12-30, at 20 degrees F: 0.02 in of water an hour
+// from GFS, half of it from ECMWF and two and a half times as much from GEM.
 func savedAnswer(t *testing.T, fetchedAt time.Time) openmeteo.StoredAnswer {
 	t.Helper()
 	first := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
 	var times []string
-	var water, snow, cold []float64
+	columns := map[string][]float64{}
 	for i := range 72 {
 		times = append(times, first.Add(time.Duration(i)*time.Hour).Format("2006-01-02T15:04"))
-		water, snow, cold = append(water, 0.02), append(snow, 0.2), append(cold, 20)
+		for model, water := range map[string]float64{"gfs_seamless": 0.02, "ecmwf_ifs": 0.01, "gem_seamless": 0.05} {
+			for column, v := range map[string]float64{"precipitation_": water, "snowfall_": 10 * water, "temperature_2m_": 20} {
+				columns[column+model] = append(columns[column+model], v)
+			}
+		}
 	}
-	body, err := json.Marshal(map[string]any{"timezone": "America/Denver", "elevation": 3400, "hourly": map[string]any{
-		"time": times, "precipitation_gfs_seamless": water, "snowfall_gfs_seamless": snow, "temperature_2m_gfs_seamless": cold}})
+	hourly := map[string]any{"time": times}
+	for name, values := range columns {
+		hourly[name] = values
+	}
+	body, err := json.Marshal(map[string]any{"timezone": "America/Denver", "elevation": 3400, "hourly": hourly})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +176,7 @@ func str(v string) map[string]any { return map[string]any{"stringValue": v} }
 
 // TestCheck_EndToEnd_CallsNoForecastOrClaudeHost runs the check as the commands wire it, over a fake
 // Firestore, Resend and push server: an email, an alert on the phone and a morning summary with its snow go out
-// once, and no request goes anywhere else.
+// once, and no request goes anywhere else. The snow alert, too, comes from the saved forecast.
 func TestCheck_EndToEnd_CallsNoForecastOrClaudeHost(t *testing.T) {
 	watch := &watched{next: http.DefaultTransport, hosts: map[string]int{}}
 	http.DefaultTransport = watch
@@ -182,9 +197,11 @@ func TestCheck_EndToEnd_CallsNoForecastOrClaudeHost(t *testing.T) {
 	flag := func(route string) map[string]any {
 		return map[string]any{"mapValue": map[string]any{"fields": map[string]any{route: map[string]any{"booleanValue": true}}}}
 	}
+	// The snow alert starts at the default 6 in.
 	b.docs["users/uid-1/areas/A1"] = map[string]any{"name": str("Red Mountain Pass"), "latitude": map[string]any{"doubleValue": 37.8989},
 		"longitude": map[string]any{"doubleValue": -107.7128}, "createdAt": map[string]any{"timestampValue": "2026-12-01T00:00:00Z"},
-		"alertChoices": map[string]any{"mapValue": map[string]any{"fields": map[string]any{"danger": flag("email"), "daily": flag("phone")}}}}
+		"alertChoices": map[string]any{"mapValue": map[string]any{"fields": map[string]any{"danger": flag("email"), "daily": flag("phone"),
+			"snow": flag("email"), "weatherWarning": flag("email")}}}}
 	point := openmeteo.RoundPoint(37.8989, -107.7128)
 	if err := firestoreanswers.New(client).Put(context.Background(), point.ForecastKeyPrefix()+"test", savedAnswer(t, now.Add(-time.Hour))); err != nil {
 		t.Fatal(err)
@@ -209,7 +226,7 @@ func TestCheck_EndToEnd_CallsNoForecastOrClaudeHost(t *testing.T) {
 	forecast := &avalanche.AvalancheForecast{Center: avalanche.AvalancheCenter{Name: "CAIC"}, Kind: avalanche.KindForecast,
 		PublishedTime: now.Add(-14 * time.Hour), ExpiresTime: now.Add(10 * time.Hour),
 		DangerRatings: []avalanche.DangerRating{{ValidDay: "current", Upper: 4, Middle: 4, Lower: 3}}}
-	check := New(Options{Client: client, Invites: invites, Accounts: accounts{}, Zones: denver{}, Mailer: mailer, Phone: phone,
+	check := New(Options{Client: client, Invites: invites, Accounts: accounts{}, Zones: denver{}, Mailer: mailer, Phone: phone, Weather: warnings,
 		Avalanche: func(float64, float64) (*avalanche.AvalancheForecast, error) { return forecast, nil },
 		Portal:    "https://medi.example", Now: clock, Logger: logger})
 
@@ -217,8 +234,12 @@ func TestCheck_EndToEnd_CallsNoForecastOrClaudeHost(t *testing.T) {
 	if err != nil || report != (alertcheck.Report{Emails: 1, Notifications: 2}) {
 		t.Fatalf("report %+v, err %v, log:\n%s", report, err, log.String())
 	}
-	if text, _ := b.emails[0]["text"].(string); !strings.Contains(text, "Avalanche danger today 4 High.") {
-		t.Errorf("email %v", b.emails[0])
+	text, _ := b.emails[0]["text"].(string)
+	for _, want := range []string{"Avalanche danger today 4 High.", "Snow in the next 24 hours: 4 to 18 in, most models near 7.",
+		"Winter Storm Warning. Severity: severe. Issued by NWS Grand Junction CO."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the email lacks %q:\n%s", want, text)
+		}
 	}
 	var told []string
 	for _, r := range pushServer.Requests() {
@@ -279,6 +300,86 @@ func TestNewPhone_GivenNoKeyOrABadOne_ThenOffOrAnErrorWithoutTheKey(t *testing.T
 	}
 }
 
+type zoneAt map[float64]string // by latitude
+
+func (z zoneAt) GetTimezone(lat, _ float64) (string, error) { return z[lat], nil }
+
+// nwsSource and ecccSource are the two countries' sources: they count their requests, and fail where failAt says.
+type nwsSource struct {
+	failAt func(latitude float64) bool
+	reads  int
+}
+
+func (s *nwsSource) GetActiveAlerts(lat, _ float64) (*nws.AlertsAPIResponse, error) {
+	s.reads++
+	if s.failAt(lat) {
+		return nil, errors.New("timeout")
+	}
+	return &nws.AlertsAPIResponse{}, nil
+}
+
+type ecccSource struct {
+	weather.TownForecastProvider
+	failAt func(south float64) bool
+	reads  int
+}
+
+func (s *ecccSource) GetAlerts(_, south, _, _ float64) (*eccc.AlertResponse, error) {
+	s.reads++
+	if s.failAt(south) {
+		return nil, errors.New("timeout")
+	}
+	return &eccc.AlertResponse{}, nil
+}
+
+// fixedClock keeps the services' cached answers from running out during a slow test run.
+func fixedClock() time.Time { return time.Date(2026, 12, 30, 13, 30, 0, 0, time.UTC) }
+
+func TestWeatherFrom_GivenAPoint_ThenOnlyItsOwnCountryIsAskedAndAFailingSourceOnlyThreeTimes(t *testing.T) {
+	zones := zoneAt{37.9: "America/Denver", 38: "America/Denver", 39: "America/Denver", 40: "America/Denver",
+		51.3: "America/Vancouver", 46: "Europe/Zurich"}
+	us := &nwsSource{failAt: func(float64) bool { return true }}
+	canada := &ecccSource{failAt: func(float64) bool { return false }}
+	read := weatherFrom(zones, us, canada, fixedClock, slog.New(slog.DiscardHandler))
+	for _, lat := range []float64{37.9, 38, 39, 40, 40} {
+		if list, err := read(lat, -107.7); err == nil || list != nil {
+			t.Errorf("US: %v, %v, want an error each time", list, err)
+		}
+	}
+	if _, err := read(51.3, -117.5); err != nil {
+		t.Errorf("Canada: %v", err)
+	}
+	if list, err := read(46, 7); err != nil || len(list) != 0 {
+		t.Errorf("Switzerland: %v, %v", list, err)
+	}
+	if us.reads != maxFailedReads || canada.reads != 1 {
+		t.Errorf("%d US and %d Canadian reads, want %d and 1", us.reads, canada.reads, maxFailedReads)
+	}
+}
+
+// A failed answer is kept for a minute and given again, to the same US point or the same Canadian cell.
+func TestWeatherFrom_GivenOneFailedRequestAnsweredAgain_ThenItCountsOnceAndOtherPointsAreRead(t *testing.T) {
+	zones := zoneAt{37.9: "America/Denver", 39: "America/Denver", 51.3: "America/Vancouver", 51.31: "America/Vancouver",
+		51.32: "America/Vancouver", 53: "America/Vancouver"}
+	us := &nwsSource{failAt: func(lat float64) bool { return lat == 37.9 }}
+	canada := &ecccSource{failAt: func(south float64) bool { return south < 52 }}
+	read := weatherFrom(zones, us, canada, fixedClock, slog.New(slog.DiscardHandler))
+	// One US point three times, and three Canadian points in one cell.
+	for _, lat := range []float64{37.9, 37.9, 37.9, 51.3, 51.31, 51.32} {
+		if _, err := read(lat, -117.5); err == nil {
+			t.Errorf("%v: no error", lat)
+		}
+	}
+	for _, lat := range []float64{39, 53} {
+		if _, err := read(lat, -117.5); err != nil {
+			t.Errorf("%v: a healthy point was not read: %v", lat, err)
+		}
+	}
+	if us.reads != 2 || canada.reads != 2 {
+		t.Errorf("%d US and %d Canadian requests, want 2 and 2", us.reads, canada.reads)
+	}
+}
+
 func TestNext24h_GivenNoFreshAnswer_ThenNoSnowAndNoError(t *testing.T) {
 	now := time.Date(2026, 12, 30, 13, 30, 0, 0, time.UTC)
 	b := &backend{t: t, docs: map[string]map[string]any{}}
@@ -303,7 +404,7 @@ func TestNext24h_GivenNoFreshAnswer_ThenNoSnowAndNoError(t *testing.T) {
 		t.Fatal(err)
 	}
 	own, err := snow.Next24h(context.Background(), area)
-	if err != nil || own == nil || own.HighIn < 3 {
+	if err != nil || own == nil || own.HighIn < 3 || own.LowestIn >= own.MiddleIn || own.MiddleIn >= own.HighestIn || own.Models != 3 {
 		t.Fatalf("a fresh answer: %v, %v; want the snow of 0.48 in of water in the cold", own, err)
 	}
 	lower := 6000.0 // about 18 degrees F warmer, so partly rain

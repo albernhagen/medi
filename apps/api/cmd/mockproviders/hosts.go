@@ -57,6 +57,11 @@ func (p *proxy) standIns() map[string]*http.ServeMux {
 			"GET /awdbRestApi/services/v1/stations": p.snotelStations,
 			"GET /awdbRestApi/services/v1/data":     p.snotelData,
 		},
+		"mapservices.weather.noaa.gov": {
+			"GET " + snowService + "/export":        p.snowPicture,
+			"GET " + snowService + "/identify":      p.snowValue,
+			"GET " + snowService + "/{layer}/query": p.snowValidTime,
+		},
 		"openmaps.gov.bc.ca": {
 			"GET /geo/pub/WHSE_WATER_MANAGEMENT.SSL_SNOW_ASWS_STNS_SP/ows": p.bcStations,
 		},

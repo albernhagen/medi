@@ -128,10 +128,10 @@ func (r *refusing) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
 }
 
-// TestOpen_GivenARealProject_ThenItAsksOnlyTheAvalancheCenters runs the real wiring against fakes of Google,
-// with every other host refusing: the area's forecast can't be read, so nothing is sent, and the only outside
-// host called is avalanche.org's.
-func TestOpen_GivenARealProject_ThenItAsksOnlyTheAvalancheCenters(t *testing.T) {
+// TestOpen_GivenARealProject_ThenItAsksOnlyTheAvalancheCentersAndTheWeatherService runs the real wiring against
+// fakes of Google, with every other host refusing: the area's forecast and weather warnings can't be read, so
+// nothing is sent, and the only outside hosts called are avalanche.org's and the National Weather Service's.
+func TestOpen_GivenARealProject_ThenItAsksOnlyTheAvalancheCentersAndTheWeatherService(t *testing.T) {
 	const docs = "/v1/projects/medi-prod/databases/(default)/documents"
 	host := invitestest.Start(t, &invitestest.Server{Invited: func() []string { return []string{"friend@example.com"} }},
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +142,8 @@ func TestOpen_GivenARealProject_ThenItAsksOnlyTheAvalancheCenters(t *testing.T) 
 				_, _ = io.WriteString(w, `{"users":[{"localId":"uid-1","email":"friend@example.com"}]}`)
 			case docs + "/users/uid-1/areas":
 				_, _ = io.WriteString(w, `{"documents":[{"name":"x/users/uid-1/areas/A1","fields":{"name":{"stringValue":"Red Mountain Pass"},
-					"latitude":{"doubleValue":37.9},"longitude":{"doubleValue":-107.7},"createdAt":{"timestampValue":"2026-12-01T00:00:00Z"}}}]}`)
+					"latitude":{"doubleValue":37.9},"longitude":{"doubleValue":-107.7},"createdAt":{"timestampValue":"2026-12-01T00:00:00Z"},
+					"alertChoices":{"mapValue":{"fields":{"weatherWarning":{"mapValue":{"fields":{"email":{"booleanValue":true}}}}}}}}}]}`)
 			default:
 				t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 				w.WriteHeader(http.StatusNotFound)
@@ -159,16 +160,22 @@ func TestOpen_GivenARealProject_ThenItAsksOnlyTheAvalancheCenters(t *testing.T) 
 		return open(s, endpoints{metadata: url + "/token", firestore: url + "/v1/", identity: url, resend: url + "/emails",
 			invites: []option.ClientOption{invitestest.Client(t, host)}})
 	})
-	if code != 1 || !strings.Contains(out.String(), "0 emails, 0 notifications, 0 stopped by a daily cap, 1 failed.") {
+	if code != 1 || !strings.Contains(out.String(), "0 emails, 0 notifications, 0 stopped by a daily cap, 2 failed.") {
 		t.Errorf("code %d, output %q, log:\n%s", code, out.String(), log.String())
 	}
+	centers, service := 0, false
 	for called := range outside.seen {
-		if !strings.HasSuffix(called, "avalanche.org") {
+		switch {
+		case strings.HasSuffix(called, "avalanche.org"):
+			centers++
+		case called == "api.weather.gov":
+			service = true
+		default:
 			t.Errorf("the check called %s", called)
 		}
 	}
-	if len(outside.seen) == 0 {
-		t.Error("the check asked no avalanche center")
+	if centers == 0 || !service {
+		t.Errorf("the check called %v, want an avalanche center and the weather service", outside.seen)
 	}
 	if strings.Contains(log.String(), "re_secret_key") || strings.Contains(log.String(), "friend@") {
 		t.Errorf("the log holds a secret or an address:\n%s", log.String())

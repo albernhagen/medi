@@ -2747,6 +2747,158 @@ const docTemplate = `{
                 }
             }
         },
+        "/snow/map/point": {
+            "get": {
+                "description": "What NOAA's daily snow analysis has for the point's cell of about 1 km, in inches to two decimals: the snow depth and the water in it (snow water equivalent). A value is null where NOAA has no data, as at sea or north of about 54 degrees, never 0 or a negative number; 0 means no snow. The water is also null when it is more than the depth, which can't be right. The point is rounded to a thousandth of a degree. An answer is kept in memory until NOAA has a new analysis, which Medi checks at most hourly. It is an estimate from a model and measurements, not a reading at the point.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "snow"
+                ],
+                "summary": "Get snow depth and snow water at a point",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 37.8989,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.7128,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.SnowMapPointResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "latitude or longitude missing or out of range",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "NOAA's snow service failed (code source_failed)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/snow/map/{layer}/{z}/{x}/{y}": {
+            "get": {
+                "description": "A picture of NOAA's daily snow analysis for one standard web map tile (EPSG:3857, y counted from the north): a PNG of 1024 by 1024 pixels, transparent where there is no data. It covers the lower 48 states and Canada to about 54 degrees north, on a grid of about 1 km. Zoom 7 already shows every cell, so a map enlarges it beyond that. A tile is kept in memory until NOAA has a new analysis, which Medi checks at most hourly. A failed request to NOAA is tried once more before the answer is 502.",
+                "produces": [
+                    "image/png",
+                    "application/json"
+                ],
+                "tags": [
+                    "snow"
+                ],
+                "summary": "Get a map tile of snow depth or snow water",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "depth",
+                            "water"
+                        ],
+                        "type": "string",
+                        "description": "The map",
+                        "name": "layer",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maximum": 7,
+                        "minimum": 4,
+                        "type": "integer",
+                        "example": 7,
+                        "description": "Zoom",
+                        "name": "z",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "example": 25,
+                        "description": "Tile column, from 0 in the west to 2^z - 1",
+                        "name": "x",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "example": 49,
+                        "description": "Tile row, from 0 in the north to 2^z - 1",
+                        "name": "y",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "PNG picture",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "unknown layer, or zoom, x or y out of range",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "NOAA's snow service failed (code source_failed)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/snow/season": {
             "get": {
                 "description": "Snow water equivalent (the water held in the snow, never depth) at the nearest station within 50 miles, SNOTEL's, British Columbia's and Alberta's together, that has a water reading from the last 3 days and a normal for that day, asking at most 5 SNOTEL and 5 Alberta stations, nearest first; British Columbia's cost no call of their own. When one network fails, the others' stations are still used. The summary gives the water now, the normal (for SNOTEL the 1991 to 2020 median for the date; for British Columbia and Alberta the median of every past year on record for the date, with at least 10 years, and normal.years says how many), percent of normal as a whole number (null with reason too_early when the normal is under 1.0 inch), the usual peak and the water now as a percent of it. Days has one entry per day from October 1 to September 30 with this season's water, the normal, the 10th and 90th percentiles and the lowest and highest of past seasons; a value is null when missing, never 0, and the bands need 10 past seasons. PastSeasons has the 10 newest complete past seasons and the highest and lowest peaks on record. Summaries are cached for 1 hour and season histories for 6 hours.",
@@ -7347,6 +7499,60 @@ const docTemplate = `{
                 "elevation": {
                     "type": "string",
                     "example": "ft"
+                }
+            }
+        },
+        "main.SnowMapPointResponse": {
+            "type": "object",
+            "properties": {
+                "depthInches": {
+                    "description": "DepthInches is the snow depth. It is null when NOAA has no data at the point, and 0 when it has no snow.",
+                    "type": "number",
+                    "x-nullable": true,
+                    "example": 34.25
+                },
+                "depthValidAt": {
+                    "description": "DepthValidAt and WaterValidAt are the times each analysis is for, in UTC. They are normally the same.",
+                    "type": "string",
+                    "example": "2026-12-31T12:00:00Z"
+                },
+                "source": {
+                    "$ref": "#/definitions/main.SnowMapSource"
+                },
+                "units": {
+                    "$ref": "#/definitions/main.SnowMapUnits"
+                },
+                "waterInches": {
+                    "description": "WaterInches is the water in the snow. It is null when NOAA has no usable value at the point.",
+                    "type": "number",
+                    "x-nullable": true,
+                    "example": 11.73
+                },
+                "waterValidAt": {
+                    "type": "string",
+                    "example": "2026-12-31T12:00:00Z"
+                }
+            }
+        },
+        "main.SnowMapSource": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "NOAA National Weather Service, National Operational Hydrologic Remote Sensing Center"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://www.nohrsc.noaa.gov/nsa/"
+                }
+            }
+        },
+        "main.SnowMapUnits": {
+            "type": "object",
+            "properties": {
+                "snow": {
+                    "type": "string",
+                    "example": "in"
                 }
             }
         },

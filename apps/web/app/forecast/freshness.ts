@@ -14,7 +14,10 @@ export const OLD_AFTER_HOURS = {
   avalanche: null,
   /** The weather office's discussion, or Environment Canada's town forecast. */
   weatherOffice: 24,
-  station: 6,
+  /** SNOTEL stations send one reading a day, so "Old:" means the next day's is late (MEDI-804). */
+  snotelStation: 30,
+  /** British Columbia's snow stations. */
+  bcStation: 6,
   aiSummary: 24,
   video: 36,
 } as const;

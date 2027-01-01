@@ -94,7 +94,10 @@ type AlertProperties struct {
 	ExpirationDatetime  string `json:"expiration_datetime"`
 	EventEndDatetime    string `json:"event_end_datetime"`
 	FeatureNameEn       string `json:"feature_name_en"`
-	StatusEn            string `json:"status_en"`
+	// StatusEn is issued, continued or ended, for this area.
+	StatusEn string `json:"status_en"`
+	// RiskColourEn is the alert's level: yellow, orange or red. Empty for an alert with none.
+	RiskColourEn string `json:"risk_colour_en"`
 }
 
 // Ring is a closed line of [longitude, latitude] points.

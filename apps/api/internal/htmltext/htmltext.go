@@ -1,5 +1,5 @@
-// Package htmltext turns a stranger's HTML into plain text. The AI summary's input (internal/summary) and
-// the avalanche log's CAIC adapter use it.
+// Package htmltext turns a stranger's HTML into plain text. The AI summary's input (internal/summary),
+// the avalanche log's CAIC adapter and Claude's avalanche tools (cmd/api) use it.
 package htmltext
 
 import (

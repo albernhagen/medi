@@ -161,8 +161,9 @@ func (app *App) handleGetAvalancheActivity(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
 		return
 	}
-	// Only this route and the map's give access to CAIC's reports (ADR-0327, ADR-0338).
-	access := avalanchelog.Access{CAIC: app.isCAICReader(c)}
+	// Only this route, the map's and Claude's list_nearby_avalanches give access to CAIC's reports (ADR-0327,
+	// ADR-0338, ADR-0345).
+	access := avalanchelog.Access{CAIC: app.isCAICReader(c.Request.Context())}
 	found, err := app.avalancheLog.Near(c.Request.Context(), *input.Latitude, *input.Longitude, input.Days, access)
 	if err != nil {
 		app.logger.Error("failed to read avalanche activity", "error", err)

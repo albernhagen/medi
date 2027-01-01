@@ -1,6 +1,6 @@
 # Choose who sees CAIC's full Regional Discussion and avalanches
 
-CAIC is the Colorado Avalanche Information Center. The same people get its full Regional Discussion on the forecast page and the avalanches and field reports sent to it from `GET /avalanche/activity`, and the avalanches from `GET /avalanche/map`. No page shows either yet. Below, "avalanches" means both. This page also says how to [start reading the avalanches again](#start-reading-the-avalanches-again) after CAIC refused Medi, and how to [stop and delete them](#stop-and-delete-the-avalanches).
+CAIC is the Colorado Avalanche Information Center. The same people get its full Regional Discussion on the forecast page and the avalanches and field reports sent to it from `GET /avalanche/activity`, and the avalanches from `GET /avalanche/map`. No page shows either yet. Once they have connected [Claude](../features/claude-avalanche-tools.md), it gives them the discussion, and the avalanches and field reports near a place. Below, "avalanches" means both. This page also says how to [start reading the avalanches again](#start-reading-the-avalanches-again) after CAIC refused Medi, and how to [stop and delete them](#stop-and-delete-the-avalanches).
 
 Use the switch on Medi's Admin page. It needs no deploy ([ADR-0239](../architecture/adr/0239-the-owner-picks-caic-readers-on-the-admin-page.md)). At most 3 people see the full text. CAIC's terms prohibit automated reading, so turning someone on means accepting that risk for them.
 
@@ -36,7 +36,7 @@ When CAIC answers 401, 403 or 429, or its robots.txt disallows the feed, Medi st
 1. Find out why first. Open https://api.avalanche.state.co.us/robots.txt. If it disallows `/api/`, or if CAIC wrote to Andy, don't go on: [stop and delete](#stop-and-delete-the-avalanches) instead. After a 429, wait at least a day.
 2. Open [Firestore](https://console.cloud.google.com/firestore), pick Medi's project, then the `(default)` database, the `avalancheSources` collection and the `caic` document.
 3. Delete the field `blockedAt`. Change nothing else.
-4. Check: reload the document after the next call to `GET /avalanche/activity` for a point in Colorado. No page makes that call yet. `collectedAt` is then the time of the call. If it didn't move and the document has a `leaseUntil`, Medi was still making the map's lists: call again 30 minutes after that time. If `blockedAt` is back, CAIC refused again: leave it.
+4. Check: reload the document after the next call to `GET /avalanche/activity` for a point in Colorado. No page makes that call yet, but asking Claude for avalanches near a Colorado pass starts the same collection. `collectedAt` is then the time of the call. If it didn't move and the document has a `leaseUntil`, Medi was still making the map's lists: call again 30 minutes after that time. If `blockedAt` is back, CAIC refused again: leave it.
 
 ## Stop and delete the avalanches
 

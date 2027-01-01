@@ -54,6 +54,17 @@ import type {
   PublicReportsResult,
   PublicReportsSource,
 } from "../app/forecast/avalanche-reports";
+import {
+  ACTIVITY_STATUSES,
+  type ActivityDays,
+  type ActivityResult,
+  type ActivitySource,
+  type ApiActivity,
+  type ApiActivityAvalanche,
+  type ApiActivityReport,
+  type ApiActivitySource,
+  type ApiRoseCount,
+} from "../app/forecast/recent-avalanches";
 import type {
   ApiCaicDiscussion,
   ApiRegionalDiscussion,
@@ -248,6 +259,13 @@ export const AVALANCHE_MAX_DAYS = 7;
 export const AVALANCHE_MAX_LIST = 20;
 // The public reports' own cap: the API reads one list for all of Canada, mostly from its cache.
 export const REPORTS_TIMEOUT_MS = 15_000;
+// The avalanche activity's own cap (MEDI-693): a read of the API's store waits at most 10 seconds for a
+// collection, then answers with what is stored.
+export const ACTIVITY_TIMEOUT_MS = 15_000;
+// The API lists at most 200 reports; its counts cover the rest.
+export const ACTIVITY_MAX_REPORTS = 200;
+// Eight aspects and "unknown", each with three bands and "unknown".
+export const ACTIVITY_MAX_ROSE = 36;
 // CAIC's Regional Discussion's own cap: the API may read robots.txt and two answers from CAIC.
 export const CAIC_DISCUSSION_TIMEOUT_MS = 15_000;
 // CAIC's discussions run 1,600 to 2,250 characters; this leaves room and still bounds the page.
@@ -367,6 +385,7 @@ export type MediApiClientOptions = {
   townForecastTimeoutMs?: number;
   avalancheTimeoutMs?: number;
   reportsTimeoutMs?: number;
+  activityTimeoutMs?: number;
   caicDiscussionTimeoutMs?: number;
   snowDepthTimeoutMs?: number;
   snowSeasonTimeoutMs?: number;
@@ -384,6 +403,7 @@ export type MediApiClient = WeatherForecastSource &
   TownForecastSource &
   AvalancheForecastSource &
   PublicReportsSource &
+  ActivitySource &
   CaicDiscussionSource &
   SnowDepthSource &
   SnowSeasonSource &
@@ -438,6 +458,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     townForecastTimeoutMs = TOWN_FORECAST_TIMEOUT_MS,
     avalancheTimeoutMs = AVALANCHE_TIMEOUT_MS,
     reportsTimeoutMs = REPORTS_TIMEOUT_MS,
+    activityTimeoutMs = ACTIVITY_TIMEOUT_MS,
     caicDiscussionTimeoutMs = CAIC_DISCUSSION_TIMEOUT_MS,
     snowDepthTimeoutMs = SNOW_DEPTH_TIMEOUT_MS,
     snowSeasonTimeoutMs = SNOW_SEASON_TIMEOUT_MS,
@@ -790,6 +811,27 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return { ok: false };
       }
       return { ok: true, reports };
+    },
+
+    async getAvalancheActivity(
+      coordinates: Coordinates,
+      days: ActivityDays,
+    ): Promise<ActivityResult> {
+      const name = "avalanche activity";
+      const path = `/avalanche/activity?days=${days}`;
+      const answer = await get(path, coordinates, name, activityTimeoutMs);
+      if (answer.kind === "none") return { ok: false };
+      // 503 {"code":"store_unavailable"} and any other failure: the block says it couldn't load.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const activity = toApiActivity(answer.body);
+      if (!activity) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, activity };
     },
 
     async getCaicDiscussion(coordinates: Coordinates): Promise<CaicDiscussionResult> {
@@ -2141,6 +2183,92 @@ export function toApiPublicReports(body: unknown): ApiPublicReports | undefined 
     .map(publicReportOf)
     .filter((r): r is ApiPublicReport => r !== undefined);
   return { reports, total };
+}
+
+/** A whole number of 0 or more, or undefined. */
+function countOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+/** A destructive size, null when not known, or undefined for anything that isn't one. */
+function sizeOf(value: unknown): number | null | undefined {
+  if (value === null || value === undefined) return null;
+  const size = finite(value);
+  return size !== undefined && size > 0 && size <= 5 ? size : undefined;
+}
+
+function activityAvalancheOf(value: unknown): ApiActivityAvalanche | undefined {
+  if (!isRecord(value)) return undefined;
+  const size = sizeOf(value.size);
+  const trigger = shortText(value.trigger ?? "", 40);
+  const aspects = codeList(value.aspects);
+  const elevations = codeList(value.elevations);
+  if (size === undefined || trigger === undefined || !aspects || !elevations) return undefined;
+  return { size, trigger, aspects, elevations };
+}
+
+function activityReportOf(value: unknown): ApiActivityReport | undefined {
+  if (!isRecord(value)) return undefined;
+  const source = shortText(value.source, 40);
+  const id = shortText(value.id, 100);
+  const url = httpsUrl(value.url);
+  const date = shortText(value.date, 20);
+  const distanceMiles = finite(value.distanceMiles);
+  const avalanches = listOf(value.avalanches, activityAvalancheOf);
+  if (source === undefined || id === undefined || !url || !avalanches) return undefined;
+  if (date === undefined || !LOCAL_DATE.test(date)) return undefined;
+  if (distanceMiles === undefined || distanceMiles < 0) return undefined;
+  return { source, id, url, date, distanceMiles, avalanches };
+}
+
+function roseCountOf(value: unknown): ApiRoseCount | undefined {
+  if (!isRecord(value)) return undefined;
+  const aspect = shortText(value.aspect, 20);
+  const elevation = shortText(value.elevation, 40);
+  const count = countOf(value.count);
+  if (aspect === undefined || elevation === undefined || count === undefined) return undefined;
+  return { aspect, elevation, count };
+}
+
+function activitySourceOf(value: unknown): ApiActivitySource | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = shortText(value.id, 40);
+  const name = shortText(value.name);
+  const url = httpsUrl(value.url);
+  const status = ACTIVITY_STATUSES.find((s) => s === value.status);
+  const collectedAt = setTimeOrNull(value.collectedAt ?? null);
+  if (id === undefined || !name || !url || !status || collectedAt === undefined) return undefined;
+  return { id, name, url, status, collectedAt };
+}
+
+/**
+ * The API's avalanche activity JSON is untrusted input. A report that isn't the expected shape is left
+ * out. Odd counts, or a source without its credit, make the whole answer undefined. A report's title,
+ * region and text are a stranger's words; the page shows none of them, so they are not kept.
+ */
+export function toApiActivity(body: unknown): ApiActivity | undefined {
+  if (!isRecord(body) || !isRecord(body.summary) || !Array.isArray(body.reports)) return undefined;
+  if (body.reports.length > ACTIVITY_MAX_REPORTS) return undefined;
+  const avalanches = countOf(body.summary.avalanches);
+  const largestSize = sizeOf(body.summary.largestSize);
+  const personTriggered = countOf(body.summary.personTriggered);
+  if (avalanches === undefined || largestSize === undefined || personTriggered === undefined) {
+    return undefined;
+  }
+  const rawRose = body.summary.rose ?? [];
+  if (!Array.isArray(rawRose) || rawRose.length > ACTIVITY_MAX_ROSE) return undefined;
+  const rose: ApiRoseCount[] = [];
+  for (const cell of rawRose) {
+    const count = roseCountOf(cell);
+    if (!count) return undefined;
+    rose.push(count);
+  }
+  const sources = listOf(body.sources, activitySourceOf);
+  if (!sources) return undefined;
+  const reports = body.reports
+    .map(activityReportOf)
+    .filter((r): r is ApiActivityReport => r !== undefined);
+  return { reports, summary: { avalanches, largestSize, personTriggered, rose }, sources };
 }
 
 /** A string no longer than the avalanche text cap, or undefined. */

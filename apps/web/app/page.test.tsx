@@ -91,7 +91,7 @@ describe("RootLayout", () => {
       /<div id="content" class="shell-content"><p>child<\/p><\/div><footer class="shell-foot"><div class="shell-foot-inner"><div class="theme-switch" role="group" aria-label="Theme">[^]*<\/footer><\/body><\/html>$/,
     );
     // The install entry follows the switch, and the head script may stop Chrome's banner.
-    expect(html).toContain("<i>install-entry</i></div></footer>");
+    expect(html).toContain('<i>install-entry</i><a class="foot-link" href="/connect-claude">');
     expect(html).toContain(`<script>${installScript(true)}</script></head>`);
   });
 });

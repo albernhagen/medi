@@ -12,6 +12,17 @@ export const TERRAIN_HOST = "https://elevation-tiles-prod.s3.amazonaws.com";
 /** Google's sign-in page: the Google button's form ends in a redirect there (ADR-0095). */
 export const GOOGLE_SIGN_IN_HOST = "https://accounts.google.com";
 
+/**
+ * Where a client may be sent once the person presses Allow or Cancel on /connect (ADR-0343): the hosts
+ * the API takes clients from, and a program on the person's own computer, at any port.
+ */
+export const CONNECT_HOSTS = [
+  "https://claude.ai",
+  "https://claude.com",
+  "http://localhost:*",
+  "http://127.0.0.1:*",
+];
+
 /** The request header proxy.ts sets to the nonce, for the root layout's inline scripts. */
 export const NONCE_HEADER = "x-nonce";
 
@@ -24,9 +35,13 @@ export function newNonce(fill: (bytes: Uint8Array) => Uint8Array): string {
  * The policy for one response. Scripts run only from Medi or with this request's nonce, which
  * Next.js puts on its own scripts by reading this header. Inline style attributes stay allowed:
  * React's `style` prop renders them, and a nonce can't cover an attribute. `dev` adds
- * 'unsafe-eval', which React needs only in `next dev`.
+ * 'unsafe-eval', which React needs only in `next dev`. `connect` is for /connect alone: its form ends in
+ * a redirect to the client, and Chrome checks a form's redirects against form-action.
  */
-export function contentSecurityPolicy(nonce: string, { dev }: { dev: boolean }): string {
+export function contentSecurityPolicy(
+  nonce: string,
+  { dev, connect = false }: { dev: boolean; connect?: boolean },
+): string {
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     "script-src": ["'self'", `'nonce-${nonce}'`, ...(dev ? ["'unsafe-eval'"] : [])],
@@ -39,7 +54,7 @@ export function contentSecurityPolicy(nonce: string, { dev }: { dev: boolean }):
     "child-src": ["'self'", "blob:"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
-    "form-action": ["'self'", GOOGLE_SIGN_IN_HOST],
+    "form-action": ["'self'", GOOGLE_SIGN_IN_HOST, ...(connect ? CONNECT_HOSTS : [])],
     "frame-ancestors": ["'none'"],
   };
   return Object.entries(directives)
