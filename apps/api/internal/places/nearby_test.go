@@ -30,7 +30,7 @@ func north(name, key, value string, miles float64) Candidate {
 
 func nearbyOf(t *testing.T, candidates ...Candidate) []NearbyPlace {
 	t.Helper()
-	got, err := NewService(&fakeProvider{candidates: candidates}, nil, func() time.Time { return fixedNow }).Nearby(pointLat, pointLon)
+	got, err := NewService(&fakeProvider{candidates: candidates}, nil, nil, func() time.Time { return fixedNow }).Nearby(pointLat, pointLon)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestBearing_GivenTheFourDirections_ThenDegreesClockwiseFromNorth(t *testing
 func TestNearby_GivenElevations_ThenKnownOnesInFeetAndTheRestUnknown(t *testing.T) {
 	peak, noData, silent := north("Peak", "natural", "peak", 1), north("No data", "natural", "peak", 2), north("Silent", "natural", "peak", 3)
 	p := &fakeProvider{candidates: []Candidate{peak, noData, silent}}
-	got, err := NewService(p, heights{feet: map[float64]float64{peak.Latitude: 12890, noData.Latitude: -1000000}}, func() time.Time { return fixedNow }).Nearby(pointLat, pointLon)
+	got, err := NewService(p, heights{feet: map[float64]float64{peak.Latitude: 12890, noData.Latitude: -1000000}}, nil, func() time.Time { return fixedNow }).Nearby(pointLat, pointLon)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestNearby_GivenAnUnknownElevation_ThenAskedAgainAfterAnHour_ElseAfterADay(
 	} {
 		p := &fakeProvider{candidates: []Candidate{peak}}
 		now := fixedNow
-		svc := NewService(p, tc.h, clockAt(&now))
+		svc := NewService(p, tc.h, nil, clockAt(&now))
 		for _, step := range []struct {
 			after time.Duration
 			calls int
@@ -142,7 +142,7 @@ func TestNearby_GivenAnUnknownElevation_ThenAskedAgainAfterAnHour_ElseAfterADay(
 
 func TestNearby_GivenThePointIsAsked_ThenTheProviderGets10MilesAndTheRoundedPoint(t *testing.T) {
 	p := &fakeProvider{}
-	if _, err := NewService(p, nil, func() time.Time { return fixedNow }).Nearby(37.898612, -107.712311); err != nil {
+	if _, err := NewService(p, nil, nil, func() time.Time { return fixedNow }).Nearby(37.898612, -107.712311); err != nil {
 		t.Fatal(err)
 	}
 	if p.lastNear != [3]float64{37.8986, -107.7123, 10} || p.lastLimit != ProviderLimit {
@@ -152,7 +152,7 @@ func TestNearby_GivenThePointIsAsked_ThenTheProviderGets10MilesAndTheRoundedPoin
 
 func TestNearby_GivenABadPoint_ThenErrInvalidPointWithoutACall(t *testing.T) {
 	p := &fakeProvider{}
-	if _, err := NewService(p, nil, func() time.Time { return fixedNow }).Nearby(91, 0); !errors.Is(err, ErrInvalidPoint) {
+	if _, err := NewService(p, nil, nil, func() time.Time { return fixedNow }).Nearby(91, 0); !errors.Is(err, ErrInvalidPoint) {
 		t.Errorf("err = %v, want ErrInvalidPoint", err)
 	}
 	if p.calls != 0 {
@@ -162,11 +162,11 @@ func TestNearby_GivenABadPoint_ThenErrInvalidPointWithoutACall(t *testing.T) {
 
 func TestNearby_GivenTheProviderFailsOrTheDaysCallsAreSpent_ThenErrUnavailable(t *testing.T) {
 	down := &fakeProvider{err: errors.New("down")}
-	if _, err := NewService(down, nil, func() time.Time { return fixedNow }).Nearby(pointLat, pointLon); !errors.Is(err, ErrUnavailable) {
+	if _, err := NewService(down, nil, nil, func() time.Time { return fixedNow }).Nearby(pointLat, pointLon); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("err = %v, want ErrUnavailable", err)
 	}
 	p := &fakeProvider{}
-	svc := NewService(p, nil, func() time.Time { return fixedNow })
+	svc := NewService(p, nil, nil, func() time.Time { return fixedNow })
 	svc.nearbyCalls.day, svc.nearbyCalls.calls = fixedNow.Format(time.DateOnly), MaxNearbyCallsPerDay
 	if _, err := svc.Nearby(pointLat, pointLon); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("err = %v, want ErrUnavailable once the day's calls are spent", err)
@@ -179,7 +179,7 @@ func TestNearby_GivenTheProviderFailsOrTheDaysCallsAreSpent_ThenErrUnavailable(t
 func TestNearby_GivenNewPointsSpendItsDailyCap_ThenSearchStillAnswersAndNearbyComesBackTheNextUTCDay(t *testing.T) {
 	p := &fakeProvider{candidates: []Candidate{peak("Red Mountain", "US")}}
 	now := fixedNow
-	svc := NewService(p, nil, clockAt(&now))
+	svc := NewService(p, nil, nil, clockAt(&now))
 	for i := range MaxNearbyCallsPerDay {
 		if _, err := svc.Nearby(pointLat+float64(i)/pointScale, pointLon); err != nil {
 			t.Fatalf("point %d: %v", i, err)
@@ -200,7 +200,7 @@ func TestNearby_GivenNewPointsSpendItsDailyCap_ThenSearchStillAnswersAndNearbyCo
 }
 
 func TestNearby_GivenTheDaysSearchCallsAreSpent_ThenNearbyStillAnswers(t *testing.T) {
-	svc := NewService(&fakeProvider{}, nil, func() time.Time { return fixedNow })
+	svc := NewService(&fakeProvider{}, nil, nil, func() time.Time { return fixedNow })
 	svc.searchCalls.day, svc.searchCalls.calls = fixedNow.Format(time.DateOnly), MaxProviderCallsPerDay
 	if _, err := svc.Nearby(pointLat, pointLon); err != nil {
 		t.Errorf("err = %v, want an answer from Nearby's own calls", err)
@@ -210,7 +210,7 @@ func TestNearby_GivenTheDaysSearchCallsAreSpent_ThenNearbyStillAnswers(t *testin
 func TestNearby_GivenOneElevationLookupLeftToday_ThenTheNearestGetsItAndTheRestAreKeptWithoutOne(t *testing.T) {
 	one, two := north("One", "natural", "peak", 1), north("Two", "natural", "peak", 2)
 	h := heights{feet: map[float64]float64{one.Latitude: 12890, two.Latitude: 13000}}
-	svc := NewService(&fakeProvider{candidates: []Candidate{two, one}}, h, func() time.Time { return fixedNow })
+	svc := NewService(&fakeProvider{candidates: []Candidate{two, one}}, h, nil, func() time.Time { return fixedNow })
 	svc.elevationCalls.day, svc.elevationCalls.calls = fixedNow.Format(time.DateOnly), MaxElevationCallsPerDay-1
 	got, err := svc.Nearby(pointLat, pointLon)
 	if err != nil {

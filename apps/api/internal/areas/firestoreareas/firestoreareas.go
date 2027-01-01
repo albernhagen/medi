@@ -24,11 +24,13 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"medi/internal/alerts"
 	"medi/internal/areas"
 	"medi/internal/firestorerest"
+	"medi/internal/placecandidates"
 )
 
 const (
@@ -355,7 +357,7 @@ const pointsPageSize = 500
 func (s *Store) ListPoints(ctx context.Context, maxAreas int) (points []areas.Point, unreadable int, err error) {
 	after := ""
 	for {
-		page, err := s.pointsPage(ctx, after)
+		page, err := s.everyAreaPage(ctx, after, "latitude", "longitude")
 		if err != nil {
 			return nil, 0, err
 		}
@@ -378,13 +380,55 @@ func (s *Store) ListPoints(ctx context.Context, maxAreas int) (points []areas.Po
 	}
 }
 
-// pointsPage reads up to pointsPageSize areas of every user, in name order, after the named one.
-func (s *Store) pointsPage(ctx context.Context, after string) ([]document, error) {
+// CustomAreas returns every user's saved areas that are not stored as on an official place, with who saved each,
+// for the candidate official places (placecandidates.Source). A document with a field missing or no user in its
+// name is left out. It refuses to read more than maxAreas.
+func (s *Store) CustomAreas(ctx context.Context, maxAreas int) ([]placecandidates.Area, error) {
+	var out []placecandidates.Area
+	after, read := "", 0
+	for {
+		page, err := s.everyAreaPage(ctx, after, "name", "latitude", "longitude", "createdAt", "elevationFeet", "official", "placeId")
+		if err != nil {
+			return nil, err
+		}
+		if read += len(page); read > maxAreas {
+			return nil, fmt.Errorf("more than %d saved areas: refusing to read further", maxAreas)
+		}
+		for _, d := range page {
+			user := userOf(d.Name)
+			a, err := toArea(d)
+			if err != nil || user == "" || a.Link == areas.LinkOfficial {
+				continue
+			}
+			out = append(out, placecandidates.Area{UserID: user, Name: a.Name, Latitude: a.Latitude, Longitude: a.Longitude,
+				ElevationFeet: a.ElevationFeet, ElevationKnown: a.ElevationKnown, Undecided: a.Link == areas.LinkUndecided})
+		}
+		if len(page) < pointsPageSize {
+			return out, nil
+		}
+		after = page[len(page)-1].Name
+	}
+}
+
+// userOf is the user ID in an area document's name, .../users/{uid}/areas/{areaId}, or empty for any other.
+func userOf(name string) string {
+	parts := strings.Split(name, "/")
+	if n := len(parts); n >= 4 && parts[n-4] == UsersCollection && parts[n-2] == AreasCollection {
+		return parts[n-3]
+	}
+	return ""
+}
+
+// everyAreaPage reads the named fields of up to pointsPageSize areas of every user, in name order, after the
+// named one.
+func (s *Store) everyAreaPage(ctx context.Context, after string, fieldPaths ...string) ([]document, error) {
+	selected := make([]map[string]any, 0, len(fieldPaths))
+	for _, path := range fieldPaths {
+		selected = append(selected, map[string]any{"fieldPath": path})
+	}
 	query := map[string]any{
-		"from": []map[string]any{{"collectionId": AreasCollection, "allDescendants": true}},
-		"select": map[string]any{"fields": []map[string]any{
-			{"fieldPath": "latitude"}, {"fieldPath": "longitude"},
-		}},
+		"from":    []map[string]any{{"collectionId": AreasCollection, "allDescendants": true}},
+		"select":  map[string]any{"fields": selected},
 		"orderBy": []map[string]any{{"field": map[string]any{"fieldPath": "__name__"}}},
 		"limit":   pointsPageSize,
 	}

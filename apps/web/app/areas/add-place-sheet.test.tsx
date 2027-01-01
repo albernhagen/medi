@@ -5,6 +5,7 @@ import { AddPlaceSheet, type AddPlaceActions } from "./add-place-sheet";
 import { PlaceList } from "../forecast/nearby-view";
 import {
   CUSTOM_LINE,
+  CUSTOM_NAME_NOTE,
   NEARBY_UNCONFIRMED,
   type AddNearbyAnswer,
   type SharedPlace,
@@ -155,7 +156,7 @@ describe("a point pressed on a map", () => {
     expect(text()).toContain("Forecast for");
     expect(labels().slice(1, 3)).toEqual([
       "Red Mountain Pass, 11,018 ftOfficial Medi place, 0.3 mi from your pin.",
-      "Your pin, 10,500 ftCustom place, only you see it.",
+      "Your pin, 10,500 ftCustom place.",
     ]);
     expect(text()).not.toContain(CUSTOM_LINE);
     expect(box("Red Mountain Pass").checked).toBe(true);
@@ -181,6 +182,8 @@ describe("a point pressed on a map", () => {
     await open();
     await page.press(box("Your pin"));
     expect(box("Your pin").checked).toBe(true);
+    expect(text()).toContain(CUSTOM_NAME_NOTE);
+    expect(text()).not.toContain("Only you see this name.");
     expect(nameField().value).toBe("Grand Mesa");
     expect(text()).toContain("10,500 ft, the place's own elevation");
     await press("Save area");
@@ -229,7 +232,7 @@ describe("a point pressed on a map", () => {
     actions.shared.mockResolvedValue({ ok: true, places: [here] });
     await open();
     expect(text()).toContain("Official Medi place");
-    expect(text()).not.toContain("Custom place");
+    expect(text()).not.toMatch(/custom place/i);
     expect(text()).not.toContain("Forecast for");
     expect(actions.lookup).not.toHaveBeenCalled();
     await press("Save area");
@@ -239,7 +242,10 @@ describe("a point pressed on a map", () => {
   it("GivenNoSharedPlace_ThenSaysItIsCustomAndSavesItWithoutAsking", async () => {
     noneNearby();
     await open();
-    expect(text()).toContain("Custom place. Only you see it.");
+    expect(text()).toContain("Your own custom place.");
+    // The owner can see it (MEDI-848), so the screen never says nobody else does.
+    expect(text()).toContain(CUSTOM_NAME_NOTE);
+    expect(text()).not.toMatch(/only you/i);
     expect(text()).not.toContain("Official");
     expect(text()).not.toContain("Forecast for");
     await press("Save area");
@@ -398,7 +404,7 @@ describe("when data is late or doesn't load", () => {
     actions.add.mockReturnValue(new Promise((resolve) => (added = resolve)));
     await open();
     expect(nameField().value).toBe("Grand Mesa");
-    expect(text()).toContain("You can save without waiting, as a custom place only you see.");
+    expect(text()).toContain("You can save without waiting, as a custom place.");
     await press("Save area");
     expect(actions.add).toHaveBeenCalledExactlyOnceWith(fallback);
     await act(async () => shared({ ok: true, places: [pass] }));

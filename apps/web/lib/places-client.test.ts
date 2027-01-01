@@ -8,6 +8,7 @@ const pass = {
   region: "San Juan County, Colorado, United States",
   latitude: 37.8986,
   longitude: -107.7123,
+  official: false,
 };
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -31,6 +32,17 @@ describe("searchPlaces (GET /places/search, from the web server)", () => {
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe("http://api:8080/places/search?q=red+mountain");
     expect((init?.headers as Record<string, string>).authorization).toBe("Bearer token-1");
+  });
+
+  it("GivenOnlyOfficialPlacesCouldBeRead_WhenSearching_ThenSaysTheMapIsUnavailable", async () => {
+    const molas = { ...pass, name: "Molas Pass", official: true };
+    const { client } = api(() =>
+      reply({ places: [{ ...molas, placeId: "molas-pass-co" }], mapUnavailable: true }),
+    );
+    const found = { ok: true, places: [molas], mapUnavailable: true };
+    expect(await client.searchPlaces("molas")).toEqual(found);
+    // The same answer, on from the web server to the browser.
+    expect(await searchFromBrowser(() => reply(found), "molas")).toEqual(found);
   });
 
   it("GivenTheRateLimit_WhenSearching_ThenSaysSo", async () => {

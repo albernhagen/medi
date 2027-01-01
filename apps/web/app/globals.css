@@ -429,10 +429,29 @@ button:disabled {
   list-style: none;
 }
 
-.place-search-popup li {
+.place-search-popup [role="option"] {
   min-height: 44px;
   padding: var(--space-2) var(--space-3);
   cursor: pointer;
+}
+
+/* "Medi places" and "Other map results" (MEDI-844). */
+.place-search-group {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) 0;
+  color: var(--quiet);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.place-search-popup ul + ul,
+.place-search-map-off {
+  border-top: 1px solid var(--rule);
+}
+
+/* The arrow keys bring the heading back into sight with the first place under it. */
+.place-search-group + [role="option"] {
+  scroll-margin-top: var(--space-8);
 }
 
 .place-search-popup li:hover .place-search-name {
@@ -522,6 +541,18 @@ button:disabled {
 
 .search-results .state-message {
   padding: var(--space-6) 0 0;
+}
+
+.search-results > h2 {
+  margin-top: var(--space-8);
+}
+
+.search-results > h2 + .search-list {
+  margin-top: var(--space-3);
+}
+
+.search-results > h2 + .state-message {
+  padding-top: var(--space-3);
 }
 
 .shell-nav {

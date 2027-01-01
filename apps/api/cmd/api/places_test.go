@@ -5,11 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"medi/internal/auth/authtest"
+	"medi/internal/officialplaces"
 	"medi/internal/places"
 )
 
@@ -42,7 +44,11 @@ func (p *placeProvider) ElevationFeet(float64, float64) (float64, error) {
 func newPlacesTestApp(t *testing.T, provider *placeProvider) *App {
 	t.Helper()
 	app := newMeTestApp(t, authtest.Keys{})
-	app.placesService = places.NewService(provider, provider, func() time.Time { return meNow })
+	official, err := officialplaces.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.placesService = places.NewService(provider, provider, official, func() time.Time { return meNow })
 	return app
 }
 
@@ -63,8 +69,11 @@ func redMountainCandidates() []places.Candidate {
 	}
 }
 
-func TestHandleSearchPlaces_GivenASignedInUser_Then200WithThePlaces(t *testing.T) {
-	provider := &placeProvider{candidates: redMountainCandidates()}
+func TestHandleSearchPlaces_GivenASignedInUser_Then200WithTheOfficialPlaceBeforeTheMaps(t *testing.T) {
+	// The first is the official place itself, the second a place of the same name somewhere else.
+	elsewhere := redMountainCandidates()[0]
+	elsewhere.State, elsewhere.County, elsewhere.Latitude, elsewhere.Longitude = "Montana", "", 47.1, -112.5
+	provider := &placeProvider{candidates: append(redMountainCandidates(), elsewhere)}
 	w := searchPlaces(newPlacesTestApp(t, provider), "q=red+mountain+pass&limit=8", true)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", w.Code, w.Body)
@@ -73,11 +82,17 @@ func TestHandleSearchPlaces_GivenASignedInUser_Then200WithThePlaces(t *testing.T
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	want := PlaceResult{Name: "Red Mountain Pass", Kind: "pass", Region: "San Juan County, Colorado, United States", Latitude: 37.8986, Longitude: -107.7123}
-	if len(body.Places) != 1 || body.Places[0] != want {
-		t.Errorf("places = %+v, want [%+v]", body.Places, want)
+	want := []PlaceResult{
+		{Name: "Red Mountain Pass", Kind: "pass", Region: "San Juans, Colorado, United States", Latitude: 37.898, Longitude: -107.713, Official: true, PlaceID: "red-mountain-pass-co"},
+		{Name: "Red Mountain Pass", Kind: "pass", Region: "Montana, United States", Latitude: 47.1, Longitude: -112.5},
 	}
-	for _, field := range []string{`"name"`, `"kind"`, `"region"`, `"latitude"`, `"longitude"`} {
+	if !slices.Equal(body.Places, want) || body.MapUnavailable {
+		t.Errorf("body = %+v, want %+v", body, want)
+	}
+	if strings.Count(w.Body.String(), `"placeId"`) != 1 {
+		t.Errorf("body %s: only an official place has a placeId", w.Body)
+	}
+	for _, field := range []string{`"name"`, `"kind"`, `"region"`, `"latitude"`, `"longitude"`, `"official":false`, `"mapUnavailable":false`} {
 		if !strings.Contains(w.Body.String(), field) {
 			t.Errorf("body %s has no %s", w.Body, field)
 		}
@@ -123,9 +138,24 @@ func TestHandleSearchPlaces_GivenABadQueryOrLimit_Then400WithoutACall(t *testing
 	}
 }
 
-func TestHandleSearchPlaces_GivenPhotonFails_Then503WithTheFixedMessage(t *testing.T) {
+func TestHandleSearchPlaces_GivenPhotonFails_ThenTheOfficialPlacesStillAnswer(t *testing.T) {
 	provider := &placeProvider{err: errors.New(`Get "https://photon.komoot.io/api/": context deadline exceeded`)}
-	w := searchPlaces(newPlacesTestApp(t, provider), "q=red+mountain", true)
+	w := searchPlaces(newPlacesTestApp(t, provider), "q=red+mountain+pass", true)
+	var body PlaceSearchResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s, want 200", w.Code, w.Body)
+	}
+	if !body.MapUnavailable || len(body.Places) != 1 || body.Places[0].PlaceID != "red-mountain-pass-co" {
+		t.Errorf("body = %+v, want Red Mountain Pass and mapUnavailable", body)
+	}
+	if strings.Contains(w.Body.String(), "photon") {
+		t.Errorf("body %s holds the provider's error", w.Body)
+	}
+}
+
+func TestHandleSearchPlaces_GivenPhotonFailsAndNoOfficialPlaceMatches_Then503WithTheFixedMessage(t *testing.T) {
+	provider := &placeProvider{err: errors.New(`Get "https://photon.komoot.io/api/": context deadline exceeded`)}
+	w := searchPlaces(newPlacesTestApp(t, provider), "q=moab", true)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", w.Code)
 	}

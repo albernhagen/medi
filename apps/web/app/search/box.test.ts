@@ -8,6 +8,7 @@ const pass: Place = {
   region: "San Juan County, Colorado, United States",
   latitude: 37.8986,
   longitude: -107.7123,
+  official: false,
 };
 const town: Place = { ...pass, name: "Red Mountain", kind: "town", latitude: 37.9 };
 const found: BoxResult = { ok: true, places: [pass, town] };

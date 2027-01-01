@@ -228,6 +228,7 @@ import {
   JOBS,
   type AdminStatusResult,
   type AdminStatusSource,
+  type PlaceCandidate,
   type CapStatus,
   type JobStatus,
 } from "../app/admin/status";
@@ -244,7 +245,7 @@ import {
 import { MAX_EMAIL_LENGTH } from "../app/sign-in/session";
 import {
   PLACE_KINDS,
-  toPlaces,
+  toPlacesFound,
   type PlaceSearchResult,
   type PlaceSearchSource,
 } from "../app/search/places";
@@ -403,6 +404,8 @@ export const BENCHMARK_TIMEOUT_MS = 30_000;
 export const INVITE_TIMEOUT_MS = 25_000;
 /** The most the API reads. The page adds at most 100, but the invite command has no cap. */
 export const INVITES_MAX = 3_000;
+/** The most candidate official places the API lists. */
+export const CANDIDATES_MAX = 50;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -1483,12 +1486,12 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         log(`${name} returned HTTP ${answer.status}`);
         return unavailable;
       }
-      const places = toPlaces(answer.body);
-      if (!places) {
+      const found = toPlacesFound(answer.body);
+      if (!found) {
         log(`${name} returned an unexpected shape`);
         return unavailable;
       }
-      return { ok: true, places };
+      return found;
     },
 
     async getAreaGlance(id: string): Promise<GlanceResult> {
@@ -2216,10 +2219,34 @@ function toInviteList(body: unknown): { people: InvitedPerson[]; owner: string }
   return { people, owner };
 }
 
+/** The candidate official places, or null when the API left the list out or any row is odd. */
+function toPlaceCandidates(value: unknown): PlaceCandidate[] | null {
+  if (!Array.isArray(value) || value.length > CANDIDATES_MAX) return null;
+  const places: PlaceCandidate[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) return null;
+    const name = shortText(item.name);
+    const latitude = finite(item.latitude);
+    const longitude = finite(item.longitude);
+    const users = finite(item.users);
+    if (!name || latitude === undefined || longitude === undefined || users === undefined) {
+      return null;
+    }
+    const elevationFeet = finite(item.elevationFeet) ?? null;
+    places.push({ name, latitude, longitude, elevationFeet, users });
+  }
+  return places;
+}
+
 /** The status from the API: every line the page shows, each one that is missing or odd as unknown. */
-function toAdminStatus(
-  body: unknown,
-): { jobs: JobStatus[]; caps: CapStatus[]; dayEndsAt: string | null } | undefined {
+function toAdminStatus(body: unknown):
+  | {
+      jobs: JobStatus[];
+      caps: CapStatus[];
+      dayEndsAt: string | null;
+      candidates: PlaceCandidate[] | null;
+    }
+  | undefined {
   if (!isRecord(body) || !Array.isArray(body.jobs) || !Array.isArray(body.caps)) return undefined;
   const jobs = body.jobs.filter(isRecord);
   const caps = body.caps.filter(isRecord);
@@ -2243,6 +2270,7 @@ function toAdminStatus(
       return { name, use: { used, limit, reached: line?.reached === true } };
     }),
     dayEndsAt: momentOf(body.dayEndsAt) ?? null,
+    candidates: toPlaceCandidates(body.candidates),
   };
 }
 

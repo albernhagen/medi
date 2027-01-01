@@ -415,6 +415,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 - An input with the shared field look, at most 448 px wide on one line with the links. Its list of places opens under it on the raised colour with a 1 px rule and the 6 px radius, no shadow.
 - Each place is a row at least 44 px tall: the name in weight 700, then its kind and region in quiet 14 px text. The highlighted row is filled in the link colour with its text in the colour on it.
+- Medi's official places come first under "Medi places", then the rest under "Other map results" (MEDI-844): each heading in quiet 14 px text at weight 700 on the rows' left edge, with a 1 px rule between the groups. Map results alone have no heading. When only Medi's places could be searched, one plain sentence stands under "Other map results". On the results page both are level 2 headings.
 - No places, a failed search and the rate limit each show one plain sentence in the list's place, using the shared state message.
 - "Use my location" is a control drawn like the theme switch's buttons: ground colour, 1 px rule border, ink text.
 

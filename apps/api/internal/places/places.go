@@ -1,7 +1,8 @@
 // Package places finds places in the US and Canada by name, for the search box that replaces the latitude
 // and longitude fields (MEDI-283, ADR-0114), and the named peaks, passes and ski areas round a point, for
 // the forecast page (MEDI-306, ADR-0206). It owns the Provider port; the Photon adapter in
-// internal/providers/photon implements it.
+// internal/providers/photon implements it. Search puts the official places that match, from
+// internal/officialplaces, before the provider's (MEDI-844, ADR-0940).
 package places
 
 import (
@@ -16,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"medi/internal/officialplaces"
 	"medi/internal/ttlcache"
 )
 
@@ -26,7 +28,8 @@ const (
 	// MaxResults is the most places one answer holds.
 	MaxResults = 8
 	// ProviderLimit is how many candidates the provider is asked for. More than MaxResults, because
-	// places outside the US and Canada are dropped and streets and shops are ranked last.
+	// places outside the US and Canada and doubles of official places are dropped, and streets and shops
+	// are ranked last.
 	ProviderLimit = 20
 
 	// CacheTTL is how long an answer for one normalised query is reused.
@@ -34,7 +37,7 @@ const (
 	// failureTTL is how long a provider failure is remembered, so a provider that is down is not asked on
 	// every keystroke.
 	failureTTL = 30 * time.Second
-	// MaxCachedQueries bounds the cache. Each entry is at most MaxResults places.
+	// MaxCachedQueries bounds the cache. Each entry is at most ProviderLimit places.
 	MaxCachedQueries = 1000
 	// MaxProviderCallsPerDay caps Search's outside calls of one API process in a UTC day, across every
 	// user. Nearby has its own cap, MaxNearbyCallsPerDay, so opening forecasts can't stop Search. The provider is a free public service with a fair-use rule, so many users, or one user varying the
@@ -91,10 +94,13 @@ type Place struct {
 	// Kind is one of the Kind constants.
 	Kind string
 	// Region is the county or district, state or province, and country, comma separated; empty for a
-	// point typed as coordinates.
+	// point typed as coordinates. An official place has its mountain region in place of the county.
 	Region    string
 	Latitude  float64
 	Longitude float64
+	// Official is true for a place on Medi's checked list, and PlaceID is then its ID there.
+	Official bool
+	PlaceID  string
 }
 
 // Service finds places by name.
@@ -105,6 +111,8 @@ type Service struct {
 	// elevations may be nil: every nearby place then has an unknown elevation.
 	elevations ElevationProvider
 	nearby     *ttlcache.Cache[[]NearbyPlace]
+	// official may be nil: Search then answers the provider's places only.
+	official *officialplaces.List
 
 	searchCalls    dailyCap
 	nearbyCalls    dailyCap
@@ -135,10 +143,10 @@ func (d *dailyCap) spend(now time.Time) bool {
 }
 
 // NewService returns a service that asks provider and caches each normalised query for CacheTTL.
-// elevations gives the nearby places their heights; it may be nil.
-func NewService(provider Provider, elevations ElevationProvider, now func() time.Time) *Service {
+// elevations gives the nearby places their heights, and official is the list Search puts first; each may be nil.
+func NewService(provider Provider, elevations ElevationProvider, official *officialplaces.List, now func() time.Time) *Service {
 	return &Service{
-		provider: provider, elevations: elevations, now: now,
+		provider: provider, elevations: elevations, official: official, now: now,
 		cache:  ttlcache.New[[]Place](MaxCachedQueries),
 		nearby: ttlcache.New[[]NearbyPlace](MaxCachedQueries),
 
@@ -148,12 +156,23 @@ func NewService(provider Provider, elevations ElevationProvider, now func() time
 	}
 }
 
-// Search returns at most limit places, and never more than MaxResults, for query. A limit below 1 means
-// MaxResults. It returns ErrInvalidQuery for a query out of bounds and ErrUnavailable when the provider
-// failed or MaxProviderCallsPerDay is spent. A query that reads as a latitude and longitude answers that
-// one point without an outside call; that point is not checked against the US and Canada, because the
-// forecast routes decide what they cover.
+// Search returns at most limit places, and never more than MaxResults, for query: the official places that
+// match, at most MaxOfficialResults, then the provider's without doubles of those. A limit below 1 means
+// MaxResults. It returns ErrInvalidQuery for a query out of bounds. When the provider failed or
+// MaxProviderCallsPerDay is spent it returns ErrUnavailable together with the official places, maybe none. A
+// query that reads as a latitude and longitude answers that one point without an outside call; that point is
+// not checked against the US and Canada, because the forecast routes decide what they cover.
 func (s *Service) Search(query string, limit int) ([]Place, error) {
+	return s.search(query, limit, s.official)
+}
+
+// SearchMap is Search without the official places: at most MaxResults of the provider's, and none left out as a
+// double. Claude's save_area reads it to see every place that has the exact name it was given.
+func (s *Service) SearchMap(query string) ([]Place, error) {
+	return s.search(query, MaxResults, nil)
+}
+
+func (s *Service) search(query string, limit int, official *officialplaces.List) ([]Place, error) {
 	if limit < 1 || limit > MaxResults {
 		limit = MaxResults
 	}
@@ -179,14 +198,12 @@ func (s *Service) Search(query string, limit int) ([]Place, error) {
 		}
 		return CacheTTL
 	})
-	if err != nil {
-		return nil, err
+	var listed []officialplaces.Place
+	if official != nil {
+		listed = official.Search(q, min(limit, MaxOfficialResults))
 	}
-	if len(found) > limit {
-		found = found[:limit]
-	}
-	// A copy, so a caller can't change the cached answer.
-	return append([]Place(nil), found...), nil
+	// On an error found is empty. merge makes a new slice, so a caller can't change the cached answer.
+	return merge(listed, found, limit), err
 }
 
 // Normalise lowercases query and collapses its spaces, so "Red  Mountain" and "red mountain" share one
@@ -227,7 +244,7 @@ func parsePoint(q string) (Place, bool) {
 
 // rank keeps the named candidates in the US and Canada with usable coordinates, and orders them by tier:
 // peaks, passes, ski areas, towns, trailheads and lakes first, then other places, then streets and shops.
-// Within a tier the provider's order is kept. At most MaxResults come back.
+// Within a tier the provider's order is kept. At most ProviderLimit come back.
 func rank(candidates []Candidate) []Place {
 	type ranked struct {
 		place Place
@@ -257,11 +274,9 @@ func rank(candidates []Candidate) []Place {
 		}})
 	}
 	sort.SliceStable(kept, func(i, j int) bool { return kept[i].tier < kept[j].tier })
-	places := make([]Place, 0, min(len(kept), MaxResults))
+	kept = kept[:min(len(kept), ProviderLimit)]
+	places := make([]Place, 0, len(kept))
 	for _, r := range kept {
-		if len(places) == MaxResults {
-			break
-		}
 		places = append(places, r.place)
 	}
 	return places

@@ -16,7 +16,7 @@ import (
 
 // Claude's find_place (MEDI-832): the site's place search, and what is round a point.
 
-const findPlaceSource = "Places from OpenStreetMap (https://www.openstreetmap.org/copyright), found with Photon (https://photon.komoot.io/). Elevations from USGS."
+const findPlaceSource = "Places from OpenStreetMap (https://www.openstreetmap.org/copyright), found with Photon (https://photon.komoot.io/), and from Medi's own checked list of well-known places. Elevations from USGS."
 
 type findPlaceInput struct {
 	Name      string   `json:"name,omitempty" jsonschema:"a name to search for, 2 to 80 characters, such as Rogers Pass; give this or a point, not both"`
@@ -25,7 +25,7 @@ type findPlaceInput struct {
 }
 
 type findPlaceResult struct {
-	Places []PlaceResult   `json:"places,omitempty" jsonschema:"the places that match the name, best first, at most 8; several can share a name, so check the region"`
+	Places []PlaceResult   `json:"places,omitempty" jsonschema:"the places that match the name, at most 8: those on Medi's own checked list first (official is true), then the map's; several can share a name, so check the region"`
 	Point  *findPlacePoint `json:"point,omitempty" jsonschema:"the point itself"`
 	// Around and Official are GET /places/around's and GET /places/nearby's.
 	Around   []PlaceAround       `json:"namedPlaces,omitempty" jsonschema:"peaks, passes and ski areas within 10 miles of the point, nearest first, at most 5"`
@@ -84,11 +84,14 @@ func (app *App) mcpFindPlace(ctx context.Context, _ *mcp.CallToolRequest, in fin
 	if errors.Is(err, places.ErrInvalidQuery) {
 		return nil, none, errors.New("name must be 2 to 80 characters")
 	}
+	out := findPlaceResult{Source: findPlaceSource}
 	if err != nil {
 		app.logger.Warn("a place search for Claude failed", "error", err)
-		return nil, none, errors.New(searchUnavailableMessage)
+		if len(found) == 0 {
+			return nil, none, errors.New(searchUnavailableMessage)
+		}
+		out.Unavailable = []string{"the map's places by that name; only those on Medi's own list are here"}
 	}
-	out := findPlaceResult{Source: findPlaceSource}
 	for _, p := range found {
 		p.Name, p.Region = plainWords(p.Name), plainWords(p.Region)
 		out.Places = append(out.Places, PlaceResult(p))
