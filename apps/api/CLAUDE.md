@@ -10,8 +10,8 @@ Defer to the repository root `AGENTS.md` for the rules every agent follows (bran
 make build              # Build API binary to bin/api
 make test               # Run all unit tests (excludes integration tests)
 make test-coverage      # Run tests with HTML coverage report
-make lint               # gofmt check, go vet (with and without the integration tag), staticcheck
-make staticcheck        # staticcheck only, pinned version (needs proxy.golang.org on first run)
+make lint               # gofmt check, go vet and staticcheck (both with and without the integration tag); CI runs this
+make staticcheck        # staticcheck only, both ways, pinned version (needs proxy.golang.org on first run)
 make tools              # Install swag for Swagger generation
 
 # Run a single test

@@ -17,11 +17,12 @@ test-coverage:
 	@go test ./... -coverprofile=coverage.out
 	@go tool cover -html=coverage.out
 
-# Run staticcheck (downloads the pinned version on first run)
+# Run staticcheck, without and with the integration tag (downloads the pinned version on first run)
 staticcheck:
 	@go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
+	@go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) -tags integration ./...
 
-# Run every static check CI runs: gofmt, go vet (also on integration-tagged files) and staticcheck
+# Every static check CI runs: gofmt, go vet and staticcheck, each also on integration-tagged files
 lint:
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed on:"; gofmt -l .; exit 1)
 	@go vet ./...
