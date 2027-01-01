@@ -122,7 +122,7 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
    - **Danger** today and tomorrow, each the day's highest at any elevation as number and word, such as `Today 3 Considerable`, or `–` for a day with no current rating (off-season, expired, no zone, link only). US ratings carry no date, so a forecast from yesterday morning that is still valid gives its "tomorrow" as today and `–` for tomorrow; the area's block and the quiet line use the same day. The colour of the higher of the two is the row's left border. With neither day rated there is no colour.
    - **Warning** when the avalanche center has a warning in effect or Environment Canada or the National Weather Service (NWS) has a warning out, else `Avalanche watch` or `Special avalanche bulletin` when the center has one of those in effect (MEDI-165). These show even for a forecast that is link-only or expired.
    - **Rain or thaw note**, such as `Rain possible Thu afternoon`, only when the area has one.
-   - **Good snow**, such as `Good snow: 9″ of dry snow by Friday, light wind`, only when the area meets the good-snow rule. The area's data also holds the sentence's inches and day (`GoodSnowIn`, `GoodSnowDay`), for an email in the reader's own units later (MEDI-897); the text doesn't use them yet.
+   - **Good snow**, such as `Good snow: 9″ of dry snow by Friday, light wind`, only when the area meets the good-snow rule. A metric email writes its own sentence, with the same words, from the snow and day that come with it (`GoodSnowIn`, `GoodSnowDay`).
    - **Snow** for the next 24 hours, 3 days and 7 days: the models' average, such as `6″`, with the likely range (25% to 75% of the models) under it in smaller text, such as `4–8″`. Screen readers hear "6 inches" and "likely 4 to 8 inches" (MEDI-424).
 
    There is no gust or freezing level column. In the plain-text part each row is the name and one line with the same values, such as `Danger today 3 Considerable, tomorrow 3 Considerable. Snow 24 h 0.3" (likely 0–0.6"), 3 days 6" (likely 4–8"), 7 days 9" (likely 7–11"). Rain possible Mon afternoon.` It writes inches with a straight double quote, since a plain-text mail app may lack the double prime.
@@ -143,6 +143,17 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
 5. **See all areas on the map**: a link to the portal's Areas page.
 
 Medi's site needs sign-in, so a link into Medi opens the sign-in page first for a signed-out reader. The web app keeps the `#avalanche` or `#discussion` part through sign-in when JavaScript runs ([sign-in.md](sign-in.md)).
+
+### Inches or metric
+
+Each email is in its reader's units (MEDI-900, [how an account gets its units](unit-choice.md)). The examples on this page are in inches.
+
+- **Which units.** The saved choice of the account with that email address. When several accounts share the address, the first one that has a choice decides, in the order Firebase Auth lists them. With no choice, the email is in metric when every area in it is in Canada, else in inches. An area with its email off doesn't count.
+- **In metric**, snow is in centimetres and gusts in km/h, in the HTML part, the plain-text part and the words screen readers hear: `14 cm` over `10–21 cm` in the table, `Mon Dec 28: 5–23 cm of snow (Light), gusts 57 to 84 km/h from W`, `Good snow: 23 cm of dry snow by Friday, light wind`. Centimetres are whole from 1 cm, with one decimal under it. The line over the table says `Snow in centimetres`.
+- **The quiet rule is the same** in both: under 1 inch at the highest model. A metric email writes it as `under 2.5 cm`.
+- **Not converted:** the AI summary, Chris Tomer's summary and the avalanche center's own words, which can still say inches.
+- **When the units can't be read**, the email goes out in inches and the log says `could not read the units; writing the email in inches`, with the hashed recipient. The exit code stays the same.
+- The run reads the units right before it asks for the summaries, so a person who waits costs no read. Two people who share an area share its forecast; only the writing differs.
 
 ### Freshness lines
 
@@ -267,7 +278,8 @@ The email no longer quotes the NWS discussion, Environment Canada's town forecas
 - `apps/api/internal/digest/firestoreopenmeteo`: the digest's daily Open-Meteo total in Firestore.
 - `apps/api/internal/digest/smtpmail`: sends over SMTP to Mailpit, as `multipart/alternative` when there is HTML.
 - `apps/api/internal/digest/firestoresent`: claims and releases the sent records in Firestore.
+- `apps/api/cmd/digest/areas.go`: adapts the saved areas to the digest's `Areas` port, and the stored choice of units with the rule in `internal/units` to its `Units` port (`recipientUnits`).
 - `apps/api/cmd/digest/avalanche.go`: adapts `internal/avalanche` to the digest's `AvalancheSource` port.
-- `apps/api/cmd/digest`: the command; reads the invite list and saved areas, each with its daily email choice (`areas.go`), through the existing Firestore adapters, and adapts `summary.Builder` and the shared `summary.Service` (`summaries.go`) to the digest's `Conditions` port (`forecasts.go`, which also maps the bundle's avalanche text to the full forecast and the problems, and the area glance to the overview table's snow, notes and danger).
+- `apps/api/cmd/digest`: the command; reads the invite list and saved areas, each with its daily email choice, through the existing Firestore adapters, and adapts `summary.Builder` and the shared `summary.Service` (`summaries.go`) to the digest's `Conditions` port (`forecasts.go`, which also maps the bundle's avalanche text to the full forecast and the problems, and the area glance to the overview table's snow, notes and danger).
 
 Security: [docs/security/daily-digest.md](../security/daily-digest.md).
