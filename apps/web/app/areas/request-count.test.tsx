@@ -245,6 +245,17 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(calls).not.toContain("GET /weather/discussion");
   });
 
+  it("GivenASavedPointMediDoesntCover_WhenItsAvalancheViewOpens_ThenTwoCallsGoUnused_StillUnderTheLargestView (MEDI-945)", async () => {
+    api = countingApi({ "/weather/forecast": () => reply({ code: "not_covered" }, 404) });
+    vi.stubGlobal("fetch", api.fetch);
+    api.save("Chamonix");
+    // The page asks for the avalanche parts before the weather says that it doesn't cover the point.
+    const overview = await forecastLoad({ ...point, area: "a1" });
+    expect(overview.sort()).toEqual(EVERY_VIEW);
+    const calls = await forecastLoad({ ...point, area: "a1", view: "avalanche" });
+    expect(calls.sort()).toEqual([...EVERY_VIEW, "GET /avalanche/activity"].sort());
+  });
+
   it("GivenASave_WhenItAnswers_ThenOneRequestAndTheForecastPageLoadsOnceMore", async () => {
     const before = api.calls.length;
     const state = await saveAreaAction(SAVE_IDLE, form({ name: "Mesa Lakes", ...point }));

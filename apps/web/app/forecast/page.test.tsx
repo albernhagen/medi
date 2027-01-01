@@ -9,7 +9,13 @@ import { Discussion, leadSection } from "./discussion";
 import { discussionSections, type ApiForecast, type ForecastState } from "./forecast";
 import { ForecastScreen } from "./forecast-screen";
 import { retryProbabilitiesAction } from "./actions";
-import { loadAvalanche, loadDiscussion, loadProbabilities, loadTownForecast } from "./load";
+import {
+  loadActivity,
+  loadAvalanche,
+  loadDiscussion,
+  loadProbabilities,
+  loadTownForecast,
+} from "./load";
 import { probabilityPanel, type ProbabilityResult } from "./probabilities";
 import ForecastPage, { generateMetadata } from "./page";
 import {
@@ -1525,10 +1531,8 @@ describe("ForecastPage and sign-in (ADR-0062)", () => {
 
   it.each<[string, () => Promise<unknown>]>([
     ["discussion", () => loadDiscussion(input.latitude, input.longitude)],
-    [
-      "avalanche",
-      () => loadAvalanche(input, { status: "ready", input, forecast: sampleForecast() }),
-    ],
+    ["avalanche", () => loadAvalanche(input)],
+    ["recent reports", () => loadActivity(input)],
     [
       "town forecast",
       () =>

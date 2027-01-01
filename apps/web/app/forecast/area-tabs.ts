@@ -1,6 +1,6 @@
 // Which views a point has (MEDI-706). A view none of whose sections exist here gets no tab.
 import { viewNamed } from "./area-view";
-import { asksAvalanche } from "./avalanche-forecast";
+import { showsAvalanche } from "./avalanche-forecast";
 import { discussionShown, type ForecastState } from "./forecast";
 import { asksAccuracy } from "./forecast-accuracy";
 import type { AreaView } from "./page-sections";
@@ -34,7 +34,7 @@ export function areaTabs(state: ForecastState, accuracyOn: boolean, slow: SlowVi
   const tomer = slow.tomer && late(slow.tomer);
   const tabs: AreaTab[] = [{ view: "overview", has: true }];
   if (ready) tabs.push({ view: "charts", has: true });
-  if (asksAvalanche(state)) tabs.push({ view: "avalanche", has: true });
+  if (showsAvalanche(state)) tabs.push({ view: "avalanche", has: true });
   if (discussion) tabs.push({ view: "discussion", has: discussion });
   if (tomer) tabs.push({ view: "tomer", has: tomer });
   if (ready) tabs.push({ view: "snowpack", has: true });

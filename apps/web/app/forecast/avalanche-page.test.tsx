@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ForecastPage from "./page";
 import { sampleAvalancheBody, sampleCanadianAvalancheBody, sampleForecast } from "./sample";
 
@@ -550,5 +550,103 @@ describe("ForecastPage with the avalanche forecast", () => {
     expect(css).toMatch(/\.problem-list \{\s*grid-template-columns: minmax\(0, 1fr\);/);
     // With nothing from either forecaster, their block takes no room.
     expect(css).toMatch(/\.forecasters:empty \{\s*display: none;/);
+  });
+});
+
+describe("ForecastPage asks for the avalanche forecast together with the weather (MEDI-945)", () => {
+  const FORECAST = "/weather/forecast";
+  const AVALANCHE = "/avalanche/forecast";
+  const ACTIVITY = "/avalanche/activity";
+  const refused = () => reply({ code: "unauthenticated" }, 401);
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+  beforeEach(() => {
+    vi.stubEnv("MEDI_API_URL", "http://api:8080");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    unhandled.length = 0;
+    process.on("unhandledRejection", onUnhandled);
+  });
+  afterEach(() => {
+    process.off("unhandledRejection", onUnhandled);
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Opens a view. The weather answers once `letWeatherCome` is called, the rest at once. */
+  function open(view: string, weather: () => Promise<Response>, rest: () => Promise<Response>) {
+    let letWeatherCome = () => {};
+    const held = new Promise<void>((resolve) => (letWeatherCome = resolve));
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", (url: string) => {
+      const path = new URL(url).pathname;
+      asked.push(path);
+      if (path === FORECAST) return held.then(weather);
+      return path.startsWith("/avalanche/") ? rest() : reply({ code: "source_failed" }, 502);
+    });
+    const page = ForecastPage({ searchParams: Promise.resolve({ ...input, view }) });
+    return { page, asked, letWeatherCome };
+  }
+
+  it.each([
+    ["overview", false],
+    ["charts", false],
+    ["avalanche", true],
+  ])(
+    "GivenTheWeatherIsSlow_When_%s_Opens_ThenItsAvalancheCallsHaveStartedToo_AndEachOnlyOnce",
+    async (view, showsReports) => {
+      const { page, asked, letWeatherCome } = open(
+        view,
+        () => reply(sampleForecast()),
+        avalanche(),
+      );
+      await vi.waitFor(() => expect(asked).toContain(FORECAST));
+      // The weather hasn't answered, and the page waits for nothing else.
+      await vi.waitFor(() => expect(asked).toContain(AVALANCHE));
+      if (showsReports) await vi.waitFor(() => expect(asked).toContain(ACTIVITY));
+      letWeatherCome();
+      const text = plain(await streamed(await page));
+      if (view !== "charts") expect(text).toContain("Colorado Avalanche Information Center");
+      expect(asked.filter((path) => path === AVALANCHE)).toHaveLength(1);
+      expect(asked.filter((path) => path === ACTIVITY)).toHaveLength(showsReports ? 1 : 0);
+    },
+  );
+
+  it.each<[string, () => Promise<Response>]>([
+    ["AForecast", avalanche()],
+    ["AFailure", () => reply({ code: "source_failed" }, 502)],
+    ["ARefusedSession", refused],
+    ["NoAnswerYet", () => new Promise<Response>(() => {})],
+  ])(
+    "GivenAPointMediDoesntCover_WhenTheAvalancheCallsGive_%s_ThenThePageShowsOnlyThatItIsntCovered",
+    async (_, rest) => {
+      for (const view of ["overview", "avalanche"]) {
+        const notCovered = () => reply({ code: "not_covered" }, 404);
+        const { page, letWeatherCome } = open(view, notCovered, rest);
+        letWeatherCome();
+        const html = await streamed(await page);
+        expect(plain(html)).toContain("It covers the US and Canada only.");
+        expect(html).not.toMatch(/id="(avalanche|avalanche-text|recent-avalanches)"/);
+        // Not in the sub nav, the page or Sources, and no word of an avalanche part that failed.
+        expect(plain(html)).not.toMatch(/avalanche|Reload|didn&#x27;t load/i);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(unhandled).toEqual([]);
+    },
+  );
+
+  it("GivenTheSessionEnded_WhenTheOtherCallsAnswerFirst_ThenThePageGoesToSignInWithNoUnhandledError", async () => {
+    const { page, asked, letWeatherCome } = open("avalanche", refused, refused);
+    const left = page.catch((error: unknown) => error);
+    await vi.waitFor(() => expect(asked).toEqual(expect.arrayContaining([AVALANCHE, ACTIVITY])));
+    // Node reports an unhandled rejection once the microtasks are done: give it that turn.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    letWeatherCome();
+    const error = (await left) as { digest?: string };
+    expect(error.digest).toContain("NEXT_REDIRECT");
+    expect(error.digest).toContain("/sign-in?next=");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(unhandled).toEqual([]);
   });
 });
