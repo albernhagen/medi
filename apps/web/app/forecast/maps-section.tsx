@@ -1,6 +1,6 @@
 // The area page's Maps view on the server (MEDI-811): what the page already has or asks for here, the
 // avalanche zones, the saved areas and the avalanche center, then the map in the browser, which asks
-// Medi's own routes for the snow and the stations.
+// Medi's own routes for the snow, the stations and the reported avalanches (MEDI-812).
 import { Suspense } from "react";
 import type { Coordinates, LookupInput } from "../../lib/coordinates";
 import { saveAreaAction } from "../areas/actions";
@@ -9,8 +9,9 @@ import type { ZonesResult } from "../areas/areas-map";
 import { lookUpNearbyAction, mapPlacesAction } from "./actions";
 import type { AvalancheResult } from "./avalanche-forecast";
 import type { ForecastState } from "./forecast";
-import { choicesFrom, otherMaps } from "./maps";
+import { choicesFrom, otherMaps, reportsList } from "./maps";
 import { MapsLoading, MapsSlot } from "./maps-slot";
+import { mapHref } from "./recent-avalanches";
 
 export interface MapsAnswers {
   zones: Promise<ZonesResult>;
@@ -57,6 +58,8 @@ async function Loaded({
       zones={zones}
       areas={areas.ok ? areas.areas : []}
       otherMaps={otherMaps(state, avalanche)}
+      reports={reportsList(state, avalanche)}
+      areasMapHref={mapHref(point.coordinates)}
       first={choicesFrom(query)}
       loadedAt={loadedAt}
       lookup={lookUpNearbyAction.bind(null, point.input)}

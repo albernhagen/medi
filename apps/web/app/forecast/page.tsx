@@ -507,6 +507,7 @@ export default async function ForecastPage({
                 now={now}
                 zone={zone}
                 canadian={canadian}
+                query={query}
               />
             ) : null}
           </>

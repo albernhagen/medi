@@ -379,7 +379,8 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - **Snow:** NOAA's own colours at 72%, over the shaded terrain and under the place names, in sharp 1 km squares. These colours are data, like the danger scale: they are used for nothing else. The zones aren't drawn with the snow, so only one set of colours is on the map.
 - **Key:** right under the map, the 11 colours as one row at every width, as the map draws them, with the number each starts at in 14 px. A sentence says what no colour means. For Danger it is the Areas map's key.
 - **Marks:** shapes tell them apart, never colour alone: this area is the larger dot with the link-colour ring, a station is a square with its name and depth, another saved area a dot, and a nearby place a smaller open dot.
-- **One card at a time,** under the key: the area's own at first, then the pressed place's or station's.
+- **Avalanches (MEDI-812):** the Areas map's dots, circles, key and card, with a time range beside the switch and no filters. Each dot has a ring outside its outline, 3 px of ground then 1.5 px of ink in the map's own tokens, so one of the two shows on every snow colour in both themes. A circle needs none: it is already ink with a ground edge.
+- **One card at a time,** under the key: the area's own at first, then the pressed place's, station's or avalanche's.
 
 ### Snowpack this season
 
