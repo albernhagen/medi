@@ -45,7 +45,7 @@ The check fails when a screen:
 
 `alerts-back.spec.ts` also changes an alert, opens a forecast and presses the browser's Back button: the Alerts page must show the saved change, and the next save must keep it.
 
-`recent-avalanches.spec.ts` opens the Avalanche view, in light and dark at both sizes, and presses 30 days in [Recent avalanches nearby](avalanche-activity.md) (MEDI-693): only that block changes, and nothing scrolls sideways. It also follows "See on the map". It saves `recent-avalanches` screenshots.
+`recent-avalanches.spec.ts` opens the Avalanche view, in light and dark at both sizes, and presses 30 days in [Recent reports nearby](avalanche-activity.md) (MEDI-693, MEDI-764): only that block changes, and nothing scrolls sideways. It opens a report with "Show more", and checks that a Canadian point's public reports show once. It also follows "See on the map". It saves `recent-avalanches` screenshots.
 
 `avalanche-layer.spec.ts` opens the Areas map from "See on the map" with its [Avalanches layer](areas-map.md) on (MEDI-695), in light and dark at both sizes. It presses a dot, uses a filter, opens and closes the phone's sheet, presses a circle, and counts the requests: one for each view, none while the layer is off. It saves `avalanche-layer` screenshots.
 

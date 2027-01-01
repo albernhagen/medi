@@ -1,6 +1,6 @@
 # Security: avalanche activity
 
-Covers the stored avalanche reports (MEDI-690, [ADR-0287](../architecture/adr/0287-stored-avalanche-reports.md), [feature](../features/avalanche-activity.md)) and their map (MEDI-692, [ADR-0338](../architecture/adr/0338-avalanche-map-from-season-lists.md)): `apps/api/internal/avalanchelog`, `apps/api/internal/providers/avcan/submissions.go`, `avalancheactivity.go` and `avalanchemap.go` in `apps/api/cmd/api`, and the web app's "Recent avalanches nearby" block (MEDI-693). CAIC's avalanches and field reports, which only some accounts get, are in [caic-regional-discussion.md](caic-regional-discussion.md).
+Covers the stored avalanche reports (MEDI-690, [ADR-0287](../architecture/adr/0287-stored-avalanche-reports.md), [feature](../features/avalanche-activity.md)) and their map (MEDI-692, [ADR-0338](../architecture/adr/0338-avalanche-map-from-season-lists.md)): `apps/api/internal/avalanchelog`, `apps/api/internal/providers/avcan/submissions.go`, `avalancheactivity.go` and `avalanchemap.go` in `apps/api/cmd/api`, and the web app's "Recent reports nearby" block (MEDI-693, MEDI-764). CAIC's avalanches and field reports, which only some accounts get, are in [caic-regional-discussion.md](caic-regional-discussion.md).
 
 ## Entry points
 
@@ -19,7 +19,7 @@ Every report is written by a stranger. Its title, region and text can hold HTML,
 
 - **The poster.** The username, user ID and photos have no field in the Go types, so they are dropped while decoding. Tests check the records, the answer and the logs. A name a poster types into the text is kept, as on Avalanche Canada's own page.
 - **On the Areas map** (MEDI-695) a report's text does reach the browser, for the card. It is shown as plain text ([areas map](areas-map.md)).
-- **On the area page.** The web server drops a report's title, region and text as it reads the answer, so the block sends none of them to the browser. Its links must be https.
+- **On the area page** (MEDI-764) a report's title, zone, text and CAIC's word for a sign's strength reach the browser. The web server cuts them (title 1,000 characters, zone 200, text 20,000, strength 100), React renders them as text, never as HTML, and tests put tags in them and check they come out escaped. At most 200 reports. Links must be https. A saved area's [kept page](../features/offline-pages.md) holds these words on the device until sign-out, as it does the rest of the page.
 - **Log lines** hold counts and dates, never a report's text.
 - **Document IDs.** A report's ID must be letters, digits and hyphens before it goes into one.
 - **Sizes.** Titles are cut at 1,000 bytes and texts at 20,000. A report keeps at most 20 avalanches and 20 codes in a list, and 100 bytes of each avalanche's original codes of one kind. The largest report is then about 250 KB of JSON. When a page of reports is over the 1 MB cap on a Firestore answer, the store asks for half as many, so large reports can't make the routes fail.

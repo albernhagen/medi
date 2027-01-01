@@ -56,12 +56,14 @@ import type {
 } from "../app/forecast/avalanche-reports";
 import {
   ACTIVITY_STATUSES,
+  SIGNS,
   type ActivityDays,
   type ActivityResult,
   type ActivitySource,
   type ApiActivity,
   type ApiActivityAvalanche,
   type ApiActivityReport,
+  type ApiActivitySign,
   type ApiActivitySource,
   type ApiRoseCount,
 } from "../app/forecast/recent-avalanches";
@@ -273,6 +275,11 @@ export const REPORTS_TIMEOUT_MS = 15_000;
 export const ACTIVITY_TIMEOUT_MS = 15_000;
 // The API lists at most 200 reports; its counts cover the rest.
 export const ACTIVITY_MAX_REPORTS = 200;
+// A report's zone, its signs of instability and the source's word for one's strength. Its title and text
+// have the public reports' caps. Longer words are cut.
+export const ACTIVITY_REGION_MAX_CHARS = 200;
+export const ACTIVITY_MAX_SIGNS = 20;
+export const ACTIVITY_STRENGTH_MAX_CHARS = 100;
 // Eight aspects and "unknown", each with three bands and "unknown".
 export const ACTIVITY_MAX_ROSE = 36;
 // The avalanche map's own cap (MEDI-695): a read waits at most 10 seconds for a collection, then reads up
@@ -2251,6 +2258,24 @@ function activityAvalancheOf(value: unknown): ApiActivityAvalanche | undefined {
   return { size, trigger, aspects, elevations };
 }
 
+/**
+ * A stranger's words, cut to `max` characters, or empty for anything but text. Never a reason to drop a
+ * report: its avalanches are counted either way.
+ */
+function wordsOf(value: unknown, max: number): string {
+  return typeof value === "string" ? value.slice(0, max) : "";
+}
+
+/** The signs Medi knows; anything else says nothing. */
+function activitySignsOf(value: unknown): ApiActivitySign[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, ACTIVITY_MAX_SIGNS).flatMap((item) => {
+    if (!isRecord(item)) return [];
+    const sign = SIGNS.find((s) => s === item.sign);
+    return sign ? [{ sign, strength: wordsOf(item.strength, ACTIVITY_STRENGTH_MAX_CHARS) }] : [];
+  });
+}
+
 function activityReportOf(value: unknown): ApiActivityReport | undefined {
   if (!isRecord(value)) return undefined;
   const source = shortText(value.source, 40);
@@ -2262,7 +2287,20 @@ function activityReportOf(value: unknown): ApiActivityReport | undefined {
   if (source === undefined || id === undefined || !url || !avalanches) return undefined;
   if (date === undefined || !LOCAL_DATE.test(date)) return undefined;
   if (distanceMiles === undefined || distanceMiles < 0) return undefined;
-  return { source, id, url, date, distanceMiles, avalanches };
+  return {
+    source,
+    id,
+    url,
+    date,
+    distanceMiles,
+    title: wordsOf(value.title, REPORT_TITLE_MAX_CHARS),
+    region: wordsOf(value.region, ACTIVITY_REGION_MAX_CHARS),
+    text: wordsOf(value.text, REPORT_COMMENTS_MAX_CHARS),
+    sawAvalanche: value.sawAvalanche === true,
+    instability: activitySignsOf(value.instability),
+    approximateLocation: value.approximateLocation === true,
+    avalanches,
+  };
 }
 
 function roseCountOf(value: unknown): ApiRoseCount | undefined {
@@ -2299,7 +2337,7 @@ function activitySourceOf(value: unknown): ApiActivitySource | undefined {
 /**
  * The API's avalanche activity JSON is untrusted input. A report that isn't the expected shape is left
  * out. Odd counts, or a source without its credit, make the whole answer undefined. A report's title,
- * region and text are a stranger's words; the page shows none of them, so they are not kept.
+ * region and text are a stranger's words: plain text, cut to a length.
  */
 export function toApiActivity(body: unknown): ApiActivity | undefined {
   if (!isRecord(body) || !isRecord(body.summary) || !Array.isArray(body.reports)) return undefined;
@@ -2307,7 +2345,17 @@ export function toApiActivity(body: unknown): ApiActivity | undefined {
   const avalanches = countOf(body.summary.avalanches);
   const largestSize = sizeOf(body.summary.largestSize);
   const personTriggered = countOf(body.summary.personTriggered);
-  if (avalanches === undefined || largestSize === undefined || personTriggered === undefined) {
+  const reportCount = countOf(body.summary.reports);
+  const reportsWithCracking = countOf(body.summary.reportsWithCracking);
+  const reportsWithCollapsing = countOf(body.summary.reportsWithCollapsing);
+  if (
+    avalanches === undefined ||
+    largestSize === undefined ||
+    personTriggered === undefined ||
+    reportCount === undefined ||
+    reportsWithCracking === undefined ||
+    reportsWithCollapsing === undefined
+  ) {
     return undefined;
   }
   const rose = everyOf(body.summary.rose ?? [], ACTIVITY_MAX_ROSE, roseCountOf);
@@ -2316,7 +2364,19 @@ export function toApiActivity(body: unknown): ApiActivity | undefined {
   const reports = body.reports
     .map(activityReportOf)
     .filter((r): r is ApiActivityReport => r !== undefined);
-  return { reports, summary: { avalanches, largestSize, personTriggered, rose }, sources };
+  return {
+    reports,
+    summary: {
+      avalanches,
+      largestSize,
+      personTriggered,
+      rose,
+      reports: reportCount,
+      reportsWithCracking,
+      reportsWithCollapsing,
+    },
+    sources,
+  };
 }
 
 function mapAvalancheOf(value: unknown): MapAvalanche | undefined {

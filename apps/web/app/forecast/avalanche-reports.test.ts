@@ -88,14 +88,13 @@ describe("reportsShown", () => {
     });
   });
 
-  it("GivenTwelveOfThirty_ThenFiveFirstSevenMoreAndTheTotal", () => {
+  it("GivenTwelveOfThirty_ThenAllTwelveInOrderAndTheTotal", () => {
     const reports = Array.from({ length: 12 }, (_, i) => report(i));
     const shown = reportsShown({ ok: true, reports: { reports, total: 30 } });
     if (shown.kind !== "list") throw new Error(shown.kind);
-    expect(shown.first.map((r) => r.title)).toEqual([0, 1, 2, 3, 4].map((i) => `Report ${i}`));
-    expect(shown.rest).toHaveLength(7);
+    expect(shown.reports.map((r) => r.title)).toEqual(reports.map((r) => r.title));
     expect(shown.total).toBe(30);
-    expect(shown.first[0]!.context).toBe("Selkirks. Snowmobiling, ice climbing.");
+    expect(shown.reports[0]!.context).toBe("Selkirks. Snowmobiling, ice climbing.");
   });
 
   it("GivenNoAvalancheSeen_ThenItsAvalanchesAreNotListed", () => {
@@ -105,7 +104,7 @@ describe("reportsShown", () => {
     };
     const shown = reportsShown({ ok: true, reports: { reports: [r], total: 1 } });
     if (shown.kind !== "list") throw new Error(shown.kind);
-    expect(shown.first[0]!.avalanches).toEqual([]);
+    expect(shown.reports[0]!.avalanches).toEqual([]);
   });
 });
 

@@ -48,15 +48,15 @@ Andy asked on 2026-12-30 for a sub nav and a less overwhelming area page, and sa
 
 Each view's sections, in this order on every width:
 
-| View       | Sections                                                                                                                                                                                           |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview   | Warning lines, "right now" readings, "Avalanche danger" (short) and "Next storm", "14 days, day by day", the percent-of-normal line                                                                |
-| Charts     | "Hour by hour" (the snow field, full width), "Snow by model". For an area with two or three elevations, "By elevation" goes first                                                                  |
-| Avalanche  | Weather warnings in full, "Avalanche danger" (avalanche warnings first, problems last), the AI summary's suggestions, "What the avalanche center says", "Recent avalanches nearby", public reports |
-| Discussion | "What the weather office says" (for a Canadian point, the town forecast)                                                                                                                           |
-| Tomer      | "What Chris Tomer says"                                                                                                                                                                            |
-| Snowpack   | "Snowpack this season", then "Nearby stations and places": the station table, the map, the places                                                                                                  |
-| History    | "Forecast accuracy"                                                                                                                                                                                |
+| View       | Sections                                                                                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview   | Warning lines, "right now" readings, "Avalanche danger" (short) and "Next storm", "14 days, day by day", the percent-of-normal line                                             |
+| Charts     | "Hour by hour" (the snow field, full width), "Snow by model". For an area with two or three elevations, "By elevation" goes first                                               |
+| Avalanche  | Weather warnings in full, "Avalanche danger" (avalanche warnings first, problems last), the AI summary's suggestions, "What the avalanche center says", "Recent reports nearby" |
+| Discussion | "What the weather office says" (for a Canadian point, the town forecast)                                                                                                        |
+| Tomer      | "What Chris Tomer says"                                                                                                                                                         |
+| Snowpack   | "Snowpack this season", then "Nearby stations and places": the station table, the map, the places                                                                               |
+| History    | "Forecast accuracy"                                                                                                                                                             |
 
 - **What the avalanche center says:** the bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes and CAIC's Regional Discussion.
 - **What the weather office says:** the key messages show, or its first section when it has none, then the rest under "Read the full discussion", which starts open because the reader chose this view (MEDI-757). Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line.
@@ -441,7 +441,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - Problem rows sit in "Avalanche danger", under the danger blocks (MEDI-290).
 - An aspect and elevation rose: eight compass directions around three rings, with above treeline at the centre and below treeline on the outside. Affected parts are filled in the link colour; the rest are outlined in the rule colour.
 - Each problem is a row: the rose, then the problem name, where it is in words, and two five-step bars (MEDI-281). Likelihood runs Unlikely, Possible, Likely, Very likely, Certain; size runs 1 to 5. The steps the center names are filled, a range fills every step in it, and the center's words show under each bar ("Possible", "1 to 2"). Filled steps use the link colour, empty ones an outline in the rule colour: never a danger colour. Each bar has a text alternative, such as "Likelihood: possible".
-- "Recent avalanches nearby" (MEDI-693) uses the same rose for what was reported, with its counts in words beside it, and the joined row of buttons for 7 or 30 days.
+- "Recent reports nearby" (MEDI-693, MEDI-764) uses the same rose for what was reported, with its counts in words beside it, and the joined row of buttons for 7 or 30 days.
 - A problem with no likelihood or size has no bar. One sentence under the problems explains the rose's rings.
 
 **Snow by model table**

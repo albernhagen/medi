@@ -1,7 +1,8 @@
-// Domain for "Recent avalanches nearby" (MEDI-693): the API's GET /avalanche/activity answer
+// Domain for "Recent reports nearby" (MEDI-693, MEDI-764): the API's GET /avalanche/activity answer
 // (docs/features/avalanche-activity.md), when to ask for it, what the block says from it and which of the
 // forecast's problems it matches. Pure functions only: no React, no fetch, no clock. A report is what a
-// person sent in, so every sentence says "reported".
+// person sent in, so every sentence about avalanches says "reported". A report's title, zone and text are a
+// stranger's plain text, never HTML.
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
@@ -17,7 +18,13 @@ import {
   type Band,
   type DayClock,
 } from "./avalanche-forecast";
-import { reportDay } from "./avalanche-reports";
+import {
+  codeWords,
+  MIN_URL,
+  reportDay,
+  type ReportShown,
+  type ReportsShown,
+} from "./avalanche-reports";
 import type { ForecastState } from "./forecast";
 import type { Dated } from "./freshness";
 import { formatTime } from "./time-text";
@@ -28,8 +35,8 @@ export type ActivityDays = (typeof ACTIVITY_DAYS)[number];
 
 /** The route's fixed 50 km, in miles. */
 const RADIUS_MILES = 50 / 1.609344;
-/** How many avalanches show before "Show all". */
-export const AVALANCHES_SHOWN_FIRST = 5;
+/** How many avalanches, and how many field reports, show before "Show all". */
+export const SHOWN_FIRST = 5;
 /** The most the block lists. Its counts cover the rest. */
 export const AVALANCHES_LISTED_MAX = 200;
 
@@ -46,6 +53,15 @@ export interface ApiActivityAvalanche {
   elevations: string[];
 }
 
+export const SIGNS = ["cracking", "collapsing", "none"] as const;
+
+/** One sign of instability; "none" when the observer looked and saw neither. */
+export interface ApiActivitySign {
+  sign: (typeof SIGNS)[number];
+  /** The source's own word, such as "Moderate", or empty. */
+  strength: string;
+}
+
 export interface ApiActivityReport {
   /** The id of its source. */
   source: string;
@@ -55,6 +71,16 @@ export interface ApiActivityReport {
   /** YYYY-MM-DD, the day of the observation. */
   date: string;
   distanceMiles: number;
+  /** A stranger's plain text, as are the region and the text. Each may be empty. */
+  title: string;
+  /** The zone or range the source puts it in. */
+  region: string;
+  /** Line breaks kept. */
+  text: string;
+  sawAvalanche: boolean;
+  instability: ApiActivitySign[];
+  /** The source hides the exact place, so the distance is only roughly right. */
+  approximateLocation: boolean;
   avalanches: ApiActivityAvalanche[];
 }
 
@@ -83,6 +109,9 @@ export interface ApiActivity {
     largestSize: number | null;
     personTriggered: number;
     rose: ApiRoseCount[];
+    reports: number;
+    reportsWithCracking: number;
+    reportsWithCollapsing: number;
   };
   sources: ApiActivitySource[];
 }
@@ -256,6 +285,30 @@ export interface ListedAvalanche {
   original: boolean;
 }
 
+/** One report in the Field reports list. */
+export interface FieldReport {
+  /** The id of its source, and its id there. */
+  source: string;
+  id: string;
+  /** "Thursday, Dec 24". */
+  day: string;
+  /** "4.2 miles away". */
+  away: string;
+  title: string;
+  /** "Front Range.", with the activities after it for a Canadian public report, or empty. */
+  context: string;
+  sawAvalanche: boolean;
+  /** Each avalanche in words: only a Canadian public report has them here. */
+  avalanches: string[];
+  /** "Signs of instability: Cracking (Moderate)", "No signs of instability", or null. */
+  signs: string | null;
+  text: string;
+  approximate: boolean;
+  url: string;
+  /** Whether `url` is this report, not only its source's page. */
+  original: boolean;
+}
+
 /** What the block shows for one range. */
 export type RecentShown =
   | { kind: "failed" }
@@ -275,6 +328,12 @@ export type RecentShown =
       cells: string[][];
       /** Newest first. */
       listed: ListedAvalanche[];
+      /** Every field report found, listed or not. */
+      fieldCount: number;
+      /** "8 field reports within 31 miles in the last 7 days. 3 noted cracking." */
+      fieldSentence: string;
+      /** Newest first. */
+      fieldReports: FieldReport[];
       credits: { name: string; url: string }[];
       /** Sources whose reports may be missing, and when each was last read; null when never. */
       late: { name: string; readAt: Dated | null }[];
@@ -327,6 +386,91 @@ function patternText(
     .join(" ");
 }
 
+/** How many field reports, and how many of them noted each sign. A sign nobody noted is left out. */
+function fieldText(
+  { reports, reportsWithCracking, reportsWithCollapsing }: ApiActivity["summary"],
+  days: ActivityDays,
+): string {
+  if (reports === 0) return `No field reports nearby in the last ${days} days.`;
+  const signs = [
+    reportsWithCracking === 0 ? "" : `${reportsWithCracking} noted cracking`,
+    reportsWithCollapsing === 0 ? "" : `${reportsWithCollapsing} noted collapsing`,
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  return [
+    `${reports} field ${reports === 1 ? "report" : "reports"} within ${distance(RADIUS_MILES)} in the last ${days} days.`,
+    signs ? `${signs}.` : "None noted cracking or collapsing.",
+  ].join(" ");
+}
+
+function signWords(signs: readonly ApiActivitySign[]): string | null {
+  const seen = signs
+    .filter(({ sign }) => sign !== "none")
+    .map(({ sign, strength }) => codeWords(sign) + (strength ? ` (${strength})` : ""));
+  if (seen.length > 0) return `Signs of instability: ${seen.join(", ")}`;
+  return signs.length > 0 ? "No signs of instability" : null;
+}
+
+/** The id of the source whose reports GET /avalanche/reports also lists, under the same ids. */
+const PUBLIC_SOURCE = "avcan";
+
+const published = (answer: ReportsShown | null): ReportShown[] =>
+  answer?.kind === "list" ? answer.reports : [];
+
+/** What a Canadian public report says, which replaces what the activity answer has of it. */
+function publicFields(own: ReportShown) {
+  const { title, context, sawAvalanche, avalanches, instability, comments } = own;
+  return { title, context, sawAvalanche, avalanches, signs: instability, text: comments };
+}
+
+/**
+ * The list with, for a Canadian public report, everything GET /avalanche/reports says of it: the activity
+ * answer has no activities, and no signs but cracking and collapsing.
+ */
+export function withPublicDetails(
+  reports: readonly FieldReport[],
+  answer: ReportsShown | null,
+): FieldReport[] {
+  const byId = new Map(published(answer).map((r) => [r.id, r]));
+  return reports.map((report) => {
+    const own = report.source === PUBLIC_SOURCE ? byId.get(report.id) : undefined;
+    return own ? { ...report, ...publicFields(own) } : report;
+  });
+}
+
+/** The Canadian public reports alone, for when the activity didn't load. They cover 7 days. */
+export function publicFieldReports(answer: ReportsShown | null): FieldReport[] {
+  return published(answer).map((own) => ({
+    source: PUBLIC_SOURCE,
+    id: own.id,
+    day: own.day,
+    away: own.distance,
+    approximate: false,
+    url: MIN_URL,
+    original: false,
+    ...publicFields(own),
+  }));
+}
+
+/** How much of a report's text shows before "Show more". */
+const PREVIEW_LINES = 3;
+const PREVIEW_CHARS = 160;
+
+/** The first lines of a text, or null when that is all of it. */
+export function textPreview(text: string): string | null {
+  const whole = text.trim();
+  let head = whole.split("\n").slice(0, PREVIEW_LINES).join("\n");
+  if (head.length > PREVIEW_CHARS) {
+    // At a word's end, unless that would leave little; never half of a two-part character.
+    head = head.slice(0, PREVIEW_CHARS).replace(/[\uD800-\uDBFF]$/, "");
+    const space = head.lastIndexOf(" ");
+    if (space > PREVIEW_CHARS / 2) head = head.slice(0, space);
+  }
+  head = head.trimEnd();
+  return head === whole ? null : `${head} …`;
+}
+
 /** The steps of a filled cell's strength on the Areas map's rose. */
 const STRENGTH_STEPS = 4;
 
@@ -371,7 +515,8 @@ export function recentShown(
   if (!result?.ok) return { kind: "failed" };
   const { reports, summary, sources } = result.activity;
   // Nothing was ever read, so "none reported" would be made up.
-  if (summary.avalanches === 0 && sources.every((s) => s.status === "failed")) {
+  const empty = summary.avalanches === 0 && summary.reports === 0;
+  if (empty && sources.every((s) => s.status === "failed")) {
     return { kind: "failed" };
   }
   const found = reports.flatMap((report) =>
@@ -379,6 +524,7 @@ export function recentShown(
   );
   const pages = new Set(sources.map((s) => s.url));
   const rose = roseOf(summary.rose);
+  const away = (miles: number) => `${distance(miles)} away`;
   return {
     kind: "shown",
     days,
@@ -394,8 +540,25 @@ export function recentShown(
     listed: found.slice(0, AVALANCHES_LISTED_MAX).map(({ report, avalanche, i, place }) => ({
       key: `${report.source}-${report.id}-${i}`,
       day: reportDay(report.date),
-      away: `${distance(report.distanceMiles)} away`,
+      away: away(report.distanceMiles),
       facts: factsOf(avalanche, place),
+      url: report.url,
+      original: !pages.has(report.url),
+    })),
+    fieldCount: summary.reports,
+    fieldSentence: fieldText(summary, days),
+    fieldReports: reports.map((report) => ({
+      source: report.source,
+      id: report.id,
+      day: reportDay(report.date),
+      away: away(report.distanceMiles),
+      title: report.title,
+      context: report.region ? `${report.region}.` : "",
+      sawAvalanche: report.sawAvalanche,
+      avalanches: [],
+      signs: signWords(report.instability),
+      text: report.text,
+      approximate: report.approximateLocation,
       url: report.url,
       original: !pages.has(report.url),
     })),

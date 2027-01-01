@@ -65,7 +65,6 @@ import { DangerSummarySlot, WarningsSlot } from "./overview-view";
 import { OLD_VIEW_NAMES, showsSection, type SectionId } from "./page-sections";
 import { nearestReading } from "./right-now";
 import { SnowReadingSlot } from "./right-now-view";
-import { AvalancheReportsSlot } from "./reports";
 import {
   avalancheLinks,
   caicLinks,
@@ -121,10 +120,10 @@ export async function generateMetadata({
 //   is asked for even when the weather forecast failed, so it still shows at the daily limit. The
 //   danger is a short summary on Overview and a section of its own in the Avalanche view, where the
 //   center's words follow it. Every view asks, for today's danger in the sub nav.
-// - The avalanches reported within 50 km, after the center's words, for every US and Canadian point
-//   (MEDI-693). A press on "30 days" makes one more call, for that block alone.
-// - Avalanche Canada's public reports nearby, only for a Canadian point, at the end of the Avalanche
-//   view (MEDI-77). A US point never calls the route.
+// - The avalanches and field reports within 50 km, after the center's words, for every US and Canadian
+//   point (MEDI-693, MEDI-764). A press on "30 days" makes one more call, for that block alone.
+// - Avalanche Canada's public reports nearby, only for a Canadian point, whose details the same block's
+//   Field reports list shows (MEDI-77, MEDI-764). A US point never calls the route.
 // - CAIC's Regional Discussion, inside the center's full text, only once the avalanche forecast says
 //   the point is CAIC's (MEDI-84). The API sends its text to a few named accounts; the rest get the link.
 // - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
@@ -449,13 +448,13 @@ export default async function ForecastPage({
               <RecentAvalanchesSlot
                 result={activity}
                 avalanche={centerText}
+                reports={reports}
                 point={{ input, coordinates: parsed.coordinates }}
                 now={now}
                 zone={zone}
                 canadian={canadian}
               />
             ) : null}
-            {reports ? <AvalancheReportsSlot result={reports} /> : null}
           </>
         ) : null
       }
