@@ -54,14 +54,14 @@
         },
         "/admin/status": {
             "get": {
-                "description": "When the morning email, the forecast check and the Chris Tomer video job last finished and whether they worked, and today's use of each daily cap. Reads only what Medi's own Firestore holds: it calls no data source and spends nothing from a cap. A line that can't be read is unknown and the rest stand. Only for the owner.",
+                "description": "When the morning email, the forecast check and the Chris Tomer video job last finished and whether they worked, and today's use of each daily cap. Also lists the spots two or more users saved as custom places within 1 mile of each other, with no user and no saved point. Reads only what Medi's own Firestore holds: it calls no data source and spends nothing from a cap. A line that can't be read is unknown and the rest stand. Only for the owner.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "admin"
                 ],
-                "summary": "Get the state of the daily jobs and caps",
+                "summary": "Get the state of the daily jobs and caps, and the candidate official places",
                 "parameters": [
                     {
                         "type": "string",
@@ -75,7 +75,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/main.AdminStatusResponse"
+                            "$ref": "#/definitions/main.AdminStatusPageResponse"
                         }
                     },
                     "401": {
@@ -3698,9 +3698,16 @@
                 }
             }
         },
-        "main.AdminStatusResponse": {
+        "main.AdminStatusPageResponse": {
             "type": "object",
             "properties": {
+                "candidates": {
+                    "description": "Candidates are at most 50, most users first, and absent when the saved areas can't be read.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.PlaceCandidate"
+                    }
+                },
                 "caps": {
                     "type": "array",
                     "items": {
@@ -6975,6 +6982,34 @@
                 "name": {
                     "type": "string",
                     "example": "Red Mountain No 3"
+                }
+            }
+        },
+        "main.PlaceCandidate": {
+            "type": "object",
+            "properties": {
+                "elevationFeet": {
+                    "description": "ElevationFeet is to the nearest 100 ft, absent when none of the areas has a stored elevation.",
+                    "type": "number",
+                    "example": 11200
+                },
+                "latitude": {
+                    "description": "Latitude and Longitude are the middle of their areas, to 2 decimals.",
+                    "type": "number",
+                    "example": 37.91
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.71
+                },
+                "name": {
+                    "description": "Name is the name most of those users gave it.",
+                    "type": "string",
+                    "example": "Secret Bowl"
+                },
+                "users": {
+                    "type": "integer",
+                    "example": 3
                 }
             }
         },

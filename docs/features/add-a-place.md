@@ -17,7 +17,7 @@ From top to bottom:
 2. **Forecast for**, only when an official place is near but not at the point (next section).
 3. **Elevations to forecast:** the place's own as a fixed line, then a ticked checkbox, "Also 12,807 ft, 1,500 ft higher", when that is at most 20,500 ft. Unticked, the area follows only the place's own. Labels, other heights and a third elevation are in [Edit elevations](forecast-elevations.md) on the area's page.
 
-**Which place is saved.** Medi has a checked list of [official places](official-places.md), such as Wolf Creek Pass. Using one gives the area that place's point and elevation. Any other point is a custom place, which [no other user sees](place-registry.md).
+**Which place is saved.** Medi has a checked list of [official places](official-places.md), such as Wolf Creek Pass. Using one gives the area that place's point and elevation. Any other point is a custom place, which [no other user sees](place-registry.md), except that the owner sees a coarse [candidate row](admin-status.md) for a spot two or more users saved.
 
 | The sheet opens for…                                                             | It shows                                                       |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------- |

@@ -218,8 +218,14 @@ definitions:
         example: iPhone
         type: string
     type: object
-  main.AdminStatusResponse:
+  main.AdminStatusPageResponse:
     properties:
+      candidates:
+        description: Candidates are at most 50, most users first, and absent when
+          the saved areas can't be read.
+        items:
+          $ref: '#/definitions/main.PlaceCandidate'
+        type: array
       caps:
         items:
           $ref: '#/definitions/main.CapStatus'
@@ -2790,6 +2796,28 @@ definitions:
         example: Red Mountain No 3
         type: string
     type: object
+  main.PlaceCandidate:
+    properties:
+      elevationFeet:
+        description: ElevationFeet is to the nearest 100 ft, absent when none of the
+          areas has a stored elevation.
+        example: 11200
+        type: number
+      latitude:
+        description: Latitude and Longitude are the middle of their areas, to 2 decimals.
+        example: 37.91
+        type: number
+      longitude:
+        example: -107.71
+        type: number
+      name:
+        description: Name is the name most of those users gave it.
+        example: Secret Bowl
+        type: string
+      users:
+        example: 3
+        type: integer
+    type: object
   main.PlaceResult:
     properties:
       kind:
@@ -4493,9 +4521,10 @@ paths:
     get:
       description: 'When the morning email, the forecast check and the Chris Tomer
         video job last finished and whether they worked, and today''s use of each
-        daily cap. Reads only what Medi''s own Firestore holds: it calls no data source
-        and spends nothing from a cap. A line that can''t be read is unknown and the
-        rest stand. Only for the owner.'
+        daily cap. Also lists the spots two or more users saved as custom places within
+        1 mile of each other, with no user and no saved point. Reads only what Medi''s
+        own Firestore holds: it calls no data source and spends nothing from a cap.
+        A line that can''t be read is unknown and the rest stand. Only for the owner.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -4508,7 +4537,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/main.AdminStatusResponse'
+            $ref: '#/definitions/main.AdminStatusPageResponse'
         "401":
           description: no valid token
           schema:
@@ -4517,7 +4546,8 @@ paths:
           description: not_owner, or not_invited
           schema:
             $ref: '#/definitions/main.ErrorResponse'
-      summary: Get the state of the daily jobs and caps
+      summary: Get the state of the daily jobs and caps, and the candidate official
+        places
       tags:
       - admin
   /areas:

@@ -9,6 +9,14 @@ The [official places](../features/official-places.md) are one file, `apps/api/in
 3. Point: a pass's highest point on the road or trail, or a peak's summit. A ski area's point is on its slopes, at or above the base area and usually between base and mid-mountain. `elevationFeet` is the ground height at that point, not the resort's published base elevation. The live check accepts an elevation within 300 ft of the looked-up height, so an older entry it has not corrected may differ by that much; write a new or corrected one from the ground height. OpenStreetMap is a fine source for a few points. Don't copy a large part of it: its license then covers our list too.
 4. Check the file, then the new entry against the live lookups (below).
 
+## From a candidate
+
+The [Admin page](../features/admin-status.md) lists spots that two or more users saved as custom places. To add one, follow [Add a place](#add-a-place). The row is only a lead:
+
+- **Never copy its name into the file.** A user typed it, it may be personal, and the repository is public. Use the register's name.
+- Its point is rounded to about half a mile and its elevation to 100 ft. Find the real point and ground height.
+- The row stays after the place is added, because the users' areas stay custom.
+
 ## Correct a place
 
 Change any field but `id`. Later data may point at the ID, so it stays even when the name was wrong. If a place must go, delete the entry and never use its ID again: `git log -S '<id>' -- apps/api/internal/officialplaces/places.yaml` shows whether one was used before.
