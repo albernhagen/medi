@@ -23,6 +23,11 @@ export type TimeEvent =
   | { kind: "toggle"; hour: number }
   /** Escape, the Release button, or a choice that clears the pin. */
   | { kind: "release" }
+  /**
+   * A mouse has come onto a chart, maybe without moving: the page scrolled under it. The stake keeps
+   * its hour. `hour` is where the mouse is, for the season chart, whose hidden marker keeps no date.
+   */
+  | { kind: "enter"; hour?: number }
   /** A mouse has left the chart. */
   | { kind: "leave" }
   /** A click or a tap that is not on the charts. */
@@ -54,6 +59,7 @@ export function nextTime(time: ChosenTime, event: TimeEvent): ChosenTime {
       // A finger has no way to point elsewhere, so its tap outside puts the marker away for good. A
       // mouse user clicks other things while they read a pinned time.
       return event.mouse ? time : changed(time, time.hour, false);
+    case "enter":
     case "leave":
     case "focus":
     case "blur":
@@ -90,6 +96,8 @@ export function nextOverlay(overlay: Overlay, event: TimeEvent): Overlay {
       return set(over, focus, false);
     case "slide":
       return set(over, focus, true);
+    case "enter":
+      return set(true, focus, kept);
     case "focus":
       return set(over, true, kept);
     case "blur":
@@ -112,11 +120,16 @@ export interface ChosenDate {
   overlay: Overlay;
 }
 
-/** A hidden marker keeps its place, so it fades where it was. Shown again, it starts at the newest. */
+/**
+ * A hidden marker keeps its place, so it fades where it was. Shown again, it starts at the newest, or
+ * under a mouse that came onto the chart.
+ */
 export function nextDate(date: ChosenDate, event: TimeEvent): ChosenDate {
   const overlay = nextOverlay(date.overlay, event);
   const back = overlayShown(overlay, false) && !overlayShown(date.overlay, false);
-  const day = "hour" in event ? event.hour : back ? null : date.day;
+  // A mouse that comes onto the chart while the marker shows doesn't move it until it moves.
+  const picked = "hour" in event && (event.kind !== "enter" || back) ? event.hour : undefined;
+  const day = picked ?? (back ? null : date.day);
   return overlay === date.overlay && day === date.day ? date : { day, overlay };
 }
 

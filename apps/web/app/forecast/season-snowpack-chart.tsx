@@ -76,14 +76,15 @@ export function SeasonChartView({
   const sliderId = useId();
   const past = chart.past.find((p) => String(p.season) === chosen) ?? null;
   const pastPath = useMemo(() => (past ? pastSeasonPath(chart, past) : ""), [chart, past]);
+  const dayAt = (e: PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return hourAt(e.clientX - rect.left, rect.width, count);
+  };
   const pointer = usePlotPointer(
-    (e: PointerEvent<HTMLDivElement>) => {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const hour = hourAt(e.clientX - rect.left, rect.width, count);
-      onDate({ kind: "point", hour, mouse: e.pointerType === "mouse" });
-    },
+    (e) => onDate({ kind: "point", hour: dayAt(e), mouse: e.pointerType === "mouse" }),
     undefined,
     () => onDate({ kind: "leave" }),
+    (e) => onDate({ kind: "enter", hour: dayAt(e) }),
   );
   useOutsidePress(".season-field", (mouse) => onDate({ kind: "outside", mouse }));
 

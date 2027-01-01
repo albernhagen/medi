@@ -1474,7 +1474,12 @@ function ChanceRows({
 
 type PlotHandlers = Partial<
   Record<
-    "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onPointerLeave",
+    | "onPointerDown"
+    | "onPointerMove"
+    | "onPointerUp"
+    | "onPointerCancel"
+    | "onPointerEnter"
+    | "onPointerLeave",
     (e: PointerEvent<HTMLDivElement>) => void
   >
 >;
@@ -1886,6 +1891,7 @@ export function SnowField({
     (e) => send({ kind: "point", ...pressAt(e) }),
     (e) => send({ kind: "click", ...pressAt(e) }),
     () => send({ kind: "leave" }),
+    () => send({ kind: "enter" }),
   );
 
   const card = (id: ChartId, values: ReactNode) =>

@@ -118,6 +118,7 @@ describe("when the marker's overlay is drawn (MEDI-819)", () => {
   const press = { kind: "outside", mouse: true } as const;
   const tap = { kind: "outside", mouse: false } as const;
   const toggle = { kind: "toggle", hour: 30 } as const;
+  const enter = { kind: "enter" } as const;
 
   /** Whether it is drawn after the events, with the pin they leave. `kept`: a day is in the address. */
   const drawn = (events: TimeEvent[], kept = false) => {
@@ -135,6 +136,8 @@ describe("when the marker's overlay is drawn (MEDI-819)", () => {
     ["a mouse is on a chart", [mouse], true],
     ["a mouse has left", [mouse, leave], false],
     ["a mouse came back", [mouse, leave, mouse], true],
+    ["a page scrolled another chart under a still mouse", [mouse, leave, enter], true],
+    ["a mouse came on and left again", [enter, leave], false],
     ["a mouse left a pinned time", [mouse, click, leave], true],
     ["a mouse clicked elsewhere with a pinned time", [mouse, click, leave, press], true],
     ["a pin was released away from the charts", [mouse, click, leave, release], false],
@@ -173,6 +176,22 @@ describe("when the marker's overlay is drawn (MEDI-819)", () => {
     for (const event of [leave, blur, press, tap, release]) {
       expect(nextOverlay(NO_OVERLAY, event)).toBe(NO_OVERLAY);
     }
+  });
+
+  it("GivenAStillMouse_WhenAChartScrollsUnderIt_ThenTheHourStays", () => {
+    for (const time of [free(20), pinned(20)]) {
+      expect(nextTime(time, enter)).toBe(time);
+    }
+  });
+
+  it("GivenTheSeasonChart_WhenItScrollsUnderAStillMouse_ThenTheMarkerShowsThereOnlyIfHidden", () => {
+    const start: ChosenDate = { day: null, overlay: NO_OVERLAY };
+    const under = { kind: "enter", hour: 40 } as const;
+    const gone = [mouse, leave].reduce(nextDate, start);
+    expect(nextDate(gone, under)).toEqual({ day: 40, overlay: { ...NO_OVERLAY, over: true } });
+    // The keyboard's marker is showing: it stays on its date until the mouse moves.
+    const shown = [focus, slide].reduce(nextDate, start);
+    expect(nextDate(shown, under).day).toBe(30);
   });
 
   it("GivenTheSeasonChart_WhenItsMarkerGoes_ThenItFadesInPlaceAndTheNextOneStartsAtTheNewestDate", () => {

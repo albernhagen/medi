@@ -80,6 +80,30 @@ test.describe("with a mouse at 1280 px", () => {
     expect(await slider(page).getAttribute("aria-valuetext")).toBe(hour);
   });
 
+  test("GivenAStillMouse_WhenTheWheelScrollsAnotherChartUnderIt_ThenTheStakeStays", async ({
+    page,
+  }) => {
+    await open(page);
+    const at = await spot(page, 0.4, 1);
+    await page.mouse.move(at.x, at.y);
+    await expectStake(page, true);
+    const hour = await slider(page).getAttribute("aria-valuetext");
+    const next = (await plots(page).nth(2).boundingBox())!;
+    const by = next.y + next.height / 2 - at.y;
+    const before = await page.evaluate(() => window.scrollY);
+    await page.mouse.wheel(0, by);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(before + by, -1);
+    const under = () =>
+      plots(page)
+        .nth(2)
+        .evaluate((plot) => plot.matches(":hover"));
+    await expect.poll(under).toBe(true);
+    // Past the fade, so a stake on its way out is not taken for one that stays.
+    await page.waitForTimeout(500);
+    await expectStake(page, true);
+    expect(await slider(page).getAttribute("aria-valuetext")).toBe(hour);
+  });
+
   test("GivenAPressThatLeavesTheChart_WhenItEnds_ThenTheStakeHides", async ({ page }) => {
     await open(page);
     const at = await spot(page, 0.4);
