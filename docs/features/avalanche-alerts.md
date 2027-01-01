@@ -17,7 +17,7 @@ One in, one out: adds a command and two Firestore collections. Nothing goes, bec
 - **A US warning whose text can't be read** is told when no warning was told for the area that day or the day before. Otherwise Medi can't tell the old warning from a new one, so it waits until the text can be read.
 - **No danger alert** when the forecast has expired, has no rating, says "early season" or can't be read. Nor for a zone whose center publishes only on its own page, such as Utah's: its one rating names no day.
 - **Quiet hours:** from 21:00 to 06:00 in the area's own time zone nothing goes. What still holds at 06:00 goes then.
-- **Grouped:** everything new for a person in one check is one email, and one notification for each area.
+- **Grouped:** everything new at a person's areas in one check is one email, and one notification for each area. Chris Tomer's new video has its own notification. It shares the email only when that has no safety alert (avalanche, snow or weather). Otherwise it goes in a second email ([why](email-follow-ups.md#product)).
 - **Four more alerts** go out with the same check: [snow and weather warnings](snow-and-weather-alerts.md), and [a late avalanche forecast and Chris Tomer's new video](email-follow-ups.md), which follow up on the daily email.
 - **The check runs every 30 minutes, day and night**, at 10 and 40 minutes past the hour (MEDI-590, [ADR-0337](../architecture/adr/0337-alert-check-every-30-minutes.md)). So an avalanche warning or a forecast published in the afternoon arrives within about 45 minutes, outside quiet hours.
 
