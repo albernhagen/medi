@@ -32,6 +32,11 @@ func TestClean_GivenSomethingPrivate_ThenHiddenAndTheRestStays(t *testing.T) {
 		{"header as Node prints it", "  'x-forwarded-for': '203.0.113.7',", "  [request header]"},
 		{"headers of Go", "request map[Accept:[*/*] Host:[medi.example.com]] failed", "request map[[request header]"},
 		{"headers of JSON", `{"headers":{"host":"medi.example.com"}}`, `{"[request header]`},
+		{"headers of JSON in quotes", `body={\"headers\":{\"user-agent\":\"Mozilla/5.0\",\"authorization\":\"ApiKey abc123\"}}`, `body={\"[request header]`},
+		{"headers of JSON in quotes twice", `body={\\\"headers\\\":{\\\"host\\\":\\\"medi.example.com\\\"}}`, `body={\\\"[request header]`},
+		{"a header of JSON in quotes", `sent {\"authorization\":\"ApiKey abc123\"}`, `sent {\[request header]`},
+		{"a header that is a word, of Go in quotes", `sent {\"Host\":[\"medi.example.com\"]}`, `sent {\[request header]`},
+		{"a header that is a word, in quotes", `\"host\": \"medi.example.com\"`, "[request header]"},
 		{"dump of a request", "GET / HTTP/1.1\r\nHost: medi.example.com\r\nAuthorization: Bearer abc\r\n\r\nend", "GET / HTTP/1.1 \n[request header]\n[request header]\n \nend"},
 
 		{"IPv4", "from 203.0.113.7:443", "from [ip]:443"},
@@ -63,6 +68,10 @@ func TestClean_GivenAnOrdinaryLine_ThenUnchanged(t *testing.T) {
 		"[session] could not renew a session: fetch failed",
 		"sign-in answered with code=not_invited and status code: 503",
 		"rpc error: code = DeadlineExceeded desc = late",
+		"  code: 'ECONNREFUSED',",
+		"  code: 'UND_ERR_CONNECT_TIMEOUT'",
+		"code=ERR_HTTP2_STREAM_CANCEL",
+		`{"code":"PERMISSION_DENIED"}`,
 		"input_tokens=1000 output_tokens=200 state=Colorado",
 		"lost connection: timeout",
 		"why? and/or? either way",
@@ -84,6 +93,14 @@ func TestShow_GivenARequestLine_ThenOnlyMethodPathStatusAndDuration(t *testing.T
 	}
 	if text := show(Entry{Request: &Request{Method: "GET", URL: "https://medi.example.com/%zz?code=1", Status: 400}}); text != "GET [hidden] 400" {
 		t.Errorf("an address that can't be read: %q", text)
+	}
+}
+
+func TestShow_GivenAJSONLineWithAnErrorName_ThenShown(t *testing.T) {
+	for _, name := range []string{"ECONNREFUSED", "PERMISSION_DENIED"} {
+		if got, want := show(Entry{Fields: map[string]any{"code": name}}), "code="+name; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }
 

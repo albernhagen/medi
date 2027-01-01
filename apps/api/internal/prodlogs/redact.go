@@ -152,8 +152,10 @@ const (
 	secretNames = `(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|private[_-]?key|credential|session|assertion|signature|code[_-]?verifier|code[_-]?challenge|nonce|jwt)`
 	// codeNames are names of sign-in codes, and of harmless codes too.
 	codeNames = `(?:(?:(?:auth(?:orization)?|sign-?in|device|user)[_-]?)?code|state|otp|pin)`
-	// writtenAs is what stands between a name and its value, also in JSON that is itself inside quotes.
-	writtenAs = `\\*["']?\s*[:=]\s*`
+	// closingQuote may follow a name, with backslashes when it is JSON that is itself inside quotes.
+	closingQuote = `\\*["']?`
+	// writtenAs is what stands between a name and its value.
+	writtenAs = closingQuote + `\s*[:=]\s*`
 	// writtenValue is a value after a name: in quotes, or up to a space or a closing mark.
 	writtenValue = `(\\+"[^"\n]*"?|"(?:\\.|[^"\\\n])*"?|'[^'\n]*'?|[^\s"',;)}\]]+)`
 )
@@ -162,16 +164,17 @@ var (
 	secretField  = regexp.MustCompile(`(?i)header|cookie|authorization|query|` + secretNames + `|^` + headerNames + `$`)
 	countsTokens = regexp.MustCompile(`(?i)tokens$`)
 	codeField    = regexp.MustCompile(`(?i)^` + codeNames + `$`)
-	// harmlessCode is a status such as 503, a name such as not_invited or DeadlineExceeded, or a US state.
-	harmlessCode = regexp.MustCompile(`^(?:\d{1,3}|[A-Z]{2}|(?:[A-Z]?[a-z]{2,}[ _-]?)+)$`)
+	// harmlessCode is a status such as 503, a name such as not_invited or DeadlineExceeded, an error's name such as
+	// ECONNREFUSED or PERMISSION_DENIED, or a US state.
+	harmlessCode = regexp.MustCompile(`^(?:\d{1,3}|[A-Z]{2}|E[A-Z]{2,}|[A-Z]+(?:_[A-Z]+[0-9]?)+|(?:[A-Z]?[a-z]{2,}[ _-]?)+)$`)
 	// lowerWord is a word of a sentence. A token that long in lower-case letters alone is not likely.
 	lowerWord = regexp.MustCompile(`^[a-z]{1,15}$`)
 	digits    = regexp.MustCompile(`^\d+$`)
 
 	// headerLines are headers in text, hidden to the end of the line: a named one anywhere, a word that is also a
 	// header at the start of a line or in Go's map[Host:[...]], and a whole set of them.
-	headerLines = regexp.MustCompile(`(?im)(^|[^\w-])(?:["']?` + headerNames + `["']?\s*[:=]|\b(?:raw)?headers?["']?\s*[:=]?\s*(?:map\[|http\.header|headers\b|[{\[])|["']?` + headerWords + `["']?:\[)[^\n]*`)
-	headerStart = regexp.MustCompile(`(?im)^[\s>*]*["']?` + headerWords + `["']?:\s[^\n]*`)
+	headerLines = regexp.MustCompile(`(?im)(^|[^\w-])(?:["']?` + headerNames + writtenAs + `|\b(?:raw)?headers?` + closingQuote + `\s*[:=]?\s*(?:map\[|http\.header|headers\b|[{\[])|["']?` + headerWords + closingQuote + `:\[)[^\n]*`)
+	headerStart = regexp.MustCompile(`(?im)^[\s>*]*` + closingQuote + headerWords + closingQuote + `:\s[^\n]*`)
 
 	// urlQuery is what follows the "?" of an address; queryPairs is name=value&name=value with no address.
 	urlQuery   = regexp.MustCompile(`(/[^\s?"]*)\?(?:\\.|[^\s"])+`)
