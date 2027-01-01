@@ -127,6 +127,11 @@ import {
   type Subscription,
 } from "../app/notifications/devices";
 import type { SharedPlace, SharedPlacesResult, SharedPlacesSource } from "../app/areas/add-place";
+import type {
+  OfficialPlace,
+  OfficialPlacesResult,
+  OfficialPlacesSource,
+} from "../app/areas/official-places";
 import { MAX_STATION_MILES } from "../app/forecast/measured-depth";
 import type {
   AvalancheZonesSource,
@@ -328,6 +333,10 @@ export const NEARBY_PLACES_MAX = 5;
 export const SHARED_PLACES_TIMEOUT_MS = 10_000;
 /** The most shared places the API sends. */
 export const SHARED_PLACES_MAX = 5;
+// Every official place (MEDI-845), from the API's memory. The page waits for it.
+export const OFFICIAL_PLACES_TIMEOUT_MS = 5_000;
+/** Far more than the 287 the API has, so a broken answer can't swell the page. */
+export const OFFICIAL_PLACES_MAX = 1_000;
 // The forecast accuracy's own cap (MEDI-346): the API reads the nearest station and its stored
 // scores. The page shows the rest of the forecast while it waits.
 export const ACCURACY_TIMEOUT_MS = 15_000;
@@ -433,6 +442,7 @@ export type MediApiClient = WeatherForecastSource &
   SnowStationsSource &
   NearbyPlacesSource &
   SharedPlacesSource &
+  OfficialPlacesSource &
   ForecastAccuracySource &
   AreasSource &
   ElevationsSource &
@@ -987,6 +997,22 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return rateLimited(answer) ?? { ok: false };
       }
       const places = toSharedPlaces(answer.body);
+      if (!places) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, places };
+    },
+
+    async getOfficialPlaces(): Promise<OfficialPlacesResult> {
+      const name = "official places";
+      const answer = await send(apiUrl("/places/official"), name, OFFICIAL_PLACES_TIMEOUT_MS);
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const places = toOfficialPlaces(answer.body);
       if (!places) {
         log(`${name} returned an unexpected shape`);
         return { ok: false };
@@ -3346,6 +3372,29 @@ export function toSharedPlaces(body: unknown): SharedPlace[] | undefined {
   if (!isRecord(body) || !Array.isArray(body.places)) return undefined;
   if (body.places.length > SHARED_PLACES_MAX) return undefined;
   return listOf(body.places, sharedPlaceOf);
+}
+
+function officialPlaceOf(value: unknown): OfficialPlace | undefined {
+  // The same fields as a shared place, without a distance: no point was asked about.
+  const place = isRecord(value) ? sharedPlaceOf({ ...value, distanceMiles: 0 }) : undefined;
+  if (!place || !isRecord(value)) return undefined;
+  const alsoCalled = listOf(value.alsoCalled, (name) => shortText(name)?.trim() || undefined);
+  const region = shortText(value.region)?.trim();
+  const state = shortText(value.state)?.trim();
+  if (!alsoCalled || !region || !state) return undefined;
+  const { id, name, kind, latitude, longitude, elevationFeet } = place;
+  return { id, name, alsoCalled, kind, latitude, longitude, elevationFeet, region, state };
+}
+
+/**
+ * GET /places/official, untrusted: every place checked, or undefined when one is odd. The API always
+ * has places, so an empty list is undefined too.
+ */
+export function toOfficialPlaces(body: unknown): OfficialPlace[] | undefined {
+  if (!isRecord(body) || !Array.isArray(body.places)) return undefined;
+  if (body.places.length === 0 || body.places.length > OFFICIAL_PLACES_MAX) return undefined;
+  const places = body.places.map(officialPlaceOf);
+  return places.every((place) => place !== undefined) ? places : undefined;
 }
 
 /** Whole days from `from` to `to`, or undefined when either isn't a date. */

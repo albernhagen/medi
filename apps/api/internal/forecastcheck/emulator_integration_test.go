@@ -53,7 +53,7 @@ func TestEmulator_GivenTwoPeoplesAreasAtOnePoint_ThenOneRecordThatARerunReplaces
 	} {
 		for _, a := range points {
 			a.CreatedAt = time.Now()
-			if _, err := store.Create(ctx, user, a, areas.MaxAreas); err != nil {
+			if _, err := store.Create(ctx, user, a, areas.MaxAreas, false); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -367,8 +368,82 @@ type raceStore struct {
 	err error
 }
 
-func (s raceStore) Create(context.Context, string, areas.Area, int) (areas.Area, error) {
+func (s raceStore) Create(context.Context, string, areas.Area, int, bool) (areas.Area, error) {
 	return areas.Area{}, s.err
+}
+
+func TestCreate_GivenOnePerPoint_ThenAPointTheUserHasIsRefusedByTheAreasName(t *testing.T) {
+	svc, store, locator := newService()
+	ctx := context.Background()
+	camp := areas.NewArea{Name: "Camp", Latitude: 39.1, Longitude: -107.6}
+	if _, err := svc.Create(ctx, "uid-1", camp); err != nil {
+		t.Fatal(err)
+	}
+	lookups := locator.calls
+	again := areas.NewArea{Name: "Camp again", Latitude: 39.1000001, Longitude: -107.6, OnePerPoint: true}
+	var saved *areas.PlaceSavedError
+	if _, err := svc.Create(ctx, "uid-1", again); !errors.As(err, &saved) || saved.AreaName != "Camp" {
+		t.Errorf("err = %v, want already saved as Camp", err)
+	}
+	if len(store.Users["uid-1"]) != 1 || locator.calls != lookups {
+		t.Errorf("%d areas and %d more lookups, want 1 and 0", len(store.Users["uid-1"]), locator.calls-lookups)
+	}
+
+	// An area of the user's own at an official place's point is that place too.
+	if _, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "The pass", Latitude: redMountain.Latitude, Longitude: redMountain.Longitude}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, "uid-1", areas.NewArea{PlaceID: redMountain.ID, OnePerPoint: true}); !errors.As(err, &saved) || saved.AreaName != "The pass" {
+		t.Errorf("err = %v, want already saved as The pass", err)
+	}
+
+	// Another point, another user, and the site, which doesn't set it, are not refused.
+	again.Latitude = 39.1001
+	for name, create := range map[string]func() error{
+		"another point": func() error { _, err := svc.Create(ctx, "uid-1", again); return err },
+		"another user": func() error {
+			_, err := svc.Create(ctx, "uid-2", areas.NewArea{Name: "Camp", Latitude: 39.1, Longitude: -107.6, OnePerPoint: true})
+			return err
+		},
+		"the site": func() error { _, err := svc.Create(ctx, "uid-1", camp); return err },
+	} {
+		if err := create(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// bothLooking holds each lookup until two calls are in one, so both have listed the areas before either saves.
+type bothLooking struct{ arrived *sync.WaitGroup }
+
+func (l bothLooking) Lookup(float64, float64) (areas.Lookup, error) {
+	l.arrived.Done()
+	l.arrived.Wait()
+	return areas.Lookup{PlaceName: "Grand Mesa", ElevationFeet: 10000}, nil
+}
+
+func TestCreate_GivenOnePerPointSentAgainDuringTheLookup_ThenOneArea(t *testing.T) {
+	var arrived sync.WaitGroup
+	arrived.Add(2)
+	store := areastest.NewStore()
+	svc := areas.NewService(store, areastest.Places{redMountain}, bothLooking{&arrived}, nil)
+	errs := make([]error, 2)
+	var done sync.WaitGroup
+	for i := range errs {
+		done.Go(func() {
+			_, errs[i] = svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Camp", Latitude: 39.1, Longitude: -107.6, OnePerPoint: true})
+		})
+	}
+	done.Wait()
+
+	var saved *areas.PlaceSavedError
+	first, second := errs[0], errs[1]
+	if first != nil {
+		first, second = second, first
+	}
+	if first != nil || !errors.As(second, &saved) || saved.AreaName != "Camp" || len(store.Users["uid-1"]) != 1 {
+		t.Errorf("errs = %v, %d areas; want one saved and one refused as Camp", errs, len(store.Users["uid-1"]))
+	}
 }
 
 func TestCreate_GivenTheStoreRefusesTheSave_ThenItsError(t *testing.T) {

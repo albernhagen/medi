@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -147,17 +148,31 @@ func refuseMCPBatch(c *gin.Context) {
 	}
 }
 
-// newMCPHandler serves the tools over Streamable HTTP, MCP's transport. It keeps nothing between calls, so any
-// API instance can answer any call.
-func (app *App) newMCPHandler() http.Handler {
+// newMCPServer is a server with the groups' tools.
+func (app *App) newMCPServer(groups ...func(app *App, server *mcp.Server)) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "medi", Title: "Medi", Version: "1"}, &mcp.ServerOptions{
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
 	server.AddReceivingMiddleware(app.recoverMCP)
-	for _, add := range mcpToolGroups {
+	for _, add := range groups {
 		add(app, server)
 	}
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
+	return server
+}
+
+// newMCPHandler serves the tools over Streamable HTTP, MCP's transport. It keeps nothing between calls, so any
+// API instance can answer any call. Medi's owner gets a server with the owner's tools too, chosen on each call
+// by the account requireMCPToken found.
+func (app *App) newMCPHandler() http.Handler {
+	everyones := app.newMCPServer(mcpToolGroups...)
+	owners := app.newMCPServer(slices.Concat(mcpToolGroups, mcpOwnerToolGroups)...)
+	serverFor := func(r *http.Request) *mcp.Server {
+		if user, ok := auth.UserFrom(r.Context()); ok && app.isOwner(user) {
+			return owners
+		}
+		return everyones
+	}
+	return mcp.NewStreamableHTTPHandler(serverFor, &mcp.StreamableHTTPOptions{
 		Stateless:           true,
 		JSONResponse:        true,
 		MaxRequestBodyBytes: mcpMaxBodyBytes,

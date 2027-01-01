@@ -310,9 +310,9 @@ const minTempReadings = 18
 var _ snowpack.DailySeasonNetwork = (*Client)(nil)
 
 // DailySeason returns one station's depth, water, low and high temperature for each day of the current-season
-// files, which run from October 1 to now, dated in snowpack.BCDayZone (MEDI-682, ADR-0272). It reads the same
-// three cached files as Readings, and fails when any of them fails. No archive of past depths or temperatures
-// is known, so past seasons have neither here.
+// files, which run from October 1 to now, dated in snowpack.BCDayZone (MEDI-682, ADR-0272). A day whose last
+// depth can't be right for its water has no depth. It reads the same three cached files as Readings, and fails
+// when any of them fails. No archive of past depths or temperatures is known, so past seasons have neither here.
 func (c *Client) DailySeason(stationID string) (snowpack.DailySeason, error) {
 	tables, err := c.loadAll([]File{SnowDepth, SnowWater, AirTemp})
 	if err != nil {
@@ -328,6 +328,10 @@ func (c *Client) DailySeason(stationID string) (snowpack.DailySeason, error) {
 	out := snowpack.DailySeason{DepthFrom: from(depth), WaterFrom: from(water), TempFrom: from(temp),
 		Days: map[string]snowpack.DayReadings{}}
 	for date, d := range depth.localDays[stationID] {
+		// A day whose last depth can't be right has none: an earlier one is not the day's last (MEDI-934).
+		if impossibleDepth(d.last, d.lastAt, water.hourly[stationID]) {
+			continue
+		}
 		day := out.Days[date]
 		day.DepthIn = &d.last
 		out.Days[date] = day

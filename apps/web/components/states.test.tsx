@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { EmptyState, ErrorState, LoadingState, NotCoveredState } from "./states";
+import { EmptyState, ErrorState, LoadingShapes, LoadingState, NotCoveredState } from "./states";
 
 const text = (html: string) => html.split(/<[^>]*>/).join("");
 
@@ -15,6 +15,16 @@ describe("shared states", () => {
     expect(html).toContain('role="status"');
     expect(html).toContain('aria-hidden="true"');
     expect(text(html)).toBe("Loading the forecast");
+  });
+
+  it.each([
+    ["words", ["title", "danger"], ["snow", "wind"]],
+    ["charts", ["snow", "wind"], ["title", "danger"]],
+  ] as const)("GivenOnlyThe_%s_ThenOnlyTheirShapesShow", (parts, shown, left) => {
+    const html = renderToStaticMarkup(<LoadingShapes parts={parts} />);
+    for (const part of shown) expect(html).toContain(`skeleton-${part}"`);
+    for (const part of left) expect(html).not.toContain(`skeleton-${part}"`);
+    expect(text(html)).toBe("");
   });
 
   it("GivenAnyPage_WhenItsEmptyStateRenders_ThenNoneSaysAreasCantBeSaved", () => {

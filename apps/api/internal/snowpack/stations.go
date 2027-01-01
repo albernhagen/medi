@@ -43,6 +43,9 @@ type StationReadings struct {
 	ReadingAt time.Time
 	// DepthIn is the snow depth in inches (element SNWD).
 	DepthIn *float64
+	// DepthLeftOut is true when DepthIn is nil because the station's newest depth can't be right. Only British
+	// Columbia's stations set it (MEDI-934).
+	DepthLeftOut bool
 	// NewSnow24hIn, NewSnow3dIn and NewSnow7dIn are the rise in depth from 1, 3 and 7 days before Date, in
 	// inches, never below 0. Nil when either day has no depth.
 	NewSnow24hIn *float64

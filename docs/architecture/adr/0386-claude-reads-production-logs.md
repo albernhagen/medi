@@ -6,7 +6,7 @@ date: 2027-01-01
 
 # ADR-0386: Claude reads the production logs for Medi's owner, through the API
 
-Adds to [ADR-0333](0333-mcp-sign-in-for-claude.md) (how Claude signs in to Medi) and [ADR-0149](0149-the-owner-manages-invites-on-the-site.md) (the owner's account).
+Adds to [ADR-0333](0333-mcp-sign-in-for-claude.md) (how Claude signs in to Medi), [ADR-0149](0149-the-owner-manages-invites-on-the-site.md) (the owner's account) and [ADR-0376](0376-claude-can-add-an-area-and-owner-tools-have-their-own-server.md) (the owner's tools are on a server of their own).
 
 ## Context
 
@@ -14,7 +14,7 @@ Work on Medi often ends with a question that only a line in the production log a
 
 ## Decision
 
-- **One tool, `read_logs`, for the owner only.** The owner check is the first thing it does, before it looks at the input.
+- **One tool, `read_logs`, for the owner only.** It is registered with `addOwnerMCPTools` (ADR-0376), so for anyone else it is neither listed nor callable. The tool checks the account again before it looks at the input.
 - **The API's account gets `roles/logging.viewer` on the project** and nothing else new. The role covers more than the tool shows: every log of the project but the data access audit logs. Google's narrower role needs a log view of its own (below).
 - **The API asks for only Cloud Run's own logs** of the service or job that was named, from a fixed list, and only for the fields it shows. Caller addresses and browsers never reach it.
 - **The text filter stays in the API.** It is compared with each line after private parts are taken out. So query syntax in it has no meaning, and a search can't be used to find out what was taken out.

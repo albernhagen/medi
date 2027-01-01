@@ -68,7 +68,7 @@ type logLine struct {
 }
 
 func init() {
-	addMCPTools(func(app *App, server *mcp.Server) {
+	addOwnerMCPTools(func(app *App, server *mcp.Server) {
 		mcp.AddTool(server, &mcp.Tool{
 			Name:  "read_logs",
 			Title: "Read Medi's production logs",
@@ -83,7 +83,7 @@ func init() {
 
 func (app *App) mcpReadLogs(ctx context.Context, _ *mcp.CallToolRequest, in readLogsInput) (*mcp.CallToolResult, readLogsResult, error) {
 	none := readLogsResult{}
-	// First of all, so that anyone else gets the same answer whatever they ask for.
+	// Nobody else's server has this tool. This holds if that ever breaks, so it comes before the input is read.
 	if user, ok := auth.UserFrom(ctx); !ok || !app.isOwner(user) {
 		return nil, none, errors.New(notOwnerMessage)
 	}

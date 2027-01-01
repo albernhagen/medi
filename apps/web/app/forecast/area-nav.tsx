@@ -3,8 +3,9 @@
 // The area page's sub nav (MEDI-706, docs/features/area-views.md): one link per view, pinned under
 // the top of the screen while the view scrolls. The links work without JavaScript, except a tab that
 // waits for a slow answer. This adds the rest: the pin's state, the way out for the charts' stake row, the fades at a cut-off edge, and
-// the move to the view an old link's #section lives in. The rules are in area-view.ts.
-import Link, { useLinkStatus } from "next/link";
+// the move to the view an old link's #section lives in. The rules are in area-view.ts, and what a press
+// on a tab does to the view under the bar is in view-change.tsx.
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Suspense,
@@ -21,12 +22,7 @@ import { checkName } from "../areas/areas";
 import type { AreaTab } from "./area-tabs";
 import { centred, cutEdges, placeBar, viewForSection, viewHref, viewNamed } from "./area-view";
 import { AREA_VIEWS, sectionNamed, VIEW_LABELS, type AreaView } from "./page-sections";
-
-/** A chosen link reads as chosen while its view loads. */
-function LinkText({ children }: { children: ReactNode }) {
-  const { pending } = useLinkStatus();
-  return <span className={pending ? "area-nav-text pending" : "area-nav-text"}>{children}</span>;
-}
+import { useViewChange, ViewChange } from "./view-change";
 
 /** A tab's place in the row, empty: the name is drawn by CSS and hidden, so nothing reads it out. */
 function HeldTab({ view }: { view: AreaView }) {
@@ -36,8 +32,56 @@ function HeldTab({ view }: { view: AreaView }) {
 /** "held" keeps a tab's place for the page that is loading. */
 type NavTab = AreaTab | { view: AreaView; has: "held" };
 
-function LateTab({ has, children }: { has: Promise<boolean>; children: ReactNode }) {
-  return use(has) ? children : null;
+const isLate = <T,>(answer: T | Promise<T>): answer is Promise<T> =>
+  typeof (answer as Promise<T> | null)?.then === "function";
+
+/**
+ * What a slow answer says, for a part that stays on screen while another view loads. It waits for the
+ * first answer only: each view asks again, and the last answer shows until the next one is in, so
+ * nothing blinks and the new view isn't held back. An answer that never comes changes nothing.
+ */
+function useLastAnswer<T>(next: T | Promise<T>): T {
+  const [first] = useState<{ answer: T | Promise<T> }>({ answer: next });
+  const [last, setLast] = useState<{ answer: T } | null>(null);
+  useEffect(() => {
+    let current = true;
+    const keep = (answer: T) => {
+      if (current) setLast({ answer });
+    };
+    if (isLate(next)) next.then(keep, () => {});
+    else keep(next);
+    return () => {
+      current = false;
+    };
+  }, [next]);
+  if (!isLate(next)) return next;
+  if (last) return last.answer;
+  return isLate(first.answer) ? use(first.answer) : first.answer;
+}
+
+function WhenHas({ has, children }: { has: AreaTab["has"]; children: ReactNode }) {
+  return useLastAnswer<boolean>(has) ? children : null;
+}
+
+/** A tab, or its place held empty while only a slow answer can say if the point has it. */
+function Tab({ view, has, children }: AreaTab & { children: ReactNode }) {
+  // Whatever it first stood in stays around it: another frame would make a new link, without the focus.
+  const [late] = useState(has !== true);
+  const tab = <WhenHas has={has}>{children}</WhenHas>;
+  return late ? <Suspense fallback={<HeldTab view={view} />}>{tab}</Suspense> : tab;
+}
+
+function LastDanger({ chip }: { chip: Promise<ReactNode> }) {
+  return useLastAnswer<ReactNode>(chip);
+}
+
+/** Today's danger beside "Avalanche", with its place held until the first answer. */
+export function LateDanger({ chip }: { chip: Promise<ReactNode> }) {
+  return (
+    <Suspense fallback={<span className="area-nav-danger" />}>
+      <LastDanger chip={chip} />
+    </Suspense>
+  );
 }
 
 /**
@@ -46,7 +90,6 @@ function LateTab({ has, children }: { has: Promise<boolean>; children: ReactNode
  */
 export function AreaNavView({
   tabs,
-  current,
   query,
   danger = null,
   name = null,
@@ -58,7 +101,6 @@ export function AreaNavView({
   onChoose,
 }: {
   tabs: readonly NavTab[];
-  current: AreaView;
   /** The address's query, which every link keeps. */
   query: string;
   /** Today's danger, after the word "Avalanche". */
@@ -70,8 +112,10 @@ export function AreaNavView({
   rowRef?: Ref<HTMLDivElement>;
   listRef?: Ref<HTMLUListElement>;
   onRowScroll?: UIEventHandler<HTMLDivElement>;
-  onChoose?: () => void;
+  /** Called with the view whose tab was pressed, before the page starts to load it. */
+  onChoose?: (view: AreaView) => void;
 }) {
+  const { marked, choose } = useViewChange();
   return (
     <nav ref={navRef} className={className} aria-label="Area sections">
       <div className="forecast-wrap area-nav-inner">
@@ -85,27 +129,27 @@ export function AreaNavView({
           <ul ref={listRef}>
             {tabs.map(({ view, has }) => {
               if (has === "held") return <HeldTab key={view} view={view} />;
-              const tab = (
-                <li key={view}>
-                  {/* No prefetch: each view asks the API for its own data, so only a press loads it.
-                      No scroll: the page keeps its place, or goes to the view's top when pinned. */}
-                  <Link
-                    href={viewHref(query, view)}
-                    prefetch={false}
-                    scroll={false}
-                    aria-current={view === current ? "page" : undefined}
-                    {...(onChoose ? { onClick: onChoose } : {})}
-                  >
-                    <LinkText>{VIEW_LABELS[view]}</LinkText>
-                    {view === "avalanche" ? danger : null}
-                  </Link>
-                </li>
-              );
-              if (has === true) return tab;
+              const href = viewHref(query, view);
               return (
-                <Suspense key={view} fallback={<HeldTab view={view} />}>
-                  <LateTab has={has}>{tab}</LateTab>
-                </Suspense>
+                <Tab key={view} view={view} has={has}>
+                  <li>
+                    {/* No prefetch: each view asks the API for its own data, so only a press loads it.
+                        A press that opens a new tab or window never gets to onNavigate. */}
+                    <Link
+                      href={href}
+                      prefetch={false}
+                      aria-current={view === marked ? "page" : undefined}
+                      onNavigate={(event) => {
+                        event.preventDefault();
+                        onChoose?.(view);
+                        choose(view, href);
+                      }}
+                    >
+                      <span className="area-nav-text">{VIEW_LABELS[view]}</span>
+                      {view === "avalanche" ? danger : null}
+                    </Link>
+                  </li>
+                </Tab>
               );
             })}
           </ul>
@@ -115,8 +159,11 @@ export function AreaNavView({
   );
 }
 
-/** Whether the last press on the bar came while it was pinned. Outside React, so it outlives a view. */
-let chosenWhilePinned = false;
+/** From a press on the pinned bar until its view has come. Outside React, so it outlives the bar. */
+let opensAtTop = false;
+
+/** What a reader does to move the page. */
+const READER_MOVES = ["wheel", "touchmove", "keydown"] as const;
 
 /** How long to wait for a section that streams in late, before leaving the page where it is. */
 const SECTION_WAIT_MS = 15_000;
@@ -129,7 +176,6 @@ function scrollToSection(id: string): () => void {
     return section !== null;
   };
   if (go()) return () => {};
-  const moves = ["wheel", "touchmove", "keydown"] as const;
   const observer = new MutationObserver(() => {
     if (go()) stop();
   });
@@ -137,28 +183,27 @@ function scrollToSection(id: string): () => void {
   function stop() {
     clearTimeout(timer);
     observer.disconnect();
-    for (const move of moves) window.removeEventListener(move, stop);
+    for (const move of READER_MOVES) window.removeEventListener(move, stop);
   }
   observer.observe(document.body, { childList: true, subtree: true });
-  for (const move of moves) window.addEventListener(move, stop, { passive: true });
+  for (const move of READER_MOVES) window.addEventListener(move, stop, { passive: true });
   return stop;
 }
 
 export function AreaNav({
   tabs,
-  current,
   query,
   danger,
   name,
 }: {
   tabs: readonly AreaTab[];
-  current: AreaView;
   /** The query the server read. The browser's own is newer once a day is chosen. */
   query: string;
   danger?: ReactNode;
   name: string;
 }) {
   const router = useRouter();
+  const { current, marked } = useViewChange();
   const live = useSearchParams()?.toString();
   const mark = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
@@ -200,7 +245,7 @@ export function AreaNav({
       window.removeEventListener("scroll", soon);
       window.removeEventListener("resize", soon);
     };
-  }, [current]);
+  }, [current, marked]);
 
   // The current link starts in view, and again when a late answer changes the row's width.
   useEffect(() => {
@@ -221,16 +266,30 @@ export function AreaNav({
     observer.observe(list.current);
     observer.observe(row.current);
     return () => observer.disconnect();
-  }, [current]);
+  }, [marked]);
 
-  // A view chosen from the pinned bar shows from its top, with the bar still pinned.
+  // A view chosen from the pinned bar shows from its top, with the bar still pinned: its loading shapes
+  // first, then the view itself, because the header above may change height with it.
   useLayoutEffect(() => {
-    if (!chosenWhilePinned || !mark.current || !nav.current) return;
-    chosenWhilePinned = false;
+    if (!opensAtTop || !mark.current || !nav.current) return;
     const stick = parseFloat(getComputedStyle(nav.current).top) || 0;
-    // One pixel past its place in the page, so it is pinned and not just touching the top.
-    window.scrollTo(0, mark.current.getBoundingClientRect().top + window.scrollY - stick + 1);
-  }, [current]);
+    const top = mark.current.getBoundingClientRect().top + window.scrollY - stick;
+    // One pixel past its place in the page, so it is pinned and not just touching the top. A whole
+    // number, because a browser may round a fraction down to less than that.
+    window.scrollTo(0, Math.ceil(top) + 1);
+    if (marked === current) {
+      opensAtTop = false;
+      return;
+    }
+    // A reader who scrolls while it loads is left where they are.
+    const stay = () => {
+      opensAtTop = false;
+    };
+    for (const move of READER_MOVES) window.addEventListener(move, stay, { passive: true });
+    return () => {
+      for (const move of READER_MOVES) window.removeEventListener(move, stay);
+    };
+  }, [current, marked]);
 
   const views = tabs.map((tab) => tab.view).join();
   useEffect(() => {
@@ -268,7 +327,6 @@ export function AreaNav({
       <div ref={mark} aria-hidden="true" />
       <AreaNavView
         tabs={tabs}
-        current={current}
         query={live ? live : query}
         danger={danger}
         name={pinned ? name : null}
@@ -277,8 +335,8 @@ export function AreaNav({
         rowRef={row}
         listRef={list}
         onRowScroll={readEdges}
-        onChoose={() => {
-          chosenWhilePinned = pinned;
+        onChoose={(view) => {
+          if (view !== marked) opensAtTop = pinned;
         }}
       />
     </>
@@ -299,7 +357,7 @@ export function AreaLoadingHead() {
     return view === "tomer" && params.get("area") ? [{ view, has: "held" }] : [];
   });
   return (
-    <>
+    <ViewChange current={current}>
       <div className="forecast-wrap forecast-intro">
         <header className="forecast-head">
           <h1>{checkName(params.get("name") ?? "") ?? "Forecast"}</h1>
@@ -308,9 +366,8 @@ export function AreaLoadingHead() {
       <AreaNavView
         tabs={tabs}
         danger={<span className="area-nav-danger" />}
-        current={current}
         query={params.toString()}
       />
-    </>
+    </ViewChange>
   );
 }

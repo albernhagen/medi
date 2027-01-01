@@ -21,6 +21,8 @@ It works from the next call, because Medi reads the database on each one.
 
 Ask the person to use Medi in Claude, for example "Who am I signed in as in Medi?". Medi answers that call with 401, so Claude must ask them to connect again. If it answers with their email instead, an access token is left: go back to step 6.
 
+Then ask them to look at their Areas page. Claude can add areas ([R-MEDI-835](../security/risks/R-MEDI-835.md)), so whoever had the token may have added some. The person deletes any they don't know.
+
 ## Backups
 
 The daily database backups still hold the deleted tokens until they expire, 7 days after each was made. If you [restore one](alerts.md) from before the delete, do these steps again.

@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { SESSION_COOKIE } from "../app/sign-in/session";
+import { addHiddenCopy } from "./hidden-copy";
 import { keepInside } from "./outside-hosts";
 
 /** "See on the map" at Red Mountain Pass: 3 degrees across, with the layer on. */
@@ -12,7 +13,8 @@ const SEE_ON_THE_MAP = `/areas?latitude=${POINT.latitude}&longitude=${POINT.long
 const SCREENSHOTS = join(import.meta.dirname, "..", "e2e-screenshots");
 
 const frame = (page: Page) => page.locator(".map-frame:visible");
-const status = (page: Page) => page.locator(".avalanche-status");
+// Visible: React keeps a hidden copy of a part that streams in until it is in its place.
+const status = (page: Page) => page.locator(".avalanche-status:visible");
 const pattern = (page: Page) => page.getByRole("region", { name: "Avalanche pattern" });
 const card = (page: Page) => page.getByRole("region", { name: "Selected avalanche" });
 const sheet = (page: Page) => page.getByRole("region", { name: "Filter avalanches" });
@@ -149,4 +151,12 @@ test("GivenAreasOpens_ThenTheLayerIsOff_AndNothingIsAskedUntilItIsTurnedOn", asy
   // The view is between the two saved areas, one in Colorado and one in British Columbia.
   await expect(status(page)).toContainText("this does not mean none happened.");
   expect(queries).toHaveLength(1);
+});
+
+test("GivenAHiddenCopyOfTheLayersPanel_ThenTheStatusReadIsTheOneOnScreen", async ({ page }) => {
+  await page.goto(SEE_ON_THE_MAP);
+  await expect(status(page)).toContainText("5 avalanches reported in this view");
+  // The status line with the block round it.
+  await addHiddenCopy(status(page).locator(".."));
+  await expect(status(page)).toContainText("5 avalanches reported in this view");
 });

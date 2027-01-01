@@ -22,7 +22,7 @@ Covers `apps/api/Dockerfile`, `apps/web/Dockerfile`, `compose.yaml` and the API'
 
 ## Open risks
 
-| ID          | Risk                                                                           | Severity | Status | Owner | Mitigation / next step                                                                     |
-| ----------- | ------------------------------------------------------------------------------ | -------- | ------ | ----- | ------------------------------------------------------------------------------------------ |
-| R-MEDI-16   | Pinned base images miss security fixes because nothing bumps the digests       | medium   | open   | Andy  | Add Dependabot's `docker` ecosystem for `apps/api` and `apps/web`; until then, the runbook |
-| R-MEDI-16-2 | The API has no auth; publishing port 8080 beyond 127.0.0.1 exposes every route | medium   | open   | Andy  | Keep the 127.0.0.1 binding; put the API behind the portal's session check before deploy    |
+| ID          | Risk                                                                           | Severity | Status    | Owner | Mitigation / next step                                                                   |
+| ----------- | ------------------------------------------------------------------------------ | -------- | --------- | ----- | ---------------------------------------------------------------------------------------- |
+| R-MEDI-16   | Pinned base images miss security fixes because nothing bumps the digests       | medium   | mitigated | Andy  | Dependabot proposes new digests weekly for the three Dockerfiles; `compose.yaml` by hand |
+| R-MEDI-16-2 | The API has no auth; publishing port 8080 beyond 127.0.0.1 exposes every route | medium   | open      | Andy  | Keep the 127.0.0.1 binding; put the API behind the portal's session check before deploy  |

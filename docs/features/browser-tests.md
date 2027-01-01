@@ -24,6 +24,8 @@ On the phone, Areas shows its list or its map ([List and Map switch](areas-dashb
 
 The two forecast screens open the area page's first view, Overview, which has no map. `area-nav.spec.ts` opens the [other views](area-views.md) at 360 and 390 px wide, to check the sub nav above them (MEDI-757): one row that scrolls, the current tab in view, names on one line, targets of 48 px, no name moving when the danger rating comes late, and the current tab's bar at 200% text size. The stand-in API holds the avalanche forecast back 2.5 seconds for the made-up session `slow-danger`.
 
+It also presses the tabs at 390 px on a touch screen while the API is slow (MEDI-922): the tab is marked and the old view gone within 200 ms, one late answer doesn't hold back the others, and the last of two quick presses wins. Back, Forward, the pinned bar, a failed load and no connection are covered too. A test makes its own session's answers late, all or some, with `PUT /test/delays` on the stand-in API. It saves `area-nav-loading` screenshots in `test-results/`.
+
 The check fails when a screen:
 
 - lacks its `h1`, or never finishes loading a part of the page;
@@ -55,6 +57,8 @@ The check fails when a screen:
 
 `install-note.spec.ts` opens Areas at 360 by 640 on a touch screen, in light and dark (MEDI-752): the [install note](install-as-app.md) is below the table and nothing scrolls sideways; Dismiss removes it, focuses the heading without going back to the top, and it stays away after a reload. It saves `install-note` screenshots.
 
+`official-places.spec.ts` opens Areas as a user with no areas (MEDI-845), in light and dark at both sizes: the [official places](official-places-picker.md) from the API's own file, the filter, which must send no request, and the Save sheet from a row and from a pin. Nothing may scroll sideways and every control must be 44 px tall. It also follows "Somewhere else?" and back, opens the page when the list doesn't load, and uses the list with no WebGL. The made-up sessions `no-areas` and `no-areas-no-list` have no areas. It saves `first-area` screenshots.
+
 How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.
 
 ## Run it
@@ -83,3 +87,4 @@ The repo is public: fixtures hold no real account, email or secret.
 - **Stand-in API** (`stand-in-api.mjs`, with its answers in `answers.mjs` and `recorded-weather.mjs`): two places with a fixture file each. The weather, the avalanche zones and the weather office's discussion come from the recorded answers in `apps/api/internal/**/testdata`. The weather was recorded at Grand Mesa and serves for both places. The chances and the sky are made up from its hours, and the season's snowpack is the unit tests' made-up one. The numbers are for looking at, not for checking a forecast.
 - **Outside services** (`outside-hosts.ts`): the browser's calls to the map's two tile hosts get a blank map style and flat terrain, and any other outside address is refused. The map still draws the zones and pins itself.
 - Vitest runs the `*.test.*` files in `apps/web/e2e/`, and Playwright runs the `*.spec.ts` ones.
+- **Streamed parts** (MEDI-931): while part of a page streams in, React holds it in a hidden element, so an id or class can match twice, and Playwright fails a check on one element that matches two. End such a locator with `:visible`, but not in a check that something is absent or hidden. Locators by role leave hidden copies out by themselves. `addHiddenCopy` (`hidden-copy.ts`) makes the second copy in a test.

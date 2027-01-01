@@ -1,6 +1,6 @@
 ---
 title: Avalanche Canada public reports come from one cached list for Canada, without the poster
-status: accepted; its 30-minute list in memory and its leaving out of the caught count superseded by ADR-0287, and its own section on the page by ADR-0359
+status: accepted; its 30-minute list in memory and its leaving out of the caught count superseded by ADR-0287, and its own section on the page by ADR-0361
 date: 2026-12-26
 ---
 

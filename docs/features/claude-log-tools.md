@@ -6,7 +6,7 @@ One in, one out: it replaces the tickets that asked Andy to look for a line in t
 
 ## Product
 
-Only the owner can use it. Anyone else gets "only Medi's owner can do this", whatever they ask for.
+Only the owner can use it. It isn't in anyone else's list of tools, and a call from them gets the protocol's own "unknown tool" error.
 
 | Input         | What it is                                                                                                                                                      |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -35,7 +35,7 @@ To try it without production, use the [made-up-data stack](mock-data.md), which 
 
 ## Architecture
 
-- `apps/api/cmd/api/mcptools_logs.go` has the tool: the owner check, the times, the notes and the errors in plain words. `newMCPConnection` in `mcp.go` builds what it reads from.
+- `apps/api/cmd/api/mcptools_logs.go` has the tool, registered with `addOwnerMCPTools` ([ADR-0376](../architecture/adr/0376-claude-can-add-an-area-and-owner-tools-have-their-own-server.md)): a second owner check, the times, the notes and the errors in plain words. `newMCPConnection` in `mcp.go` builds what it reads from.
 - `internal/prodlogs` has the rules: the list of services, the limits, the filters, a line's severity and text, and `redact.go`. It owns the `Source` port, which has one method, to read a page.
 - `internal/providers/cloudlogging` is the adapter. It makes one kind of request, `entries.list`, with the API's service account token from Cloud Run. It asks for Cloud Run's request, output and system logs, never the audit logs.
 - The API reads pages of 1,000 entries, newest first, until it has 201 matches, reaches `start`, has read 10 pages or has paged for 20 seconds.

@@ -41,6 +41,7 @@ Andy asked on 2026-12-30 for a sub nav and a less overwhelming area page, and sa
 - Each link is at least 48 px tall and 44 px wide, 16 px, weight 600, in quiet text, its name on one line. The current one is in ink with a 3 px ink bar under it. A 1 px rule runs under the row, and the bar stays on it at a larger text size.
 - **Danger chip:** beside "Avalanche", on the same line at every width, today's highest danger as its number on its colour, then its word (MEDI-791, Andy: "Keep the number and word"). Nothing without a current rating for today. Its place is as wide as "Considerable" from the first paint, so the names after it don't move when the rating arrives. A tab that waits for an answer holds its place the same way. When the answer is none, the space closes.
 - **Phones:** seven tabs are wider than the screen. One row, never two, scrolls sideways inside itself, with a 32 px fade at each cut-off edge. The current link is brought fully into view on load and after a press. The page itself never scrolls sideways.
+- **A press** moves the bar to the pressed link and puts loading shapes in place of the view, both at once, whatever the answers take (MEDI-922, Andy: "if I click a tab on an area like avalanche it's a long delay before it changes screens"). The header, the sub nav and the danger chip stay while the view loads.
 - **Pinned:** the sub nav sticks to the top of the screen. Above 1000 px the area name joins it. Only one bar is pinned at a time: the hourly charts' stake row pushes the sub nav out as it arrives, and the sub nav returns above and below the charts. A view chosen from the pinned bar opens at its top, still pinned.
 - The links work without JavaScript. The stake row then doesn't stick.
 
@@ -406,7 +407,14 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - No places, a failed search and the rate limit each show one plain sentence in the list's place, using the shared state message.
 - "Use my location" is a control drawn like the theme switch's buttons: ground colour, 1 px rule border, ink text.
 
-- **First area (MEDI-666):** while a user has no saved areas, the same box sits in the Areas page's body above the map, with a visible label over it and its list under it. The header has no search box then, so there is one place to type (MEDI-723).
+- **First area, any other place (MEDI-666):** while a user has no saved areas, the same box sits in the Areas page's body above the map, with a visible label over it and its list under it, for a place that isn't on the list below. The header has no search box then, so there is one place to type (MEDI-723).
+
+**First area (MEDI-845)**
+
+- While a user has no saved areas, the Areas page asks "Where do you ride?" and shows Medi's official places: a filter with a visible label, the list, the map, and one quiet button-shaped link to the search for any other place. Above 1000 px the list and the map are two equal columns with the link under the list; at 1000 px and narrower everything stacks in that order.
+- The list is flat on the ground. A state or province is a native disclosure at least 44 px tall, its name at row heading size with its count in quiet text and a 1 px rule between two. A mountain range is a quiet 14 px heading. A place is a row at least 44 px tall: its name in weight 700, then its kind and elevation in quiet 14 px text.
+- On a phone the states start closed. Above 700 px they start open and the list scrolls in its own 440 px box, each state's name pinned to its top.
+- On the map each place is the smaller open dot of "Nearby stations and places".
 
 **Save bar (MEDI-666)**
 

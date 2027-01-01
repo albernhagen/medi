@@ -431,12 +431,25 @@ func (app *App) mcpGetSnowChances(ctx context.Context, _ *mcp.CallToolRequest, i
 // atEachPlace looks up each place's point and asks do about it, weatherToolAtOnce places at a time. It answers
 // within wait: a place that isn't in by then has the context's error.
 func atEachPlace[T any](ctx context.Context, app *App, places []weatherToolPlace, wait time.Duration, do func(place weatherToolPlace, point types.ForecastPoint) (T, error)) ([]T, []error) {
+	return fewAtOnce(ctx, app, places, wait, func(place weatherToolPlace) (T, error) {
+		point, err := app.claude.locations.GetForecastPoint(place.Latitude, place.Longitude)
+		if err != nil {
+			var none T
+			return none, err
+		}
+		return do(place, *point)
+	})
+}
+
+// fewAtOnce runs do for each item, weatherToolAtOnce at a time. It answers within wait: an item that isn't in by
+// then has the context's error, and one whose lookup panicked errSnowToolPanic.
+func fewAtOnce[P, T any](ctx context.Context, app *App, items []P, wait time.Duration, do func(P) (T, error)) ([]T, []error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	answers, errs := make([]T, len(places)), make([]error, len(places))
+	answers, errs := make([]T, len(items)), make([]error, len(items))
 	slots := make(chan struct{}, weatherToolAtOnce)
 	var wg sync.WaitGroup
-	for i, place := range places {
+	for i, item := range items {
 		wg.Go(func() {
 			select {
 			case slots <- struct{}{}:
@@ -447,12 +460,7 @@ func atEachPlace[T any](ctx context.Context, app *App, places []weatherToolPlace
 			answers[i], errs[i] = snowToolBefore(ctx, app, func() (T, error) {
 				// Freed when the lookup ends, which can be after the answer has gone.
 				defer func() { <-slots }()
-				point, err := app.claude.locations.GetForecastPoint(place.Latitude, place.Longitude)
-				if err != nil {
-					var none T
-					return none, err
-				}
-				return do(place, *point)
+				return do(item)
 			})
 		})
 	}
@@ -485,21 +493,29 @@ func leftOutWeatherPlace(place weatherToolPlace) weatherToolPoint {
 		Reason: fmt.Sprintf("Left out to keep the answer under %d characters. Ask for this place in a call of its own.", snowToolMaxChars)}
 }
 
+// claudeLimitReason says that Claude's share of the day's Open-Meteo calls is used up. A zero resetAt is midnight UTC.
+func claudeLimitReason(resetAt time.Time) string {
+	when := "at midnight UTC"
+	if !resetAt.IsZero() {
+		when = "at " + resetAt.UTC().Format(time.RFC3339)
+	}
+	return "The daily limit of weather calls for Claude is reached, and Medi has nothing recent saved for this place. Calls start again " + when + "."
+}
+
 // failedWeatherPlace says in words why a place has no answer. A source's own error goes only to the log.
 func (app *App) failedWeatherPlace(place weatherToolPlace, err error) weatherToolPoint {
 	out := weatherToolPoint{Place: place.label(), Latitude: place.Latitude, Longitude: place.Longitude, Status: weatherPlaceFailed}
-	var limit *openmeteo.DailyLimitError
 	switch {
 	case errors.Is(err, location.ErrInvalidLatitude), errors.Is(err, location.ErrInvalidLongitude), errors.Is(err, weather.ErrElevationOutOfRange):
 		out.Reason = err.Error()
 	case errors.Is(err, location.ErrNotCovered):
 		out.Status, out.Reason = weatherPlaceNotCovered, "Medi covers only the US and Canada."
 	case errors.Is(err, openmeteo.ErrDailyLimit):
-		when := "at midnight UTC"
-		if errors.As(err, &limit) && !limit.ResetAt.IsZero() {
-			when = "at " + limit.ResetAt.UTC().Format(time.RFC3339)
+		var resetAt time.Time
+		if limit := (*openmeteo.DailyLimitError)(nil); errors.As(err, &limit) {
+			resetAt = limit.ResetAt
 		}
-		out.Reason = "The daily limit of weather calls for Claude is reached, and Medi has nothing recent saved for this place. Calls start again " + when + "."
+		out.Reason = claudeLimitReason(resetAt)
 	default:
 		app.logger.Error("a weather lookup for Claude failed", "latitude", place.Latitude, "longitude", place.Longitude, "error", err)
 		out.Reason = "The weather source failed. Ask for this place again in a minute."

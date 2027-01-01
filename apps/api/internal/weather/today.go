@@ -184,9 +184,17 @@ type withoutConditions struct{ snowFetcher }
 // for the same full forecast and upper air through its own caching client: memory, then the answers saved in
 // store (shared with the page and the digest, ADR-0115), then calls spent from GlanceCapShare of budget.
 func NewTodayService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, forecasts *openmeteo.CachingClient, store openmeteo.Store) (TodayService, error) {
+	site, _, err := NewTodayServicesWithShare(cfg, logger, budget, nil, forecasts, store)
+	return site, err
+}
+
+// NewTodayServicesWithShare is NewTodayService, plus a second service over the same answers that spends its calls
+// from share: the tools Claude calls (MCPShare, ADR-0365). Both give the same values, and a call one of them may
+// not make never stops the other.
+func NewTodayServicesWithShare(cfg *config.Config, logger *slog.Logger, budget, share *openmeteo.DailyBudget, forecasts *openmeteo.CachingClient, store openmeteo.Store) (site, shared TodayService, err error) {
 	tzSvc, err := timezone.NewService()
 	if err != nil {
-		return nil, fmt.Errorf("failed to create timezone service: %w", err)
+		return nil, nil, fmt.Errorf("failed to create timezone service: %w", err)
 	}
 	fetcher := openmeteo.NewCachingClient(
 		withoutConditions{openmeteo.NewClient(logger, cfg.App.UserAgent)},
@@ -194,7 +202,10 @@ func NewTodayService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.
 		openmeteo.CacheOptions{TTL: cfg.OpenMeteo.CacheTTL, StaleTTL: cfg.OpenMeteo.StaleTTL, Store: store},
 		logger,
 	)
-	return NewTodayServiceWithProviders(forecasts, fetcher, tzSvc, cfg.App.ForecastDays, logger, time.Now), nil
+	over := func(fetcher ForecastProvider) TodayService {
+		return NewTodayServiceWithProviders(forecasts, fetcher, tzSvc, cfg.App.ForecastDays, logger, time.Now)
+	}
+	return over(fetcher), over(fetcher.SpendingFrom(share)), nil
 }
 
 // NewTodayServiceWithProviders is NewTodayService with every dependency given. forecastDays must be the

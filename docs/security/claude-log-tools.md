@@ -4,10 +4,10 @@ Covers `read_logs` on `/mcp` (`apps/api/cmd/api/mcptools_logs.go`, `internal/pro
 
 ## Entry points
 
-| Entry point                                             | Who can reach it                                               | Authn/authz                                                                            | Note                                                                                                                            |
-| ------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `read_logs`, on `/mcp`                                  | Claude, for Medi's owner. Every connected person sees its name | `/mcp`'s token and invite check, then the owner check (`isOwner`) before anything else | Reads only. 60 calls a minute, one search at a time                                                                             |
-| Outbound: `POST logging.googleapis.com/v2/entries:list` | The API                                                        | The access token of `medi-api`, from Cloud Run's metadata server                       | At most 10 a search, 15 seconds and 16 MB each, no redirects. Free. Google allows 60 a minute for the project, and then refuses |
+| Entry point                                             | Who can reach it                                | Authn/authz                                                                                                          | Note                                                                                                                            |
+| ------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `read_logs`, on `/mcp`                                  | Claude, for the account `MEDI_OWNEREMAIL` names | `/mcp`'s token and invite check, then `isOwner` picks the server with this tool, and the tool checks `isOwner` again | Reads only. 60 calls a minute, one search at a time                                                                             |
+| Outbound: `POST logging.googleapis.com/v2/entries:list` | The API                                         | The access token of `medi-api`, from Cloud Run's metadata server                                                     | At most 10 a search, 15 seconds and 16 MB each, no redirects. Free. Google allows 60 a minute for the project, and then refuses |
 
 ## Credentials
 
@@ -19,7 +19,7 @@ Covers `read_logs` on `/mcp` (`apps/api/cmd/api/mcptools_logs.go`, `internal/pro
 
 ## Mitigations in place
 
-- **The owner only.** Anyone else gets the site's own refusal, whatever they send, and nothing is asked of Google. Tests check both.
+- **The tool doesn't exist for anyone but the owner.** It is on the owner's server ([ADR-0376](../architecture/adr/0376-claude-can-add-an-area-and-owner-tools-have-their-own-server.md)), so it is missing from everyone else's list, a call finds no such tool, and nothing is asked of Google. Tests check all three.
 - **The consent page says so.** It tells the owner that Claude can read the production logs. A connection the owner approved before the tool existed can use it too, without a new approval.
 - **The code can't do more than read.** The port has one method and the client one address.
 - **Only Medi's services and jobs.** The name must be in a fixed list. The query names the service and Cloud Run's four logs, so audit logs are never asked for.

@@ -27,6 +27,7 @@ import { AREA_VIEWS, showsSection, type AreaView } from "./page-sections";
 import { SourcesDisclosure } from "./sources-disclosure";
 import { MoreForecasts, SourceLine } from "./sources-view";
 import { StakeLinkProvider } from "./stake-link";
+import { ViewBody, ViewChange } from "./view-change";
 import { ViewLink } from "./view-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityPanel, type ProbabilityPanel, type ProbabilityResult } from "./probabilities";
@@ -193,6 +194,33 @@ interface AreaNavProps {
   danger: ReactNode;
 }
 
+/** The place in the address. Another one's page starts its sub nav and view afresh. */
+function placeIn({ query }: AreaNavProps): string {
+  const params = new URLSearchParams(query);
+  return `${params.get("latitude")},${params.get("longitude")}`;
+}
+
+/** The sub nav, when the point has views to choose from, and the view under it. */
+function Views({ nav, name, children }: { nav: AreaNavProps; name: string; children: ReactNode }) {
+  return (
+    <ViewChange key={placeIn(nav)} current={nav.shown}>
+      {nav.tabs.length > 1 ? (
+        <AreaNav tabs={nav.tabs} query={nav.query} danger={nav.danger} name={name} />
+      ) : null}
+      <ViewBody>{children}</ViewBody>
+    </ViewChange>
+  );
+}
+
+/** The list in Sources. The key keeps another view's late lines from holding this one's back. */
+function SourceList({ nav, children }: { nav: AreaNavProps; children: ReactNode }) {
+  return (
+    <ul key={`${placeIn(nav)} ${nav.shown}`} className="sources" aria-labelledby="sources-heading">
+      {children}
+    </ul>
+  );
+}
+
 /** The footer: Sources, closed until asked for, then what always shows. */
 function Foot({ children, credit }: { children: ReactNode; credit?: ReactNode }) {
   return (
@@ -211,7 +239,7 @@ function Foot({ children, credit }: { children: ReactNode; credit?: ReactNode })
  * measured snow and the sources. The page passes only the parts of the view shown.
  */
 function Ask({
-  children,
+  children: message,
   nav,
   dataAge,
   elevationSwitch,
@@ -238,6 +266,20 @@ function Ask({
   lower?: ReactNode;
   sources?: ReactNode;
 }) {
+  const view = (
+    <>
+      {alerts}
+      {avalanche ? <div className="forecast-wrap forecast-top">{avalanche}</div> : null}
+      {message}
+      {byElevation ? <div className="forecast-wrap forecast-elevations">{byElevation}</div> : null}
+      <Forecasters
+        avalancheText={avalancheText}
+        discussion={discussion}
+        videoSummary={videoSummary}
+      />
+      {lower ? <div className="forecast-wrap forecast-lower">{lower}</div> : null}
+    </>
+  );
   return (
     <main className="forecast">
       <div className="forecast-wrap forecast-intro">
@@ -249,34 +291,16 @@ function Ask({
           ) : null}
         </header>
       </div>
-      {nav && nav.tabs.length > 1 ? (
-        <AreaNav
-          tabs={nav.tabs}
-          current={nav.shown}
-          query={nav.query}
-          danger={nav.danger}
-          name="Forecast"
-        />
-      ) : null}
-      <div className="area-view">
-        {alerts}
-        {avalanche ? <div className="forecast-wrap forecast-top">{avalanche}</div> : null}
-        {children}
-        {byElevation ? (
-          <div className="forecast-wrap forecast-elevations">{byElevation}</div>
-        ) : null}
-        <Forecasters
-          avalancheText={avalancheText}
-          discussion={discussion}
-          videoSummary={videoSummary}
-        />
-        {lower ? <div className="forecast-wrap forecast-lower">{lower}</div> : null}
-      </div>
-      {sources ? (
+      {nav ? (
+        <Views nav={nav} name="Forecast">
+          {view}
+        </Views>
+      ) : (
+        <div className="area-view">{view}</div>
+      )}
+      {nav && sources ? (
         <Foot>
-          <ul className="sources" aria-labelledby="sources-heading">
-            {sources}
-          </ul>
+          <SourceList nav={nav}>{sources}</SourceList>
         </Foot>
       ) : null}
     </main>
@@ -517,7 +541,6 @@ export function LiveForecast({
   return (
     <main className="forecast">
       {remember}
-      {kept}
       <div className="forecast-wrap forecast-intro">
         <AreaHead
           name={view.name}
@@ -546,15 +569,8 @@ export function LiveForecast({
           ) : null}
         </AreaHead>
       </div>
-      <AreaNav
-        tabs={nav.tabs}
-        current={shown}
-        query={nav.query}
-        danger={nav.danger}
-        name={view.name}
-      />
 
-      <div className="area-view">
+      <Views nav={nav} name={view.name}>
         {alerts}
 
         {shown === "overview" ? (
@@ -629,7 +645,9 @@ export function LiveForecast({
         />
 
         {snowpackLine}
-      </div>
+        {/* In the view, so a press on another tab stops a copy being made of the loading shapes. */}
+        {kept}
+      </Views>
 
       <Foot
         credit={
@@ -646,7 +664,7 @@ export function LiveForecast({
           </p>
         }
       >
-        <ul className="sources" aria-labelledby="sources-heading">
+        <SourceList nav={nav}>
           <li>
             <a href={view.source.url} rel="noreferrer">
               {view.source.name}
@@ -673,7 +691,7 @@ export function LiveForecast({
             links={view.sourceLinks.elevation ? [view.sourceLinks.elevation] : []}
           />
           {sources}
-        </ul>
+        </SourceList>
         <MoreForecasts links={view.sourceLinks.more} />
         <p className="foot-quiet">
           Forecast for {view.coordinates}, at {view.elevationApproximate ? "about " : ""}

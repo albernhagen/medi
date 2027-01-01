@@ -370,3 +370,35 @@ func TestDailySeason_FailsWhenAFileFails(t *testing.T) {
 		t.Error("want an error when the temperature file fails")
 	}
 }
+
+// MEDI-934: a day's depth is its last reading, and is missing, not an earlier one, when that is less than the
+// water in the snow.
+func TestDailySeason_ADepthLessThanItsWaterIsLeftOut(t *testing.T) {
+	const header = "DATE(UTC),3A25P Squamish River Upper\n"
+	src := writeFiles(t,
+		header+
+			"2026-12-29 23:00,203\n"+
+			"2026-12-31 04:00,9\n"+
+			"2026-12-31 18:00,200\n"+
+			"2026-12-31 23:00,9\n",
+		header+
+			"2026-12-29 23:00,582\n"+
+			"2026-12-31 04:00,590\n"+
+			"2026-12-31 18:00,600\n"+
+			"2026-12-31 22:00,601\n",
+		header)
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	got, err := testClient(src, &now).DailySeason("3A25P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := got.Days["2026-12-29"]; d.DepthIn == nil || *d.DepthIn != 79.9 || d.WaterIn == nil || *d.WaterIn != 22.9 {
+		t.Errorf("December 29 = %v in of depth, %v of water; want 79.9 and 22.9", deref(d.DepthIn), deref(d.WaterIn))
+	}
+	// 04:00 UTC on the 31st is 20:00 on the 30th in British Columbia.
+	for date, water := range map[string]float64{"2026-12-30": 23.2, "2026-12-31": 23.7} {
+		if d := got.Days[date]; d.DepthIn != nil || d.WaterIn == nil || *d.WaterIn != water {
+			t.Errorf("%s = %v in of depth, %v of water; want no depth and %v", date, deref(d.DepthIn), deref(d.WaterIn), water)
+		}
+	}
+}

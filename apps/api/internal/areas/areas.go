@@ -51,7 +51,8 @@ var (
 	ErrPlaceNotFound = errors.New("no official place has that ID")
 )
 
-// PlaceSavedError means the user already has an area on the official place they asked to save.
+// PlaceSavedError means the user already has an area on the official place they asked to save, or at the point
+// with NewArea.OnePerPoint.
 type PlaceSavedError struct {
 	// AreaName is the user's own name for the area they have.
 	AreaName string
@@ -120,6 +121,17 @@ type NewArea struct {
 	PlaceID   string
 	// Elevations are the elevations to follow; empty means only the place's own. See NormaliseElevations.
 	Elevations []Elevation
+	// OnePerPoint refuses a point the user has an area at already, also a place of their own. Claude's save_area
+	// sets it, so a call sent twice doesn't save twice (MEDI-835). On the site the user sees their areas.
+	OnePerPoint bool
+}
+
+// samePointDegrees is how close two points are one, about a meter: SAME_POINT in apps/web/app/areas/areas.ts.
+const samePointDegrees = 1e-5
+
+// At reports whether the area is at the point: the rule of NewArea.OnePerPoint, which a Store checks.
+func (a Area) At(latitude, longitude float64) bool {
+	return math.Abs(a.Latitude-latitude) < samePointDegrees && math.Abs(a.Longitude-longitude) < samePointDegrees
 }
 
 // Place is the part of an official place an area needs.
@@ -153,9 +165,10 @@ type Store interface {
 	// Get returns one of the user's areas, or ErrNotFound.
 	Get(ctx context.Context, userID, areaID string) (Area, error)
 	// Create saves a new area, giving it an ID, unless the user already has max areas: then it
-	// returns ErrLimitReached. When the user has an area on the same official place, it returns a
-	// PlaceSavedError. The checks and the write are one transaction, so two creates at once can't both pass.
-	Create(ctx context.Context, userID string, area Area, max int) (Area, error)
+	// returns ErrLimitReached. When the user has an area on the same official place, or with onePerPoint one at
+	// the same point (Area.At), it returns a PlaceSavedError. The checks and the write are one transaction, so two
+	// creates at once can't both pass.
+	Create(ctx context.Context, userID string, area Area, max int, onePerPoint bool) (Area, error)
 	// Rename changes an area's name and returns the area, or ErrNotFound.
 	Rename(ctx context.Context, userID, areaID, name string) (Area, error)
 	// SetPlace puts an area on the official place placeID, or makes it custom when placeID is empty, sets its
@@ -363,6 +376,13 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 			}
 		}
 	}
+	if in.OnePerPoint {
+		for _, a := range existing {
+			if a.At(in.Latitude, in.Longitude) {
+				return Area{}, &PlaceSavedError{AreaName: a.Name}
+			}
+		}
+	}
 	if len(existing) >= MaxAreas {
 		return Area{}, ErrLimitReached
 	}
@@ -396,7 +416,7 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 		Elevations:     elevations,
 		// Firestore keeps microseconds, so the answer to a create matches later lists.
 		CreatedAt: s.now().UTC().Truncate(time.Microsecond),
-	}, MaxAreas)
+	}, MaxAreas, in.OnePerPoint)
 	if err != nil {
 		return Area{}, err
 	}

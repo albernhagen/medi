@@ -60,7 +60,7 @@ The web server passes `/mcp`, `/oauth/token` and the three `/.well-known/` addre
 ### Tools
 
 - `whoami` returns the signed-in `email`, and `owner`, true for the account that manages the invite list.
-- Every other group of tools has its own page, `docs/features/claude-<group>-tools.md`. Only `read_logs` is for the owner alone.
+- Every other group of tools has its own page, `docs/features/claude-<group>-tools.md`. `read_logs` and `get_admin_status` are for the owner alone.
 
 ## Architecture
 
@@ -69,5 +69,5 @@ The web server passes `/mcp`, `/oauth/token` and the three `/.well-known/` addre
 - `cmd/api/mcp.go` sets it up, checks tokens on `/mcp` and builds the MCP server on the official Go SDK. `cmd/api/oauth.go` has the OAuth handlers.
 - **Web pass-through:** `apps/web/lib/api-pass-through.ts` sends a call on, adds the web server's identity token and keeps to the lists of headers; `api-pass-through-limit.ts` counts the failed ones. Each address has a route handler of one line (`app/mcp`, `app/oauth/token`, `app/.well-known`). `API_PATHS` in `app/sign-in/session.ts` is the list `proxy.ts` leaves alone: no session read or renewed, no cookie passed on.
 - **Consent page:** `apps/web/app/connect`. `page.tsx` asks `GET /oauth/request` and `GET /me`, `actions.ts` is Allow, `connect.ts` has the rules, and `lib/oauth-client.ts` calls the API. The page's form may end at Claude's hosts, which the content security policy allows here only.
-- **To add tools,** make `cmd/api/mcptools_<group>.go` with an `init` that calls `addMCPTools`, as `mcptools_account.go` does. No shared file changes. In a tool, `auth.UserFrom(ctx)` is the signed-in user, as in any handler. A panic in a tool fails that call and is logged; the API keeps running.
+- **To add tools,** make `cmd/api/mcptools_<group>.go` with an `init` that calls `addMCPTools`, as `mcptools_account.go` does. No shared file changes. A tool for Medi's owner only uses `addOwnerMCPTools` instead: it is then on a second server, which only the owner's calls reach ([ADR-0376](../architecture/adr/0376-claude-can-add-an-area-and-owner-tools-have-their-own-server.md)). Mark a tool that only reads with `ReadOnlyHint`; `oauth_test.go` names the one that doesn't. In a tool, `auth.UserFrom(ctx)` is the signed-in user, as in any handler. A panic in a tool fails that call and is logged; the API keeps running.
 - Tests: `cmd/api/oauth_test.go` runs the SDK's own client through the whole sign-in, `whoami` and a refresh. `cmd/api/mcp_test.go` has the token, invite and limit checks, `internal/mcpauth/mcpauth_test.go` the rules. On the web: `lib/api-pass-through.test.ts`, `lib/api-pass-through-limit.test.ts`, `lib/oauth-client.test.ts`, `app/connect/page.test.tsx`, `proxy.test.ts`, and `e2e/connect.spec.ts` in a real browser ([browser-tests.md](browser-tests.md)).

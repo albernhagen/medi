@@ -8,8 +8,9 @@ import { AreasView } from "./areas-view";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
 import { SaveAreaFormView } from "./save-area-form";
 
-// A new user's first area (MEDI-666): the search in the page's body while no area is saved, and the
-// phone's Save bar on the forecast of a place that isn't saved.
+// A new user's first area (MEDI-666): the search in the page's body, for a place that isn't on the
+// official list or when the list can't be read, and the phone's Save bar on the forecast of a place
+// that isn't saved. The list itself is in official-picker.test.tsx (MEDI-845).
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", async (actual) => ({
@@ -36,7 +37,7 @@ const view = (result: AreasResult, hasMap = true) => (
 );
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
 
-describe("the Areas page with no areas", () => {
+describe("the Areas page with no areas and no official list", () => {
   it("GivenNoAreas_WhenRendered_ThenALabelledSearchComesBeforeTheMap", () => {
     const html = renderToStaticMarkup(view(none));
     const section = /<section class="first-area"[^]*?<\/section>/.exec(html)?.[0] ?? "";

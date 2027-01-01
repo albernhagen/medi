@@ -475,3 +475,90 @@ func TestGet_GivenASlowAnswer_ThenTheRequestIsAbandoned(t *testing.T) {
 		t.Errorf("the real client's timeout = %v, want %v", got, Timeout)
 	}
 }
+
+// writeFiles is a source that serves the depth, water and temperature files given.
+func writeFiles(t *testing.T, depth, water, temp string) *source {
+	t.Helper()
+	src := newSource(t)
+	src.dir = t.TempDir() + "/"
+	for name, body := range map[string]string{"SD.csv": depth, "SW.csv": water, "TA.csv": temp} {
+		if err := os.WriteFile(src.dir+name, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return src
+}
+
+// A depth sensor that fails reads less than the water in the snow, which can't happen (MEDI-934). 3A25P's
+// values are the province's; the other stations are made up.
+func TestReadings_ADepthLessThanItsWaterIsLeftOut(t *testing.T) {
+	const header = "DATE(UTC),3A25P Squamish River Upper,1A01P Under two inches,2B08P Equal," +
+		"3B31P Water late,1C20P No water near\n"
+	src := writeFiles(t,
+		header+
+			"2026-12-30 23:00,203,1,59,100,100\n"+
+			"2026-12-31 04:00,9,1,59,0.2,9\n",
+		header+
+			"2026-12-30 23:00,582,40,590,67,500\n"+
+			"2026-12-31 02:00,,,,67,\n"+
+			"2026-12-31 04:00,590,50.8,590,,\n",
+		header+"2026-12-31 04:00,-5,-5,-5,-5,-5\n")
+	now := time.Date(2026, 12, 31, 5, 0, 0, 0, time.UTC)
+	got, err := testClient(src, &now).Readings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const before, after = "2026-12-30 23:00", "2026-12-31 04:00"
+	for _, c := range []struct {
+		name, id, at string
+		want         float64
+		given        bool
+	}{
+		{"203 cm with 582 mm of water", "3A25P", before, 79.9, true},
+		{"9 cm with 590 mm", "3A25P", after, 0, false},
+		{"under 2 in of water", "1A01P", before, 0.4, true},
+		{"2 in of water", "1A01P", after, 0, false},
+		{"as deep as its water", "2B08P", after, 23.2, true},
+		{"water 2 hours older", "3B31P", after, 0, false},
+		{"no water within hours", "1C20P", after, 3.5, true},
+	} {
+		v, ok := readingAt(t, got.Stations[c.id].DepthIn, c.at)
+		if ok != c.given || v != c.want {
+			t.Errorf("%s: depth = %v (given %v), want %v (given %v)", c.name, v, ok, c.want, c.given)
+		}
+	}
+	st := got.Stations["3A25P"]
+	if v, ok := readingAt(t, st.WaterIn, after); !ok || v != 23.2 {
+		t.Errorf("water = %v (given %v), want 23.2", v, ok)
+	}
+	if v, ok := readingAt(t, st.AirTempF, after); !ok || v != 23 {
+		t.Errorf("temperature = %v (given %v), want 23", v, ok)
+	}
+}
+
+// The water a depth is checked against: which hour's, and how far away it may be (MEDI-934).
+func TestImpossibleDepth_WhichWaterItComparesWith(t *testing.T) {
+	at := time.Date(2026, 12, 31, 4, 0, 0, 0, time.UTC)
+	water := func(hours int, inches float32) hourValue {
+		return hourValue{hour: hourOf(at.Add(time.Duration(hours) * time.Hour)), value: inches}
+	}
+	for _, c := range []struct {
+		name  string
+		depth float64
+		water []hourValue
+		want  bool
+	}{
+		{"3 hours before", 3.5, []hourValue{water(-3, 23.2)}, true},
+		{"3 hours after", 3.5, []hourValue{water(3, 23.2)}, true},
+		{"4 hours before", 3.5, []hourValue{water(-4, 23.2)}, false},
+		{"4 hours after", 3.5, []hourValue{water(4, 23.2)}, false},
+		{"only a later one", 3.5, []hourValue{water(1, 23.2)}, true},
+		{"a later one that is closer", 3.5, []hourValue{water(-3, 1), water(1, 23.2)}, true},
+		{"two as close, the earlier at 2 in", 0.4, []hourValue{water(-1, 2), water(1, 1)}, true},
+		{"two as close, the earlier under 2 in", 0.4, []hourValue{water(-1, 1), water(1, 23.2)}, false},
+	} {
+		if got := impossibleDepth(c.depth, at, c.water); got != c.want {
+			t.Errorf("%s: impossibleDepth = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/auth"
 	"medi/internal/config"
 	"medi/internal/firestorerest"
 	"medi/internal/prodlogs"
@@ -70,26 +71,40 @@ func TestReadLogs_GivenTheOwner_ThenTheLinesWithTimeSeverityAndTextOnly(t *testi
 	}
 }
 
-func TestReadLogs_GivenAnyoneElse_ThenTheSameRefusalAsTheSiteAndNoSearch(t *testing.T) {
+func TestReadLogs_GivenAnyoneElse_ThenNotListedNoSuchToolAndNoSearch(t *testing.T) {
 	source := &logSource{}
-	tools := logTools(t, source, "friend@example.com")
-	tools.app.adminStatus = nil // never reached
-	site := tools.send(http.MethodGet, "/admin/status", tools.firebaseToken("friend@example.com"), "", "")
-	for name, arguments := range map[string]string{
-		"a good call": `{"service":"medi-api","start":"2026-12-31T00:00:00Z","end":"2026-12-31T01:00:00Z"}`,
-		"a wrong one": `{"service":"nothing","start":"yesterday"}`,
-		"no input":    `{}`,
-	} {
-		_, failure := tools.call(t, "read_logs", arguments)
-		if failure != "only Medi's owner can do this" || !strings.Contains(site.Body.String(), failure) {
-			t.Errorf("%s: %q, and the site says %s", name, failure, site.Body)
-		}
+	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	post := func(tools *snowTools, body string) string {
+		return tools.send(http.MethodPost, "/mcp", tools.token, "application/json", body).Body.String()
+	}
+	if got := post(logTools(t, source, ownerEmail), list); !strings.Contains(got, `"read_logs"`) {
+		t.Errorf("the owner's list: %s", got)
 	}
 	// With no owner set, the owner is nobody.
-	tools = logTools(t, source, ownerEmail)
-	tools.app.ownerEmail = ""
-	if _, failure := tools.call(t, "read_logs", `{}`); failure != notOwnerMessage {
-		t.Errorf("no owner set: %q", failure)
+	noOwner := logTools(t, source, ownerEmail)
+	noOwner.app.ownerEmail = ""
+	for who, tools := range map[string]*snowTools{"a friend": logTools(t, source, "friend@example.com"), "no owner set": noOwner} {
+		if got := post(tools, list); strings.Contains(got, "read_logs") || !strings.Contains(got, `"whoami"`) {
+			t.Errorf("%s: the list is %s", who, got)
+		}
+		for name, arguments := range map[string]string{
+			"a good call": aDayOfLogs,
+			"a wrong one": `{"service":"nothing","start":"yesterday"}`,
+			"no input":    `{}`,
+		} {
+			got := post(tools, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_logs","arguments":%s}}`, arguments))
+			if !strings.Contains(got, `"error"`) || !strings.Contains(got, "unknown tool") || strings.Contains(got, `"result"`) {
+				t.Errorf("%s, %s: %s", who, name, got)
+			}
+		}
+	}
+
+	// The tool checks the account itself too, whatever server it is on.
+	friend := auth.WithUser(t.Context(), auth.User{UID: "friend", Email: "friend@example.com"})
+	for _, ctx := range []context.Context{t.Context(), friend} {
+		if _, _, err := noOwner.app.mcpReadLogs(ctx, nil, readLogsInput{}); err == nil || err.Error() != notOwnerMessage {
+			t.Errorf("the tool itself: %v", err)
+		}
 	}
 	if len(source.asked) != 0 {
 		t.Errorf("searched %d times", len(source.asked))

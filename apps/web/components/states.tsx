@@ -2,12 +2,14 @@
 import type { ReactNode } from "react";
 import { tooManyRequestsText } from "../lib/rate-limit";
 
-/** Plain shapes where the forecast puts its name, summary, danger block and snow field rows. */
-export function LoadingState() {
+/**
+ * Plain shapes where the forecast puts its summary and danger block ("words"), its snow field rows
+ * ("charts"), or both. Hidden from screen readers: what shows them says what is loading.
+ */
+export function LoadingShapes({ parts = "all" }: { parts?: "all" | "words" | "charts" }) {
   return (
-    <div role="status">
-      <span className="visually-hidden">Loading the forecast</span>
-      <div aria-hidden="true" className="skeletons">
+    <div aria-hidden="true" className="skeletons">
+      {parts === "charts" ? null : (
         <div className="forecast-wrap forecast-top">
           <div className="skeleton-stack">
             <span className="skeleton skeleton-title" />
@@ -16,6 +18,8 @@ export function LoadingState() {
           </div>
           <span className="skeleton skeleton-danger" />
         </div>
+      )}
+      {parts === "words" ? null : (
         <div className="snow-field">
           <div className="forecast-wrap">
             {(["snow", "temperature", "water", "wind"] as const).map((row) => (
@@ -26,7 +30,17 @@ export function LoadingState() {
             ))}
           </div>
         </div>
-      </div>
+      )}
+    </div>
+  );
+}
+
+/** A whole page that is loading. */
+export function LoadingState() {
+  return (
+    <div role="status">
+      <span className="visually-hidden">Loading the forecast</span>
+      <LoadingShapes />
     </div>
   );
 }
