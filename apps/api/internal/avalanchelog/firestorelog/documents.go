@@ -141,6 +141,9 @@ func stateFields(s avalanchelog.State) fields {
 	f.time("blockedAt", s.BlockedAt)
 	f.number("indexedTo", s.IndexedTo)
 	f.text("indexVersion", s.IndexVersion)
+	if s.Writing {
+		f["writing"] = value{BooleanValue: &s.Writing}
+	}
 	f.text("lease", s.Lease)
 	f.time("leaseUntil", s.LeaseUntil)
 	return f
@@ -270,6 +273,6 @@ func (d document) state() (avalanchelog.State, error) {
 		BackfillVersion: f["backfillVersion"].text(), GapFrom: f["gapFrom"].text(), GapTo: f["gapTo"].text(),
 		GapPage: f["gapPage"].number(), GapSince: gapSince, GapEmptyAt: gapEmpty,
 		BackfillPage: f["backfillPage"].number(), BackfillEmptyAt: empty, BackfillDoneAt: done, BlockedAt: blocked,
-		IndexedTo: f["indexedTo"].number(), IndexVersion: f["indexVersion"].text(),
+		IndexedTo: f["indexedTo"].number(), IndexVersion: f["indexVersion"].text(), Writing: f["writing"].yes(),
 		Lease: f["lease"].text(), LeaseUntil: lease}, nil
 }

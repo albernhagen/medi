@@ -409,20 +409,102 @@ func TestMakeLists_GivenItFails_ThenTheNextRunStartsHalfAnHourLater(t *testing.T
 	}
 }
 
-// A process that dies between a list and its reports writes nothing down, so its lease says so.
-func TestCollect_GivenACollectionNeverGaveItsLeaseBack_ThenEveryListIsMadeAgain(t *testing.T) {
-	for name, tc := range map[string]struct {
-		lease string
-		made  int
-	}{"a collection": {"abc", 17}, "a run that only made lists": {"lists-abc", 0}} {
-		store, clock := &indexStore{Store: memorylog.New()}, &clock{t: avalanchelogtest.At}
-		_ = store.UpdateState(t.Context(), "avcan", func(avalanchelog.State) (avalanchelog.State, bool) {
-			return avalanchelog.State{Lease: tc.lease, LeaseUntil: clock.t.Add(-time.Minute), IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
-		})
-		s := avalanchelog.NewService(store, []avalanchelog.Source{&fakeSource{}}, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler)})
-		askMap(t, s, west, avalanchelog.Access{})
-		if len(store.made) != tc.made {
-			t.Errorf("%s: made %v, want %d seasons", name, store.made, tc.made)
+// stopStore ends the collection in its next write of reports, as when the process stops there.
+type stopStore struct {
+	*indexStore
+	stops bool
+}
+
+func (s *stopStore) stop() {
+	if s.stops {
+		s.stops = false
+		panic("the process stopped")
+	}
+}
+
+func (s *stopStore) Save(ctx context.Context, reports []avalanchelog.Report) error {
+	s.stop()
+	return s.indexStore.Save(ctx, reports)
+}
+
+func (s *stopStore) MarkRemoved(ctx context.Context, source string, ids []string, at time.Time) error {
+	s.stop()
+	return s.indexStore.MarkRemoved(ctx, source, ids, at)
+}
+
+// A process that stops between a list and its reports writes nothing down after it.
+func TestCollect_GivenACollectionStoppedInAWrite_ThenEveryListIsMadeAgainOnce(t *testing.T) {
+	for name, second := range map[string][]avalanchelog.Report{
+		"a save":    {report("a", "2026-12-24"), report("b", "2026-12-24")},
+		"a removal": {report("b", "2026-12-24")},
+	} {
+		source := &fakeSource{reports: []avalanchelog.Report{report("a", "2026-12-24"), report("b", "2026-12-24")}}
+		if name == "a save" {
+			source.reports = source.reports[:1]
 		}
+		store, clock := &stopStore{indexStore: &indexStore{Store: memorylog.New()}}, &clock{t: avalanchelogtest.At}
+		_ = store.UpdateState(t.Context(), "avcan", func(avalanchelog.State) (avalanchelog.State, bool) {
+			return avalanchelog.State{BackfilledTo: avalanchelog.BackfillUntil, BackfillVersion: "2", IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
+		})
+		s := avalanchelog.NewService(store, []avalanchelog.Source{source}, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler)})
+		near(t, s, 7)
+		clock.add(31 * time.Minute)
+		source.reports, store.stops = second, true
+		near(t, s, 7)
+		if store.stops || len(store.made) != 0 {
+			t.Fatalf("%s: stopped %v, made %v; want a stop and no list", name, !store.stops, store.made)
+		}
+		for range 2 {
+			clock.add(31 * time.Minute)
+			near(t, s, 7)
+		}
+		if len(store.made) != 17 {
+			t.Errorf("%s: made %v, want each of 17 seasons once", name, store.made)
+		}
+	}
+}
+
+// A source that isn't asked any more has no next collection, so a run that only makes lists does it.
+func TestMakeLists_GivenABlockedSourceStoppedInAWrite_ThenEveryListIsMadeAgainOnce(t *testing.T) {
+	store, clock := &indexStore{Store: memorylog.New()}, &clock{t: avalanchelogtest.At}
+	_ = store.UpdateState(t.Context(), avalanchelog.CAIC, func(avalanchelog.State) (avalanchelog.State, bool) {
+		return avalanchelog.State{BlockedAt: clock.t, Writing: true, IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
+	})
+	s := avalanchelog.NewService(store, nil, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler), Paged: &fakePages{}})
+	for range 2 {
+		near(t, s, 7)
+		clock.add(31 * time.Minute)
+	}
+	if len(store.made) != 17 {
+		t.Errorf("made %v, want each of 17 seasons once", store.made)
+	}
+}
+
+// Cloud Run may stop every collection in the pause between two pages, after a page was written.
+func TestCollect_GivenEveryCollectionStopsBetweenTwoPages_ThenTheOldestSeasonIsStillListed(t *testing.T) {
+	store, clock := &indexStore{Store: memorylog.New(), reports: 5_000}, &clock{t: avalanchelogtest.At}
+	feed, pauses := &fakePages{}, 0
+	feed.post(1_000, "2026-11-01")
+	s := avalanchelog.NewService(store, nil, avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler), Paged: feed,
+		Sleep: func(context.Context, time.Duration) error {
+			if pauses++; pauses%2 == 0 {
+				panic("the process stopped")
+			}
+			return nil
+		}})
+	for i := range 17 {
+		feed.post(1, "2026-12-24")
+		if _, err := s.Near(t.Context(), lat, lon, 7, reader); err != nil {
+			t.Fatal(err)
+		}
+		state, _ := store.State(t.Context(), avalanchelog.CAIC)
+		if state.LeaseUntil.IsZero() || pauses != 2*(i+1) {
+			t.Fatalf("collection %d wasn't stopped: %d pauses, state %+v", i+1, pauses, state)
+		}
+		clock.add(31 * time.Minute)
+	}
+	state, _ := store.State(t.Context(), avalanchelog.CAIC)
+	if len(store.made) != 17 || state.IndexedTo != avalanchelog.FirstSeason {
+		t.Errorf("made %v, state %+v; want each of 17 seasons once", store.made, state)
 	}
 }

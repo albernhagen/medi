@@ -57,7 +57,7 @@ The same request gets the same answer for 5 minutes. A map read starts a collect
 
 400 with a plain reason in `error` for a wrong box, day or filter. 503 `store_unavailable` when Firestore can't be read.
 
-**Season lists.** A map answer is made from one prepared list per source and season, not from the reports, so it reads at most 536 documents ([how, and the counts](../architecture/adr/0338-avalanche-map-from-season-lists.md)). Saving or hiding a report updates its season's list. Seasons stored before MEDI-692 are listed by the next collections, about 5,000 reports each time. After a failed write every list of that source is made again, the same way. When CAIC isn't asked (switched off, or it refused Medi), requests still make its lists, from Firestore only, at most once every 30 minutes until all are made. To make every list again, raise `indexVersion` in `avalanchemap.go`.
+**Season lists.** A map answer is made from one prepared list per source and season, not from the reports, so it reads at most 536 documents ([how, and the counts](../architecture/adr/0338-avalanche-map-from-season-lists.md)). Saving or hiding a report updates its season's list. Seasons stored before MEDI-692 are listed by the next collections, about 5,000 reports each time. After a write that failed or stopped midway, every list of that source is made again, the same way. A collection that stops at another time, such as between two pages, costs no list. When CAIC isn't asked (switched off, or it refused Medi), requests still make its lists, from Firestore only, at most once every 30 minutes until all are made. To make every list again, raise `indexVersion` in `avalanchemap.go`.
 
 ## Architecture
 
@@ -148,7 +148,7 @@ An answer that is empty, or holds an item Medi can't read, marks nothing. Neithe
 | `sourceDay`, `cellDay`                | For queries: `avcan_2026-12-24`, and the whole degrees and day, `51_-118_2026-12-24`. CAIC's starts with `caic_`, so the query for another account can't match it |
 | `hash`, `collectedAt`, `removedAt`    | A hash of what the source said, when Medi last wrote it, and when the source was found to no longer have it                                                       |
 
-`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `indexedTo`, `indexVersion`, `lease` and `leaseUntil`. CAIC's has `backfillPage`, `backfillEmptyAt` (when that page was first empty), `backfillDoneAt`, `gapPage`, `gapSince`, `gapEmptyAt` (when a page of the gap was first empty) and `blockedAt` too.
+`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `indexedTo`, `indexVersion`, `writing` (true while reports and their lists are being written), `lease` and `leaseUntil`. CAIC's has `backfillPage`, `backfillEmptyAt` (when that page was first empty), `backfillDoneAt`, `gapPage`, `gapSince`, `gapEmptyAt` (when a page of the gap was first empty) and `blockedAt` too.
 
 `avalancheSeasons/{source}_{first year}`, such as `caic_2026` for October 2026 to September 2027, holds `data`, the season's list as compressed JSON, and `cut`, true when the list was too long and its oldest reports were left out. None of the three collections expires.
 

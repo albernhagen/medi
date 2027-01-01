@@ -392,7 +392,7 @@ func indexed(state State, season int) bool {
 
 // indexSeasons makes the prepared lists of some seasons from the stored reports, from the current season
 // back, and writes down how far it got. It is for the reports stored before Medi kept such lists, and for a
-// source whose lists are in doubt after a failed write. The store keeps the lists up to date itself otherwise.
+// source whose lists are in doubt after a write that failed or stopped midway. The store keeps the lists up to date itself otherwise.
 // A failure leaves the rest to the next run.
 func (s *Service) indexSeasons(ctx context.Context, id, lease string, state State) {
 	// A report may be dated a day ahead.

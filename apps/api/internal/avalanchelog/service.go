@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"math"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -43,8 +42,6 @@ const (
 	// longer by more than one request's own timeout, so a collection is over before another may start.
 	runTimeout = 90 * time.Second
 	leaseFor   = 2 * time.Minute
-	// listsLease starts the lease of a run that only makes lists, and writes no report.
-	listsLease = "lists-"
 	// stateTimeout bounds writing down how a collection ended.
 	stateTimeout = 10 * time.Second
 	// defaultWait is how long a read waits for a collection before it answers with what is stored.
@@ -122,6 +119,9 @@ type State struct {
 	// the indexVersion it was made with, empty when none was (indexSeasons).
 	IndexedTo    int
 	IndexVersion string
+	// Writing is true while reports and their lists are being written. When a collection stops in between, it
+	// stays true, and the two may differ.
+	Writing bool
 	// Lease names the collection that is running, until LeaseUntil.
 	Lease      string
 	LeaseUntil time.Time
@@ -340,16 +340,10 @@ func (s *Service) unasked(source named, state State) bool {
 	return (paged && s.opts.PagedOff) || !state.BlockedAt.IsZero()
 }
 
-// unreturned reports whether a collection never wrote down how it ended. It may have stopped between a
-// season's list and its reports.
-func unreturned(state State) bool {
-	return state.Lease != "" && !state.LeaseUntil.IsZero() && !strings.HasPrefix(state.Lease, listsLease)
-}
-
 // listsDue reports whether a run that only makes lists may start: some are missing or in doubt, nothing holds
 // the lease, and the last such run that left some missing started at least freshFor ago.
 func (s *Service) listsDue(state State) bool {
-	return !s.opts.RecentOnly && (unreturned(state) || !indexed(state, FirstSeason)) &&
+	return !s.opts.RecentOnly && (state.Writing || !indexed(state, FirstSeason)) &&
 		!s.opts.Now().Before(state.LeaseUntil.Add(freshFor-leaseFor))
 }
 
@@ -414,14 +408,15 @@ func (s *Service) collecting(source named, start bool, run func(named)) <-chan s
 }
 
 // claim takes the source's lease when due says so, and returns the state to go on from. When a collection
-// before this one never gave the lease back, every list of the source is made again.
+// before this one stopped while it wrote reports, every list of the source is made again. One that stopped at
+// another time left lists and reports the same, and starting over for it might never reach the oldest season.
 func (s *Service) claim(ctx context.Context, id, lease string, due func(State) bool) (State, bool) {
 	var before State
 	claimed := false
 	err := s.store.UpdateState(ctx, id, func(state State) (State, bool) {
 		if claimed = due(state); claimed {
-			if unreturned(state) {
-				state.IndexVersion = ""
+			if state.Writing {
+				state.IndexVersion, state.Writing = "", false
 			}
 			before = state
 			state.Lease, state.LeaseUntil = lease, s.opts.Now().Add(leaseFor)
@@ -440,7 +435,7 @@ func (s *Service) makeLists(source named) {
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
 	id := source.Info().ID
-	lease := listsLease + rand.Text()
+	lease := rand.Text()
 	before, claimed := s.claim(ctx, id, lease, func(state State) bool { return s.unasked(source, state) && s.listsDue(state) })
 	if !claimed {
 		return
@@ -455,27 +450,37 @@ func (s *Service) makeLists(source named) {
 	})
 }
 
-// save writes reports. When it fails, their seasons' lists may hold what the stored reports don't, and the
-// source may never give those reports again, so every list of the source is made again.
+// save writes reports, if there are any.
 func (s *Service) save(ctx context.Context, id, lease string, reports []Report) error {
-	err := s.store.Save(ctx, reports)
-	if err != nil {
-		s.relist(id, lease)
+	if len(reports) == 0 {
+		return nil
 	}
-	return err
+	return s.write(id, lease, func() error { return s.store.Save(ctx, reports) })
 }
 
-// markRemoved hides reports, and like save has the lists made again when it fails.
+// markRemoved hides reports, if there are any.
 func (s *Service) markRemoved(ctx context.Context, id, lease string, sourceIDs []string, at time.Time) error {
-	err := s.store.MarkRemoved(ctx, id, sourceIDs, at)
-	if err != nil {
-		s.relist(id, lease)
+	if len(sourceIDs) == 0 {
+		return nil
 	}
-	return err
+	return s.write(id, lease, func() error { return s.store.MarkRemoved(ctx, id, sourceIDs, at) })
 }
 
-func (s *Service) relist(id, lease string) {
-	s.update(id, lease, func(state *State) { state.IndexVersion = "" })
+// write makes one change to reports and their lists, and has State.Writing say so while it runs. When it
+// fails, the lists may hold what the stored reports don't, and the source may never give those reports again,
+// so every list of the source is made again.
+func (s *Service) write(id, lease string, change func() error) error {
+	if !s.update(id, lease, func(state *State) { state.Writing = true }) {
+		return errNoPlace
+	}
+	err := change()
+	s.update(id, lease, func(state *State) {
+		state.Writing = false
+		if err != nil {
+			state.IndexVersion = ""
+		}
+	})
+	return err
 }
 
 // collect is one collection: the newest reports again, then some older ones, of a gap first.
