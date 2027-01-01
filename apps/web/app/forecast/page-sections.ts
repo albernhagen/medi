@@ -1,4 +1,4 @@
-// The area page's seven views and which view each of its sections is in (MEDI-706, MEDI-757). The page is
+// The area page's eight views and which view each of its sections is in (MEDI-706, MEDI-757). The page is
 // one address, /forecast, and its `view` parameter picks the view. A new section adds an entry here,
 // with its id on the section's element; the types refuse an entry with no view.
 
@@ -10,6 +10,7 @@ export const AREA_VIEWS = [
   "discussion",
   "tomer",
   "snowpack",
+  "maps",
   "history",
 ] as const;
 export type AreaView = (typeof AREA_VIEWS)[number];
@@ -21,6 +22,7 @@ export const VIEW_LABELS: Record<AreaView, string> = {
   discussion: "Discussion",
   tomer: "Tomer",
   snowpack: "Snowpack",
+  maps: "Maps",
   history: "History",
 };
 
@@ -56,7 +58,9 @@ export const PAGE_SECTIONS = [
   { id: "video-summary", view: "tomer" },
   { id: "season-snowpack", view: "snowpack" },
   { id: "nearby", view: "snowpack" },
-  { id: "nearby-map", view: "snowpack" },
+  { id: "maps", view: "maps" },
+  // The map itself. It was the small map in Snowpack, so an old link to it opens Maps (MEDI-811).
+  { id: "nearby-map", view: "maps" },
   { id: "forecast-accuracy", view: "history" },
 ] as const satisfies readonly PageSection[];
 

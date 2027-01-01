@@ -1,14 +1,12 @@
 // Domain for the forecast page's "Nearby stations and places" section (MEDI-306): the API's
-// GET /snow/stations and GET /places/around answers, the station table's rows, the place list's
-// lines, and the marks on the small map. Pure functions only: no React, no fetch, no clock.
+// GET /snow/stations and GET /places/around answers, the station table's rows and the place list's
+// lines. The map of them is the Maps view's (maps.ts, MEDI-811). Pure functions only: no React, no fetch, no clock.
 // The API's shapes are in docs/features/snow-stations.md and nearby-stations-and-places.md.
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
 import { length } from "../../lib/units";
 import { placeAreaName, savedAt, type ApiArea } from "../areas/areas";
-import { viewAround, type MapView } from "../areas/areas-map";
-import type { ZoneMapPin } from "../areas/map-style";
 import type { ForecastState, Value } from "./forecast";
 import { dated, type Dated } from "./freshness";
 import {
@@ -257,72 +255,7 @@ export function placeRows(places: readonly NearbyPlace[], areas: readonly ApiAre
 export const NO_PLACES = `No named peak, pass or ski area is within ${PLACE_MILES} miles of this point.`;
 export const PLACES_FAILED = "The nearby places didn't load. Reload the page in a few minutes.";
 
-// --- The map ---
+// --- The station table's rows on the page ---
 
-/** The id of a station's table row, which pressing its square on the map scrolls to. */
+/** The id of a station's table row, which its opened chart's id starts with. */
 export const stationRowId = (id: string) => `station-${id}`;
-
-/** What a pin's id says when its square is a station's: "station:713". */
-const STATION_PIN = "station:";
-
-/** The station a pressed pin stands for, or null for any other pin. */
-export function stationOfPin(pinId: string): string | null {
-  return pinId.startsWith(STATION_PIN) ? pinId.slice(STATION_PIN.length) : null;
-}
-
-/**
- * The map's pins: the point itself, marked; a square per station with its depth; an open pin per
- * nearby place that isn't saved; and the user's other saved areas, wherever they are. The first
- * view has the point in the middle, with every station and nearby place in it.
- */
-export function nearbyMap(
-  point: Coordinates,
-  name: string,
-  stations: readonly NearbyStation[],
-  places: readonly NearbyPlace[],
-  areas: readonly ApiArea[],
-): { pins: ZoneMapPin[]; first: MapView } {
-  const here = savedAt(areas, point);
-  const pins: ZoneMapPin[] = [
-    { id: "point", name, ...at(point), chosen: true, about: name },
-    ...stations.map((s): ZoneMapPin => ({
-      id: `${STATION_PIN}${s.id}`,
-      name: s.name,
-      ...at(s),
-      mark: "station",
-      snow: s.depthInches === null ? "" : inchesText(s.depthInches),
-      about: `${nearbyStationName(s)}, ${
-        s.depthInches === null ? "no depth reading" : `${inchesText(s.depthInches)} of snow`
-      }`,
-      does: "go to its row",
-    })),
-    ...areas
-      .filter((a) => a.id !== here?.id)
-      .map((a): ZoneMapPin => ({
-        id: `area:${a.id}`,
-        name: a.name,
-        ...at(a),
-        about: `${a.name}, saved`,
-        does: "show its danger",
-        facts: { name: a.name, elevationFeet: a.elevations?.[0]?.feet ?? null },
-      })),
-    ...places.flatMap((p, i): ZoneMapPin[] =>
-      savedAt(areas, p)
-        ? []
-        : [
-            {
-              id: `place:${i}`,
-              name: p.name,
-              ...at(p),
-              mark: "place",
-              about: `${p.name}, ${p.kind}`,
-              does: "show its danger",
-              facts: { name: p.name, elevationFeet: p.elevationFeet },
-            },
-          ],
-    ),
-  ];
-  return { pins, first: viewAround(point, [...stations, ...places]) };
-}
-
-const at = ({ latitude, longitude }: Coordinates): Coordinates => ({ latitude, longitude });

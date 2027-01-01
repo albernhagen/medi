@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { getMe } from "../../lib/auth-client";
 import { createMediApiClient, SignedOutError, type MediApiClient } from "../../lib/medi-api-client";
+import type { UnitSystem } from "../../lib/units";
 import { sessionToken, toSignIn } from "../areas/load";
 import type { MeAnswer } from "../sign-in/session";
 
@@ -55,6 +56,13 @@ export async function ownerAnswer(): Promise<boolean | null> {
   if (!token) return null;
   const me = await whoIs(token);
   return me.kind === "signed-in" ? me.owner === true : null;
+}
+
+/** The units the session's account reads in (MEDI-897); inches when the API didn't say. */
+export async function accountUnits(): Promise<UnitSystem> {
+  const token = await sessionToken();
+  const me = token ? await whoIs(token) : null;
+  return me?.kind === "signed-in" && me.units === "metric" ? "metric" : "imperial";
 }
 
 /** An owner page's title, for the owner only: anyone else's 404 doesn't name the page (MEDI-639). */

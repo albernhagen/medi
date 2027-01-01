@@ -12,6 +12,7 @@ import { keepBaseMap, startBaseMap, type BaseMapHandle } from "./base-map";
 import {
   LAYER,
   PINS_SOURCE,
+  SNOW_SOURCE,
   STATION_IMAGE,
   ZONES_SOURCE,
   initialBounds,
@@ -64,8 +65,17 @@ class FakeMap {
     return this.hit;
   }
   added: { id: string; before?: string }[] = [];
-  addSource(id: string) {
+  sources = new Map<string, Record<string, unknown>>();
+  addSource(id: string, source: Record<string, unknown>) {
     this.added.push({ id });
+    this.sources.set(id, source);
+  }
+  gone: string[] = [];
+  removeLayer(id: string) {
+    this.gone.push(`layer ${id}`);
+  }
+  removeSource(id: string) {
+    this.gone.push(`source ${id}`);
   }
   addLayer({ id }: { id: string }, before: string) {
     this.added.push({ id, before });
@@ -401,6 +411,62 @@ describe("startBaseMap with the Avalanches layer (MEDI-695)", () => {
   });
 });
 
+describe("startBaseMap with NOAA's snow (MEDI-811)", () => {
+  async function startWithSnow(more: object = {}) {
+    let failed = 0;
+    const starting = startBaseMap({
+      container: {} as HTMLElement,
+      zones: [],
+      pins: [pin("a")],
+      onPick: () => {},
+      onPin: () => {},
+      onSnowFailed: () => failed++,
+      ...more,
+    });
+    await vi.waitFor(() => expect(FakeMap.last).toBeDefined());
+    const map = FakeMap.last;
+    map.fire("load");
+    return { map, handle: await starting, failures: () => failed };
+  }
+
+  it("GivenPictures_ThenOneLayerUnderTheZonesAndNames_AndOthersTakeItsPlace", async () => {
+    const { map, handle } = await startWithSnow();
+    handle.setSnow(null);
+    expect([map.added, map.gone]).toEqual([[], []]);
+    handle.setSnow({ tiles: "http://medi/depth" });
+    // The zones are under every label, and the shaded terrain is far below them.
+    expect(map.added).toEqual([{ id: SNOW_SOURCE }, { id: LAYER.snow, before: LAYER.zoneFill }]);
+    expect(map.sources.get(SNOW_SOURCE)).toMatchObject({
+      tiles: ["http://medi/depth"],
+      minzoom: 4,
+      maxzoom: 7,
+    });
+    handle.setSnow({ tiles: "http://medi/water" });
+    expect(map.gone).toEqual([`layer ${LAYER.snow}`, `source ${SNOW_SOURCE}`]);
+    expect(map.sources.get(SNOW_SOURCE)).toMatchObject({ tiles: ["http://medi/water"] });
+    handle.setSnow(null);
+    handle.setSnow(null);
+    expect(map.gone).toHaveLength(4);
+  });
+
+  it("GivenAPictureThatDidntLoad_ThenThePageIsTold_AndNotForAnotherSource", async () => {
+    const { map, failures } = await startWithSnow();
+    map.fire("error", { sourceId: "openmaptiles", tile: {}, error: new Error("one tile") });
+    expect(failures()).toBe(0);
+    map.fire("error", { sourceId: SNOW_SOURCE, tile: {}, error: new Error("502") });
+    expect(failures()).toBe(1);
+  });
+
+  it("GivenAMapInAPageThatScrolls_ThenOneFingerScrollsPastIt_AndOtherMapsStayAsTheyWere", async () => {
+    const { map } = await startWithSnow({ pageScrolls: true, minZoom: 5 });
+    expect(map.options).toMatchObject({ cooperativeGestures: true, minZoom: 5 });
+    FakeMap.last = undefined as unknown as FakeMap;
+    const { map: plain } = await startWithSnow();
+    expect(plain.options.cooperativeGestures).toBe(false);
+    expect(plain.options).not.toHaveProperty("minZoom");
+  });
+});
+
 describe("keepBaseMap", () => {
   function fakeStart() {
     const calls: string[] = [];
@@ -410,6 +476,7 @@ describe("keepBaseMap", () => {
       zoomOut: () => calls.push("out"),
       setPicked: (point) => calls.push(`picked ${point ? point.latitude : "none"}`),
       setAreas: (_zones, pins) => calls.push(`areas ${pins.map((p) => p.id).join(",")}`),
+      setSnow: (pictures) => calls.push(`snow ${pictures?.tiles ?? "none"}`),
       setAvalanches: (marks) => calls.push(`avalanches ${marks?.avalanches.length ?? "none"}`),
       centre: (point) => calls.push(`centre ${point.latitude}`),
       remove: () => calls.push("remove"),
@@ -452,10 +519,11 @@ describe("keepBaseMap", () => {
     expect(keeper.zoom("in")).toBe(false);
     keeper.setAreas([], [pin("b")]);
     keeper.setPicked({ latitude: 51, longitude: -117 });
+    keeper.setSnow({ tiles: "depth" });
     keeper.centre({ latitude: 37.9, longitude: -107.7 });
     finish(true);
     await settle();
-    expect(calls).toEqual(["areas b", "picked 51", "centre 37.9"]);
+    expect(calls).toEqual(["areas b", "picked 51", "snow depth", "centre 37.9"]);
     keeper.centre({ latitude: 40, longitude: -105 });
     expect(calls.at(-1)).toBe("centre 40");
   });
@@ -496,6 +564,7 @@ describe("keepBaseMap", () => {
             setPicked: () => {},
             setAreas: () => {},
             setAvalanches: () => {},
+            setSnow: () => {},
             centre: () => {},
             remove: () => removed.push(name),
           }),

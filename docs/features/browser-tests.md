@@ -35,9 +35,11 @@ The check fails when a screen:
 - has a map that is hidden or doesn't load (the plain map in its place doesn't count);
 - asks for anything from an outside service.
 
-`touch-targets.spec.ts` opens the forecast's views at 390 px wide on a touch screen (MEDI-650). The snow type word, the stand-alone links and the "Compare a season" label must each answer 44 px both ways. A press anywhere on a weather alert's title must reach its button, not the link above it. A tap 20 px beside each marker on the nearby map must select it, on the base map and on the plain map. `/areas-table` must have no hidden "Show on map" button to focus.
+`touch-targets.spec.ts` opens the forecast's views at 390 px wide on a touch screen (MEDI-650). The snow type word, the stand-alone links and the "Compare a season" label must each answer 44 px both ways. A press anywhere on a weather alert's title must reach its button, not the link above it. A tap 20 px beside each marker on the Maps view's map must select it, on the base map and on the plain map. `/areas-table` must have no hidden "Show on map" button to focus.
 
 `by-elevation.spec.ts` opens Charts for an area with two and with three elevations (MEDI-653), at both sizes: the elevations are side by side, nothing scrolls sideways, and the buttons are 44 px. It presses the switch and the table, makes another elevation the default and reloads, and checks the page when neither the save nor the other forecast works. Each test has a made-up session of its own, because the stand-in API keeps a session's default. It saves `by-elevation` and `by-elevation-dark` screenshots.
+
+`maps.spec.ts` opens an area's [Maps view](area-maps.md) in light and dark at both sizes (MEDI-811), on made-up snow pictures. It counts the requests, checks that other views load no map code, follows an old `#nearby-map` link, keeps the choices over a reload, and scrolls the page past the map with one finger at 360 and 390 px. The made-up session `no-snow-data` has no NOAA data. It saves `maps` screenshots in `test-results/`.
 
 `stake-overlay.spec.ts` opens Charts with a mouse at 1280 px and a finger at 390 px (MEDI-819). The [snow stake's](pin-chart-time.md) line, dots and cards must show and hide as the pointer, a pin, the keyboard, the slider and a day in the address say, and fade unless the reader prefers reduced motion. It also checks the season chart's marker. It saves `stake-shown` and `stake-hidden` screenshots, of the screen and not the whole page.
 

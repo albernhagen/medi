@@ -332,10 +332,15 @@ export async function getMe(
     return { kind: "unavailable" };
   }
   try {
-    const body = (await response.json()) as { email?: unknown; owner?: unknown };
+    const body = (await response.json()) as { email?: unknown; owner?: unknown; units?: unknown };
     if (typeof body.email === "string" && body.email.length > 0) {
       const email = body.email.slice(0, 254);
-      return { kind: "signed-in", email, ...(body.owner === true ? { owner: true } : {}) };
+      return {
+        kind: "signed-in",
+        email,
+        ...(body.owner === true ? { owner: true } : {}),
+        ...(body.units === "metric" ? { units: "metric" } : {}),
+      };
     }
   } catch {
     // Not JSON: fall through.

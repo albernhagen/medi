@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { toNearbyPlaces, toNearbyStations } from "../../lib/medi-api-client";
-import type { ApiArea } from "../areas/areas";
 import {
   DEPTH_FAILED,
   NO_DEPTHS,
   STATIONS_FAILED,
   missingStationsText,
-  nearbyMap,
   noStationsText,
   ownDepth,
   placeRows,
-  stationOfPin,
   stationRows,
 } from "./nearby";
 import { depthBody, placesBody, stationsBody } from "./nearby-sample";
@@ -18,14 +15,6 @@ import { toApiSnowDepth } from "../../lib/medi-api-client";
 
 const answer = toNearbyStations(stationsBody())!;
 const places = toNearbyPlaces(placesBody())!;
-const POINT = { latitude: 39.11539, longitude: -107.6584 };
-const area = (id: string, name: string, at: { latitude: number; longitude: number }): ApiArea => ({
-  id,
-  name,
-  ...at,
-  placeName: "",
-  createdAt: "2026-12-26T09:00:00Z",
-});
 
 describe("stationRows", () => {
   it("GivenAReadingTime_ThenItIsInTheAreasZone", () => {
@@ -112,41 +101,5 @@ describe("placeRows", () => {
   it("GivenALongName_ThenItIsCutToWhatAnAreaCanBeCalled", () => {
     const [row] = placeRows([{ ...places[0]!, name: "x".repeat(80) }], []);
     expect(row!.name).toHaveLength(60);
-  });
-});
-
-describe("nearbyMap", () => {
-  const map = (areas: ApiArea[] = []) =>
-    nearbyMap(POINT, "Grand Mesa", answer.stations, places, areas);
-
-  it("GivenThePoint_ThenItIsInTheMiddleWithEveryStationAndPlaceInView", () => {
-    const { first, pins } = map();
-    expect(pins[0]).toMatchObject({ id: "point", chosen: true, name: "Grand Mesa" });
-    // The farthest station is 11 miles off: the square is a little over twice that wide.
-    const milesWide = (first.width / 1000) * 24901 * Math.cos((39.1 * Math.PI) / 180);
-    expect(milesWide).toBeGreaterThan(22);
-    expect(milesWide).toBeLessThan(33);
-  });
-
-  it("GivenSavedAreas_ThenTheOthersArePinsAndThePagesOwnIsNotDrawnTwice", () => {
-    const { pins } = map([
-      area("a1", "Home", POINT),
-      area("a2", "Rogers Pass", { latitude: 51.3, longitude: -117.5 }),
-    ]);
-    expect(pins.map((p) => p.id)).toEqual([
-      "point",
-      "station:1234",
-      "station:5678",
-      "station:9012",
-      "area:a2",
-      "place:0",
-      "place:1",
-    ]);
-  });
-
-  it("GivenAPinsId_ThenOnlyAStationsNamesAStation", () => {
-    expect(stationOfPin("station:1234")).toBe("1234");
-    expect(stationOfPin("place:0")).toBeNull();
-    expect(stationOfPin("point")).toBeNull();
   });
 });

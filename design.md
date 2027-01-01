@@ -25,7 +25,7 @@ Sources: Overmorrow for the flat sections; SpotWX for stacking charts on one tim
 - Works from a 360 px phone screen up, with no horizontal scrolling.
 - Content is at most 1240 px wide, including 32 px side padding (16 px on phones), and is centred above that.
 
-**The area page's seven views (MEDI-706, MEDI-707, MEDI-757)**
+**The area page's eight views (MEDI-706, MEDI-707, MEDI-757, MEDI-811)**
 
 Andy asked on 2026-12-30 for a sub nav and a less overwhelming area page, and said to build it without a review. On 2026-12-31 Andy wrote: "putting NWS forecast discussion (if available) and Tomer on their own tabs might be nice. And renaming weather to something like 'charts' or 'detail' or if you have a better name?" Medi told Andy it would use Charts. The other view names, their order and what Overview holds are Medi's choice. The page is a header, a sub nav and one view at a time. `docs/features/area-views.md` has how it works. Where a later section of this file places something differently (such as the "On this page" row of jumps), this part wins.
 
@@ -37,10 +37,10 @@ Andy asked on 2026-12-30 for a sub nav and a less overwhelming area page, and sa
 
 **Sub nav**
 
-- One row of links under the header, in this order: Overview, Charts, Avalanche, Discussion, Tomer, Snowpack, History. Overview opens first. A view with nothing for the point has no link: Discussion shows only with a weather office text or a town forecast, Tomer for every saved area (MEDI-907). An address that names a view the point lacks opens Overview.
+- One row of links under the header, in this order: Overview, Charts, Avalanche, Discussion, Tomer, Snowpack, Maps, History. Overview opens first. A view with nothing for the point has no link: Discussion shows only with a weather office text or a town forecast, Tomer for every saved area (MEDI-907). An address that names a view the point lacks opens Overview.
 - Each link is at least 48 px tall and 44 px wide, 16 px, weight 600, in quiet text, its name on one line. The current one is in ink with a 3 px ink bar under it. A 1 px rule runs under the row, and the bar stays on it at a larger text size.
 - **Danger chip:** beside "Avalanche", on the same line at every width, today's highest danger as its number on its colour, 14 px, weight 700, with no word (MEDI-850). This is Andy's exception to the number-and-word rule under Avalanche danger, for this tab only, and it replaces MEDI-791's "Keep the number and word" here. Andy on 2026-12-31: "i think it should just be like `Avalanche 3` with the 3 color coded and remove considerable? Obviously you get full detail when reading it all." Screen readers still hear the word: the link is named "Avalanche, danger 3 Considerable". Nothing without a current rating for today. Its place is as wide as one chip from the first paint, so the names after it don't move when the rating arrives. A tab that waits for an answer holds its place the same way. When the answer is none, the space closes.
-- **Phones:** seven tabs are wider than the screen. One row, never two, scrolls sideways inside itself, with a 32 px fade at each cut-off edge. The current link is brought fully into view on load and after a press. The page itself never scrolls sideways.
+- **Phones:** eight tabs are wider than the screen. One row, never two, scrolls sideways inside itself, with a 32 px fade at each cut-off edge. The current link is brought fully into view on load and after a press. The page itself never scrolls sideways.
 - **A press** moves the bar to the pressed link and puts loading shapes in place of the view, both at once, whatever the answers take (MEDI-922, Andy: "if I click a tab on an area like avalanche it's a long delay before it changes screens"). The header, the sub nav and the danger chip stay while the view loads.
 - **Pinned:** the sub nav sticks to the top of the screen. Above 1000 px the area name joins it. Only one bar is pinned at a time: the hourly charts' stake row pushes the sub nav out as it arrives, and the sub nav returns above and below the charts. A view chosen from the pinned bar opens at its top, still pinned.
 - The links work without JavaScript. The stake row then doesn't stick.
@@ -56,7 +56,8 @@ Each view's sections, in this order on every width:
 | Avalanche  | Weather warnings in full, "Avalanche danger" (avalanche warnings first, problems last), the AI summary's suggestions, "What the avalanche center says", "Recent reports nearby" |
 | Discussion | "What the weather office says" (for a Canadian point, the town forecast)                                                                                                        |
 | Tomer      | "What Chris Tomer says"                                                                                                                                                         |
-| Snowpack   | "Snowpack this season", then "Nearby stations and places": the station table, the map, the places                                                                               |
+| Snowpack   | "Snowpack this season", then "Nearby stations and places": the station table, the places                                                                                        |
+| Maps       | NOAA's snow depth or snow water, or the avalanche zones, with the snow stations on top                                                                                          |
 | History    | "Forecast accuracy"                                                                                                                                                             |
 
 - **What the avalanche center says:** the bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes and CAIC's Regional Discussion.
@@ -352,10 +353,9 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 
 ### Nearby stations and places
 
-**MEDI-306.** A small map, a station table and a place list, on the ground under the snow by model table, full width. With the season's snowpack below it, it is the only measured snow on the page; everything in the field is a model's estimate. `docs/features/nearby-stations-and-places.md` has the words.
+**MEDI-306.** A station table and a place list, on the ground under the snow by model table, full width. With the season's snowpack below it, it is the only measured snow on the page; everything in the field is a model's estimate. `docs/features/nearby-stations-and-places.md` has the words.
 
-- **Map, 360 px tall:** the Areas map's look, key and card, with the point in the middle. Shapes tell the marks apart, never colour alone: this point is the larger dot with the link-colour ring, a station is a 12 px square, another saved area a dot, and a nearby place a smaller open dot (ground inside, ink outline). A station's label is its name, then its depth.
-- **Station table:** the snow by model table's look. The station's name is a link-coloured button, with its elevation, distance and the reading's freshness line in quiet text under it. A dash for a missing value. The row a map press jumps to has the 2 px focus ring.
+- **Station table:** the snow by model table's look. The station's name is a link-coloured button, with its elevation, distance and the reading's freshness line in quiet text under it. A dash for a missing value.
 - **On phones** (700 px and narrower) a station stacks: its name, then its six values in two rows of three, each under its label in quiet text. Nothing scrolls sideways.
 - **Places:** a row each, with the name as a link, its kind, elevation, distance and direction in quiet text, and Save at the right. Save becomes "Saved" in quiet text.
 - **States, one sentence each:** loading, failed and none in range, for the table and the list on their own.
@@ -368,6 +368,17 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - Date labels under the chart, a week apart, counted back from the newest day, which is always labelled. Each is centred on its day. Four fit from 360 px up; the first days get none, so no label hangs off the edge.
 - The chart is hidden from screen readers; a visually hidden table gives each day's depth, or "No reading".
 - **States, one sentence each:** loading; the call failed; the station has no reading in 30 days, with no chart.
+
+### Maps
+
+**MEDI-811.** The area's Maps view: NOAA's snow on the Areas map's base map, with its card. Andy asked for the tab on 2026-12-31; the rest is Claude's choice. `docs/features/area-maps.md` has the words.
+
+- **Over the map:** "Background" and one joined row of three 44 px choices (the elevation switch's look, the chosen one filled with the link colour), then "Show" and a 20 px checkbox with its name for each switch, in a 44 px target. One that is off for a reason goes quiet and struck through, with the reason in a sentence under it.
+- **Map:** 440 px tall and edge to edge on a phone, 560 px on a wider screen. One finger scrolls the page.
+- **Snow:** NOAA's own colours at 72%, over the shaded terrain and under the place names, in sharp 1 km squares. These colours are data, like the danger scale: they are used for nothing else. The zones aren't drawn with the snow, so only one set of colours is on the map.
+- **Key:** right under the map, the 11 colours as one row at every width, as the map draws them, with the number each starts at in 14 px. A sentence says what no colour means. For Danger it is the Areas map's key.
+- **Marks:** shapes tell them apart, never colour alone: this area is the larger dot with the link-colour ring, a station is a square with its name and depth, another saved area a dot, and a nearby place a smaller open dot.
+- **One card at a time,** under the key: the area's own at first, then the pressed place's or station's.
 
 ### Snowpack this season
 
@@ -421,7 +432,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - While a user has no saved areas, the Areas page asks "Where do you ride?" and shows Medi's official places: a filter with a visible label, the list, the map, and one quiet button-shaped link to the search for any other place. Above 1000 px the list and the map are two equal columns with the link under the list; at 1000 px and narrower everything stacks in that order.
 - The list is flat on the ground. A state or province is a native disclosure at least 44 px tall, its name at row heading size with its count in quiet text and a 1 px rule between two. A mountain range is a quiet 14 px heading. A place is a row at least 44 px tall: its name in weight 700, then its kind and elevation in quiet 14 px text.
 - On a phone the states start closed. Above 700 px they start open and the list scrolls in its own 440 px box, each state's name pinned to its top.
-- On the map each place is the smaller open dot of "Nearby stations and places".
+- On the map each place is the smaller open dot of Maps.
 
 **Save bar (MEDI-666)**
 

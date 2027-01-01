@@ -18,6 +18,7 @@ One in, one out: the header's line replaces both of those times. No setting, sto
 | Weather office's text, town forecast         | 24 hours                                                                        |
 | SNOTEL station's reading                     | 30 hours                                                                        |
 | British Columbia snow station's reading      | 6 hours                                                                         |
+| NOAA's snow analysis, in Maps                | 36 hours                                                                        |
 | AI summary                                   | 24 hours                                                                        |
 | Chris Tomer's video                          | 36 hours                                                                        |
 
@@ -27,6 +28,7 @@ One in, one out: the header's line replaces both of those times. No setting, sto
   - Discussion and Tomer: the weather office's text (or the town forecast) and Chris Tomer's video.
   - Charts: the weather forecast under "Hour by hour" and "Snow by model". The ensemble chances have a line of their own when Medi got them more than an hour before or after the forecast.
   - Avalanche: the danger, the center's text and CAIC's Regional Discussion.
+  - Maps: the time NOAA's snow analysis is for.
   - Snowpack: each station's latest reading, and the date of the newest value on the season chart. That value comes with a day and no time, so it has no age.
 - **"Weather forecast from"** is when Medi got the data from Open-Meteo. Open-Meteo doesn't say when each model ran.
 - **SNOTEL stations** (the USDA's automatic snow stations) give one reading a day, at midnight in their own time zone, about 1 AM in Colorado. Their limit is 30 hours, so a line says "Old:" only when the next day's reading is about 6 hours late (MEDI-804). British Columbia's stations keep 6 hours.

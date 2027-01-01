@@ -1,6 +1,6 @@
 "use client";
-// The map the Areas page (areas-map-view.tsx, and official-picker.tsx with no areas) and the forecast
-// page's nearby section (forecast/nearby-view.tsx, MEDI-306) share: each avalanche zone filled with today's danger colour,
+// The map the Areas page (areas-map-view.tsx, and official-picker.tsx with no areas) and the area page's
+// Maps view (forecast/maps-view.tsx, MEDI-811) share: each avalanche zone filled with today's danger colour,
 // the caller's pins, and a five-level key under it. A press on a pin does what the caller says, or
 // opens the place's card when the pin carries its facts. A click or tap away from a pin drops a
 // temporary pin and opens a card with the place name and elevation (one lookup through a server
@@ -10,7 +10,6 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   Fragment,
-  useActionState,
   useEffect,
   useMemo,
   useRef,
@@ -25,13 +24,7 @@ import { tooManyRequestsText } from "../../lib/rate-limit";
 import { spokenLengths } from "../../lib/units";
 import { dateWords } from "../forecast/avalanche-forecast";
 import { forecastPath } from "../sign-in/session";
-import {
-  CREATE_MESSAGES,
-  SAVE_IDLE,
-  areaCoordinates,
-  placeAreaName,
-  type SaveAreaState,
-} from "./areas";
+import { areaCoordinates, placeAreaName } from "./areas";
 import {
   DANGER_LEVELS,
   LABEL,
@@ -57,6 +50,7 @@ import {
   zoom,
   type MapPoint,
   type MapView,
+  type MapZone,
   type PlaceLookupResult,
   type ZonesResult,
 } from "./areas-map";
@@ -64,11 +58,15 @@ import type { AreaInView } from "./avalanche-layer";
 import type { AvalancheMarks } from "./avalanche-layer-style";
 import { keepBaseMap } from "./base-map";
 import { onPhone } from "./phone-view";
-import { useAddPlaceSheet, type SaveAreaFields } from "./save-area-form";
-import { BASE_MAP_UNAVAILABLE, TERRAIN_ATTRIBUTION_URL, type ZoneMapPin } from "./map-style";
+import { SaveButton, type SaveAction } from "./save-button";
+import {
+  BASE_MAP_UNAVAILABLE,
+  TERRAIN_ATTRIBUTION_URL,
+  type SnowPictures,
+  type ZoneMapPin,
+} from "./map-style";
 
 export type Lookup = (latitude: number, longitude: number) => Promise<PlaceLookupResult>;
-export type SaveAction = (state: SaveAreaState, form: FormData) => Promise<SaveAreaState>;
 
 /** A plain-map pin's radius in pixels; the chosen area's is larger, as on the base map. */
 const PIN_RADIUS = 6;
@@ -80,6 +78,8 @@ const STATION_HALF = 6;
 const LAZY_MARGIN = "300px";
 /** The frame's size before the browser has measured it: globals.css's size above 1000 px. */
 const FIRST_FRAME = { width: 420, height: 420 };
+/** One empty list for every render, so the base map isn't given its zones again. */
+const NO_ZONES: readonly MapZone[] = [];
 /** World units to 3 decimals: well under a pixel at the closest zoom. */
 const at3 = (n: number) => Number(n.toFixed(3));
 
@@ -135,63 +135,6 @@ export function ZonesNote({ zones }: { zones: ZonesResult }) {
   );
 }
 
-/**
- * A press opens the add-place sheet (MEDI-349). Without JavaScript, the place list's button posts
- * its form, which saves the place in one step, named after it.
- */
-export function SaveButton({
-  action,
-  fields,
-  picked = false,
-  about,
-  savedText = (name) => `Saved as ${name}.`,
-}: {
-  action: SaveAction;
-  fields: SaveAreaFields;
-  /** The user picked the place by this name (see AddPlaceSheet). */
-  picked?: boolean;
-  /** What a screen reader hears for the button, where "Save" alone doesn't say what. */
-  about?: string;
-  savedText?: (name: string) => string;
-}) {
-  const [state, formAction, pending] = useActionState(action, SAVE_IDLE);
-  const { onSubmit, sheet } = useAddPlaceSheet(fields, picked);
-  const done = state.status === "saved" || state.status === "unconfirmed";
-  return (
-    <>
-      <form
-        action={formAction}
-        onSubmit={onSubmit}
-        className="map-save"
-        aria-busy={pending || undefined}
-      >
-        {Object.entries(fields).map(([name, value]) => (
-          <input key={name} type="hidden" name={name} value={value} />
-        ))}
-        {done ? null : (
-          <button type="submit" disabled={pending} aria-label={pending ? undefined : about}>
-            {pending ? "Saving…" : "Save"}
-          </button>
-        )}
-        <p className="quiet" role="status">
-          {state.status === "saved" && !pending ? savedText(state.name) : null}
-        </p>
-        {state.status === "failed" && !pending ? (
-          <p className="error" role="alert">
-            {state.message}
-          </p>
-        ) : null}
-        {state.status === "unconfirmed" && !pending ? (
-          <p className="error" role="alert">
-            {CREATE_MESSAGES.unavailable}
-          </p>
-        ) : null}
-      </form>
-      {sheet}
-    </>
-  );
-}
-
 export type CardLookup = { status: "loading" } | { status: "done"; result: PlaceLookupResult };
 
 /** The card for a clicked point: place, elevation, zone and danger, then Open forecast and Save. */
@@ -201,6 +144,7 @@ export function PlaceCard({
   zones,
   save,
   savedAs = null,
+  more,
   onClose,
 }: {
   point: Coordinates;
@@ -209,6 +153,8 @@ export function PlaceCard({
   save: SaveAction;
   /** The name of the user's area already at the point: it shows in place of Save. */
   savedAs?: string | null;
+  /** What else the caller knows of the point, after its elevation. */
+  more?: ReactNode;
   onClose?: () => void;
 }) {
   const place = lookup.status === "done" && lookup.result.ok ? lookup.result.place : null;
@@ -225,6 +171,7 @@ export function PlaceCard({
       </p>
       {elevation ? <p className="quiet">{elevation}</p> : null}
       {failure ? <p>{lookupFailureText(failure)}</p> : null}
+      {more}
       {zone.zone ? <p>Zone: {zone.zone}</p> : null}
       {zone.danger !== null ? (
         <p>
@@ -329,20 +276,33 @@ function PlainPin({
   );
 }
 
-/** The Areas map's Avalanches layer (MEDI-695, avalanche-layer-view.tsx): its parts, and what it hears. */
+/**
+ * What a caller draws on the map and stands round it: the Areas map's Avalanches layer (MEDI-695,
+ * avalanche-layer-view.tsx), or the Maps view's snow and stations (MEDI-811, forecast/maps-view.tsx).
+ */
 export interface MapLayer {
   /** Its switch and what stands beside it, over the map. */
   controls: ReactNode;
   /** The card for a pressed avalanche, in the place of any other card. */
   card: ReactNode;
+  /** The key right under the map, in the place of the zones' own key and credits. */
+  key?: ReactNode;
   /** What it found, its key and its filters, right under the map; null while it is off. */
   panel: ReactNode;
   /** The pattern of what is in view, after the map's own key and credits. */
   pattern: ReactNode;
-  marks: AvalancheMarks | null;
-  onAvalanche: (id: string) => void;
+  marks?: AvalancheMarks | null;
+  onAvalanche?: (id: string) => void;
   /** Null while the base map moves, and what it shows once it has stopped. */
-  onArea: (area: AreaInView | null) => void;
+  onArea?: (area: AreaInView | null) => void;
+  /** The snow pictures to draw, or null for none. A new object draws them afresh. */
+  snow?: SnowPictures | null;
+  /** One of the snow pictures didn't load, so the map has a hole that isn't bare ground. */
+  onSnowFailed?: () => void;
+  /** The zones aren't drawn; a place's card still says its zone and danger. */
+  hideZones?: boolean;
+  /** More on the card of a place that was pressed. */
+  aboutPlace?: (point: Coordinates) => ReactNode;
   /** The base map can't be drawn, so neither can the layer. */
   onNoBaseMap: () => void;
   /** Closes what the layer has open over the page, for a press that puts something else there. */
@@ -351,7 +311,14 @@ export interface MapLayer {
   escape: () => boolean;
 }
 
-type Drag = { id: number; from: { x: number; y: number }; view: MapView; moved: boolean };
+type Drag = {
+  id: number;
+  /** A finger's press, not a mouse's. */
+  touch: boolean;
+  from: { x: number; y: number };
+  view: MapView;
+  moved: boolean;
+};
 
 /** The map, its zoom buttons, the card for a clicked point, and the key. */
 export function ZoneMap({
@@ -367,6 +334,9 @@ export function ZoneMap({
   lazy = false,
   onPin,
   pinCard,
+  oneCard = false,
+  pageScrolls = false,
+  minZoom,
   savedAs,
   lookup,
   save,
@@ -397,6 +367,15 @@ export function ZoneMap({
    * (MEDI-649).
    */
   pinCard?: ReactNode;
+  /** One card shows at every width, not only on a phone: a press on a pin closes a place's card. */
+  oneCard?: boolean;
+  /**
+   * One finger, or the mouse wheel, scrolls the page past the map; two fingers, or the wheel with Ctrl,
+   * move it (MEDI-811). For a map as tall as most of a phone.
+   */
+  pageScrolls?: boolean;
+  /** The farthest the base map zooms out. */
+  minZoom?: number;
   /** The name of the user's area at a point, or null, for the card's Save. */
   savedAs?: (point: Coordinates) => string | null;
   /**
@@ -463,7 +442,7 @@ export function ZoneMap({
     if (!pin?.does) return;
     layer?.close();
     if (!pin.facts) {
-      if (pinCard !== undefined && onPhone()) close();
+      if (oneCard || (pinCard !== undefined && onPhone())) close();
       return onPin(pin.id);
     }
     const { latitude, longitude, facts } = pin;
@@ -487,9 +466,10 @@ export function ZoneMap({
       },
     }),
   );
+  const hideZones = layer?.hideZones === true;
   useEffect(() => {
-    keeper.setAreas(zones.ok ? zones.zones : [], pins);
-  }, [keeper, pins, zones]);
+    keeper.setAreas(zones.ok && !hideZones ? zones.zones : NO_ZONES, pins);
+  }, [keeper, pins, zones, hideZones]);
   useEffect(() => {
     if (!centreOn) return;
     // A phone shows one card: an area chosen off the map takes a clicked place's card's place.
@@ -507,21 +487,28 @@ export function ZoneMap({
   useEffect(() => {
     keeper.setAvalanches(marks);
   }, [keeper, marks]);
+  const snow = layer?.snow ?? null;
+  useEffect(() => {
+    keeper.setSnow(snow);
+  }, [keeper, snow]);
   useEffect(() => {
     const container = baseContainer.current;
     if (!container) return;
     const start = () =>
       keeper.attach(container, {
         bounds: first ? viewBounds(first) : undefined,
+        pageScrolls,
+        minZoom,
         onPick: (point) => pressRef.current.pick(point),
         onPin: (pinId) => pressRef.current.pin(pinId),
-        ...(layer
+        onSnowFailed: () => pressRef.current.layer?.onSnowFailed?.(),
+        ...(layer?.onArea
           ? {
               onAvalanche: (id: string) => {
                 close();
-                pressRef.current.layer?.onAvalanche(id);
+                pressRef.current.layer?.onAvalanche?.(id);
               },
-              onArea: (area: AreaInView | null) => pressRef.current.layer?.onArea(area),
+              onArea: (area: AreaInView | null) => pressRef.current.layer?.onArea?.(area),
             }
           : {}),
       });
@@ -572,6 +559,7 @@ export function ZoneMap({
     event.currentTarget.setPointerCapture?.(event.pointerId);
     drag.current = {
       id: event.pointerId,
+      touch: event.pointerType === "touch",
       from: { x: event.clientX, y: event.clientY },
       view,
       moved: false,
@@ -585,6 +573,8 @@ export function ZoneMap({
     if (!d.moved && isClick(d.from, to)) return;
     d.moved = true;
     byTap.current = false;
+    // The browser scrolls the page with this finger.
+    if (pageScrolls && d.touch) return;
     const scale = unitsPerPixel(d.view, event.currentTarget.getBoundingClientRect());
     setView(pan(d.view, -(to.x - d.from.x) * scale, -(to.y - d.from.y) * scale));
   }
@@ -676,6 +666,7 @@ export function ZoneMap({
           zones={zones}
           save={save}
           savedAs={savedAs?.(picked.point) ?? null}
+          more={layer?.aboutPlace?.(picked.point)}
           onClose={close}
         />
       ) : (
@@ -687,7 +678,11 @@ export function ZoneMap({
     <section id={id} className="areas-map" aria-labelledby={`${id}-heading`} onKeyDown={onEscape}>
       {heading}
       {layer?.controls}
-      <div ref={frameBox} className="map-frame" data-base={base}>
+      <div
+        ref={frameBox}
+        className={pageScrolls ? "map-frame map-frame-scrolls" : "map-frame"}
+        data-base={base}
+      >
         <div
           className="base-map"
           aria-hidden={base === "ready" ? undefined : true}
@@ -716,7 +711,7 @@ export function ZoneMap({
           onKeyDown={onKeyDown}
         >
           <g className="map-zones">
-            {paths.map((p) => (
+            {(hideZones ? [] : paths).map((p) => (
               <path
                 key={p.key}
                 d={p.d}
@@ -772,6 +767,7 @@ export function ZoneMap({
           </button>
         </div>
       </div>
+      {layer?.key}
       {layer?.panel ? card : null}
       {layer?.panel}
       <p id={`${id}-help`} className="map-note quiet">
@@ -794,7 +790,7 @@ export function ZoneMap({
         </p>
       ) : null}
       {layer?.panel ? null : card}
-      <ZonesNote zones={zones} />
+      {layer?.key === undefined ? <ZonesNote zones={zones} /> : null}
       {layer?.pattern}
     </section>
   );

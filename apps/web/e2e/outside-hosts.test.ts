@@ -2,6 +2,9 @@ import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import {
   buildMapStyle,
+  snowLayer,
+  snowSource,
+  SNOW_SOURCE,
   isMapStyle,
   BASE_STYLE_URL,
   TERRAIN_TILE_URL,
@@ -33,6 +36,22 @@ describe("the stand-ins for the map's hosts", () => {
     expect(validateStyleMin(drawn)).toEqual([]);
     // With no font file named, the library draws the pins' names with the browser's own font.
     expect(drawn.glyphs).toBeUndefined();
+  });
+
+  it("GivenNoaasSnow_WhenTheMapDrawsIt_ThenTheMapLibraryAcceptsIt_AsSharpSquaresThatOnlyGrow (MEDI-811)", () => {
+    const drawn = buildMapStyle(BLANK_MAP, { zones: [], pins: [pin], colours });
+    const source = snowSource({ tiles: "https://medi.test/depth/{z}/{x}/{y}" });
+    const withSnow = {
+      ...drawn,
+      sources: { ...drawn.sources, [SNOW_SOURCE]: source },
+      layers: [...drawn.layers, snowLayer()],
+    };
+    expect(validateStyleMin(withSnow)).toEqual([]);
+    expect(source).toMatchObject({ tileSize: 1024, minzoom: 4, maxzoom: 7 });
+    expect(snowLayer().paint).toMatchObject({
+      "raster-opacity": 0.72,
+      "raster-resampling": "nearest",
+    });
   });
 
   it("GivenATerrainTile_WhenAsked_ThenASquarePngOfTheTileSize", () => {

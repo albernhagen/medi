@@ -16,7 +16,8 @@ export const MAX_EMAIL_LENGTH = 254;
 /** What GET /me said about the session's token. */
 export type MeAnswer =
   // `owner` is there only for the account that manages the invite list (MEDI-362).
-  | { kind: "signed-in"; email: string; owner?: true }
+  // `units` is there only for an account that reads in metric (MEDI-897).
+  | { kind: "signed-in"; email: string; owner?: true; units?: "metric" }
   | { kind: "not-invited" }
   | { kind: "signed-out" }
   | { kind: "unavailable" };
