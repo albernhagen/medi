@@ -4,6 +4,7 @@
 // tokens, and hands both to buildMapStyle. The shapes follow the MapLibre style specification
 // (version 8), so the result can be passed to MapLibre as it is.
 import type { Coordinates } from "../../lib/coordinates";
+import type { SharedPlace } from "./add-place";
 import type { DangerLevel, LonLat, MapZone, PinMark, PlaceFacts } from "./areas-map";
 
 /** OpenFreeMap's light vector style: towns, roads, water, borders, peaks and parks. No key. */
@@ -148,6 +149,8 @@ export interface ZoneMapPin extends StylePin {
   listed?: boolean;
   /** The place's facts: pressing the pin opens its card with them, and no lookup is made. */
   facts?: PlaceFacts;
+  /** The official place the pin is, with `facts`: its card saves onto this place (MEDI-847). */
+  official?: SharedPlace;
 }
 
 /** NOAA's snow as map tiles (MEDI-811): an address with {z}, {x} and {y} in it. */

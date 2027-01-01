@@ -8,7 +8,7 @@
 // stops, for its Avalanches layer (MEDI-695), which draws between the zones and the pins. The Maps view
 // draws NOAA's snow under the zones and the place names (MEDI-811); its pictures come from Medi's own route.
 import type { Coordinates } from "../../lib/coordinates";
-import { touchedPin, type LonLat, type MapPoint, type MapZone } from "./areas-map";
+import { touchedPin, type LonLat, type MapPoint, type MapZone, type PinMark } from "./areas-map";
 import { areaInView, type AreaInView } from "./avalanche-layer";
 import {
   AVALANCHE_LAYER,
@@ -254,12 +254,15 @@ export async function startBaseMap({
   map.on("click", (event) => {
     const near = byTouch ? nearTouch(event.point) : undefined;
     if (near) return near.press();
-    const under = (layers: string[]) => {
-      const [hit] = map.queryRenderedFeatures(event.point, { layers });
+    const under = (layers: string[], except?: PinMark) => {
+      const hit = map
+        .queryRenderedFeatures(event.point, { layers })
+        .find((feature) => except === undefined || feature.properties?.mark !== except);
       return hit && String(hit.properties?.id);
     };
     if (marks) {
-      const mark = under(PIN_DOTS) === undefined ? under(MARK_LAYERS) : undefined;
+      // An official place's dot gives way to an avalanche under it: there are hundreds of them.
+      const mark = under(PIN_DOTS, "official") === undefined ? under(MARK_LAYERS) : undefined;
       if (mark !== undefined) return pressMark(mark);
     }
     const pin = under(PIN_LAYERS);

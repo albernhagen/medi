@@ -26,6 +26,19 @@ const base = vi.hoisted(() => ({
 // The line with the data's age reads the app router, which only Next.js mounts (MEDI-647).
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
+// The add-place sheet's server actions. The look-ups never answer: Save area mustn't need them.
+const server = vi.hoisted(() => ({
+  add: vi.fn(async () => ({ status: "failed", message: "Refused." })),
+  shared: vi.fn(() => new Promise<never>(() => {})),
+}));
+vi.mock("./actions", () => ({
+  addPlaceAction: server.add,
+  sharedPlacesAction: server.shared,
+  lookupPlaceAction: () => new Promise<never>(() => {}),
+  officialNearAction: async () => [],
+  addNearbyAction: vi.fn(),
+}));
+
 vi.mock("./base-map", () => ({
   keepBaseMap: (on: { onState: typeof base.onState }) => {
     base.onState = on.onState;
@@ -80,7 +93,7 @@ const page = (
   />
 );
 
-let { container, root, scrolls, press } = {} as FakePage;
+let { container, root, scrolls, press, submit } = {} as FakePage;
 
 const find = (what: string, test: (node: FakeNode) => boolean): FakeNode => {
   const [found] = container.all(test);
@@ -103,7 +116,7 @@ const centredOn = (at: Coordinates) => viewBox({ ...initialView(areas), ...proje
 
 beforeEach(async () => {
   base.centred = [];
-  ({ container, root, scrolls, press } = await mountOnFakeDom());
+  ({ container, root, scrolls, press, submit } = await mountOnFakeDom());
   await act(async () => root.render(page(areas)));
 });
 
@@ -154,9 +167,29 @@ describe("the official places on the Areas map (MEDI-847)", () => {
     expect(card()).toContain("Open forecast");
     expect(card()).toContain("Save");
     const link = find("the link", (n) => n.attributes.get("class") === "map-open");
-    expect(link.attributes.get("href")).toBe("/forecast?latitude=37.898&longitude=-107.713");
+    // The link carries the name, so the forecast is headed with it (MEDI-488).
+    expect(link.attributes.get("href")).toBe(
+      "/forecast?latitude=37.898&longitude=-107.713&name=Red+Mountain+Pass",
+    );
     expect(asked).not.toHaveBeenCalled();
     expect(marked()).toEqual({ rows: [], pins: [] });
+  });
+
+  it("GivenADotsCard_WhenSaveThenSaveAreaArePressedAtOnce_ThenItSavesOnTheOfficialPlace", async () => {
+    await press(dot());
+    // The stand-in doesn't send a form at a press on its button, so each form is sent.
+    await submit(find("Save", (n) => n.attributes.get("class") === "map-save"));
+    const sheet = find("the sheet", (n) => n.nodeName === "dialog");
+    await submit(sheet.all((n) => n.nodeName === "form")[0]!);
+    expect(server.add).toHaveBeenCalledWith({
+      name: "Red Mountain Pass",
+      latitude: 37.898,
+      longitude: -107.713,
+      placeId: "red-mountain-pass-co",
+      elevations: expect.objectContaining({ ownFeet: 11_018 }),
+    });
+    // The card knows the place, so nothing is looked up for the sheet.
+    expect(server.shared).not.toHaveBeenCalled();
   });
 
   it("GivenNoPlaces_ThenTheHelpSaysNothingOfDots", async () => {

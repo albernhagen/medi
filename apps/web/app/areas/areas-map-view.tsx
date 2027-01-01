@@ -124,6 +124,7 @@ export function AreasMap({
         does: "see this place",
         listed: true,
         facts: { name: place.name, elevationFeet: place.elevationFeet },
+        official: { ...place, distanceMiles: 0 },
       })),
     [official, units],
   );

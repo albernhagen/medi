@@ -4,7 +4,7 @@ A place picked from search keeps its name: it heads the forecast page and names 
 
 ## Product
 
-- Search and a forecast's nearby list open `/forecast?latitude=…&longitude=…&name=Wolf+Creek+Pass`. The name shows in the heading and the browser title.
+- Search, a forecast's nearby list and an [official place's dot](areas-map.md) on the Areas map open `/forecast?latitude=…&longitude=…&name=Wolf+Creek+Pass`. The name shows in the heading and the browser title.
 - **Save this area** saves the area under that name, with or without JavaScript. The [add-place sheet](add-a-place.md) opens with that name filled in. The area keeps it, also when it is saved on an [official place](place-registry.md) of another name.
 - **Order:** a saved area's own name, then the link's name, then the location lookup's name.
 - The quiet line under the heading keeps the lookup's county and state, and the footer's Sources its full address.

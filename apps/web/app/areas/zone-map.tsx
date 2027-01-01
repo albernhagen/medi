@@ -25,7 +25,8 @@ import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { spokenLengths } from "../../lib/units";
 import { dateWords } from "../forecast/avalanche-forecast";
-import { forecastPath } from "../sign-in/session";
+import { pointHref } from "../search/places";
+import type { SharedPlace } from "./add-place";
 import { areaCoordinates, placeAreaName } from "./areas";
 import {
   DANGER_LEVELS,
@@ -148,6 +149,7 @@ export function PlaceCard({
   zones,
   save,
   savedAs = null,
+  official,
   more,
   onClose,
 }: {
@@ -157,6 +159,8 @@ export function PlaceCard({
   save: SaveAction;
   /** The name of the user's area already at the point: it shows in place of Save. */
   savedAs?: string | null;
+  /** The official place the card is for, when its dot was pressed: Open forecast and Save keep it. */
+  official?: SharedPlace | undefined;
   /** What else the caller knows of the point, after its elevation. */
   more?: ReactNode;
   onClose?: () => void;
@@ -193,7 +197,7 @@ export function PlaceCard({
       <div className="map-card-actions">
         {failure?.failure === "not_covered" ? null : (
           <>
-            <a className="map-open" href={forecastPath(text)}>
+            <a className="map-open" href={pointHref(point, official?.name)}>
               Open forecast
             </a>
             {savedAs !== null ? (
@@ -202,6 +206,8 @@ export function PlaceCard({
               <SaveButton
                 action={save}
                 fields={{ name: placeAreaName(place?.name ?? "", point), ...text }}
+                picked={official !== undefined}
+                official={official}
               />
             ) : null}
           </>
@@ -401,7 +407,11 @@ export function ZoneMap({
   const [view, setView] = useState<MapView>(
     () => first ?? initialView(pins.filter((pin) => !isOfficial(pin))),
   );
-  const [picked, setPicked] = useState<{ point: Coordinates; seq: number } | null>(null);
+  const [picked, setPicked] = useState<{
+    point: Coordinates;
+    seq: number;
+    official?: SharedPlace | undefined;
+  } | null>(null);
   const [lookedUp, setCard] = useState<CardLookup>({ status: "loading" });
   const drag = useRef<Drag | null>(null);
   const plainMap = useRef<SVGSVGElement | null>(null);
@@ -460,8 +470,8 @@ export function ZoneMap({
       if (oneCard || (pinCard !== undefined && onPhone())) close();
       return onPin(pin.id);
     }
-    const { latitude, longitude, facts } = pin;
-    setPicked({ point: { latitude, longitude }, seq: ++seq.current });
+    const { latitude, longitude, facts, official } = pin;
+    setPicked({ point: { latitude, longitude }, seq: ++seq.current, official });
     setCard({ status: "done", result: { ok: true, place: facts } });
   }
 
@@ -684,6 +694,7 @@ export function ZoneMap({
           zones={zones}
           save={save}
           savedAs={savedAs?.(picked.point) ?? null}
+          official={picked.official}
           more={layer?.aboutPlace?.(picked.point)}
           onClose={close}
         />
