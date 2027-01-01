@@ -11,11 +11,13 @@
 // the table or the map, so "Show on map" switches to the map (MEDI-649).
 import { Fragment, Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { useUnits } from "../../components/account-units";
 import { Measure } from "../../components/measure";
 import { expiryMarks, UntilExpiry } from "../../components/until-expiry";
 import { ENDED_RATING_OVER, endedForecastNote } from "../../lib/ended-forecast";
 import { noNewSince } from "../../lib/no-new-forecast";
 import { tooManyRequestsText } from "../../lib/rate-limit";
+import { spokenLengths } from "../../lib/units";
 import { useAreaChoice } from "./area-choice";
 import { areaForecastPath, type ApiArea } from "./areas";
 import { MAP_ID } from "./areas-map";
@@ -200,11 +202,13 @@ function DangerWords({ avalanche }: { avalanche: ApiGlance["avalanche"] }) {
 
 /** Percent of normal, the water and the station, or why not. No danger colour: it isn't a rating. */
 function SnowpackCell({ glance }: { glance: ApiGlance }) {
-  const cell = snowpackCell(glance);
+  const cell = snowpackCell(glance, useUnits());
   if (typeof cell === "string") {
     return (
       <Lines>
-        <Quiet>{cell}</Quiet>
+        <Quiet>
+          <Measure text={cell} />
+        </Quiet>
       </Lines>
     );
   }
@@ -212,7 +216,9 @@ function SnowpackCell({ glance }: { glance: ApiGlance }) {
     <Lines>
       {cell.compared ? cell.percent : <Quiet>{cell.percent}</Quiet>}
       <Measure text={cell.water} />
-      <Quiet>{cell.station}</Quiet>
+      <Quiet>
+        <Measure text={cell.station} />
+      </Quiet>
     </Lines>
   );
 }
@@ -229,6 +235,35 @@ function SnowBar({ week, scale }: { week: ApiSnowRange | null; scale: number }) 
   );
 }
 
+/**
+ * The likely range: "likely 4–8″". A metric one is wider, "likely 10–20 cm", so it may go under "likely",
+ * and in a phone's narrow column the unit may go under its numbers (globals.css).
+ */
+function LikelySnow({ text }: { text: string }) {
+  const [numbers, unit] = text.split(" ");
+  if (!unit) {
+    return (
+      <Quiet>
+        likely{" "}
+        <span className="cell-part">
+          <Measure text={text} />
+        </span>
+      </Quiet>
+    );
+  }
+  return (
+    <span className="muted likely-wraps">
+      likely{" "}
+      <span className="cell-part">
+        <span aria-hidden="true">
+          <span className="cell-part">{numbers}</span> {unit}
+        </span>
+        <span className="visually-hidden">{spokenLengths(text)}</span>
+      </span>
+    </span>
+  );
+}
+
 /** A window's average over its likely range, or the words or dash of a cell with no numbers. */
 function SnowLines({ cell }: { cell: SnowCellWords | string }) {
   if (typeof cell === "string") return cell;
@@ -237,14 +272,7 @@ function SnowLines({ cell }: { cell: SnowCellWords | string }) {
       <span className="cell-main">
         <Measure text={cell.average} />
       </span>
-      {cell.likely ? (
-        <Quiet>
-          likely{" "}
-          <span className="cell-part">
-            <Measure text={cell.likely} />
-          </span>
-        </Quiet>
-      ) : null}
+      {cell.likely ? <LikelySnow text={cell.likely} /> : null}
       {cell.models ? <Quiet>{cell.models}</Quiet> : null}
       {cell.modelsSplit ? <Quiet>Models split</Quiet> : null}
     </>
@@ -366,9 +394,10 @@ function AreaCell({
   /** The disclosure button's words and state; null for no button. */
   more?: { text: string; open: boolean; toggle: () => void } | null;
 }) {
-  const facts = areaFacts(area, glance);
+  const units = useUnits();
+  const facts = areaFacts(area, glance, units);
   const warning = glance ? warningWords(glance.avalanche) : null;
-  const goodSnow = glance ? goodSnowReason(glance) : null;
+  const goodSnow = glance ? goodSnowReason(glance, units) : null;
   const band = glance ? bandLevel(glance) : null;
   return (
     <th scope="row" role="rowheader" className="col-area">
@@ -383,7 +412,11 @@ function AreaCell({
         <a className="area-name" href={areaForecastPath(area)}>
           {area.name}
         </a>
-        {facts ? <Quiet>{facts}</Quiet> : null}
+        {facts ? (
+          <Quiet>
+            <Measure text={facts} />
+          </Quiet>
+        ) : null}
         {warning ? <strong className="glance-warning">{warning}</strong> : null}
         {/* Shown here only in a narrow table, which has no danger column. */}
         {glance ? (
@@ -431,7 +464,7 @@ function ElevationRow({ area, row, scale }: { area: ApiArea; row: SubRow; scale:
     <tr role="row" className="area-elevation">
       <th scope="row" role="rowheader" className="col-area">
         <span className="visually-hidden">{area.name}, </span>
-        {row.heading}
+        <Measure text={row.heading} />
       </th>
       {row.cells.map(({ column, cell }) => (
         <td key={column.key} role="cell" className={groupClass(column)}>
@@ -460,6 +493,7 @@ interface RowProps {
 
 /** A row whose glance came back: every column's numbers or words, then its open sub-rows. */
 function GlanceRow({ area, result, scale, elevations }: RowProps & { result: GlanceResult }) {
+  const units = useUnits();
   if (!result.ok && "failure" in result) {
     // The user's per-minute API limit held this row back (MEDI-487): say so once across the row.
     return (
@@ -489,12 +523,12 @@ function GlanceRow({ area, result, scale, elevations }: RowProps & { result: Gla
   }
   const { glance } = result;
   const station = glance.station;
-  const others = subRows(glance);
+  const others = subRows(glance, units);
   const { open, toggle } = elevations;
   const snow = (key: SnowWindow) => (
     <td role="cell" className="col-snow">
       <Lines>
-        <SnowLines cell={mainSnowCell(glance, key)} />
+        <SnowLines cell={mainSnowCell(glance, key, units)} />
         {key === "next7d" ? <SnowBar week={windowOf(glance, key)} scale={scale} /> : null}
       </Lines>
     </td>
@@ -518,7 +552,7 @@ function GlanceRow({ area, result, scale, elevations }: RowProps & { result: Gla
         </td>
         <td role="cell" className="col-snow">
           <Lines>
-            <Measure text={measuredSnowText(glance)} />
+            <Measure text={measuredSnowText(glance, units)} />
             {station && station.newSnow24hInches !== null ? (
               <span className="station-name muted">{station.name}</span>
             ) : null}
@@ -534,7 +568,7 @@ function GlanceRow({ area, result, scale, elevations }: RowProps & { result: Gla
         {DAY_COLUMNS.map((c) => (
           <td key={c.key} role="cell" className={groupClass(c)}>
             <Lines>
-              <DayLines lines={dayCell(glance, c)} />
+              <DayLines lines={dayCell(glance, c, units)} />
             </Lines>
           </td>
         ))}
@@ -634,7 +668,7 @@ export function AreasTable({
     result: loaded[area.id] ?? (glances[area.id] ? null : ({ ok: false } as const)),
   }));
   const sorted = sortRows(rows, sort);
-  const sentence = leadSentence(rows);
+  const sentence = leadSentence(rows, useUnits());
   const loading = rows.some((row) => row.result === null);
   const scale = weekScale(rows);
 

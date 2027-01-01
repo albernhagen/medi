@@ -9,7 +9,7 @@ One in, one out: it replaces the "Find a place" box as the first thing on the em
 Under "Where do you ride?", in this order:
 
 1. **Filter by name.** Typing narrows the list to the places whose name, or another name people use, holds every typed word. Capital letters, accents and punctuation don't matter. A line under the box says how many match, or that none does and what to do. Nothing is asked of Medi while typing.
-2. **The list,** by state or province, then mountain range, then name, each A to Z. Each place shows its kind and elevation: "Pass, 11,017 ft". A touring or sledding zone is a "Riding area".
+2. **The list,** by state or province, then mountain range, then name, each A to Z. Each place shows its kind and elevation: "Pass, 11,017 ft", or "Pass, 3,358 m" for an account on [metric](unit-choice.md) (MEDI-899). A touring or sledding zone is a "Riding area".
    - On a phone the states and provinces start closed, each with its number of places. On a wider screen they start open, and the list scrolls in a box of its own beside or above the map.
    - Typing in the filter opens every state that has a match. Clearing it puts them back as they started.
 3. **The map,** with a pin for each place, whatever the filter says. It is the [Areas map](areas-map.md) with the same base map, zoom buttons, danger colours and touch rule: a tap within 22 px of a pin presses it, and the nearest wins. A press anywhere else does nothing.

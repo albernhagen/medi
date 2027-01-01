@@ -174,6 +174,7 @@ import type {
 import {
   AVALANCHE_STATUSES,
   SKY_WORDS,
+  WEEKDAYS,
   type ApiDayGust,
   type ApiGlance,
   type ApiGlanceDay,
@@ -1772,7 +1773,6 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
   if (!elevations) return undefined;
   // The parts the table can do without: a malformed one is dropped, never the row.
   const snowpack = nullable(body.snowpack, glanceSnowpackOf) ?? null;
-  const reason = isRecord(body.goodSnow) ? shortText(body.goodSnow.reason)?.trim() : undefined;
   const thaw = isRecord(body.thawNote) ? shortText(body.thawNote.text)?.trim() : undefined;
   return {
     elevationFeet,
@@ -1782,10 +1782,18 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
     elevations,
     snowpack,
     snowpackStatus: snowpackStatusOf(body, snowpack),
-    goodSnow: reason ? { reason } : null,
+    goodSnow: nullable(body.goodSnow, glanceGoodSnowOf) ?? null,
     thawNote: thaw ? { text: thaw } : null,
     rowDanger: dangerLevelOf(body.rowDanger) ?? null,
   };
+}
+
+/** The good snow's inches and day (MEDI-899). Medi writes the sentence, so the API's own isn't read. */
+function glanceGoodSnowOf(value: unknown): ApiGlance["goodSnow"] | undefined {
+  if (!isRecord(value)) return undefined;
+  const averageInches = amount(value.averageInches);
+  const lastDay = WEEKDAYS.find((day) => day === value.lastDay);
+  return averageInches === undefined || !lastDay ? undefined : { averageInches, lastDay };
 }
 
 /**

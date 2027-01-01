@@ -1,5 +1,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountUnits } from "../../components/account-units";
+import type { UnitSystem } from "../../lib/units";
 import type { AddPlaceAnswer, AddPlaceInput } from "./add-place";
 import type { ZonesResult } from "./areas-map";
 import { AreasView } from "./areas-view";
@@ -99,7 +101,7 @@ const dialogs = () => tags("dialog");
 const nameField = () =>
   (dialogs()[0]!.all((n) => n.nodeName === "input")[0] as unknown as { value: string }).value;
 
-async function open({ phone = false, loading = false } = {}) {
+async function open({ phone = false, loading = false, units = "imperial" as UnitSystem } = {}) {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: phone && query === PHONE_QUERY,
     addEventListener: () => {},
@@ -108,12 +110,14 @@ async function open({ phone = false, loading = false } = {}) {
   const asked = loading ? new Promise<ZonesResult>(() => {}) : Promise.resolve(zones);
   await act(async () =>
     page.root.render(
-      <AreasView
-        result={{ ok: true, areas: [] }}
-        fetchedAt="2026-12-31T16:05:00Z"
-        map={<p>the other map</p>}
-        picker={<OfficialPicker places={places} zones={asked} />}
-      />,
+      <AccountUnits units={units}>
+        <AreasView
+          result={{ ok: true, areas: [] }}
+          fetchedAt="2026-12-31T16:05:00Z"
+          map={<p>the other map</p>}
+          picker={<OfficialPicker places={places} zones={asked} />}
+        />
+      </AccountUnits>,
     ),
   );
 }
@@ -236,6 +240,25 @@ describe("a press on an official place", () => {
     });
     expect(server.lookedUp).not.toHaveBeenCalled();
     expect(dialogs()[0]!.textContent).toContain("Refused.");
+  });
+
+  it("GivenMetric_WhenARowIsPressedAndSaved_ThenMetresShowAndFeetAreSent (MEDI-899)", async () => {
+    server.add.mockResolvedValue({ status: "failed", message: "Refused." });
+    await open({ units: "metric" });
+    expect(row("Molas Pass").textContent).toBe("Molas Pass Pass, 3,325 mPass, 3,325 metres");
+    await page.press(row("Molas Pass"));
+    const sheet = dialogs()[0]!.textContent;
+    expect(sheet).toContain("3,325 m, the place's own elevation");
+    expect(sheet).toContain("Also 3,783 m, 457 m higherAlso 3,783 metres, 457 metres higher");
+    expect(sheet).not.toMatch(/\d ft/);
+    await save();
+    expect(server.add.mock.calls[0]![0].elevations).toEqual({
+      rows: [
+        { label: "Pass", feet: "10910" },
+        { label: "457 m above", feet: "12410" },
+      ],
+      ownFeet: 10_910,
+    });
   });
 
   it("GivenAPinOnTheBaseMap_WhenPressed_ThenItsSheetOpens_AndCancelClosesIt", async () => {
