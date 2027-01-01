@@ -245,8 +245,9 @@ describe("snow range and bar", () => {
 
   it("GivenAScalesTop_WhenExplained_ThenOneSentenceNamesIt", () => {
     expect(barNote(20)).toBe(
-      "The bar is that day’s snow: solid to the lowest model, lighter to the highest. Every day is on the same scale, 0 to 20″.",
+      "The bar is that day’s snow: solid to the lowest model, lighter to the highest, and every day is on the same scale, 0 to 20″.",
     );
+    expect(barNote(20).match(/[.!?](\s|$)/g)).toHaveLength(1);
   });
 });
 

@@ -82,7 +82,7 @@ The day's answer in about three phone screens. A part with no data is left out, 
 
 - A new section declares its view in `apps/web/app/forecast/page-sections.ts`.
 - A view never holds more than four readings or links in one group. Tables, the charts' per-model readings and lists of stations, places or reports are data and aren't counted (Medi's choice).
-- What explains a section goes in one closed "How to read this" disclosure per section, at its top. What names a colour, a line or a number stays in view. One exception (MEDI-654, approved by Andy as a mock on 2026-12-30): the likely range in Charts has a second one, by the first chart that draws it, which is always open above 700 px and open the first time on a phone.
+- What explains a section goes in one closed "How to read this" disclosure per section, at its top. What names a colour, a line or a number stays in view. Two exceptions. The 14 days' snow bar is explained inside that section's disclosure (MEDI-851; the snow bar rule under "14 days, day by day"). And (MEDI-654, approved by Andy as a mock on 2026-12-30) the likely range in Charts has a second one, by the first chart that draws it, which is always open above 700 px and open the first time on a phone.
 
 **By elevation (MEDI-653, approved by Andy as a mock on 2026-12-30)**
 

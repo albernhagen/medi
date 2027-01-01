@@ -6,7 +6,7 @@ One in, one out: the strip replaces the "Snow by day" row that sat at the top of
 
 ## Product
 
-- Heading "14 days, day by day", then a closed "How to read this" (MEDI-707) with two sentences. Later days have fewer models, so their range narrows because models drop out, not because they agree. "The bar is that day’s snow: solid to the lowest model, lighter to the highest. Every day is on the same scale, 0 to 10″", where 10 is the scale's top. When the API sent today's sunrise and sunset, a quiet line, always in view, says "Today the sun rises at 7:02 AM and sets at 5:48 PM." It is at the far end of the heading's line above 1000 px, and under the heading on narrower screens.
+- Heading "14 days, day by day", then a closed "How to read this" (MEDI-707) with two sentences. Later days have fewer models, so their range narrows because models drop out, not because they agree. "The bar is that day’s snow: solid to the lowest model, lighter to the highest, and every day is on the same scale, 0 to 10″", where 10 is the scale's top. When the API sent today's sunrise and sunset, a quiet line, always in view, says "Today the sun rises at 7:02 AM and sets at 5:48 PM." It is at the far end of the heading's line above 1000 px, and under the heading on narrower screens.
 - One card per day, up to the first 14 dates: 7 across above 1000 px, 5 from 701 to 1000 px. At 700 px and narrower, one row per day at least 48 px tall: weekday and date, the snow range over its bar, the sky word, then high and low (MEDI-707), with the light on a line under them. A row leaves out the snow type, gusts and model count.
 - Each card shows:
   - weekday and date, "Fri Feb 20";

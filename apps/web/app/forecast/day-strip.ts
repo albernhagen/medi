@@ -136,7 +136,7 @@ export function snowBar(snow: Spread, top: number): { low: number; high: number 
 
 /** What "How to read this" says about the bars, with the scale's top. */
 export function barNote(top: number): string {
-  return `The bar is that day’s snow: solid to the lowest model, lighter to the highest. Every day is on the same scale, 0 to ${length(top)}.`;
+  return `The bar is that day’s snow: solid to the lowest model, lighter to the highest, and every day is on the same scale, 0 to ${length(top)}.`;
 }
 
 function middleOf(values: Value[]): Value {
