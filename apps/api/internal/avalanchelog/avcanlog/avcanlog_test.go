@@ -214,3 +214,19 @@ func TestSamples_OnAnyDay_ThenBothRangesHaveAvalanches(t *testing.T) {
 		}
 	}
 }
+
+func TestSigns_MapsTheInstabilityCodes(t *testing.T) {
+	source := avcanlog.New(nil, nil)
+	for given, want := range map[string]string{
+		"": "", "whumpfing": "collapsing", "shootingCracks": "cracking", "whumpfing shootingCracks": "cracking collapsing",
+		"none": "none", "windLoading newSnow": "", "none whumpfing": "collapsing", "none windLoading": "",
+	} {
+		var got []string
+		for _, sign := range source.Signs(strings.Fields(given)) {
+			got = append(got, sign.Code)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%q = %v, want %q", given, got, want)
+		}
+	}
+}

@@ -59,6 +59,13 @@ func (f *fakeSource) Info() avalanchelog.Info {
 	return avalanchelog.Info{ID: "avcan", Name: "Avalanche Canada", URL: "https://example.invalid"}
 }
 
+func (f *fakeSource) Signs(instability []string) []avalanchelog.Sign {
+	if len(instability) == 0 {
+		return nil
+	}
+	return []avalanchelog.Sign{{Code: instability[0]}}
+}
+
 func (f *fakeSource) Collect(_ context.Context, from, to string) (avalanchelog.Batch, error) {
 	f.mu.Lock()
 	f.asked = append(f.asked, from+".."+to)

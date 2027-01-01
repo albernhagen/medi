@@ -47,6 +47,11 @@ definitions:
     type: object
   main.ActivityReportResponse:
     properties:
+      approximateLocation:
+        description: |-
+          ApproximateLocation is true when the source hides the exact place, so the position and the distance are
+          only roughly right.
+        type: boolean
       avalanches:
         items:
           $ref: '#/definitions/main.ActivityAvalancheResponse'
@@ -67,9 +72,16 @@ definitions:
         example: 0d6f1c2e-1111-4a5b-9c1d-000000000001
         type: string
       incident:
-        description: Incident is true when the source marked the report as an accident
-          or a close call. Only CAIC does.
+        description: |-
+          Incident is true when the source marked the report as an accident or a close call, or its observer was
+          caught in an avalanche. Only CAIC says so.
         type: boolean
+      instability:
+        description: Instability are the signs of instability the observer reported;
+          empty when nobody said.
+        items:
+          $ref: '#/definitions/main.ActivitySignResponse'
+        type: array
       killed:
         type: integer
         x-nullable: true
@@ -98,6 +110,45 @@ definitions:
           has no known address.
         example: https://avalanche.ca/min
         type: string
+      weakLayers:
+        description: |-
+          WeakLayers is what the observer said about weak layers, as plain text with its line breaks; empty when
+          nothing was said. Only CAIC's field reports have it.
+        type: string
+    type: object
+  main.ActivityReportSummaryResponse:
+    properties:
+      avalanches:
+        example: 5
+        type: integer
+      largestSize:
+        description: LargestSize is the largest destructive size; null when no avalanche
+          has one.
+        example: 2.5
+        type: number
+        x-nullable: true
+      personTriggered:
+        description: PersonTriggered is how many avalanches people set off.
+        example: 1
+        type: integer
+      reports:
+        example: 12
+        type: integer
+      reportsWithCollapsing:
+        example: 2
+        type: integer
+      reportsWithCracking:
+        description: ReportsWithCracking and ReportsWithCollapsing count the reports
+          with that sign of instability.
+        example: 3
+        type: integer
+      rose:
+        description: |-
+          Rose counts avalanches by aspect and elevation band, without the empty cells. An avalanche on two
+          aspects counts under both.
+        items:
+          $ref: '#/definitions/main.ActivityRoseResponse'
+        type: array
     type: object
   main.ActivityRoseResponse:
     properties:
@@ -111,6 +162,22 @@ definitions:
       elevation:
         description: Elevation is belowTreeline, nearTreeline, aboveTreeline or unknown.
         example: aboveTreeline
+        type: string
+    type: object
+  main.ActivitySignResponse:
+    properties:
+      sign:
+        description: Sign is cracking, collapsing (also called whumpfing), or none
+          when the observer looked and saw neither.
+        enum:
+        - cracking
+        - collapsing
+        - none
+        type: string
+      strength:
+        description: Strength is the source's own word for how strong it was; empty
+          when it gives none.
+        example: Moderate
         type: string
     type: object
   main.ActivitySourceResponse:
@@ -138,29 +205,6 @@ definitions:
       url:
         example: https://avalanche.ca/min
         type: string
-    type: object
-  main.ActivitySummaryResponse:
-    properties:
-      avalanches:
-        example: 5
-        type: integer
-      largestSize:
-        description: LargestSize is the largest destructive size; null when no avalanche
-          has one.
-        example: 2.5
-        type: number
-        x-nullable: true
-      personTriggered:
-        description: PersonTriggered is how many avalanches people set off.
-        example: 1
-        type: integer
-      rose:
-        description: |-
-          Rose counts avalanches by aspect and elevation band, without the empty cells. An avalanche on two
-          aspects counts under both.
-        items:
-          $ref: '#/definitions/main.ActivityRoseResponse'
-        type: array
     type: object
   main.AddDeviceRequest:
     properties:
@@ -1026,8 +1070,9 @@ definitions:
         example: 50
         type: integer
       reports:
-        description: Reports are the newest 200, newest first, each with the avalanches
-          it saw, if any.
+        description: |-
+          Reports are newest first, each with the avalanches it saw, if any. At most 200: when more were found,
+          the oldest ones without an avalanche are left out first.
         items:
           $ref: '#/definitions/main.ActivityReportResponse'
         type: array
@@ -1037,7 +1082,7 @@ definitions:
           $ref: '#/definitions/main.ActivitySourceResponse'
         type: array
       summary:
-        $ref: '#/definitions/main.ActivitySummaryResponse'
+        $ref: '#/definitions/main.ActivityReportSummaryResponse'
       total:
         description: Total is how many reports were found, including those not listed.
         example: 12
@@ -5094,15 +5139,16 @@ paths:
   /avalanche/activity:
     get:
       description: 'Returns the avalanches and field reports within 50 km of a point
-        over the last 7 or 30 days, newest first, at most 200, with counts over all
-        of them and each source''s credit and status. It is served from Medi''s own
-        store, which is collected again when it is more than 30 minutes old; when
+        over the last 7 or 30 days, newest first, at most 200, each with the signs
+        of instability and weak layers the observer reported, and with counts over
+        all of them and each source''s credit and status. It is served from Medi''s
+        own store, which is collected again when it is more than 30 minutes old; when
         that fails the stored reports come back with the source marked stale. The
         sources are Avalanche Canada''s public reports and, in and near Colorado,
-        the avalanches reported to CAIC. Only the accounts that may read CAIC''s Regional
-        Discussion get CAIC''s: for any other account they are not in the reports,
-        the counts or the sources. 503 with code store_unavailable means the store
-        can''t be read.'
+        the avalanches and field reports sent to CAIC. Only the accounts that may
+        read CAIC''s Regional Discussion get CAIC''s: for any other account they are
+        not in the reports, the counts or the sources. 503 with code store_unavailable
+        means the store can''t be read.'
       parameters:
       - description: Latitude in decimal degrees
         example: 51.3014

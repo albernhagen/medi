@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,12 @@ func (s stubAvalancheLog) Near(context.Context, float64, float64, int, avalanche
 	return s.found, s.err
 }
 
+func (s stubAvalancheLog) NearWithin(_ context.Context, _, _ float64, _ int, _ avalanchelog.Access, keep func(avalanchelog.Nearby) bool) (avalanchelog.Found, error) {
+	found := s.found
+	found.Reports = slices.DeleteFunc(slices.Clone(found.Reports), func(r avalanchelog.Nearby) bool { return !keep(r) })
+	return found, s.err
+}
+
 // getActivity asks the whole router, signed in as someone who doesn't read CAIC.
 func getActivity(t *testing.T, log AvalancheLog, query string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -68,7 +75,12 @@ func TestHandleGetAvalancheActivity_GivenTheSamples_ThenReportsSummaryAndCredit(
 	if week.Total != 2 || len(week.Reports) != 2 || week.RadiusKm != 50 || week.Days != 7 {
 		t.Fatalf("week = %+v", week)
 	}
+	// Reports stored with Avalanche Canada's own codes get Medi's signs too.
 	first := week.Reports[0]
+	if !slices.Equal(first.Instability, []ActivitySignResponse{{Sign: "cracking"}, {Sign: "collapsing"}}) || len(week.Reports[1].Instability) != 0 ||
+		week.Summary.Reports != 2 || week.Summary.ReportsWithCracking != 1 || week.Summary.ReportsWithCollapsing != 1 {
+		t.Errorf("signs = %+v, summary %+v", first.Instability, week.Summary)
+	}
 	if first.Source != "avcan" || first.URL != "https://avalanche.ca/min" || first.Date != "2026-12-25" || *first.Caught != 1 || first.Killed != nil {
 		t.Errorf("report = %+v", first)
 	}
@@ -153,38 +165,57 @@ func (noCanada) GetSubmissions(_, _ string) (avcan.SubmissionList, error) {
 	return avcan.SubmissionList{}, nil
 }
 
-// newCAICTestApp serves the made-up CAIC avalanches from the real log, seeded as if just collected, so
+// newCAICTestApp serves the made-up CAIC avalanches and field reports from the real log, seeded as if just collected, so
 // nothing is asked of a feed. setting is MEDI_CAIC_OWNEREMAIL's emails.
 func newCAICTestApp(t *testing.T, people *memoryInvites, setting ...string) (*App, *bytes.Buffer) {
 	t.Helper()
-	page, err := caiclog.New(caicfeedtest.New(t).Client(), caicfeedtest.UserAgent, activityNow).Page(t.Context(), 1)
-	if err != nil || len(page.Reports) != 2 {
-		t.Fatalf("%d made-up avalanches, %v", len(page.Reports), err)
+	source := caiclog.New(caicfeedtest.New(t).Client(), caicfeedtest.UserAgent, activityNow)
+	page, err := source.Page(t.Context(), 1)
+	reports, reportsErr := source.FieldReports(t.Context(), 1)
+	if err != nil || reportsErr != nil || len(page.Reports) != 2 || len(reports.Reports) != 3 {
+		t.Fatalf("%d made-up avalanches, %v; %d field reports, %v", len(page.Reports), err, len(reports.Reports), reportsErr)
 	}
 	store := memorylog.New()
-	_ = store.Save(t.Context(), page.Reports)
-	_ = store.UpdateState(t.Context(), avalanchelog.CAIC, func(avalanchelog.State) (avalanchelog.State, bool) {
-		return avalanchelog.State{CollectedAt: activityNow(), BackfillPage: 1, BackfilledTo: "2020-01-01"}, true
-	})
+	_ = store.Save(t.Context(), append(page.Reports, reports.Reports...))
+	for _, list := range []string{"caic", "caic_reports"} {
+		_ = store.UpdateState(t.Context(), list, func(avalanchelog.State) (avalanchelog.State, bool) {
+			return avalanchelog.State{CollectedAt: activityNow(), BackfillPage: 1, BackfilledTo: "2020-01-01"}, true
+		})
+	}
 	app, logs := newInvitesTestApp(t, "owner@example.com", people)
 	app.invitesService = invites.NewService(invites.Options{Store: people, CAICReaders: setting, Logger: app.logger})
 	app.avalancheLog = newAvalancheLog(avalancheFeeds{canada: noCanada{}, colorado: caicfeedtest.New(t).Client()}, caicfeedtest.UserAgent, app.logger, store, activityNow)
 	return app, logs
 }
 
-func TestHandleGetAvalancheActivity_GivenACAICReader_ThenItsAvalanchesWithTheLinkAndTheCredit(t *testing.T) {
+// private are the made-up values of the fields no answer, log or record may hold.
+var private = []string{"Invented Observer", "Observer", "Invented Guides", "Invented Route", "staff comment", "photo"}
+
+func TestHandleGetAvalancheActivity_GivenACAICReader_ThenItsRecordsWithTheLinkAndTheCredit(t *testing.T) {
 	people := &memoryInvites{emails: []string{"owner@example.com", "friend@example.com"}, caic: map[string]bool{"friend@example.com": true}}
 	app, logs := newCAICTestApp(t, people, "owner@example.com")
 	for name, email := range map[string]string{"named by the setting": "owner@example.com", "chosen on the Admin page": "friend@example.com"} {
 		w := callAs(app, email, http.MethodGet, "/avalanche/activity"+colorado, "")
 		body := activityBody(t, w)
-		if body.Total != 2 || body.Summary.Avalanches != 2 || body.Summary.PersonTriggered != 1 || *body.Summary.LargestSize != 2 {
+		if body.Total != 4 || body.Summary.Avalanches != 2 || body.Summary.Reports != 4 || body.Summary.ReportsWithCracking != 1 || body.Summary.ReportsWithCollapsing != 1 || body.Summary.PersonTriggered != 1 || *body.Summary.LargestSize != 2 {
 			t.Fatalf("%s: %s", name, w.Body)
 		}
 		first := body.Reports[0]
 		if first.Source != "caic" || first.URL != "https://avalanche.state.co.us/invented/skier" || first.Date != "2026-12-25" || !first.Incident ||
-			first.Text != "Made up: <b>12 inches</b> deep & 40 feet wide.\nNobody was hurt." || body.Reports[1].Incident {
+			// The avalanche is in its field report, and not listed apart.
+			first.Text != "Made up: one of us set off a slab.\n\nMade up: <b>12 inches</b> deep & 40 feet wide.\nNobody was hurt." || len(first.Avalanches) != 1 || body.Reports[1].Incident {
 			t.Errorf("%s: reports = %+v", name, body.Reports)
+		}
+		cracking := body.Reports[1]
+		if cracking.Source != "caic" || cracking.URL != "https://avalanche.state.co.us/invented/cracking" || cracking.Date != "2026-12-24" || cracking.DistanceMiles == 0 ||
+			cracking.Region != "Front Range" || cracking.Title != "Invented Basin" || cracking.SawAvalanche || cracking.ApproximateLocation || len(cracking.Avalanches) != 0 ||
+			cracking.WeakLayers != "Made up: facets > 2 mm near the ground" ||
+			cracking.Text != "Made up: cracks shot out & the snow settled.\n\nWe turned round at treeline.\n\nMade up: 30 inches deep." ||
+			!slices.Equal(cracking.Instability, []ActivitySignResponse{{"cracking", "Moderate"}, {"collapsing", "Rumbling"}}) {
+			t.Errorf("%s: the report without an avalanche = %+v", name, cracking)
+		}
+		if quiet := body.Reports[3]; !quiet.ApproximateLocation || !slices.Equal(quiet.Instability, []ActivitySignResponse{{Sign: "none"}}) {
+			t.Errorf("%s: the quiet report = %+v", name, quiet)
 		}
 		credit := body.Sources[len(body.Sources)-1]
 		if credit.ID != "caic" || credit.Name != "Colorado Avalanche Information Center" || credit.URL != "https://avalanche.state.co.us/" || credit.Status != "ok" {
@@ -193,8 +224,10 @@ func TestHandleGetAvalancheActivity_GivenACAICReader_ThenItsAvalanchesWithTheLin
 		if got := w.Header().Get("Cache-Control"); got != "private, no-store" {
 			t.Errorf("Cache-Control = %q", got)
 		}
-		if strings.Contains(w.Body.String(), "Invented Observer") {
-			t.Errorf("%s: the answer names the observer", name)
+		for _, leak := range private {
+			if strings.Contains(w.Body.String(), leak) {
+				t.Errorf("%s: the answer holds %q", name, leak)
+			}
 		}
 	}
 	if strings.Contains(logs.String(), "Made up") || strings.Contains(logs.String(), "@") {
@@ -267,16 +300,32 @@ func TestAvalancheActivity_GivenNoReaders_ThenCAICIsCollectedTheSameAndServedToN
 		if withReader {
 			app.invitesService = invites.NewService(invites.Options{Store: &memoryInvites{}, CAICReaders: []string{"owner@example.com"}, Logger: app.logger})
 		}
-		app.avalancheLog = avalanchelog.NewService(store, nil, avalanchelog.Options{Now: activityNow, Logger: app.logger,
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		app.avalancheLog = avalanchelog.NewService(store, nil, avalanchelog.Options{Now: activityNow, Logger: logger,
 			Paged: caiclog.New(feed.Client(), caicfeedtest.UserAgent, activityNow), Sleep: func(context.Context, time.Duration) error { return nil }})
 		if body := activityBody(t, callAs(app, "friend@example.com", http.MethodGet, "/avalanche/activity"+colorado, "")); body.Total != 0 || len(body.Sources) != 0 {
 			t.Errorf("a non-reader got %+v", body)
 		}
-		if marks, _ := store.MarksOf(t.Context(), avalanchelog.CAIC, []string{"invented-skier", "9000001", "invented-ahead", "invented-nowhere", "invented-unapproved"}); len(marks) != 2 {
-			t.Errorf("stored %+v, want the two usable records", marks)
+		if marks, _ := store.MarksOf(t.Context(), avalanchelog.CAIC, []string{"invented-skier", "9000001", "invented-ahead", "invented-nowhere", "invented-unapproved",
+			"report-invented-report-skier", "report-invented-report-cracking", "report-9100001", "report-invented-report-ahead",
+			"report-invented-report-nowhere", "report-invented-report-unapproved"}); len(marks) != 5 {
+			t.Errorf("stored %+v, want the two usable avalanches and the three usable field reports", marks)
+		}
+		stored, err := store.Near(t.Context(), avalanchelog.Box{MinLatitude: 39, MaxLatitude: 40, MinLongitude: -106, MaxLongitude: -105}, "2026-12-01", "2026-12-31", avalanchelog.Access{CAIC: true})
+		if err != nil || len(stored) != 5 {
+			t.Errorf("%d stored, %v", len(stored), err)
+		}
+		for _, leak := range private {
+			if strings.Contains(fmt.Sprintf("%+v", stored), leak) || strings.Contains(logs.String(), leak) {
+				t.Errorf("the records or the logs hold %q", leak)
+			}
+		}
+		if strings.Contains(logs.String(), "Made up") {
+			t.Error("the logs hold an observer's words")
 		}
 		body := activityBody(t, callAs(app, "owner@example.com", http.MethodGet, "/avalanche/activity"+colorado, ""))
-		if want := map[bool]int{true: 2}[withReader]; body.Total != want {
+		if want := map[bool]int{true: 4}[withReader]; body.Total != want {
 			t.Errorf("reader %v: the owner got %d reports, want %d", withReader, body.Total, want)
 		}
 		requests[withReader] = feed.Requests()

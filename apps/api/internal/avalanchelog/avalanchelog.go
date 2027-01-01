@@ -7,10 +7,12 @@
 package avalanchelog
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -68,6 +70,23 @@ const (
 	ProblemGlide              = "glide"
 )
 
+// Signs of instability.
+const (
+	// SignCracking is cracks that shoot through the snow, and SignCollapsing the snowpack settling with a
+	// "whumpf".
+	SignCracking   = "cracking"
+	SignCollapsing = "collapsing"
+	// SignNone means the observer looked and saw neither. No sign at all means that nobody said.
+	SignNone = "none"
+)
+
+// Sign is one sign of instability an observer reported.
+type Sign struct {
+	Code string
+	// Strength is the source's own word for how strong it was, such as "Moderate"; empty when it gives none.
+	Strength string
+}
+
 // Aspects are the compass points a slope faces, in order.
 var Aspects = []string{"N", "NE", "E", "SE", "S", "SW", "W", "NW"}
 
@@ -103,6 +122,19 @@ type Report struct {
 	// Incident is true when the source marked the report as an accident or a close call. False is left out of
 	// the hash, so reports stored before this field keep theirs.
 	Incident bool `json:",omitempty"`
+	// The fields below are left out of the hash when empty too (MEDI-763, ADR-0357).
+
+	// ReportID is for a source that publishes the avalanches of a field report as records of their own: the
+	// SourceID of the field report the record belongs to. A field report's own is its SourceID. Empty for other
+	// sources, and for avalanches stored before this field.
+	ReportID string `json:",omitempty"`
+	// Signs are the signs of instability in Medi's codes. Service.Near fills them in from Instability for a
+	// Source, which stores none.
+	Signs []Sign `json:",omitempty"`
+	// WeakLayers is what the observer said about weak layers, as plain text.
+	WeakLayers string `json:",omitempty"`
+	// ApproximateLocation is true when the source moved the position on purpose to hide the exact place.
+	ApproximateLocation bool `json:",omitempty"`
 	// CollectedAt is when Medi last wrote it.
 	CollectedAt time.Time `json:"-"`
 	// RemovedAt is when Medi found the source no longer had it. Zero means it is shown.
@@ -231,6 +263,88 @@ func Summarise(reports []Nearby) Summary {
 			}
 		}
 	})
+}
+
+// WithSign counts the reports of a sign of instability.
+func WithSign(reports []Nearby, code string) int {
+	n := 0
+	for _, r := range reports {
+		if slices.ContainsFunc(r.Signs, func(s Sign) bool { return s.Code == code }) {
+			n++
+		}
+	}
+	return n
+}
+
+// Newest returns at most limit of the reports, which are newest first. When there are more, those with an
+// avalanche come before the ones without, so that field reports never push an avalanche off a list. The answer
+// is newest first again.
+func Newest(reports []Nearby, limit int) []Nearby {
+	if len(reports) <= limit {
+		return reports
+	}
+	slid := 0
+	for _, r := range reports {
+		if len(r.Avalanches) > 0 {
+			slid++
+		}
+	}
+	quiet := max(0, limit-slid)
+	out := make([]Nearby, 0, limit)
+	for _, r := range reports {
+		if len(out) == limit {
+			break
+		}
+		if len(r.Avalanches) == 0 {
+			if quiet == 0 {
+				continue
+			}
+			quiet--
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// maxLinkedText cuts a field report's text, in bytes, once the words of its avalanches are added.
+const maxLinkedText = 20_000
+
+// link puts the avalanches a source publishes as records of their own into the field report they belong to,
+// so that one event shows once. An avalanche whose field report isn't among the reports stays as it is. One
+// stored before it had a ReportID is known by the address the two share, unless that is only the source's page.
+func link(reports []Nearby, pages map[string]string) []Nearby {
+	type key struct{ source, name string }
+	at := map[key]int{}
+	for i, r := range reports {
+		if r.ReportID == "" || r.ReportID != r.SourceID {
+			continue
+		}
+		at[key{r.Source, r.ReportID}] = i
+		if r.URL != pages[r.Source] {
+			at[key{r.Source, r.URL}] = i
+		}
+	}
+	linked := make([]bool, len(reports))
+	for i, r := range reports {
+		to, ok := at[key{r.Source, cmp.Or(r.ReportID, r.URL)}]
+		if !ok || to == i {
+			continue
+		}
+		linked[i] = true
+		into := &reports[to]
+		into.Avalanches = append(slices.Clone(into.Avalanches), r.Avalanches...)
+		into.SawAvalanche, into.Incident = true, into.Incident || r.Incident
+		if !strings.Contains(into.Text, r.Text) {
+			into.Text = CutText(into.Text+"\n\n"+r.Text, maxLinkedText)
+		}
+	}
+	out := []Nearby{}
+	for i, r := range reports {
+		if !linked[i] {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func orUnknown(codes []string) []string {

@@ -53,7 +53,7 @@ func TestPage_MapsTheUsableRecordsAndDropsTheOthers(t *testing.T) {
 			Source: "caic", SourceID: "invented-skier", URL: "https://avalanche.state.co.us/invented/skier", ObservedOn: "2026-12-25",
 			Latitude: 39.8, Longitude: -105.78, Region: "Invented Basin",
 			Text:       "Made up: <b>12 inches</b> deep & 40 feet wide.\nNobody was hurt.",
-			Activities: []string{}, Instability: []string{}, SawAvalanche: true, Incident: true,
+			Activities: []string{}, Instability: []string{}, SawAvalanche: true, Incident: true, ReportID: "report-invented-report-skier",
 			Avalanches: []avalanchelog.Avalanche{{
 				DestructiveSize: avalanchelogtest.Number(2.0), RelativeSize: avalanchelogtest.Number(3.0),
 				Trigger: "person", Type: "slab", Problem: "stormSlab", Aspects: []string{"N"}, Elevations: []string{"aboveTreeline"},
@@ -62,7 +62,7 @@ func TestPage_MapsTheUsableRecordsAndDropsTheOthers(t *testing.T) {
 		{
 			Source: "caic", SourceID: "9000001", URL: caiclog.PageURL, ObservedOn: "2026-12-23",
 			Latitude: 39.79, Longitude: -105.79, Region: "Invented Basin",
-			Activities: []string{}, Instability: []string{}, SawAvalanche: true,
+			Activities: []string{}, Instability: []string{}, SawAvalanche: true, ReportID: "report-invented-report-natural",
 			Avalanches: []avalanchelog.Avalanche{{
 				DestructiveSize: avalanchelogtest.Number(1.5), Trigger: "natural", Type: "loose", Aspects: []string{}, Elevations: []string{"belowTreeline"},
 				Given: avalanchelog.Given{Size: "D1.5", Aspect: "All", Elevation: "<TL", Trigger: "N", Problem: "moon_slab"}}},
@@ -193,6 +193,7 @@ func TestAllowed_FollowsRobots(t *testing.T) {
 		"no file":           {404, "", false, false},
 		"another path":      {200, "User-agent: *\nDisallow: /admin", false, false},
 		"disallowed":        {200, "User-agent: *\nDisallow: /api/", true, false},
+		"the field reports": {200, "User-agent: *\nDisallow: /api/v2/observation_reports", true, false},
 		"disallowed for us": {200, "User-agent: medi-test\nDisallow: /", true, false},
 		"401":               {401, "", true, false},
 		"403":               {403, "", true, false},

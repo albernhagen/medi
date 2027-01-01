@@ -84,9 +84,13 @@ type Source interface {
 	// Collect returns the reports from one day to another (YYYY-MM-DD), both included and at most 31 days
 	// apart. An empty to means everything from from on.
 	Collect(ctx context.Context, from, to string) (Batch, error)
+	// Signs turns the codes of a stored report's Instability into Medi's signs of instability. It is asked when
+	// a report is read, so that reports stored before Medi had such signs have them too.
+	Signs(instability []string) []Sign
 }
 
-// State is what the store remembers about a source.
+// State is what the store remembers about a source. A PagedSource has a second one, for the place in its field
+// reports (reportsState).
 type State struct {
 	// CollectedAt is when the last successful collection started; zero when there was none.
 	CollectedAt time.Time
@@ -112,8 +116,8 @@ type State struct {
 	BackfillPage    int
 	BackfillEmptyAt time.Time
 	BackfillDoneAt  time.Time
-	// BlockedAt is when the source refused Medi. Nothing is asked of it until a person clears this
-	// (docs/runbooks/caic-readers.md).
+	// BlockedAt is when the source refused Medi. Nothing is asked of it, for either list of a PagedSource,
+	// until a person clears this (docs/runbooks/caic-readers.md).
 	BlockedAt time.Time
 	// IndexedTo is the oldest season whose prepared list was made from every stored report, and IndexVersion
 	// the indexVersion it was made with, empty when none was (indexSeasons).
@@ -231,8 +235,16 @@ type named interface{ Info() Info }
 // Near returns the reports within RadiusKm of a point, dated from days ago to today (UTC). It first
 // collects each source whose last collection is older than 30 minutes, whoever asks, and waits for that at
 // most 10 seconds in all. An error means the store failed; a source that fails only shows in its credit.
-// Without access to a source, the answer is the same as if it had no reports and didn't exist.
+// Without access to a source, the answer is the same as if it had no reports and didn't exist. A field report
+// holds its avalanches, also when the source publishes those apart.
 func (s *Service) Near(ctx context.Context, latitude, longitude float64, days int, access Access) (Found, error) {
+	return s.NearWithin(ctx, latitude, longitude, days, access, nil)
+}
+
+// NearWithin is Near with only the records keep accepts; nil accepts all. Each is asked about on its own, by
+// its own day and distance, before the avalanches are put into their field reports. So an avalanche within a
+// caller's limits stays, listed by itself, when its field report is outside them.
+func (s *Service) NearWithin(ctx context.Context, latitude, longitude float64, days int, access Access, keep func(Nearby) bool) (Found, error) {
 	found := Found{Reports: []Nearby{}}
 	from := day(s.opts.Now().UTC().AddDate(0, 0, -days))
 	point := Box{MinLatitude: latitude, MaxLatitude: latitude, MinLongitude: longitude, MaxLongitude: longitude}
@@ -244,18 +256,55 @@ func (s *Service) Near(ctx context.Context, latitude, longitude float64, days in
 	if math.Abs(latitude) > maxLatitude {
 		return found, nil
 	}
+	if found.Credits, err = s.withFieldReports(ctx, found.Credits, from); err != nil {
+		return Found{}, err
+	}
 	stored, err := s.store.Near(ctx, boxAround(latitude, longitude, RadiusKm), from, day(s.opts.Now()), access)
 	if err != nil {
 		return Found{}, fmt.Errorf("avalanche log reports: %w", err)
 	}
 	for _, r := range stored {
 		km := DistanceKm(latitude, longitude, r.Latitude, r.Longitude)
-		if r.RemovedAt.IsZero() && km <= RadiusKm {
-			found.Reports = append(found.Reports, Nearby{Report: r, DistanceKm: km})
+		near := Nearby{Report: r, DistanceKm: km}
+		if r.RemovedAt.IsZero() && km <= RadiusKm && (keep == nil || keep(near)) {
+			found.Reports = append(found.Reports, near)
 		}
 	}
 	slices.SortFunc(found.Reports, newestFirst)
+	pages := map[string]string{}
+	for _, credit := range found.Credits {
+		pages[credit.ID] = credit.URL
+	}
+	found.Reports = link(found.Reports, pages)
+	for i, r := range found.Reports {
+		for _, source := range s.sources {
+			if source.Info().ID == r.Source {
+				found.Reports[i].Signs = source.Signs(r.Instability)
+			}
+		}
+	}
 	return found, nil
+}
+
+// withFieldReports has the credit of a PagedSource speak for both of its lists: it is ok only when both are, and
+// as old as the older one. It stays failed while the avalanches were never read.
+func (s *Service) withFieldReports(ctx context.Context, credits []Credit, from string) ([]Credit, error) {
+	for i, credit := range credits {
+		if s.opts.Paged == nil || credit.ID != s.opts.Paged.Info().ID {
+			continue
+		}
+		state, err := s.store.State(ctx, reportsState(credit.ID))
+		if err != nil {
+			return nil, fmt.Errorf("avalanche log state: %w", err)
+		}
+		if credit.Status == StatusOK && s.status(state, from) != StatusOK {
+			credits[i].Status = StatusStale
+		}
+		if at := state.CollectedAt; !at.IsZero() && at.Before(credit.CollectedAt) {
+			credits[i].CollectedAt = at
+		}
+	}
+	return credits, nil
 }
 
 // current collects the sources of a box whose last collection is too old, whoever asks, and returns the
@@ -450,20 +499,20 @@ func (s *Service) makeLists(source named) {
 	})
 }
 
-// save writes reports, if there are any.
-func (s *Service) save(ctx context.Context, id, lease string, reports []Report) error {
+// save writes reports, if there are any. state is the ID of the State the collection goes by.
+func (s *Service) save(ctx context.Context, state, lease string, reports []Report) error {
 	if len(reports) == 0 {
 		return nil
 	}
-	return s.write(id, lease, func() error { return s.store.Save(ctx, reports) })
+	return s.write(state, lease, func() error { return s.store.Save(ctx, reports) })
 }
 
-// markRemoved hides reports, if there are any.
-func (s *Service) markRemoved(ctx context.Context, id, lease string, sourceIDs []string, at time.Time) error {
+// markRemoved hides a source's reports, if there are any.
+func (s *Service) markRemoved(ctx context.Context, source, state, lease string, sourceIDs []string, at time.Time) error {
 	if len(sourceIDs) == 0 {
 		return nil
 	}
-	return s.write(id, lease, func() error { return s.store.MarkRemoved(ctx, id, sourceIDs, at) })
+	return s.write(state, lease, func() error { return s.store.MarkRemoved(ctx, source, sourceIDs, at) })
 }
 
 // write makes one change to reports and their lists, and has State.Writing say so while it runs. When it
@@ -507,7 +556,7 @@ func (s *Service) collect(source named) {
 	case Source:
 		err = s.collectDays(ctx, source, lease, started)
 	case PagedSource:
-		err = s.collectPages(ctx, source, lease, before, started)
+		err = s.collectPaged(ctx, source, lease, before, started)
 	}
 	switch {
 	case errors.Is(err, ErrBlocked):
@@ -630,7 +679,7 @@ func (s *Service) collectRecent(ctx context.Context, source Source, lease string
 	}
 	slices.Sort(gone)
 	s.opts.Logger.Info("avalanche reports removed by their source are now hidden", "source", id, "count", len(gone))
-	return s.markRemoved(ctx, id, lease, gone, now)
+	return s.markRemoved(ctx, id, id, lease, gone, now)
 }
 
 // readOlder reads at most backfillRequests older months: the days of a gap first, then the backfill, which

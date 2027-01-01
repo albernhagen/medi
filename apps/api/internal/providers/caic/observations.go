@@ -15,7 +15,8 @@ const (
 	maxObservationsBytes = 8 << 20
 )
 
-// NewAPIClient returns a client for the reported avalanches. GetRobots then reads that host's robots.txt.
+// NewAPIClient returns a client for the reported avalanches and the field reports. GetRobots then reads that
+// host's robots.txt.
 func NewAPIClient(logger *slog.Logger, userAgent string) *Client {
 	return NewClientWithBaseURL(logger, userAgent, APIBaseURL)
 }
@@ -89,21 +90,26 @@ type ObservationPage struct {
 
 // GetAvalancheObservations reads a page, counted from 1. One past the last is empty.
 func (c *Client) GetAvalancheObservations(ctx context.Context, page int) (ObservationPage, error) {
+	items, skipped, err := getList[AvalancheObservation](ctx, c, ObservationsPath(page), maxObservationsBytes)
+	return ObservationPage{Items: items, Skipped: skipped}, err
+}
+
+// getList reads a list, and counts the items that could not be decoded.
+func getList[T any](ctx context.Context, c *Client, path string, maxBytes int64) (items []T, skipped int, err error) {
 	var raw []json.RawMessage
-	if err := c.get(ctx, ObservationsPath(page), maxObservationsBytes, &raw); err != nil {
-		return ObservationPage{}, err
+	if err := c.get(ctx, path, maxBytes, &raw); err != nil {
+		return nil, 0, err
 	}
 	if raw == nil {
-		return ObservationPage{}, errors.New("the answer is not a list of avalanches")
+		return nil, 0, errors.New("the answer is not a list")
 	}
-	var out ObservationPage
-	for _, item := range raw {
-		var o AvalancheObservation
-		if err := json.Unmarshal(item, &o); err != nil {
-			out.Skipped++
+	for _, entry := range raw {
+		var item T
+		if err := json.Unmarshal(entry, &item); err != nil {
+			skipped++
 			continue
 		}
-		out.Items = append(out.Items, o)
+		items = append(items, item)
 	}
-	return out, nil
+	return items, skipped, nil
 }

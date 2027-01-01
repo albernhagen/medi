@@ -41,6 +41,9 @@ func (noCAIC) GetRobots() (*caic.RobotsResponse, error) { return nil, http.ErrNo
 func (noCAIC) GetAvalancheObservations(context.Context, int) (caic.ObservationPage, error) {
 	return caic.ObservationPage{}, http.ErrNotSupported
 }
+func (noCAIC) GetFieldReports(context.Context, int) (caic.FieldReportPage, error) {
+	return caic.FieldReportPage{}, http.ErrNotSupported
+}
 
 // The counts in ADR-0338: 45,500 avalanches of CAIC's in 16 seasons, and 1,500 of Avalanche Canada's in each
 // of 11.
@@ -224,6 +227,8 @@ func TestMap_GivenCAICIsNotAsked_ThenTheListsOfItsStoredReportsAreStillMade(t *t
 type answers struct{ reports []avalanchelog.Report }
 
 func (a *answers) Info() avalanchelog.Info { return avalanchelog.Info{ID: "avcan"} }
+
+func (a *answers) Signs([]string) []avalanchelog.Sign { return nil }
 
 func (a *answers) Collect(context.Context, string, string) (avalanchelog.Batch, error) {
 	batch := avalanchelog.Batch{Reports: a.reports}
