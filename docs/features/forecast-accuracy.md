@@ -1,6 +1,6 @@
 # Forecast accuracy on the forecast page
 
-A US point's forecast page shows how well each weather model's water forecast has matched the water measured at the nearest SNOTEL station (the USDA's automatic mountain snow stations) over the last 60 days (MEDI-346). It is a "Forecast accuracy" section under the snow by model table and the measured snow depth. Nothing is replaced: no other part of the page says how good a model has been here.
+A US point's forecast page shows how well each weather model's water forecast has matched the water measured at the nearest SNOTEL station (the USDA's automatic mountain snow stations) over the last 60 days (MEDI-346). It is the "Forecast accuracy" section of the area page's [History view](area-views.md), under "History". Nothing is replaced: no other part of the page says how good a model has been here.
 
 This is the web side only. The Go API does not serve `GET /weather/accuracy` yet; until it does, the page leaves the section out (see Answers). The API's scoring and stored scores are a separate ticket. For a saved area the person's own [notes on the models](model-notes.md) stand directly under it, and take its place while it is switched off. MEDI-345 added the API's scores as `GET /areas/{id}/forecast-scores` (ratio and correlation per model and days ahead, [forecast scores](forecast-scores.md)), a different contract from the one below; wiring this page to it is still to do.
 

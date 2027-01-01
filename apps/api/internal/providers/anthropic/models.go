@@ -1,5 +1,7 @@
 package anthropic
 
+import "encoding/json"
+
 // messagesRequest is the Messages API request body. It has no tools field, so the model can call
 // no tools.
 type messagesRequest struct {
@@ -10,9 +12,16 @@ type messagesRequest struct {
 	OutputConfig outputConfig `json:"output_config"`
 }
 
-// outputConfig sets how much the model thinks before it answers.
+// outputConfig sets how much the model thinks before it answers, and the form of the answer.
 type outputConfig struct {
-	Effort string `json:"effort"`
+	Effort string        `json:"effort"`
+	Format *outputFormat `json:"format,omitempty"`
+}
+
+// outputFormat makes the answer JSON that follows Schema: the API's structured outputs.
+type outputFormat struct {
+	Type   string          `json:"type"`
+	Schema json.RawMessage `json:"schema"`
 }
 
 type message struct {

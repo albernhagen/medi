@@ -1,16 +1,19 @@
 "use server";
 // Entry point: what a press in the forecast page's "Nearby stations and places" section (MEDI-306) or
 // on its Maps view's map (MEDI-811),
-// its "Recent reports nearby" block (MEDI-693) or "Try again" in its charts (MEDI-654) asks. All run
+// its "Recent reports nearby" block (MEDI-693), its History section (MEDI-701) or "Try again" in its charts
+// (MEDI-654) asks. All run
 // on the Next.js server, which passes the session's token to the API; the browser never calls the API
 // (ADR-0032). `page` is the forecast page's own point, bound by nearby-section.tsx,
-// maps-section.tsx, recent-avalanches-slot.tsx and page.tsx: a signed-out visitor goes to sign in and back to it, except
+// maps-section.tsx, recent-avalanches-slot.tsx, history-section.tsx and page.tsx: a signed-out visitor goes to sign in and back to it, except
 // from "Try again", which says the sign-in ended. Every value comes from the browser, so each is
 // checked before the API is called.
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import type { PlaceLookupResult } from "../areas/areas-map";
 import { elevationInput } from "../areas/elevations";
-import { onForecast, reloadProbabilities } from "./load";
+import { dateIn } from "./avalanche-forecast";
+import { HISTORY_RANGES, historyRange, historyShown, type HistoryShown } from "./history";
+import { loadHistory, onForecast, reloadProbabilities } from "./load";
 import type { SnowDepthResult } from "./measured-depth";
 import type { NearbyPlacesResult } from "./nearby";
 import type { ProbabilityResult } from "./probabilities";
@@ -75,6 +78,20 @@ export async function recentAvalanchesAction(
     api.getAvalancheActivity(point.coordinates, asked),
   );
   return recentShown(result, asked, zone);
+}
+
+/**
+ * The days Medi saved about the page's own point, over the range pressed in History (MEDI-701): one call for
+ * one press. `zone` is the point's time zone, for which day is today; an unknown one is a failure.
+ */
+export async function historyAction(
+  page: LookupInput,
+  zone: unknown,
+  range: unknown,
+): Promise<HistoryShown> {
+  const asked = HISTORY_RANGES.find((one) => one === range);
+  if (!asked || typeof zone !== "string") return { kind: "failed", range: historyRange(range) };
+  return historyShown(asked, await loadHistory(page, asked, dateIn(new Date(), zone)));
 }
 
 /**

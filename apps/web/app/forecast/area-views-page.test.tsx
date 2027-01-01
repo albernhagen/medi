@@ -139,11 +139,12 @@ describe("the area page's views", () => {
     expect(html).not.toContain("view=weather");
   });
 
-  it("GivenAPlaceThatIsntSavedAndTheAccuracySwitchedOff_ThenThereIsNoHistoryTabOrView", async () => {
+  it("GivenTheAccuracyIsSwitchedOff_ThenTheHistoryViewHasOnlyTheHistory (MEDI-701)", async () => {
     vi.stubEnv("MEDI_ACCURACY_ENABLED", "");
     const html = await open({ view: "history" });
-    expect(plain(nav(html))).not.toContain("History");
-    expect(html).toContain('<section id="snow"');
+    expect(plain(nav(html))).toContain("History");
+    expect(html).toContain('<section id="history"');
+    expect(html).not.toContain("forecast-accuracy");
   });
 
   it("GivenADayChosenOnTheStake_ThenOverviewMarksItAndTheChartsOpenOnIt", async () => {
@@ -306,7 +307,7 @@ describe("Sources and the loading state", () => {
     address.query = new URLSearchParams({ ...point, name: "Wolf Creek Pass", view: "avalanche" });
     const html = renderToStaticMarkup(<Loading />);
     expect(html).toContain("<h1>Wolf Creek Pass</h1>");
-    expect(plain(nav(html))).toBe("OverviewChartsAvalancheDiscussionSnowpackMaps");
+    expect(plain(nav(html))).toBe("OverviewChartsAvalancheDiscussionSnowpackMapsHistory");
     // The danger's place is held, so the names after it don't move when the page comes (MEDI-757).
     expect(nav(html)).toContain('<span class="area-nav-danger"></span>');
     expect(nav(html)).not.toContain("area-nav-held");

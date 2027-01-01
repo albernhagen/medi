@@ -117,7 +117,7 @@ type AnthropicConfig struct {
 	DailyCap int
 }
 
-// anthropicMaxDailyCap is the highest MEDI_ANTHROPIC_DAILYCAP: at most about $4.30 a month on
+// anthropicMaxDailyCap is the highest MEDI_ANTHROPIC_DAILYCAP: at most about $4.70 a month on
 // claude-haiku-5-5 at the largest prompt, under the brief's $5 (ADR-0079).
 const anthropicMaxDailyCap = 40
 

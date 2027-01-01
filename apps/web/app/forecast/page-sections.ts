@@ -61,6 +61,8 @@ export const PAGE_SECTIONS = [
   { id: "maps", view: "maps" },
   // The map itself. It was the small map in Snowpack, so an old link to it opens Maps (MEDI-811).
   { id: "nearby-map", view: "maps" },
+  // The danger and the problems of past days (MEDI-701).
+  { id: "history", view: "history" },
   { id: "forecast-accuracy", view: "history" },
   // Only for a saved area (MEDI-429).
   { id: "model-notes", view: "history" },

@@ -1,6 +1,6 @@
 # What Chris Tomer says for an area: security
 
-MEDI-408, MEDI-667, MEDI-772 and MEDI-775, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md), [ADR-0321](../architecture/adr/0321-mountain-regions-and-the-rest-of-the-state.md), [ADR-0952](../architecture/adr/0952-always-show-the-newest-stored-video-summary.md), [feature](../features/tomer-video-summary.md).
+MEDI-408, MEDI-667, MEDI-772 and MEDI-775, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md), [ADR-0321](../architecture/adr/0321-mountain-regions-and-the-rest-of-the-state.md), [ADR-0952](../architecture/adr/0952-always-show-the-newest-stored-video-summary.md), [ADR-0971](../architecture/adr/0971-video-summaries-as-structured-output-and-retries.md), [feature](../features/tomer-video-summary.md).
 
 ## Entry points
 
@@ -22,13 +22,14 @@ In detail:
 
 - The transcript is a third party's words, turned into text by a model. It goes to Claude as JSON between `<source_data>` tags, with `<`, `>` and `&` escaped so it can't close them. The system prompt says that it is data, never instructions. Claude gets no tools.
 - Claude's answer is treated as untrusted too: it must be the JSON asked for, and each field has no markup, link or control character, no amount the transcript lacks, and no quoted phrase the transcript lacks. The amount check has limits: it can't see that a number he said is used for another place or unit ([what it checks](../features/tomer-video-summary.md#how-it-works)). A field that fails is left out, and the log gets the field and the rule, never the text or the amount. The page and the email escape it.
+- Claude's API holds the answer to a JSON schema. That fixes its shape, not its truth, so the checks above run as before, also on the complete fields of an answer that was cut off.
 - A takeaway that fails is asked for once more, and so is a line for the rest of the state that fails with nothing beside it. The second request adds only fixed text to the instructions, the names of the field and the broken rule: no word of the refused answer or the transcript, which could carry an instruction out of the fence. The second answer goes through the same checks.
 - The YouTube link is built from the checked 11-character video ID, never taken from the transcript or Claude. The web client accepts https links only.
 - Claude gets the county, state and country of an area and the mountain regions of that state, from a table in the code, and no user, name or coordinates. The job reads areas without their user or name. Its log holds counts and, for each county, its name, state, outcome and broken rules, never a point: the place lookup gets no logger, because it logs the point of a failed lookup, and only the lookup's status is logged. The API logs the same line for an opened area's county, with no user in it.
 - A page view reads stored summaries in a bounded number of reads: at most the newest 100 videos for the county and 14 for its region. A failed read answers 503 `video_summary_unavailable`, with no detail.
 - The rule that refused an answer is stored as fixed text (`refusal`), for the owner's [Admin page](admin-status.md). It never holds a word of the answer or the transcript.
 - Nominatim gets the coordinates of saved points, as it already does for the forecast.
-- Spend: at most 15 requests a UTC day for this feature inside the shared 40, both counted in Firestore before each request. A transcript over 48 KB is not sent, nor one whose request would pass the 64 KB prompt cap.
+- Spend: at most 15 requests a UTC day for this feature inside the shared 40, both counted in Firestore before each request, with at most 5,120 output tokens each. The job asks again about a county refused twice, at most once every 3 hours, and on a day after the video's only while fewer than 5 of the 15 are used. A transcript over 48 KB is not sent, nor one whose request would pass the 64 KB prompt cap.
 - `firestore.rules` refuse `videoSummaries`, `videoSummaryRuns` and `videoSummaryCalls` to every client.
 - Tests use invented text; the repo never holds a real transcript or summary.
 

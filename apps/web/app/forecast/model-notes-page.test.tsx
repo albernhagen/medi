@@ -106,12 +106,12 @@ describe("the History tab of a saved area", () => {
     vi.stubEnv("MEDI_ACCURACY_ENABLED", "true");
     const html = await open({}, async (page) => renderToStaticMarkup(page));
     const ids = [...html.matchAll(/<section id="([^"]+)"/g)].map(([, id]) => id);
-    expect(ids).toEqual(["forecast-accuracy", "model-notes"]);
+    expect(ids).toEqual(["history", "forecast-accuracy", "model-notes"]);
     // Its answer is "not enough data", and the notes show all the same.
     expect(plain(section(await open()))).toContain("Too warm");
   });
 
-  it("GivenTheAccuracyIsSwitchedOff_ThenTheTabShowsWithTheNotesAlone", async () => {
+  it("GivenTheAccuracyIsSwitchedOff_ThenTheTabStillShowsTheNotes", async () => {
     const html = await open();
     expect(html).toMatch(/aria-current="page"[^>]*><span[^>]*>History</);
     expect(html).not.toContain("forecast-accuracy");
