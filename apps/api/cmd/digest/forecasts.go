@@ -618,7 +618,7 @@ func addForecastText(fc *digest.Forecast, b *summary.Bundle) {
 	case d.Missing != "" || d.Text == nil || strings.TrimSpace(d.Text.Text) == "":
 		fc.DiscussionNote = "No forecast discussion could be read for this area."
 	default:
-		fc.Discussion = &digest.Discussion{OfficeID: d.OfficeID, TimeZone: b.TimeZone, Text: d.Text.Text, Cut: d.Text.Truncated}
+		fc.Discussion = &digest.Discussion{OfficeID: d.OfficeID, OfficeName: d.OfficeName, TimeZone: b.TimeZone, Text: d.Text.Text, Cut: d.Text.Truncated}
 		if d.IssuedAt != nil {
 			fc.Discussion.IssuedAt = *d.IssuedAt
 		}

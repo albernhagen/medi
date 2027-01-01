@@ -3031,7 +3031,7 @@ export function toApiProbabilities(body: unknown): ApiProbabilities | undefined 
  */
 export function toApiDiscussion(body: unknown): ApiDiscussion | undefined {
   if (!isRecord(body)) return undefined;
-  const { officeId, productName, issuedAt, text: productText, url } = body;
+  const { officeId, officeName, productName, issuedAt, text: productText, url } = body;
   if (typeof officeId !== "string" || !/^[A-Z]{3,4}$/.test(officeId)) return undefined;
   if (typeof issuedAt !== "string" || !Number.isFinite(Date.parse(issuedAt))) return undefined;
   if (typeof productText !== "string" || productText.trim() === "") return undefined;
@@ -3040,6 +3040,8 @@ export function toApiDiscussion(body: unknown): ApiDiscussion | undefined {
   if (!link || new URL(link).hostname !== "forecast.weather.gov") return undefined;
   return {
     officeId,
+    // Without a usable name the page shows the office's code.
+    officeName: shortText(officeName ?? "", AREA_TEXT_MAX_CHARS)?.trim() ?? "",
     productName: text(productName) || "Area Forecast Discussion",
     issuedAt,
     text: productText,

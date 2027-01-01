@@ -503,6 +503,7 @@ describe("when each source is from (MEDI-756)", () => {
   it("GivenChartsAndTheForecastersViews_ThenTheForecastsTimeIsUnderBothHeadingsAndEachWriterHasItsOwn", async () => {
     const discussion = {
       officeId: "GJT",
+      officeName: "Grand Junction",
       productName: "Area Forecast Discussion",
       issuedAt: "2026-02-20T18:00:00Z",
       text: ".SHORT TERM...\nSnow.\n",

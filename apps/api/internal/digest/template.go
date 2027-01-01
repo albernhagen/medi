@@ -2,6 +2,7 @@ package digest
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	htmltemplate "html/template"
 	"math"
@@ -77,7 +78,7 @@ type Forecast struct {
 	Stopped bool
 	// Discussion is the NWS forecast discussion for a US area; nil for a Canadian area or when it
 	// could not be read. Since MEDI-472 the email does not quote it: each block links to the area's
-	// discussion section in Medi. Town and its note still pick that link's words.
+	// discussion section in Medi. The office, Town and its note still pick that link's words.
 	Discussion *Discussion
 	// DiscussionNote is one sentence when a US area has no discussion.
 	DiscussionNote string
@@ -149,6 +150,8 @@ type SnowSpan struct {
 type Discussion struct {
 	// OfficeID is the forecast office, such as "GJT"; areas with the same one share the discussion.
 	OfficeID string
+	// OfficeName is the office's place name, such as "Grand Junction"; empty when unknown.
+	OfficeName string
 	// IssuedAt is when the office issued it; zero when unknown. TimeZone is an IANA zone to show it in.
 	IssuedAt time.Time
 	TimeZone string
@@ -659,12 +662,23 @@ func areaOf(ar AreaForecast, now time.Time) areaView {
 			v.AvalancheURL = v.PortalURL + "#avalanche"
 		}
 		v.DiscussionURL = v.PortalURL + "#discussion"
-		v.DiscussionLink = "Forecast discussion in Medi"
-		if canadian(r) {
-			v.DiscussionLink = "Town forecast and alerts in Medi"
-		}
+		v.DiscussionLink = discussionLink(r)
 	}
 	return v
+}
+
+// discussionLink is the words of the link to the area's discussion section. They name the forecast office
+// that wrote the discussion, by its code when its name isn't known.
+func discussionLink(r Forecast) string {
+	if canadian(r) {
+		return "Town forecast and alerts in Medi"
+	}
+	if r.Discussion != nil {
+		if office := cmp.Or(clean(r.Discussion.OfficeName), clean(r.Discussion.OfficeID)); office != "" {
+			return "NWS " + office + " forecast discussion in Medi"
+		}
+	}
+	return "Forecast discussion in Medi"
 }
 
 // canadian is true for an area with Environment Canada's town forecast, or a note that it could not be

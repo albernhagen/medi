@@ -12,6 +12,7 @@ import (
 	"medi/internal/providers/openmeteo"
 	"medi/internal/types"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -259,6 +260,49 @@ func TestWeatherService_GetForecastDiscussion(t *testing.T) {
 	}
 	if dp.gotLocationID != "GJT" {
 		t.Errorf("AFD location id = %q, want GJT", dp.gotLocationID)
+	}
+}
+
+// The office's name comes from the text's own heading, with no other request to NWS.
+func TestWeatherService_GetForecastDiscussion_GivenTwoOffices_ThenEachNamesItsOwn(t *testing.T) {
+	for office, heading := range map[string]string{"GJT": "Grand Junction", "BOU": "Denver/Boulder"} {
+		dp := gjtProvider()
+		dp.point.Properties.Cwa = office
+		dp.afd.ProductText = "\n000\nFXUS65 K" + office + " 191200\nAFD" + office + "\n\nArea Forecast Discussion\nNational Weather Service " + heading + " CO\n500 AM MST Thu Feb 19 2026\n\n.DISCUSSION...\nSnow.\n"
+		d, err := newTestService(&fakeForecastProvider{}, dp, fakeTimezoneService{tz: "America/Denver"}).GetForecastDiscussion(39.11539, -107.6584)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.OfficeID != office || d.OfficeName != heading || d.Text != dp.afd.ProductText {
+			t.Errorf("office = %q %q, want %q %q and the text unchanged", d.OfficeID, d.OfficeName, office, heading)
+		}
+		if dp.pointCalls != 1 || dp.afdCalls != 1 {
+			t.Errorf("%d point and %d text calls, want 1 of each", dp.pointCalls, dp.afdCalls)
+		}
+	}
+}
+
+func TestOfficeName(t *testing.T) {
+	const nws = "National Weather Service "
+	for name, c := range map[string]struct{ text, want string }{
+		"a place and its state":      {"AFDGJT\n\nArea Forecast Discussion\n" + nws + "Grand Junction CO\n457 PM MST", "Grand Junction"},
+		"Windows line breaks":        {"AFDBOU\r\n" + nws + "Denver/Boulder CO\r\n", "Denver/Boulder"},
+		"a state for each place":     {nws + "Baltimore MD/Washington DC", "Baltimore/Washington"},
+		"two states for one place":   {nws + "Quad Cities IA/IL", "Quad Cities"},
+		"two states with a space":    {nws + "Quad Cities IA IL", "Quad Cities"},
+		"a comma before the state":   {nws + "Medford, OR", "Medford"},
+		"a full stop and a hyphen":   {nws + "St. Louis-Weldon MO", "St. Louis-Weldon"},
+		"no state":                   {nws + "Northern Indiana", "Northern Indiana"},
+		"no heading":                 {"AFDGJT\n\n.DISCUSSION...\nSnow.", ""},
+		"only a state":               {nws + "CO", ""},
+		"only in the text":           {".DISCUSSION...\n" + nws + "Boulder CO has more.", ""},
+		"a sentence, not a name":     {nws + "offices are closed today", ""},
+		"markup":                     {nws + "<b>Boulder</b> CO", ""},
+		"a name longer than any one": {nws + strings.Repeat("Boulder ", 10) + "CO", ""},
+	} {
+		if got := officeName(c.text); got != c.want {
+			t.Errorf("%s: officeName = %q, want %q", name, got, c.want)
+		}
 	}
 }
 
