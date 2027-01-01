@@ -1,0 +1,14 @@
+{
+  "days": [
+    {"name": "three hours of snow at night", "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 73, 73, 73], "sky": "Snow"},
+    {"name": "three hours of rain at night", "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 61, 61, 61], "sky": "Rain"},
+    {"name": "as many hours of snow as rain", "codes": [71, 71, 71, 80, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "sky": "Snow"},
+    {"name": "two snow hours on a clear day", "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 71, 71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "sky": "Sunny"},
+    {"name": "clear nights and a cloudy day", "codes": [0, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0], "sky": "Cloudy"},
+    {"name": "as many sunny as partly cloudy daytime hours", "codes": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "sky": "Partly cloudy"},
+    {"name": "codes at night only", "codes": [2, 2, 2, 2, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], "sky": "Partly cloudy"},
+    {"name": "codes Medi doesn't know", "codes": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9], "sky": null},
+    {"name": "no codes", "codes": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], "sky": null}
+  ],
+  "codes": {"0": "Sunny", "1": "Sunny", "2": "Partly cloudy", "3": "Cloudy", "4": null, "5": null, "6": null, "7": null, "8": null, "9": null, "10": null, "11": null, "12": null, "13": null, "14": null, "15": null, "16": null, "17": null, "18": null, "19": null, "20": null, "21": null, "22": null, "23": null, "24": null, "25": null, "26": null, "27": null, "28": null, "29": null, "30": null, "31": null, "32": null, "33": null, "34": null, "35": null, "36": null, "37": null, "38": null, "39": null, "40": null, "41": null, "42": null, "43": null, "44": null, "45": "Cloudy", "46": null, "47": null, "48": "Cloudy", "49": null, "50": null, "51": "Rain", "52": "Rain", "53": "Rain", "54": "Rain", "55": "Rain", "56": "Rain", "57": "Rain", "58": "Rain", "59": "Rain", "60": "Rain", "61": "Rain", "62": "Rain", "63": "Rain", "64": "Rain", "65": "Rain", "66": "Rain", "67": "Rain", "68": null, "69": null, "70": null, "71": "Snow", "72": "Snow", "73": "Snow", "74": "Snow", "75": "Snow", "76": "Snow", "77": "Snow", "78": null, "79": null, "80": "Rain", "81": "Rain", "82": "Rain", "83": null, "84": null, "85": "Snow", "86": "Snow", "87": null, "88": null, "89": null, "90": null, "91": null, "92": null, "93": null, "94": null, "95": "Rain", "96": "Rain", "97": "Rain", "98": "Rain", "99": "Rain"}
+}

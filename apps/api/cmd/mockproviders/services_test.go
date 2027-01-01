@@ -100,7 +100,7 @@ func TestTheForecastPagesSourcesAnswerForEverySeededArea(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chances := weather.NewProbabilityService(testConfig, quiet, shared, forecasts, nil, weather.NoStationFits{})
+	chances := weather.NewProbabilityServiceWithProvider(weather.NewEnsembleCache(testConfig, quiet, shared, nil), forecasts, weather.NoStationFits{}, quiet)
 	centers := avalanche.NewAvalancheService(quiet, userAgent, tz)
 	bc, ab := bcsnow.NewClient(quiet, userAgent), absnow.NewClient(quiet, userAgent)
 	depths := snowpack.NewService(quiet, userAgent, bc)

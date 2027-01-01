@@ -169,6 +169,6 @@ test("GivenAnOldSectionLink_WhenItNamesNoView_ThenItsOwnViewOpensAtIt", async ({
     await page.goto("about:blank");
     await page.goto(`${AREA}${hash}`);
     await expect(page).toHaveURL(`${AREA}&view=${view}${hash}`);
-    await expect(page.locator(hash)).toBeInViewport();
+    await expect(page.locator(`${hash}:visible`)).toBeInViewport();
   }
 });

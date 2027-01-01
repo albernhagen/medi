@@ -17,6 +17,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `digestSummaryCalls/{YYYY-MM-DD}`: the day's Claude requests made by the digest job, at most 20, which `claudeCalls` counts too. Written by the digest job (ADR-0313).
 - `openMeteoAnswers/{sha256}`: saved Open-Meteo forecast answers. Written by the API, the digest job and the `benchmark` command (ADR-0115).
 - `apiOpenMeteoCalls/{YYYY-MM-DD}`: the API's Open-Meteo calls for the day. Written by the API (ADR-0115).
+- `mcpOpenMeteoCalls/{YYYY-MM-DD}`: the part of those calls made for Claude's tools, at most a quarter of the cap. Written by the API (ADR-0365).
 - `digestOpenMeteoCalls/{YYYY-MM-DD}`: the day's Open-Meteo calls across all digest runs. Written by the digest job (ADR-0103).
 - `backfillOpenMeteoCalls/{YYYY-MM-DD}`: the backfill's share of the digest's calls for the day. Written by the digest job (ADR-0182).
 - `digestSent/{date}_{email hash}`: claimed before each digest, so each person gets at most one a day (date in America/Denver). Written by the digest job (ADR-0090).

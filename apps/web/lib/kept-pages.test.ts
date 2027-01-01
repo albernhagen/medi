@@ -161,6 +161,7 @@ describe("copyPage", () => {
     const page = pageOf(
       [STYLE, el("link", { rel: "preload", href: "/x.js" }), el("script", {}, "run()")],
       el("div", { class: "areas-map" }, "map"),
+      el("div", { class: "official-columns" }, "the places to pick from"),
       el("button", { "data-shows-group": "snow" }, "Snow"),
       el("button", {}, "Rename"),
       el("p", {}, "Mesa Lakes"),

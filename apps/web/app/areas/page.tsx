@@ -5,19 +5,22 @@
 // which uses the same action; this page has no coordinate form, and Rename and Delete are on each
 // area's forecast page (MEDI-317). A map beside the table (above it at 1000 px and narrower) shades
 // each avalanche zone by today's danger, labels each area's pin with its snow range (MEDI-322) and
-// saves a clicked place (MEDI-323). With no areas, a place search takes the table's place, above the
-// map (MEDI-666). Without JavaScript, loading.tsx sends the browser on to
-// /areas-table.
+// saves a clicked place (MEDI-323). With no areas, the official places to pick from take the place of
+// both (MEDI-845); `?place=custom`, or a list that can't be read, shows a place search above the map
+// instead (MEDI-666). Without JavaScript, loading.tsx sends the browser on to /areas-table.
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { parseCoordinates } from "../../lib/coordinates";
 import { pointInput, type SearchParams } from "../forecast/load";
 import { KeptPage } from "../shell/kept-page";
+import { DASHBOARD_PATH } from "../sign-in/session";
 import { StreamedDailyLimitNotice } from "./area-glance";
 import { AreasMapLoading, AreasMapSlot } from "./areas-map-slot";
 import { AreasView } from "./areas-view";
 import { worthKeeping } from "./glance";
-import { areaGlances, avalancheZones, withAreas } from "./load";
+import { areaGlances, avalancheZones, officialPlaces, withAreas } from "./load";
+import { OfficialPicker } from "./official-picker";
+import { listUnavailableText, wantsCustomPlace } from "./official-places";
 
 export const metadata: Metadata = { title: "Areas | Medi" };
 
@@ -25,10 +28,16 @@ export const metadata: Metadata = { title: "Areas | Medi" };
 export default async function AreasPage({
   searchParams,
 }: { searchParams?: Promise<SearchParams> } = {}) {
-  const point = parseCoordinates(pointInput((await searchParams) ?? {}));
+  const params = (await searchParams) ?? {};
+  const point = parseCoordinates(pointInput(params));
   // One zones request per page load, asked for alongside the list; it never rejects.
   const zones = avalancheZones();
   const result = await withAreas((api) => api.listAreas());
+  // Only a user with no areas is asked where they ride, so only then is the official list read. An
+  // address with a point opens the map on it, as it does with areas.
+  const none = result.ok && result.areas.length === 0;
+  const custom = point.ok || wantsCustomPlace(params.place);
+  const official = none && !custom ? await officialPlaces() : null;
   const fetchedAt = new Date().toISOString();
   // Every area's glance is asked for at once; each row streams in on its own (MEDI-135). The
   // promises go to the table as they are, so the browser never calls the API (ADR-0032).
@@ -42,6 +51,18 @@ export default async function AreasPage({
         glances={byArea}
         fetchedAt={fetchedAt}
         notice={<StreamedDailyLimitNotice glances={[...glances.values()]} />}
+        picker={
+          official?.ok ? <OfficialPicker places={official.places} zones={zones} /> : undefined
+        }
+        aboutList={
+          official && !official.ok ? (
+            listUnavailableText(official)
+          ) : custom ? (
+            <a className="button-quiet" href={DASHBOARD_PATH}>
+              Back to Medi&apos;s list of places
+            </a>
+          ) : undefined
+        }
         map={
           <Suspense fallback={<AreasMapLoading />}>
             <AreasMapSlot

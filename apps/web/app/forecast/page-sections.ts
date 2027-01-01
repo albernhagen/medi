@@ -49,7 +49,7 @@ export const PAGE_SECTIONS = [
   // On Overview this is the short summary in overview-view.tsx.
   { id: "avalanche", view: "avalanche", alsoIn: ["overview"] },
   { id: "avalanche-text", view: "avalanche" },
-  // What was reported to slide near the point (MEDI-693), above the public reports.
+  // What was reported near the point: avalanches and field reports (MEDI-693, MEDI-764).
   { id: "recent-avalanches", view: "avalanche" },
   // For a Canadian point this is the town forecast.
   { id: "discussion", view: "discussion" },

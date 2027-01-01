@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   clockTime,
@@ -254,6 +255,23 @@ describe("sky word", () => {
     codes[11] = 71;
     expect(daySky(hours(codes))).toBe("Cloudy");
     expect(daySky(hours(Array(24).fill(1)))).toBe("Sunny");
+  });
+
+  // The API picks the same word for Claude's get_forecast, in apps/api/internal/weather/daily_consensus.go.
+  // Its test reads the same file.
+  it("GivenTheDaysTheApisTestHas_WhenJudged_ThenTheWordsAreTheSame", () => {
+    const { days, codes } = JSON.parse(
+      readFileSync(
+        new URL("../../../api/internal/weather/testdata/day_card_sky.json", import.meta.url),
+        "utf8",
+      ),
+    ) as {
+      days: { name: string; codes: Value[]; sky: string | null }[];
+      codes: Record<string, string | null>;
+    };
+    expect(days.length).toBeGreaterThan(0);
+    for (const day of days) expect(daySky(hours(day.codes)), day.name).toBe(day.sky);
+    for (const [code, sky] of Object.entries(codes)) expect(skyOf(Number(code)), code).toBe(sky);
   });
 
   it("GivenNoCodes_WhenJudged_ThenThereIsNoWord", () => {

@@ -1,6 +1,7 @@
 package openmeteo
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -291,5 +292,58 @@ func TestCacheUsesTheConfiguredTTL(t *testing.T) {
 	}
 	if fetcher.Calls() != 2 {
 		t.Errorf("Open-Meteo calls = %d, want 2 after the 10-minute cache time", fetcher.Calls())
+	}
+}
+
+// Claude's client (SpendingFrom) shares the page's answers and has its own budget.
+func TestSpendingFrom_GivenOneClientsAnswer_ThenTheOtherReusesItAndEachPaysForItsOwnCalls(t *testing.T) {
+	page, fetcher, _, budget := newTestCache(t, 8000, CacheOptions{})
+	share := budget.Share(2*forecastCost, "mcp")
+	claude := page.SpendingFrom(share)
+	if _, err := get(page, 39.11); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := get(claude, 39.11); err != nil || fetcher.Calls() != 1 || share.Used() != 0 {
+		t.Errorf("the page's answer: err %v, %d calls, %v spent; want it reused at no cost", err, fetcher.Calls(), share.Used())
+	}
+	if _, err := get(claude, 39.21); err != nil || share.Used() != forecastCost {
+		t.Errorf("a new point: err %v, share used %v, want %v", err, share.Used(), forecastCost)
+	}
+	if _, err := get(page, 39.21); err != nil || fetcher.Calls() != 2 || budget.Used() != 2*forecastCost {
+		t.Errorf("the page then: err %v, %d calls, %v spent; want Claude's answer reused", err, fetcher.Calls(), budget.Used())
+	}
+	if page.Budget() != budget || claude.Budget() != share {
+		t.Error("a client has the other's budget")
+	}
+}
+
+// blockingTotal is a slow daily count that then refuses.
+type blockingTotal struct{ asked, release chan struct{} }
+
+func (b *blockingTotal) Spend(context.Context, string, float64, float64) error {
+	close(b.asked)
+	<-b.release
+	return ErrDailyLimit
+}
+
+func TestSpendingFrom_GivenThePageWaitsForACallTheShareRefuses_ThenThePageMakesItsOwn(t *testing.T) {
+	page, fetcher, _, budget := newTestCache(t, 8000, CacheOptions{})
+	total := &blockingTotal{asked: make(chan struct{}), release: make(chan struct{})}
+	claude := page.SpendingFrom(budget.Share(1000, "mcp").WithSharedTotal(total))
+
+	var wg sync.WaitGroup
+	var claudeErr, pageErr error
+	wg.Go(func() { _, claudeErr = get(claude, 39.11) })
+	<-total.asked
+	wg.Go(func() { _, pageErr = get(page, 39.11) })
+	// Give the page a moment to reach the load under way. The test holds either way.
+	time.Sleep(20 * time.Millisecond)
+	close(total.release)
+	wg.Wait()
+	if !errors.Is(claudeErr, ErrDailyLimit) {
+		t.Errorf("Claude's err = %v, want the daily limit", claudeErr)
+	}
+	if pageErr != nil || fetcher.Calls() != 1 || budget.Used() != forecastCost {
+		t.Errorf("the page: err %v, %d calls, %v spent; want its own call", pageErr, fetcher.Calls(), budget.Used())
 	}
 }

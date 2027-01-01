@@ -747,13 +747,92 @@
     "/avalanche/activity?days=7": {
       "days": 7,
       "radiusKm": 50,
-      "reports": [],
-      "total": 0,
+      "reports": [
+        {
+          "source": "avcan",
+          "id": "report-1",
+          "url": "https://avalanche.ca/min",
+          "date": "2026-12-27",
+          "distanceMiles": 0.3,
+          "title": "Tree skiing near the pass",
+          "region": "Selkirks",
+          "text": "Cold and clear.\nOne loud whumpf at treeline.\n\nNo cracking below.",
+          "sawAvalanche": true,
+          "instability": [
+            {
+              "sign": "collapsing",
+              "strength": ""
+            },
+            {
+              "sign": "cracking",
+              "strength": ""
+            }
+          ],
+          "avalanches": [
+            {
+              "size": 1,
+              "relativeSize": null,
+              "trigger": "natural",
+              "type": "slab",
+              "problem": "stormSlab",
+              "aspects": ["W", "NW"],
+              "elevations": ["belowTreeline"]
+            }
+          ],
+          "latitude": 0,
+          "longitude": 0,
+          "weakLayers": "",
+          "approximateLocation": false,
+          "caught": null,
+          "killed": null,
+          "incident": false
+        },
+        {
+          "source": "avcan",
+          "id": "report-2",
+          "url": "https://avalanche.ca/min",
+          "date": "2026-12-25",
+          "distanceMiles": 11.6,
+          "title": "Sled day",
+          "region": "Selkirks",
+          "text": "",
+          "sawAvalanche": false,
+          "instability": [
+            {
+              "sign": "none",
+              "strength": ""
+            }
+          ],
+          "latitude": 0,
+          "longitude": 0,
+          "weakLayers": "",
+          "approximateLocation": false,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": []
+        }
+      ],
+      "total": 2,
       "summary": {
-        "avalanches": 0,
-        "largestSize": null,
+        "avalanches": 1,
+        "largestSize": 1,
         "personTriggered": 0,
-        "rose": []
+        "rose": [
+          {
+            "aspect": "W",
+            "elevation": "belowTreeline",
+            "count": 1
+          },
+          {
+            "aspect": "NW",
+            "elevation": "belowTreeline",
+            "count": 1
+          }
+        ],
+        "reports": 2,
+        "reportsWithCracking": 1,
+        "reportsWithCollapsing": 1
       },
       "sources": [
         {
@@ -772,6 +851,70 @@
         {
           "source": "avcan",
           "id": "report-1",
+          "url": "https://avalanche.ca/min",
+          "date": "2026-12-27",
+          "distanceMiles": 0.3,
+          "title": "Tree skiing near the pass",
+          "region": "Selkirks",
+          "text": "Cold and clear.\nOne loud whumpf at treeline.\n\nNo cracking below.",
+          "sawAvalanche": true,
+          "instability": [
+            {
+              "sign": "collapsing",
+              "strength": ""
+            },
+            {
+              "sign": "cracking",
+              "strength": ""
+            }
+          ],
+          "avalanches": [
+            {
+              "size": 1,
+              "relativeSize": null,
+              "trigger": "natural",
+              "type": "slab",
+              "problem": "stormSlab",
+              "aspects": ["W", "NW"],
+              "elevations": ["belowTreeline"]
+            }
+          ],
+          "latitude": 0,
+          "longitude": 0,
+          "weakLayers": "",
+          "approximateLocation": false,
+          "caught": null,
+          "killed": null,
+          "incident": false
+        },
+        {
+          "source": "avcan",
+          "id": "report-2",
+          "url": "https://avalanche.ca/min",
+          "date": "2026-12-25",
+          "distanceMiles": 11.6,
+          "title": "Sled day",
+          "region": "Selkirks",
+          "text": "",
+          "sawAvalanche": false,
+          "instability": [
+            {
+              "sign": "none",
+              "strength": ""
+            }
+          ],
+          "latitude": 0,
+          "longitude": 0,
+          "weakLayers": "",
+          "approximateLocation": false,
+          "caught": null,
+          "killed": null,
+          "incident": false,
+          "avalanches": []
+        },
+        {
+          "source": "avcan",
+          "id": "report-3",
           "url": "https://avalanche.ca/min",
           "date": "2026-12-16",
           "latitude": 0,
@@ -794,26 +937,32 @@
               "aspects": ["W", "NW"],
               "elevations": ["belowTreeline"]
             }
-          ]
+          ],
+          "instability": [],
+          "weakLayers": "",
+          "approximateLocation": false
         }
       ],
-      "total": 1,
+      "total": 3,
       "summary": {
-        "avalanches": 1,
+        "avalanches": 2,
         "largestSize": 1,
         "personTriggered": 0,
         "rose": [
           {
             "aspect": "W",
             "elevation": "belowTreeline",
-            "count": 1
+            "count": 2
           },
           {
             "aspect": "NW",
             "elevation": "belowTreeline",
-            "count": 1
+            "count": 2
           }
-        ]
+        ],
+        "reports": 3,
+        "reportsWithCracking": 1,
+        "reportsWithCollapsing": 1
       },
       "sources": [
         {

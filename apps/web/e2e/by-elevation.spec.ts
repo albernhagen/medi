@@ -26,8 +26,8 @@ async function expectShown(page: Page, feet: string) {
   await expect(strip(page).locator('[aria-pressed="true"]')).toHaveText(feet);
   await expect(table(page).locator('[aria-pressed="true"]')).toContainText(feet);
   // The page itself has moved, not only the buttons: the header's line and the charts' dashed line.
-  await expect(page.locator(".head-facts")).toContainText(feet);
-  await expect(page.locator(".freezing-label", { hasText: "This point" })).toHaveText(
+  await expect(page.locator(".head-facts:visible")).toContainText(feet);
+  await expect(page.locator(".freezing-label:visible", { hasText: "This point" })).toHaveText(
     `This point, ${feet}`,
   );
 }
@@ -105,7 +105,7 @@ test("GivenTheSwitchOrARow_WhenPressed_ThenTheWholePageMovesAndTheAddressHasIt",
   const before = await temperature.textContent();
   await header(page).getByRole("button", { name: HIGH }).click();
   await expect(page).toHaveURL(/elevation=12518/);
-  await expect(page.locator(".head-facts")).toContainText(HIGH);
+  await expect(page.locator(".head-facts:visible")).toContainText(HIGH);
   await expect(temperature).not.toHaveText(before!);
 });
 

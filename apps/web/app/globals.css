@@ -3463,11 +3463,9 @@ body:has(.sign-in-door) {
   list-style: disc;
 }
 
-/* Public reports near a Canadian point (MEDI-77), under the avalanche forecast. Titles and comments
-   are strangers' text: a long word or link breaks rather than push the page sideways at 360 px.
-   Reports are split by a rule, in ink on the ground: never a danger colour (design.md, Colour).
-   "Recent avalanches nearby" (MEDI-693), above them, has the same column and list. */
-.avalanche-reports,
+/* "Recent reports nearby" (MEDI-693, MEDI-764), under the avalanche forecast. A report's title and text
+   are strangers' words: a long word or link breaks rather than push the page sideways at 360 px.
+   Reports are split by a rule, in ink on the ground: never a danger colour (design.md, Colour). */
 .recent-avalanches {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -3501,9 +3499,10 @@ body:has(.sign-in-door) {
   list-style: disc;
 }
 
-/* "Show all", "Read the full forecast" and "Read the full discussion" work without JavaScript: a
-   native disclosure drawn as a control. */
+/* "Show all", "Show more", "Read the full forecast" and "Read the full discussion" work without
+   JavaScript: a native disclosure drawn as a control. */
 .report-more > summary,
+.report-text > summary,
 .read-more > summary {
   display: inline-flex;
   align-items: center;
@@ -3515,7 +3514,19 @@ body:has(.sign-in-door) {
   cursor: pointer;
 }
 
-.report-more[open] > summary {
+.report-more[open] > summary,
+.report-text[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+/* The first lines of a report's text give way to all of it. */
+.report-preview:has(+ .report-text[open]),
+.report-text:not([open]) .when-open,
+.report-text[open] .when-closed {
+  display: none;
+}
+
+.report-preview {
   margin-bottom: var(--space-2);
 }
 
@@ -3536,8 +3547,7 @@ body:has(.sign-in-door) {
 }
 
 /* Inside the full text, the center's other sections start with a rule, not a band of space. */
-.read-more-body .avalanche-text,
-.read-more-body .avalanche-reports {
+.read-more-body .avalanche-text {
   padding-top: var(--space-6);
   border-top: 1px solid var(--rule);
 }

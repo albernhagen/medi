@@ -17,6 +17,7 @@ import {
   matchWords,
   patternWords,
   recentShown,
+  textPreview,
   type ActivityResult,
   type Place,
 } from "./recent-avalanches";
@@ -27,6 +28,42 @@ const shown = (body: object, days: 7 | 30 = 7) => {
   if (result.kind !== "shown") throw new Error(result.kind);
   return result;
 };
+
+describe("textPreview (MEDI-764)", () => {
+  it("GivenAShortText_ThenNothingIsHeldBack", () => {
+    for (const text of ["", "One.", "One.\nTwo.\nThree.\n"]) expect(textPreview(text)).toBeNull();
+  });
+
+  it("GivenMoreThanThreeLines_ThenTheFirstThree", () => {
+    expect(textPreview("One.\nTwo.\n\nFour.")).toBe("One.\nTwo. …");
+    expect(textPreview("\n\n\nOne.")).toBeNull();
+  });
+
+  it("GivenALongLine_ThenItStopsAtAWordOrWithoutSpacesAtTheLimit", () => {
+    expect(textPreview("word ".repeat(60))).toBe(`${"word ".repeat(31)}word …`);
+    expect(textPreview("x".repeat(300))).toBe(`${"x".repeat(160)} …`);
+    expect(textPreview(`${"x".repeat(159)}🏔 and more`)).toBe(`${"x".repeat(159)} …`);
+  });
+});
+
+describe("the field report sentence (MEDI-764)", () => {
+  const sentence = (signs: string[][]) => {
+    const reports = signs.map((own, i) =>
+      reportBody(i + 1, [], { instability: own.map((sign) => ({ sign, strength: "" })) }),
+    );
+    const shown = recentShown(answer(activityBody(reports)), 7, "UTC");
+    return shown.kind === "shown" ? shown.fieldSentence : shown.kind;
+  };
+
+  it("GivenOneSignOnly_ThenTheOtherIsLeftOut", () => {
+    expect(sentence([["cracking"]])).toBe(
+      "1 field report within 31 miles in the last 7 days. 1 noted cracking.",
+    );
+    expect(sentence([["collapsing"], ["collapsing"], []])).toBe(
+      "3 field reports within 31 miles in the last 7 days. 2 noted collapsing.",
+    );
+  });
+});
 
 describe("recentShown", () => {
   it("GivenSixAvalanches_ThenThePatternTheRoseAndTheListSayWhatWasReported", () => {
@@ -62,9 +99,10 @@ describe("recentShown", () => {
     expect(got.late).toEqual([]);
   });
 
-  it("GivenStrangersWords_ThenNoneOfThemAreSentToTheBrowser", () => {
-    const sent = JSON.stringify(shown(activityBody(sixAvalanches())));
-    expect(sent).not.toMatch(/<|Somewhere|Jane|alert/);
+  it("GivenStrangersWords_ThenOnlyTheFieldReportsHaveThem", () => {
+    const { fieldReports, ...rest } = shown(activityBody(sixAvalanches()));
+    expect(JSON.stringify(rest)).not.toMatch(/<|Somewhere|Jane|alert/);
+    expect(fieldReports[0]!.text).toBe("<script>alert(1)</script> met Jane Invented");
   });
 
   it("GivenOneAvalancheWithNothingKnown_ThenTheEmptyPartsAreLeftOut", () => {

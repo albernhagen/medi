@@ -95,6 +95,19 @@ func TestLoad_HoldsTheLiveChecksCorrections(t *testing.T) {
 	}
 }
 
+// The plateau's peak is not Utah Route 12's summit, so a search for the road summit must not answer it (MEDI-871).
+func TestLoad_BoulderMountainUtahIsNotCalledASummit(t *testing.T) {
+	for _, p := range load(t).All() {
+		if p.ID == "boulder-mountain-ut" {
+			if want := []string{"Aquarius Plateau"}; !slices.Equal(p.AlsoCalled, want) {
+				t.Errorf("%s is also called %q, want %q", p.ID, p.AlsoCalled, want)
+			}
+			return
+		}
+	}
+	t.Error("boulder-mountain-ut is not in the list")
+}
+
 // A search for a town, a long road or a whole canyon must not answer one place in or near it.
 func TestLoad_NoPlaceIsAlsoCalledByTheNameOfAnother(t *testing.T) {
 	others := []string{"West Yellowstone", "Island Park", "Waterton", "Icefields Parkway", "Going-to-the-Sun Road", "Little Cottonwood Canyon"}
@@ -253,6 +266,37 @@ func TestNamed_GivenANameAndAPoint_ThenThePlaceOfThatNameWithinAMile(t *testing.
 	} {
 		if p, ok := list.Named(c.name, c.lat, c.lon); p.ID != c.want || ok != (c.want != "") {
 			t.Errorf("%q at %v, %v = %q, %v; want %q", c.name, c.lat, c.lon, p.ID, ok, c.want)
+		}
+	}
+}
+
+func TestForArea_GivenANameAndAPoint_ThenThePlaceTheSiteWouldSaveItOn(t *testing.T) {
+	list := load(t)
+	for _, c := range []struct {
+		about, name string
+		lat, lon    float64
+		want        string
+	}{
+		{"its name, 0.7 miles off", "wolf creek pass", 37.4929, -106.8018, "wolf-creek-pass-co"},
+		{"another name at its point", "My pass", 37.4829, -106.8018, "wolf-creek-pass-co"},
+		{"another name, 0.07 miles off", "My pass", 37.4839, -106.8018, "wolf-creek-pass-co"},
+		{"another name, 0.3 miles off", "My pass", 37.4872, -106.8018, ""},
+		{"no name, 0.3 miles off", "", 37.4872, -106.8018, ""},
+		{"far from any", "Wolf Creek Pass", 41, -100, ""},
+	} {
+		if p, ok := list.ForArea(c.name, c.lat, c.lon); p.ID != c.want || ok != (c.want != "") {
+			t.Errorf("%s: %q, %v, want %q", c.about, p.ID, ok, c.want)
+		}
+	}
+}
+
+func TestSameWholeName(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"Mt. Baker", "mount baker", true}, {"Rogers Pass", "Rogers Pass Discovery Centre", false}, {"", "", false}} {
+		if got := SameWholeName(c.a, c.b); got != c.want {
+			t.Errorf("SameWholeName(%q, %q) = %v", c.a, c.b, got)
 		}
 	}
 }

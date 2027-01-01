@@ -77,6 +77,12 @@ type CanadaAlertService interface {
 	GetAlerts(latitude, longitude float64) ([]WeatherAlert, error)
 }
 
+// EnvironmentCanadaService is both services over one cache of alerts.
+type EnvironmentCanadaService interface {
+	TownForecastService
+	CanadaAlertService
+}
+
 // TownForecastReport is what Environment Canada says near a point.
 type TownForecastReport struct {
 	// Town is the nearest town forecast. It is nil when TownErr is set.
@@ -125,12 +131,12 @@ type townForecastService struct {
 }
 
 // NewTownForecastService builds the service on the real Environment Canada client.
-func NewTownForecastService(cfg *config.Config, logger *slog.Logger) (TownForecastService, error) {
+func NewTownForecastService(cfg *config.Config, logger *slog.Logger) (EnvironmentCanadaService, error) {
 	tzSvc, err := timezone.NewService()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create timezone service: %w", err)
 	}
-	return NewTownForecastServiceWithProvider(eccc.NewClient(logger, cfg.App.UserAgent), tzSvc, logger), nil
+	return newTownForecastService(eccc.NewClient(logger, cfg.App.UserAgent), tzSvc, logger, time.Now), nil
 }
 
 // NewTownForecastServiceWithProvider builds the service on any provider, for tests.

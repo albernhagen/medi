@@ -41,6 +41,9 @@ export const reportBody = (n: number, avalanches: object[], change: object = {})
   region: "<b>Somewhere</b>",
   text: "<script>alert(1)</script> met Jane Invented",
   sawAvalanche: avalanches.length > 0,
+  instability: [] as { sign: string; strength: string }[],
+  weakLayers: "",
+  approximateLocation: false,
   caught: null,
   killed: null,
   incident: false,
@@ -71,6 +74,10 @@ export function activityBody(
     }
   }
   const sizes = all.flatMap((a) => a.size ?? []);
+  const noted = (sign: string) =>
+    (reports as { instability?: { sign: string }[] }[]).filter((r) =>
+      r.instability?.some((s) => s.sign === sign),
+    ).length;
   return {
     days,
     radiusKm: 50,
@@ -81,6 +88,9 @@ export function activityBody(
       largestSize: sizes.length > 0 ? Math.max(...sizes) : null,
       personTriggered: all.filter((a) => a.trigger === "person").length,
       rose: [...cells.values()],
+      reports: reports.length,
+      reportsWithCracking: noted("cracking"),
+      reportsWithCollapsing: noted("collapsing"),
     },
     sources,
   };

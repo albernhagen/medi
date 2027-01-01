@@ -35,6 +35,7 @@ import {
   type AddPlaceAnswer,
   type AddPlaceInput,
   type NearbyInput,
+  type SharedPlace,
   type SharedPlacesResult,
 } from "./add-place";
 import { checkName, CREATE_MESSAGES, NAME_MAX, NAME_MESSAGE, shortPlaceName } from "./areas";
@@ -84,12 +85,15 @@ function useAnswer<T>(wanted: boolean, key: string, ask: () => Promise<T>, faile
 export function AddPlaceSheet({
   fields,
   picked = false,
+  official,
   onClose,
   actions = SERVER,
 }: {
   fields: SaveAreaFields;
   /** The user picked the place by `fields.name`, so the sheet doesn't ask which place they mean. */
   picked?: boolean;
+  /** The official place itself, when the user picked it from the list: nothing is looked up (MEDI-845). */
+  official?: SharedPlace;
   onClose: () => void;
   actions?: AddPlaceActions;
 }) {
@@ -113,12 +117,13 @@ export function AddPlaceSheet({
 
   const point = { latitude: Number(fields.latitude), longitude: Number(fields.longitude) };
   const key = `${point.latitude},${point.longitude}`;
-  const sharedNow = useAnswer<SharedPlacesResult>(
-    true,
+  const looked = useAnswer<SharedPlacesResult>(
+    official === undefined,
     key,
     () => actions.shared(point.latitude, point.longitude),
     { ok: false },
   );
+  const sharedNow: SharedPlacesResult | null = official ? { ok: true, places: [official] } : looked;
   const shared = held ? held.shared : sharedNow;
   const { place: first, ask } = placeToSave(
     shared?.ok ? shared.places : [],

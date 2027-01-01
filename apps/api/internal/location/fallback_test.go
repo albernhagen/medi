@@ -161,3 +161,26 @@ func TestFallback_GivenPlaceLookupFails_ThenNoFallbackCall(t *testing.T) {
 		t.Errorf("fallback calls = %d, want 0: coverage is unknown", fallback.calls.Load())
 	}
 }
+
+// The service for Claude (NewLocationServicesWithShare) has the page's answers and its own fallback.
+func TestWithFallback_GivenItsFallbackIsRefused_ThenThePageStillGetsItsOwnAndThenSharesIt(t *testing.T) {
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	elev := &countingElevation{err: errors.New("usgs down")}
+	fallback, refused := &fakeFallback{meters: 3145}, &fakeFallback{err: errors.New("open-meteo daily limit reached")}
+	place := &countingPlace{country: "us"}
+	page := newFallbackService(elev, fallback, place, &now)
+	claude := page.withFallback(refused)
+
+	if _, err := claude.GetForecastPoint(39.11539, -107.6584); err == nil {
+		t.Fatal("no error from a refused fallback")
+	}
+	if fp, err := page.GetForecastPoint(39.11539, -107.6584); err != nil || fp.Elevation.Meters != 3145 {
+		t.Fatalf("the page right after: %v, %v; want its own fallback", fp, err)
+	}
+	if fp, err := claude.GetForecastPoint(39.11539, -107.6584); err != nil || fp.Elevation.Meters != 3145 {
+		t.Errorf("Claude then: %v, %v; want the page's answer", fp, err)
+	}
+	if fallback.calls.Load() != 1 || refused.calls.Load() != 1 || place.calls.Load() != 1 {
+		t.Errorf("calls: %d page fallback, %d Claude's, %d place; want 1 each", fallback.calls.Load(), refused.calls.Load(), place.calls.Load())
+	}
+}

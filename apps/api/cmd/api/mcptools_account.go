@@ -27,10 +27,19 @@ func init() {
 }
 
 func (app *App) mcpWhoAmI(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, whoAmIResult, error) {
+	user, err := mcpUser(ctx)
+	if err != nil {
+		return nil, whoAmIResult{}, err
+	}
+	return nil, whoAmIResult{Email: user.Email, Owner: app.isOwner(user)}, nil
+}
+
+// mcpUser is the signed-in, invited user of a tool call.
+func mcpUser(ctx context.Context) (auth.User, error) {
 	user, ok := auth.UserFrom(ctx)
 	if !ok {
 		// Only reachable if /mcp is registered without requireMCPToken.
-		return nil, whoAmIResult{}, errors.New("not signed in")
+		return auth.User{}, errors.New("not signed in")
 	}
-	return nil, whoAmIResult{Email: user.Email, Owner: app.isOwner(user)}, nil
+	return user, nil
 }
