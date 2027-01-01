@@ -285,6 +285,9 @@ func TestAreaTools_GivenSomeoneElsesArea_ThenTheSameAnswerAsForNone(t *testing.T
 	}
 }
 
+// claudesTestShare is Claude's share of the day's calls, as in production. It is enough for the weather of 25 areas.
+const claudesTestShare = openmeteo.DefaultDailyCap * weather.MCPCapShare
+
 // liveCompare gives the site and Claude their own today service over one cache, with budgets of their own.
 func (at *areaTools) liveCompare(t *testing.T, host *countingHost) (budget, claudes *openmeteo.DailyBudget) {
 	t.Helper()
@@ -293,8 +296,8 @@ func (at *areaTools) liveCompare(t *testing.T, host *countingHost) (budget, clau
 	if err != nil {
 		t.Fatal(err)
 	}
-	budget = openmeteo.NewDailyBudget(1000, at.clock, at.app.logger)
-	claudes = budget.Share(250, "mcp")
+	budget = openmeteo.NewDailyBudget(openmeteo.DefaultDailyCap, at.clock, at.app.logger)
+	claudes = budget.Share(claudesTestShare, "mcp")
 	opts := openmeteo.CacheOptions{Now: at.clock, Store: newStore()}
 	page := openmeteo.NewCachingClient(host, budget, opts, at.app.logger)
 	glance := openmeteo.NewCachingClient(host, budget.Share(250, "glance"), opts, at.app.logger)
@@ -418,7 +421,7 @@ func TestCompareAreas_GivenClaudesShareIsUsedUp_ThenTheReasonAndTheRestOfTheRowA
 	at := newAreaTools(t)
 	id := at.save(t, at.friend, "First", 39)
 	_, claudes := at.liveCompare(t, &countingHost{})
-	if err := claudes.Spend(250); err != nil {
+	if err := claudes.Spend(claudesTestShare); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := at.friend.call(t, "compare_areas", `{}`)
@@ -454,6 +457,12 @@ func TestCompareAreas_Given25AreasWithEverythingThereIs_ThenAShortAnswerThatName
 	leftOut, _ := got["leftOut"].(string)
 	if n < 20 || n == areas.MaxAreas || n+strings.Count(leftOut, "A mountain pass") != areas.MaxAreas {
 		t.Errorf("%d areas, left out %q", n, leftOut)
+	}
+	// An area without weather is much shorter, and then the answer may fit with nothing left out.
+	for _, a := range got["areas"].([]any) {
+		if area := a.(map[string]any); area["weatherStatus"] != glanceWeatherOK {
+			t.Errorf("%s: weather %v, want everything there is", area["name"], area["weatherStatus"])
+		}
 	}
 }
 
