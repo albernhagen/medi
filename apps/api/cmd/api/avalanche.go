@@ -60,6 +60,18 @@ type AvalancheForecastResponse struct {
 	Message string `json:"message"`
 	// OtherForecast links the other source's forecast when both cover the point; null otherwise.
 	OtherForecast *AvalancheLinkResponse `json:"otherForecast"`
+	// EndedToday is today's danger from the forecast this one replaced, given when this one starts tomorrow and Medi saved the earlier one; null otherwise. It holds until midnight in the point's time zone.
+	EndedToday *AvalancheEndedTodayResponse `json:"endedToday"`
+}
+
+// AvalancheEndedTodayResponse is today's danger from a forecast that has ended.
+type AvalancheEndedTodayResponse struct {
+	// Danger is the day's rating; its day is "today" and its date is always given.
+	Danger AvalancheDangerDayResponse `json:"danger"`
+	// EndedAt is when that forecast ended: its own end, or when the center published the newer one. Say so beside the rating.
+	EndedAt time.Time `json:"endedAt" example:"2026-12-31T23:30:00Z"`
+	// Until is midnight at the end of that day in the point's time zone.
+	Until time.Time `json:"until" example:"2027-01-01T07:00:00Z"`
 }
 
 // AvalancheLinkResponse is a named link.
@@ -109,7 +121,7 @@ type AvalancheCenterResponse struct {
 
 // AvalancheDangerDayResponse is the danger for one day by elevation band.
 type AvalancheDangerDayResponse struct {
-	// Day is "today" or "tomorrow" for avalanche.org's days. For a dated day it is "today", "tomorrow" or "later" against the forecast's own time zone.
+	// Day is "today" or "tomorrow" for avalanche.org's days, counted from the day the forecast is for: an evening forecast's "today" is the next day. For a dated day it is "today", "tomorrow" or "later" against the forecast's own time zone.
 	Day string `json:"day" example:"today"`
 	// Date is the day, YYYY-MM-DD in the forecast's time zone; null when the source gives none.
 	Date *string `json:"date" example:"2026-12-26"`
@@ -248,25 +260,30 @@ func toAvalancheForecastResponse(f *avalanche.AvalancheForecast) AvalancheForeca
 	}
 	if !f.Expired {
 		for _, d := range f.DangerRatings {
-			var date *string
-			if d.Date != "" {
-				dd := d.Date
-				date = &dd
-			}
-			resp.Danger = append(resp.Danger, AvalancheDangerDayResponse{
-				Day:    dayName(d.ValidDay),
-				Date:   date,
-				Label:  d.DayName,
-				Lower:  toDangerBand(d.Lower, d.LowerDetail),
-				Middle: toDangerBand(d.Middle, d.MiddleDetail),
-				Upper:  toDangerBand(d.Upper, d.UpperDetail),
-			})
+			resp.Danger = append(resp.Danger, toDangerDay(d))
+		}
+		if e := f.EndedToday; e != nil {
+			resp.EndedToday = &AvalancheEndedTodayResponse{Danger: toDangerDay(e.Danger), EndedAt: e.EndedAt.UTC(), Until: e.Until.UTC()}
 		}
 	}
 	for _, p := range f.Problems {
 		resp.Problems = append(resp.Problems, toProblemResponse(p))
 	}
 	return resp
+}
+
+func toDangerDay(d avalanche.DangerRating) AvalancheDangerDayResponse {
+	day := AvalancheDangerDayResponse{
+		Day:    dayName(d.ValidDay),
+		Label:  d.DayName,
+		Lower:  toDangerBand(d.Lower, d.LowerDetail),
+		Middle: toDangerBand(d.Middle, d.MiddleDetail),
+		Upper:  toDangerBand(d.Upper, d.UpperDetail),
+	}
+	if d.Date != "" {
+		day.Date = &d.Date
+	}
+	return day
 }
 
 // dayName turns avalanche.org's "current" into "today"; other values pass through.

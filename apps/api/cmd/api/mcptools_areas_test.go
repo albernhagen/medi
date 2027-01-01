@@ -285,6 +285,9 @@ func TestAreaTools_GivenSomeoneElsesArea_ThenTheSameAnswerAsForNone(t *testing.T
 	}
 }
 
+// claudesTestShare is Claude's share of the day's calls, as in production. It is enough for the weather of 25 areas.
+const claudesTestShare = openmeteo.DefaultDailyCap * weather.MCPCapShare
+
 // liveCompare gives the site and Claude their own today service over one cache, with budgets of their own.
 func (at *areaTools) liveCompare(t *testing.T, host *countingHost) (budget, claudes *openmeteo.DailyBudget) {
 	t.Helper()
@@ -293,8 +296,8 @@ func (at *areaTools) liveCompare(t *testing.T, host *countingHost) (budget, clau
 	if err != nil {
 		t.Fatal(err)
 	}
-	budget = openmeteo.NewDailyBudget(1000, at.clock, at.app.logger)
-	claudes = budget.Share(250, "mcp")
+	budget = openmeteo.NewDailyBudget(openmeteo.DefaultDailyCap, at.clock, at.app.logger)
+	claudes = budget.Share(claudesTestShare, "mcp")
 	opts := openmeteo.CacheOptions{Now: at.clock, Store: newStore()}
 	page := openmeteo.NewCachingClient(host, budget, opts, at.app.logger)
 	glance := openmeteo.NewCachingClient(host, budget.Share(250, "glance"), opts, at.app.logger)
@@ -418,7 +421,7 @@ func TestCompareAreas_GivenClaudesShareIsUsedUp_ThenTheReasonAndTheRestOfTheRowA
 	at := newAreaTools(t)
 	id := at.save(t, at.friend, "First", 39)
 	_, claudes := at.liveCompare(t, &countingHost{})
-	if err := claudes.Spend(250); err != nil {
+	if err := claudes.Spend(claudesTestShare); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := at.friend.call(t, "compare_areas", `{}`)
@@ -429,6 +432,35 @@ func TestCompareAreas_GivenClaudesShareIsUsedUp_ThenTheReasonAndTheRestOfTheRowA
 	}
 	if w := at.send(http.MethodGet, "/areas/"+id+"/glance", at.firebaseToken("friend@example.com"), "", ""); !strings.Contains(w.Body.String(), `"weather":{"status":"ok"`) {
 		t.Errorf("the page: %s", w.Body)
+	}
+}
+
+func TestCompareAreas_GivenTheEvening_ThenTodaysDangerSaysWhereItIsFrom(t *testing.T) {
+	for _, tc := range []struct {
+		center string
+		saved  *avalanche.SavedDay
+		level  int
+		note   string
+	}{
+		{"CAIC", savedThisMorning(), 4, endedTodayNote("2026-12-31T16:30:00-07:00")}, {"CAIC", nil, 0, noSavedTodayNote}, {"BTAC", nil, 2, ""},
+	} {
+		at := newAreaTools(t)
+		at.save(t, at.friend, "First", 39)
+		at.app.avalancheService, at.app.glanceNow = eveningAt1815(tc.center, tc.saved)
+		at.app.timezones = denverTimezone{}
+		got, failure := at.friend.call(t, "compare_areas", `{}`)
+		if failure != "" {
+			t.Fatal(failure)
+		}
+		danger := got["areas"].([]any)[0].(map[string]any)["avalanche"].(map[string]any)
+		level := 0
+		if today, ok := danger["today"].(map[string]any); ok {
+			level = int(today["level"].(float64))
+		}
+		note, _ := danger["todayNote"].(string)
+		if level != tc.level || note != tc.note || danger["tomorrow"] == nil {
+			t.Errorf("%s: today %d, %q, tomorrow %v; want %d, %q", tc.center, level, note, danger["tomorrow"], tc.level, tc.note)
+		}
 	}
 }
 
@@ -454,6 +486,12 @@ func TestCompareAreas_Given25AreasWithEverythingThereIs_ThenAShortAnswerThatName
 	leftOut, _ := got["leftOut"].(string)
 	if n < 20 || n == areas.MaxAreas || n+strings.Count(leftOut, "A mountain pass") != areas.MaxAreas {
 		t.Errorf("%d areas, left out %q", n, leftOut)
+	}
+	// An area without weather is much shorter, and then the answer may fit with nothing left out.
+	for _, a := range got["areas"].([]any) {
+		if area := a.(map[string]any); area["weatherStatus"] != glanceWeatherOK {
+			t.Errorf("%s: weather %v, want everything there is", area["name"], area["weatherStatus"])
+		}
 	}
 }
 

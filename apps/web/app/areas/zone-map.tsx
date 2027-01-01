@@ -22,6 +22,7 @@ import {
 import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { spokenLengths } from "../../lib/units";
+import { dateWords } from "../forecast/avalanche-forecast";
 import { forecastPath } from "../sign-in/session";
 import { areaCoordinates, placeAreaName } from "./areas";
 import {
@@ -109,19 +110,21 @@ export function ZonesNote({
     );
   }
   const credited = zones.sources.filter((s) => s.status !== "failed");
+  // In the evening a zone can be filled with tomorrow's rating, so the credit can't say "Today's".
+  const later = zones.zones.some((z) => z.ratingDate);
   return (
     <>
       {withKey ? <DangerKey /> : null}
       {credited.length > 0 ? (
         <p className="map-note quiet">
-          Today&apos;s avalanche danger from{" "}
+          {later ? "Avalanche danger from " : "Today's avalanche danger from "}
           {credited.map((s, i) => (
             <span key={s.url}>
               {i > 0 ? " and " : null}
               <a href={s.url}>{s.name}</a>
             </span>
           ))}
-          .
+          .{later ? " Some zones show a later day's: select one to see which." : null}
           {zones.sources.some((s) => s.status === "stale")
             ? " Some zones are from an older copy."
             : null}
@@ -142,7 +145,7 @@ export function ZoneFacts({ zones, point }: { zones: ZonesResult; point: Coordin
       {zone.danger !== null ? (
         <p>
           <span className={`glance-swatch danger-swatch-${zone.danger}`} aria-hidden="true" />
-          Danger today: {dangerLabel(zone.danger)}
+          Danger {zone.laterDay ?? "today"}: {dangerLabel(zone.danger)}
         </p>
       ) : zone.note ? (
         <p className="quiet">{zone.zone ? `Danger today: ${zone.note}` : zone.note}</p>
@@ -403,7 +406,7 @@ export function ZoneMap({
             key: z.id + z.center,
             d: zonePath(z),
             danger: z.danger,
-            title: `${z.zone}, ${z.center}: ${z.danger === null ? "No rating" : dangerLabel(z.danger)}`,
+            title: `${z.zone}, ${z.center}: ${z.danger === null ? "No rating" : dangerLabel(z.danger)}${z.ratingDate ? `, ${dateWords(z.ratingDate)}` : ""}`,
           }))
         : [],
     [zones],

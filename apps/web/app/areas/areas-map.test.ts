@@ -96,6 +96,15 @@ describe("zoneLine", () => {
     });
   });
 
+  it("GivenARatingForALaterDay_WhenTheCardShowsIt_ThenThatDayIsNamed", () => {
+    const evening: ZonesResult = {
+      ok: true,
+      zones: [{ ...square, ratingDate: "2027-01-01" }],
+      sources: [],
+    };
+    expect(zoneLine(evening, { latitude: 39.1, longitude: -107.9 }).laterDay).toBe("Fri Jan 1");
+  });
+
   it("GivenAnUnratedZone_WhenTheCardShowsIt_ThenNoRatingAndNoLevel", () => {
     expect(zoneLine(loaded, { latitude: 39.5, longitude: -106.5 })).toMatchObject({
       danger: null,

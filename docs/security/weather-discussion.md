@@ -13,6 +13,7 @@ Covers `GET /weather/discussion` in the Go API (MEDI-87): `apps/api/cmd/api/disc
 
 - Latitude and longitude are range-checked, and `NaN` is refused, before any outbound call.
 - The office id comes from NWS and must be 3 or 4 letters before it goes into a URL.
+- The office's name is read from the text, so it is untrusted too. The API accepts only letters, spaces and `. ' / -`, at most 60 characters; otherwise the name is empty and clients show the office id (MEDI-882).
 - Caching bounds outbound calls: an office, or "not covered", is kept for a day per point (at most 1,000 points), a text for 15 minutes per office (at most 200), and a failure for 1 minute. Requests that arrive together share one lookup.
 - The text is returned exactly as NWS sent it. It is untrusted plain text: a client must show it as text, never as HTML.
 - A failure answers with one fixed message and code. The cause goes only to the server log, with at most 512 bytes of an error body.

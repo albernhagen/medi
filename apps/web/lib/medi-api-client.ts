@@ -1758,6 +1758,18 @@ function glanceStationOf(value: unknown): ApiGlanceStation | undefined {
   return { name, distanceMiles, date, newSnow24hInches, depthInches };
 }
 
+/**
+ * When the forecast that rated today ended, as the area's local time with its offset. An odd one makes
+ * the part unreadable: without it, today's rating would read as the new forecast's (MEDI-885).
+ */
+function glanceEndedTodayOf(value: unknown): ApiGlanceAvalanche["endedToday"] | undefined {
+  if (!isRecord(value)) return undefined;
+  const { endedAt, until } = value;
+  if (typeof endedAt !== "string" || typeof until !== "string") return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:/.test(endedAt)) return undefined;
+  return timeOrNull(endedAt) && timeOrNull(until) ? { endedAt, until } : undefined;
+}
+
 function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
   if (
     !isRecord(value) ||
@@ -1769,7 +1781,9 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
   const today = nullable(value.today, bandDangersOf);
   const tomorrow = nullable(value.tomorrow, bandDangersOf);
   const problems = problemNamesOf(value.problems);
+  const endedToday = nullable(value.endedToday, glanceEndedTodayOf);
   if (today === undefined || tomorrow === undefined || problems === undefined) return undefined;
+  if (endedToday === undefined) return undefined;
   return {
     status: value.status as ApiGlanceAvalanche["status"],
     level: dangerLevelOf(value.level) ?? null,
@@ -1781,6 +1795,7 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
     centerShortName: shortText(value.centerShortName ?? "", 40) ?? "",
     today,
     tomorrow,
+    endedToday,
     problems,
     issuedDate: shortText(value.issuedDate ?? "", 10) ?? "",
     expiresAt: timeOrNull(value.expiresAt ?? null) ?? null,
@@ -2147,7 +2162,11 @@ function zoneOf(value: unknown): MapZone | undefined {
   const polygons = polygonsOf(value.geometry);
   if (id === undefined || zone === undefined || center === undefined) return undefined;
   if (danger === undefined || !polygons) return undefined;
-  return { id, zone, center, danger, polygons };
+  // A later day's rating must be named: a date that can't be read would pass it off as today's.
+  const date = properties.ratingDate ?? null;
+  if (date === null) return { id, zone, center, danger, polygons };
+  if (typeof date !== "string" || !isDay(date)) return undefined;
+  return { id, zone, center, danger, polygons, ratingDate: date };
 }
 
 function zoneSourceOf(value: unknown): ZoneSourceCredit | undefined {
@@ -2722,6 +2741,15 @@ function problemOf(value: unknown): ApiAvalancheProblem | undefined {
   };
 }
 
+/** Today's danger from the forecast that ended: its day needs a date, so it can't pass for another day's. */
+function endedTodayOf(value: unknown): ApiAvalancheForecast["endedToday"] | undefined {
+  if (!isRecord(value)) return undefined;
+  const danger = dangerDayOf(value.danger);
+  const endedAt = setTimeOrNull(value.endedAt);
+  const until = setTimeOrNull(value.until);
+  return danger?.date && endedAt && until ? { danger, endedAt, until } : undefined;
+}
+
 /**
  * The API's avalanche forecast JSON is untrusted input. Every danger band must be a level of 1 to
  * 5 with its own word, or no rating; one odd band, day or problem makes the whole answer unreadable,
@@ -2767,6 +2795,8 @@ export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | un
     if (!day) return undefined;
     danger.push(day);
   }
+  const endedToday = nullable(body.endedToday, endedTodayOf);
+  if (endedToday === undefined) return undefined;
   const problems: ApiAvalancheProblem[] = [];
   for (const p of rawProblems) {
     const problem = problemOf(p);
@@ -2825,6 +2855,7 @@ export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | un
     linkOnly,
     overallDanger,
     danger,
+    endedToday,
     problems,
     bottomLine,
     discussion,
@@ -3117,7 +3148,7 @@ export function toApiProbabilities(body: unknown): ApiProbabilities | undefined 
  */
 export function toApiDiscussion(body: unknown): ApiDiscussion | undefined {
   if (!isRecord(body)) return undefined;
-  const { officeId, productName, issuedAt, text: productText, url } = body;
+  const { officeId, officeName, productName, issuedAt, text: productText, url } = body;
   if (typeof officeId !== "string" || !/^[A-Z]{3,4}$/.test(officeId)) return undefined;
   if (typeof issuedAt !== "string" || !Number.isFinite(Date.parse(issuedAt))) return undefined;
   if (typeof productText !== "string" || productText.trim() === "") return undefined;
@@ -3126,6 +3157,8 @@ export function toApiDiscussion(body: unknown): ApiDiscussion | undefined {
   if (!link || new URL(link).hostname !== "forecast.weather.gov") return undefined;
   return {
     officeId,
+    // Without a usable name the page shows the office's code.
+    officeName: shortText(officeName ?? "", AREA_TEXT_MAX_CHARS)?.trim() ?? "",
     productName: text(productName) || "Area Forecast Discussion",
     issuedAt,
     text: productText,

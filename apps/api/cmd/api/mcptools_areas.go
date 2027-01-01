@@ -142,10 +142,11 @@ type compareToolDay struct {
 }
 
 type compareToolDanger struct {
-	Status   string             `json:"status" jsonschema:"rated, no_rating, early_season, summary, expired (no current forecast), link_only, no_zone, off_season, no_forecast or failed. Anything but rated says nothing about the danger"`
-	Warning  string             `json:"warning,omitempty" jsonschema:"an avalanche warning, watch or special bulletin in effect; say it first"`
-	Today    *compareToolRating `json:"today" jsonschema:"the highest danger of the elevation bands today; null when not rated"`
-	Tomorrow *compareToolRating `json:"tomorrow"`
+	Status    string             `json:"status" jsonschema:"rated, no_rating, early_season, summary, expired (no current forecast), link_only, no_zone, off_season, no_forecast or failed. Anything but rated says nothing about the danger"`
+	Warning   string             `json:"warning,omitempty" jsonschema:"an avalanche warning, watch or special bulletin in effect; say it first"`
+	Today     *compareToolRating `json:"today" jsonschema:"the highest danger of the elevation bands today; null when not rated"`
+	TodayNote string             `json:"todayNote,omitempty" jsonschema:"where today's rating is from, or why there is none, when the center's forecast starts tomorrow; say it with today's danger"`
+	Tomorrow  *compareToolRating `json:"tomorrow"`
 	// Zone is the one rating of a center that keeps its forecast on its own site.
 	Zone       *compareToolRating `json:"zoneRating,omitempty" jsonschema:"the zone's single rating, when there is none by day"`
 	Problems   []string           `json:"problems,omitempty" jsonschema:"the main one first"`
@@ -429,6 +430,12 @@ func newCompareToolDanger(a AreaGlanceAvalanche) *compareToolDanger {
 		out.Warning = "Avalanche watch"
 	case a.Bulletin == string(avalanche.NoticeSpecial):
 		out.Warning = "Special avalanche bulletin"
+	}
+	switch {
+	case a.EndedToday != nil:
+		out.TodayNote = endedTodayNote(a.EndedToday.EndedAt)
+	case a.Today == nil && a.Tomorrow != nil:
+		out.TodayNote = noSavedTodayNote
 	}
 	if out.Today == nil && out.Tomorrow == nil && a.Level != nil {
 		out.Zone = newCompareToolRating(*a.Level)

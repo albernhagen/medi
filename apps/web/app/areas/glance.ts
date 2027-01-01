@@ -116,6 +116,12 @@ export interface ApiGlanceAvalanche {
   /** Each day's danger by band; null when the forecast has no such day or no ratings. */
   today: ApiBandDangers | null;
   tomorrow: ApiBandDangers | null;
+  /**
+   * Set when today's danger is from the center's earlier forecast, since this one starts tomorrow
+   * (MEDI-885). Both are local times with their UTC offset: when that forecast ended, and the midnight
+   * its rating holds until. Null or missing otherwise.
+   */
+  endedToday?: { endedAt: string; until: string } | null;
   /** The forecast's avalanche problem names, primary first. */
   problems: string[];
   /** The day the center published the forecast, YYYY-MM-DD in the area's time zone; "" when unknown. */
@@ -198,6 +204,12 @@ export const DANGER_WORDS = ["Low", "Moderate", "Considerable", "High", "Extreme
 /** A level on the danger scale, or null for anything else. */
 function rated(level: number | null): number | null {
   return level !== null && Number.isInteger(level) && level >= 1 && level <= 5 ? level : null;
+}
+
+/** "4:30 PM" for a local time with its UTC offset, such as 2026-12-31T16:30:00-07:00: the area's own clock. */
+export function endedAtText(local: string): string {
+  const [hour = 0, minute = 0] = local.slice(11, 16).split(":").map(Number);
+  return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
 }
 
 /** The avalanche line: words before the rating, the rating ("3 Considerable") with its colour, words after. */

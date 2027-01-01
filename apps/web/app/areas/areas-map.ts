@@ -4,6 +4,7 @@
 // The API's shapes are in docs/features/avalanche-zones.md and docs/features/location-lookup.md.
 import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
+import { dateWords } from "../forecast/avalanche-forecast";
 import { DANGER_WORDS } from "./glance";
 
 /** A danger level on the North American Public Avalanche Danger Scale. */
@@ -19,6 +20,8 @@ export interface MapZone {
   center: string;
   /** Today's rating, or null when the center gave none (off-season, expired). */
   danger: DangerLevel | null;
+  /** Set when `danger` is for this later day, YYYY-MM-DD, and not for today (MEDI-885). */
+  ratingDate?: string;
   polygons: LonLat[][][];
 }
 
@@ -328,7 +331,7 @@ export function zonePath(zone: MapZone): string {
 export function zoneLine(
   zones: ZonesResult,
   point: Coordinates,
-): { zone: string | null; danger: DangerLevel | null; note: string | null } {
+): { zone: string | null; danger: DangerLevel | null; note: string | null; laterDay?: string } {
   if (!zones.ok) return { zone: null, danger: null, note: "Avalanche danger isn't available." };
   const zone = zoneAt(zones.zones, point);
   if (!zone) return { zone: null, danger: null, note: "Not in an avalanche forecast zone." };
@@ -336,6 +339,7 @@ export function zoneLine(
     zone: `${zone.zone}, ${zone.center}`,
     danger: zone.danger,
     note: zone.danger === null ? "No rating" : null,
+    ...(zone.ratingDate ? { laterDay: dateWords(zone.ratingDate) } : {}),
   };
 }
 

@@ -325,3 +325,50 @@ func TestSimplifyRing_GivenTinyRing_ThenKeepsItWhole(t *testing.T) {
 		t.Error("a ring of 3 points should be dropped")
 	}
 }
+
+func TestZoneRecord_LaterDate_GivenAForecastPublishedInTheAfternoon_ThenTheDayItIsFor(t *testing.T) {
+	records := buildZoneRecords(loadSampleMapLayer(t))
+	r := records[0]
+	r.offSeason, r.level, r.loc = false, DangerModerate, denverZone(t)
+	r.firstDate, r.outline.ValidUntil = "2027-01-01", utc(1, 1, 23, 30)
+	if got := r.laterDate(utc(1, 1, 1, 15)); got != "2027-01-01" {
+		t.Errorf("at 18:15 the evening before = %q, want 2027-01-01", got)
+	}
+	if got := r.laterDate(utc(1, 1, 7, 0)); got != "" {
+		t.Errorf("after midnight = %q, want none", got)
+	}
+	r.level = DangerNone
+	if got := r.laterDate(utc(1, 1, 1, 15)); got != "" {
+		t.Errorf("without a rating = %q, want none", got)
+	}
+	canada := zoneRecord{loc: denverZone(t), outline: ZoneOutline{ValidUntil: utc(1, 1, 23, 30)}, days: []zoneDay{{"2026-12-31", DangerHigh}, {"2027-01-01", DangerLow}}}
+	if got := canada.laterDate(utc(1, 1, 1, 15)); got != "" {
+		t.Errorf("a Canadian zone rated today = %q, want none", got)
+	}
+	canada.days = canada.days[1:]
+	if got := canada.laterDate(utc(1, 1, 1, 15)); got != "2027-01-01" {
+		t.Errorf("a Canadian zone rated from tomorrow = %q", got)
+	}
+}
+
+func TestBuildZoneRecords_GivenColoradosAndWyomingsTimes_ThenTheDayEachRatingIsFor(t *testing.T) {
+	layer := loadSampleMapLayer(t)
+	layer.Features = layer.Features[:2]
+	for i, times := range [][2]string{{"2026-12-31T16:30:00", "2027-01-01T16:30:00"}, {"2026-12-31T06:51:00", "2027-01-01T00:00:00"}} {
+		p := &layer.Features[i].Properties
+		p.StartDate, p.EndDate, p.Timezone = times[0], times[1], "America/Denver"
+	}
+	records := buildZoneRecords(layer)
+	if records[0].firstDate != "2027-01-01" || records[1].firstDate != "2026-12-31" {
+		t.Errorf("first days = %q and %q", records[0].firstDate, records[1].firstDate)
+	}
+}
+
+func denverZone(t *testing.T) *time.Location {
+	t.Helper()
+	loc, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loc
+}
