@@ -35,7 +35,7 @@ docker compose -f compose.yaml -f compose.mock.yaml run --rm --no-deps --entrypo
 docker compose -f compose.yaml -f compose.mock.yaml run --rm --no-deps --entrypoint /app/digest digest-cron -project demo-medi -smtp mailpit:1025 -avalanche-samples
 ```
 
-The digest sends one email a person a day. To send another, start the stack over. Between 05:30 and 07:30 in Denver the scheduled digest may send it first; `docker compose -f compose.yaml -f compose.mock.yaml stop digest-cron` prevents that.
+The digest sends only from a person's send time to 6 hours after it, 06:00 to 12:00 in Denver for the test accounts. At another hour, first pick a time zone where it is morning on the Alerts page ([how](morning-email-time.md#try-it-on-the-local-stack)). It sends one email a person a day. To send another, start the stack over. Between 06:00 and 07:30 in Denver the scheduled digest may send it first; `docker compose -f compose.yaml -f compose.mock.yaml stop digest-cron` prevents that.
 
 The other jobs run the same way: `--entrypoint /app/forecastcheck` or `/app/benchmark`, with `-project demo-medi`.
 

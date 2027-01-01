@@ -1,6 +1,6 @@
 # Security: Alerts page
 
-Covers the `/notifications` page, its two server actions and its place in the sign-in return path (MEDI-585, [feature](../features/notifications-page.md)). The API routes behind it are in [alert-choices.md](alert-choices.md).
+Covers the `/notifications` page, its server actions for the alerts and its place in the sign-in return path (MEDI-585, [feature](../features/notifications-page.md)). The API routes behind it are in [alert-choices.md](alert-choices.md). The "Morning email" group is in [morning-email-time.md](morning-email-time.md).
 
 ## Entry points
 

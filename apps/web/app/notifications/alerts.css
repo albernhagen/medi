@@ -104,7 +104,8 @@
   margin-bottom: var(--space-2);
 }
 
-.alert-amount select {
+.alert-amount select,
+.morning-email select {
   min-height: 44px;
   padding: 0 var(--space-2);
   border: 1px solid var(--rule);
@@ -199,6 +200,46 @@
 
 .devices-list .area-confirm {
   flex-basis: 100%;
+}
+
+/* "Morning email" (MEDI-780), above a rule: each setting's name with its select beside it, or under it
+   when the line is full. */
+.morning-email {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--rule);
+}
+
+.morning-email h2 {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+.morning-email p {
+  margin: 0;
+  max-width: 70ch;
+}
+
+.morning-email label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  max-width: 100%;
+  font-weight: 400;
+}
+
+.morning-email select {
+  max-width: 100%;
+}
+
+/* An empty note takes no room, but stays in the page so a screen reader hears it change. */
+.morning-email-note:not(:has(p:not(:empty))) {
+  margin-top: calc(-1 * var(--space-3));
 }
 
 .alerts-phone-hint {

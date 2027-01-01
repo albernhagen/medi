@@ -2696,6 +2696,23 @@ definitions:
         example: imperial
         type: string
     type: object
+  main.MorningEmailBody:
+    properties:
+      sendAt:
+        description: SendAt is HH:MM from 04:00 to 10:00, in 15 minute steps, in TimeZone.
+        example: "06:00"
+        type: string
+      timeZone:
+        description: TimeZone is an IANA name.
+        example: America/Denver
+        type: string
+      waitUntil:
+        description: |-
+          WaitUntil is when the email stops waiting for a missing avalanche forecast: HH:MM in 15 minute steps, from
+          SendAt, which means don't wait, to 4 hours after it. Left out of a PUT, it is SendAt.
+        example: "06:00"
+        type: string
+    type: object
   main.MountainWeatherForecast:
     properties:
       name:
@@ -6121,6 +6138,84 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Who is signed in
+      tags:
+      - auth
+  /me/morning-email:
+    get:
+      description: 'Returns when the signed-in user gets the daily email: the send
+        time, its time zone and how long it waits for an avalanche forecast that is
+        not out (MEDI-780). A user who saved nothing has 06:00 America/Denver without
+        waiting.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.MorningEmailBody'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_invited, or invalid_user
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: 'morning_email_unavailable: the settings could not be read'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: When the daily email goes out
+      tags:
+      - auth
+    put:
+      consumes:
+      - application/json
+      description: Saves the send time, its time zone and how long to wait for a missing
+        avalanche forecast, on the signed-in user's own account. The next run of the
+        daily email uses them.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: All of the settings
+        in: body
+        name: settings
+        required: true
+        schema:
+          $ref: '#/definitions/main.MorningEmailBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.MorningEmailBody'
+        "400":
+          description: invalid_request or invalid_morning_email; nothing saved
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_invited, or invalid_user
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: 'morning_email_unavailable: the settings could not be saved'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Choose when the daily email goes out
       tags:
       - auth
   /me/units:

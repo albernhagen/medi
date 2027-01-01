@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"medi/internal/areas"
+	"medi/internal/digest"
 	"medi/internal/digest/backfill"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/types"
@@ -19,7 +20,7 @@ import (
 
 func TestNightly_RunsTheBackfillAfterTheWaterStepWithItsOwnTimeLimit(t *testing.T) {
 	var ran []string
-	n := nightly{digest: stubRunner{ran: &ran}, logger: slog.New(slog.DiscardHandler),
+	n := nightly{digest: stubRunner{report: digest.Report{Invited: 1, Sent: 1}, ran: &ran}, logger: slog.New(slog.DiscardHandler),
 		water: func(context.Context) { ran = append(ran, "water") },
 		backfill: func(ctx context.Context) {
 			if _, ok := ctx.Deadline(); !ok {

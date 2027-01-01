@@ -11,6 +11,7 @@ import type { AvalancheMapSource } from "./avalanche-layer";
 import type { ElevationsSource } from "./elevations";
 import type { AlertChoicesSource } from "../notifications/alerts";
 import type { DevicesSource } from "../notifications/devices";
+import type { MorningEmailSource } from "../notifications/morning-email";
 import type { SharedPlacesSource } from "./add-place";
 import type { GlanceResult, GlanceSource } from "./glance";
 import type { OfficialPlacesResult, OfficialPlacesSource } from "./official-places";
@@ -30,6 +31,7 @@ export type AreasApi = AreasSource &
   SharedPlacesSource &
   OfficialPlacesSource &
   AlertChoicesSource &
+  MorningEmailSource &
   DevicesSource;
 
 /** The API client for the session's user. `limits` shortens a wait. */

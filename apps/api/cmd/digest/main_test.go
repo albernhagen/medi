@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -147,7 +148,7 @@ func TestRunPrintsLateSends(t *testing.T) {
 	var stdout bytes.Buffer
 	r := &fakeRunner{report: digest.Report{Invited: 2, Sent: 2, Late: 1}}
 	run([]string{"-project", "demo-medi"}, localEnv, &stdout, io.Discard, func(settings) (runner, error) { return r, nil })
-	if !strings.Contains(stdout.String(), "1 sent past the cutoff without an avalanche forecast, with a note.") {
+	if !strings.Contains(stdout.String(), "1 sent without an avalanche forecast, with a note.") {
 		t.Fatalf("stdout %q", stdout.String())
 	}
 }
@@ -156,7 +157,7 @@ func TestRunPrintsUnreadAreas(t *testing.T) {
 	var stdout bytes.Buffer
 	r := &fakeRunner{report: digest.Report{Invited: 1, Sent: 1, AreasUnread: 2}}
 	run([]string{"-project", "demo-medi"}, localEnv, &stdout, io.Discard, func(settings) (runner, error) { return r, nil })
-	if !strings.Contains(stdout.String(), "2 areas could not be read and were sent with a note, past the cutoff.") {
+	if !strings.Contains(stdout.String(), "2 areas could not be read and were sent with a note.") {
 		t.Fatalf("stdout %q", stdout.String())
 	}
 }
@@ -277,15 +278,18 @@ func (fakeForecasts) Summary(context.Context, digest.Area) (string, time.Time) {
 	return "Snow arrives tonight.", time.Time{}
 }
 
-// withFakeForecasts is newService with fakeForecasts in place of the live sources, and e in place of
-// the outside addresses.
+// sevenInDenver is 07:00 in Denver on 2026-12-27, an hour after the default send time.
+func sevenInDenver() time.Time { return time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC) }
+
+// withFakeForecasts is newService with fakeForecasts in place of the live sources, e in place of
+// the outside addresses and sevenInDenver as the clock.
 func withFakeForecasts(e endpoints) func(settings) (runner, error) {
 	return func(s settings) (runner, error) {
 		a, err := connect(s, e)
 		if err != nil {
 			return nil, err
 		}
-		return wire(s, a, fakeForecasts{}, zoneless{}, denver{}), nil
+		return wire(s, a, fakeForecasts{}, zoneless{}, denver{}, sevenInDenver), nil
 	}
 }
 
@@ -368,7 +372,7 @@ func TestRunEndToEnd(t *testing.T) {
 	if a, b := smtp.data[0], smtp.data[1]; !strings.Contains(a, "5=E2=80=9323 cm of snow") || !strings.Contains(b, `2.0=E2=80=939.0" of snow`) {
 		t.Fatalf("want a's email in metric and b's in inches:\n%s\n%s", a, b)
 	}
-	if !strings.Contains(stdout.String(), "Sent 2 of 4 invited in project demo-medi through ") || !strings.Contains(stdout.String(), "1 had no saved areas, 1 had every area's daily email off, 0 already had today's, 0 waiting for a forecast, 0 failed") {
+	if !strings.Contains(stdout.String(), "Sent 2 of 4 invited in project demo-medi through ") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 not due now, 1 had every area's daily email off, 0 already had today's, 0 waiting for a forecast, 0 failed") {
 		t.Fatalf("stdout %q", stdout.String())
 	}
 
@@ -379,6 +383,26 @@ func TestRunEndToEnd(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "Sent 0 of 4 invited") || !strings.Contains(stdout.String(), "2 already had today's") {
 		t.Fatalf("second run stdout %q", stdout.String())
+	}
+}
+
+// TestRunGivenSavedSendTimes_ThenEachPersonIsSentAtTheirOwn runs the command with the send times in Firestore:
+// at 07:00 in Denver one person's is later, one's has come in their zone, and one's can't be read.
+func TestRunGivenSavedSendTimes_ThenEachPersonIsSentAtTheirOwn(t *testing.T) {
+	google, e := startFakeGoogle(t)
+	google.invited = []string{"later@example.com", "pacific@example.com", "broken@example.com"}
+	google.sendTimes = map[string]string{
+		"later@example.com":   `{"sendAt":{"stringValue":"07:15"},"timeZone":{"stringValue":"America/Denver"},"waitUntil":{"stringValue":"07:15"}}`,
+		"pacific@example.com": `{"sendAt":{"stringValue":"06:00"},"timeZone":{"stringValue":"America/Los_Angeles"},"waitUntil":{"stringValue":"06:00"}}`,
+		"broken@example.com":  `{"sendAt":{"stringValue":"noon"},"timeZone":{"stringValue":"America/Denver"},"waitUntil":{"stringValue":"noon"}}`,
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"-project", "medi-prod"}, realEnv(nil), &stdout, &stderr, withFakeForecasts(e))
+	if code != 0 || len(google.mail) != 2 || !strings.Contains(stdout.String(), "1 not due now") {
+		t.Fatalf("code %d, %d emails, stdout %q, stderr %q", code, len(google.mail), stdout.String(), stderr.String())
+	}
+	if log := stderr.String(); strings.Count(log, "could not read the send time; using the default") != 1 || strings.Contains(log, "broken@example.com") {
+		t.Errorf("want one line about the unreadable send time, with no email address:\n%s", log)
 	}
 }
 
@@ -502,6 +526,8 @@ type fakeGoogle struct {
 	tokenCalls   int
 	// invited lists the invite list; uid-<email> is each one's account, and noareas@ has no areas.
 	invited []string
+	// sendTimes is the fields of the morningEmail map each email's account has stored, as Firestore's JSON.
+	sendTimes map[string]string
 }
 
 func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -539,9 +565,18 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == docs+":beginTransaction":
 		_, _ = io.WriteString(w, `{"transaction":"tx"}`)
 	case r.Method == http.MethodPost && r.URL.Path == docs+":batchGet":
-		var ask struct{ Documents []string }
+		var ask struct {
+			Documents []string
+			Mask      struct{ FieldPaths []string }
+		}
 		_ = json.NewDecoder(r.Body).Decode(&ask)
-		if name := ask.Documents[0]; strings.Contains(name, "/users/") { // an account with no choice of units
+		name := ask.Documents[0]
+		_, email, _ := strings.Cut(name, "/users/uid-")
+		if fields, ok := f.sendTimes[email]; ok && slices.Equal(ask.Mask.FieldPaths, []string{"morningEmail"}) {
+			_, _ = io.WriteString(w, `[{"found":{"name":"`+name+`","fields":{"morningEmail":{"mapValue":{"fields":`+fields+`}}}}}]`)
+			return
+		}
+		if email != "" { // an account with no choice of units and no send time
 			_, _ = io.WriteString(w, `[{"missing":"`+name+`"}]`)
 			return
 		}

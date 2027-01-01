@@ -54,6 +54,39 @@ func TestNightly_SkipsTheWaterStepWhenTimeIsUp(t *testing.T) {
 	}
 }
 
+func TestNightly_WhenNobodyIsDue_ThenOnlyTheRunIsRecorded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		report digest.Report
+		err    error
+		steps  bool
+	}{
+		"everyone's time is later":                 {digest.Report{Invited: 2, NotDue: 2}, nil, false},
+		"the rest have no account":                 {digest.Report{Invited: 2, NotDue: 1, NoAreas: 1}, nil, false},
+		"one has today's email":                    {digest.Report{Invited: 2, NotDue: 1, AlreadySent: 1}, nil, true},
+		"one waits for a forecast":                 {digest.Report{Invited: 2, NotDue: 1, Waiting: 1}, nil, true},
+		"the invite list can't be read":            {digest.Report{}, errors.New("firestore answered 500"), true},
+		"one person's account could not be looked": {digest.Report{Invited: 2, NotDue: 1, Failed: 1}, nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var ran []string
+			step := func(name string) func(context.Context) {
+				return func(context.Context) { ran = append(ran, name) }
+			}
+			n := nightly{digest: stubRunner{report: tc.report, err: tc.err, ran: &ran}, logger: slog.New(slog.DiscardHandler),
+				alerts: step("alerts"), water: step("water"), snowWater: step("snow water"), backfill: step("backfill"), avalanche: step("avalanche"),
+				record: func(context.Context, bool) { ran = append(ran, "record") }}
+			_, _ = n.Run(context.Background())
+			want := []string{"digest", "record"}
+			if tc.steps {
+				want = []string{"digest", "alerts", "water", "snow water", "backfill", "avalanche", "record"}
+			}
+			if !slices.Equal(ran, want) {
+				t.Errorf("ran %v, want %v", ran, want)
+			}
+		})
+	}
+}
+
 func TestNightly_RecordsHowTheDigestEndedLastAndKeepsItsReport(t *testing.T) {
 	stopped, cancel := context.WithCancel(context.Background())
 	cancel()

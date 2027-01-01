@@ -211,6 +211,11 @@ const COMMON = {
   }),
   "/areas": () => ({ areas: PLACES.map((place) => place.area) }),
   "/areas/alert-choices": () => alertChoicesAnswer(),
+  "/me/morning-email": () => ({
+    sendAt: "06:00",
+    timeZone: "America/Denver",
+    waitUntil: "06:00",
+  }),
   "/avalanche/zones": () => zonesAnswer(),
   "/places/official": () => officialAnswer(),
   // Shaped like a key, and nobody's: the browser tests make no real sign-up.

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import { SAVE_MESSAGES, type AlertChoices } from "./alerts";
+import { MORNING_EMAIL_MESSAGES, type MorningEmail } from "./morning-email";
 import { AlertsView } from "./alerts-view";
 import AlertsLoading from "./loading";
 import NotificationsPage from "./page";
@@ -36,6 +37,9 @@ let stored = new Map<string, { name: string; choices: AlertChoices }>();
 let requests: string[] = [];
 let answer: (() => Promise<Response>) | null = null;
 let getFails = false;
+let email: MorningEmail;
+/** Runs instead of a PUT of the email's times when set. */
+let emailAnswer: (() => Promise<Response>) | null = null;
 const entry = (id: string) => ({ areaId: id, choices: stored.get(id)!.choices });
 const api = async (url: string, init?: RequestInit): Promise<Response> => {
   const { pathname } = new URL(url);
@@ -53,6 +57,13 @@ const api = async (url: string, init?: RequestInit): Promise<Response> => {
       createdAt: "2026-12-26T09:00:00Z",
     }));
     return reply({ areas });
+  }
+  if (pathname === "/me/morning-email") {
+    if (method === "PUT") {
+      if (emailAnswer) return emailAnswer();
+      email = JSON.parse(String(init?.body)) as MorningEmail;
+    }
+    return reply(email);
   }
   if (method === "PUT") {
     if (answer) return answer();
@@ -128,6 +139,8 @@ beforeEach(() => {
   requests = [];
   answer = null;
   getFails = false;
+  email = { sendAt: "06:00", timeZone: "America/Denver", waitUntil: "06:00" };
+  emailAnswer = null;
   session.token = "token-1";
   vi.stubEnv("MEDI_API_URL", "http://api:8080");
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -150,7 +163,11 @@ describe("opening the Alerts page", () => {
     expect(text).toContain("Email: morning summary, 10″ or more of snow in 24 hours. Phone:");
     expect(text).toContain("morning summary, 10 inches or more of snow in 24 hours. Phone:");
     expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
-    expect(requests.sort()).toEqual(["GET /areas", "GET /areas/alert-choices"]);
+    expect(requests.sort()).toEqual([
+      "GET /areas",
+      "GET /areas/alert-choices",
+      "GET /me/morning-email",
+    ]);
   });
 
   it("GivenAnyAreas_WhenOpened_ThenNoAlertIsSaidToBeComing", async () => {
@@ -456,5 +473,119 @@ describe("Use these for all my areas", () => {
     save("Mesa Lakes");
     await open({ area: "a1" });
     expect(page.container.textContent).not.toContain("Use these for all my areas");
+  });
+});
+
+describe("Morning email", () => {
+  const section = () =>
+    page.container.all((n) => n.attributes.get("aria-labelledby") === "morning-email-heading")[0]!;
+  const picker = (label: string) =>
+    section()
+      .all((n) => n.nodeName === "label" && n.textContent.startsWith(label))[0]!
+      .all((n) => n.nodeName === "select")[0] as Input;
+  const optionsOf = (label: string) => picker(label).options.map((n) => n.textContent);
+  const pick = async (label: string, value: string) => {
+    const select = picker(label);
+    Object.defineProperty(select, "value", { value, configurable: true });
+    await page.send("change", select);
+  };
+  const noted = (role: "status" | "alert") =>
+    section()
+      .all((n) => n.attributes.get("role") === role)
+      .map((n) => n.textContent)
+      .join("");
+  const SEND = "Send at";
+  const ZONE = "Time zone";
+  const WAIT = "Wait for today's avalanche forecast until";
+  it("GivenAnyAreas_WhenOpened_ThenItShowsTheSavedTimesAndTheScheduleNote", async () => {
+    email = { sendAt: "05:45", timeZone: "America/Los_Angeles", waitUntil: "07:00" };
+    const html = renderToStaticMarkup(await pageFor());
+    const text = plain(html);
+    expect(text).toContain("Morning email");
+    for (const option of ["5:45 AM", "America/Los Angeles", "7:00 AM"]) {
+      expect(html).toMatch(new RegExp(`<option[^>]* selected="">${option}</option>`));
+    }
+    expect(text).toContain("For now, Medi sends only from 5:30 to 7:30 AM Denver time.");
+  });
+
+  it("GivenTheScheduleRunsAllDay_WhenOpened_ThenTheNoteIsGone", async () => {
+    vi.stubEnv("MEDI_DIGEST_SCHEDULE_ALLDAY", "true");
+    const text = plain(renderToStaticMarkup(await pageFor()));
+    expect(text).toContain("Morning email");
+    expect(text).not.toContain("For now, Medi sends only");
+  });
+
+  it("GivenTheBrowsersZone_WhenOpened_ThenItIsOfferedFirst", async () => {
+    await open();
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const device = picker(ZONE).all((n) => n.nodeName === "optgroup")[0]!;
+    expect(device.attributes.get("label")).toBe("This device");
+    expect(device.textContent).toBe(here.replaceAll("_", " "));
+    expect(optionsOf(ZONE)).toContain("America/Denver");
+    expect(new Set(optionsOf(ZONE)).size).toBe(optionsOf(ZONE).length);
+  });
+
+  it("GivenEachSettingIsPicked_ThenAllThreeAreSavedAndSaidSo", async () => {
+    await open();
+    await pick(SEND, "07:15");
+    expect(email).toEqual({ sendAt: "07:15", timeZone: "America/Denver", waitUntil: "07:15" });
+    expect(noted("status")).toBe("Saved.");
+    await pick(ZONE, "Europe/Zurich");
+    expect(optionsOf(WAIT).slice(0, 2)).toEqual(["Don't wait", "7:30 AM"]);
+    await pick(WAIT, "08:00");
+    expect(email).toEqual({ sendAt: "07:15", timeZone: "Europe/Zurich", waitUntil: "08:00" });
+    expect(requests.filter((r) => r === "PUT /me/morning-email")).toHaveLength(3);
+  });
+
+  it("GivenTheSaveFails_ThenSaysSoAndTheNextSaveSendsTheSavedTimes", async () => {
+    await open();
+    emailAnswer = async () => reply({ code: "morning_email_unavailable" }, 503);
+    await pick(SEND, "07:15");
+    expect(noted("alert")).toBe(MORNING_EMAIL_MESSAGES.failed);
+    // The waits follow the send time that is saved.
+    expect(optionsOf(WAIT)[1]).toBe("6:15 AM");
+    emailAnswer = null;
+    await pick(ZONE, "Europe/Zurich");
+    expect(email).toEqual({ sendAt: "06:00", timeZone: "Europe/Zurich", waitUntil: "06:00" });
+    expect(noted("alert")).toBe("");
+  });
+
+  it("GivenChangesWhileASaveRuns_ThenOnlyTheNewestIsSentNext", async () => {
+    await open();
+    let finish = () => {};
+    emailAnswer = () =>
+      new Promise((resolve) => {
+        finish = () => resolve(reply(email));
+      });
+    await pick(SEND, "07:00");
+    expect(noted("status")).toBe("Saving…");
+    await pick(SEND, "08:00");
+    await pick(ZONE, "Europe/Zurich");
+    requests = [];
+    emailAnswer = null;
+    await act(async () => finish());
+    expect(requests).toEqual(["PUT /me/morning-email"]);
+    expect(email).toEqual({ sendAt: "08:00", timeZone: "Europe/Zurich", waitUntil: "08:00" });
+  });
+
+  it("GivenASavedChange_WhenBackShowsThePageAsItWasSent_ThenItStillShows", async () => {
+    const view = await pageFor();
+    const sent = AlertsView(view.props);
+    await mount(sent);
+    await pick(SEND, "07:15");
+    await act(async () => page.root.unmount());
+    await mount(sent);
+    await pick(ZONE, "Europe/Zurich");
+    expect(email).toEqual({ sendAt: "07:15", timeZone: "Europe/Zurich", waitUntil: "07:15" });
+  });
+
+  it("GivenTheTimesDontLoad_ThenOnlyThisGroupSaysSo", async () => {
+    save("Mesa Lakes");
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.endsWith("/me/morning-email") ? reply({}, 503) : api(url),
+    );
+    const text = plain(renderToStaticMarkup(await pageFor()));
+    expect(text).toContain("Medi couldn't reach your email times.");
+    expect(text).toContain(`Mesa Lakes${DEFAULT_WORDS}`);
   });
 });

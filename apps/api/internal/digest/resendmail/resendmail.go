@@ -6,7 +6,7 @@
 // If the count can't be read or written, or the cap is used up, nothing is sent. A send that fails
 // after the count was taken still uses its count; the cap errs on the side of fewer emails.
 //
-// Each digest request carries an Idempotency-Key made from a hash of the recipient and the date in Denver, so one
+// Each digest request carries an Idempotency-Key made from a hash of the recipient and the date in their time zone, so one
 // person gets at most one digest a day, whatever its content. Resend answers a second request with the
 // same content as it answered the first, and one with other content with 409, which Send returns as
 // digest.ErrAlreadySent. Errors carry the HTTP status, plus
@@ -106,9 +106,14 @@ func New(opts Options) (*Mailer, error) {
 		m.now = time.Now
 	}
 	if m.idemKey == nil {
-		// The digest's own day, not the UTC one: a run on a Denver evening is already the next UTC day,
-		// and its key would block the next morning's email.
-		m.idemKey = func(msg digest.Message, now time.Time) string { return IdempotencyKey(msg.To, digest.Day(now)) }
+		// The reader's own day, not the UTC one or Denver's: in another zone two mornings can be one day there,
+		// and the first one's key would block the second's email.
+		m.idemKey = func(msg digest.Message, now time.Time) string {
+			if msg.Day == "" { // not written by a digest run
+				return IdempotencyKey(msg.To, digest.Day(now))
+			}
+			return IdempotencyKey(msg.To, msg.Day)
+		}
 	}
 	if m.url == "" {
 		m.url = Endpoint
@@ -140,7 +145,7 @@ type payload struct {
 	HTML    string   `json:"html,omitempty"`
 }
 
-// IdempotencyKey is the key for one recipient on one digest.Day: a SHA-256 of the lower-cased address
+// IdempotencyKey is the key for one recipient on one digest.Message.Day: a SHA-256 of the lower-cased address
 // and the date, so it holds no address.
 func IdempotencyKey(to, day string) string {
 	sum := sha256.Sum256([]byte("medi-digest\n" + strings.ToLower(strings.TrimSpace(to)) + "\n" + day))

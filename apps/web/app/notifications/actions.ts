@@ -8,6 +8,7 @@
 import { withAreas } from "../areas/load";
 import { NOTIFICATIONS_PATH } from "../sign-in/session";
 import { saveChoices, saveChoicesForAll, type AlertChoices, type SaveOutcome } from "./alerts";
+import { saveMorningEmail, type MorningEmail, type MorningEmailOutcome } from "./morning-email";
 
 /** One area's choices, after a change to any of them. */
 export async function saveAlertsAction(id: string, choices: AlertChoices): Promise<SaveOutcome> {
@@ -17,4 +18,9 @@ export async function saveAlertsAction(id: string, choices: AlertChoices): Promi
 /** "Use these for all my areas". */
 export async function saveAlertsForAllAction(choices: AlertChoices): Promise<SaveOutcome> {
   return withAreas((api) => saveChoicesForAll(choices, api), NOTIFICATIONS_PATH);
+}
+
+/** The send time, its time zone and the wait, after a change to any of them (MEDI-780). */
+export async function saveMorningEmailAction(settings: MorningEmail): Promise<MorningEmailOutcome> {
+  return withAreas((api) => saveMorningEmail(settings, api), NOTIFICATIONS_PATH);
 }

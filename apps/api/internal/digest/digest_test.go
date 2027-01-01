@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"medi/internal/morningemail"
 )
 
 type fakeInvites struct {
@@ -148,6 +150,27 @@ func newTestServiceCond(inv Invites, acc Accounts, ar Areas, c Conditions, m Mai
 	var logs bytes.Buffer
 	return NewService(inv, acc, ar, c, sent, m, slog.New(slog.NewTextHandler(&logs, nil)), Options{Now: fixedNow}), &logs
 }
+
+// hours is a send time and the time the wait ends, in one zone.
+func hours(t *testing.T, sendAt, zone, waitUntil string) morningemail.Settings {
+	t.Helper()
+	s, err := morningemail.Parse(sendAt, zone, waitUntil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// allHave gives every account the same send time.
+type allHave morningemail.Settings
+
+func (a allHave) Get(context.Context, string) (morningemail.Settings, bool, error) {
+	return morningemail.Settings(a), true, nil
+}
+
+// waits is a person who gets the email from 05:30 and waits until 07:30, both in Denver, the hours everyone had
+// before MEDI-780. Most tests of the wait use it.
+func waits(t *testing.T) SendTimes { return allHave(hours(t, "05:30", Zone, "07:30")) }
 
 func newTestService(inv Invites, acc Accounts, ar Areas, m Mailer) (*Service, *bytes.Buffer) {
 	return newTestServiceWith(inv, acc, ar, m, newSentLog(), Options{Now: fixedNow})
@@ -669,7 +692,7 @@ func avalancheRun(t *testing.T, av AvalancheSource, now func() time.Time, sent S
 		fakeInvites{emails: []string{"a@example.com"}},
 		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
 		fakeAreas{byUser: map[string][]Area{"uid-a": {alta, berthoud}}},
-		mailer, sent, Options{Now: now, Avalanche: av},
+		mailer, sent, Options{Now: now, Avalanche: av, SendTimes: waits(t)},
 	)
 	report, err := s.Run(context.Background())
 	if err != nil {
@@ -689,7 +712,7 @@ func TestRunGivenEveryZoneHasTodaysForecast_ThenItSendsWithoutANote(t *testing.T
 	}
 }
 
-func TestRunGivenAForecastMissingBeforeTheCutoff_ThenItSendsNothingAndClaimsNothing(t *testing.T) {
+func TestRunGivenAForecastMissingBeforeTheWaitEnds_ThenItSendsNothingAndClaimsNothing(t *testing.T) {
 	for name, av := range map[string]*fakeAvalanche{
 		"yesterday's": {byLat: map[float64]AvalancheForecast{alta.Latitude: caicToday, berthoud.Latitude: caicYesterday}},
 		"lookup failed": {byLat: map[float64]AvalancheForecast{alta.Latitude: caicToday},
@@ -711,7 +734,7 @@ func TestRunGivenAForecastMissingBeforeTheCutoff_ThenItSendsNothingAndClaimsNoth
 	}
 }
 
-func TestRunGivenTheCutoffPassedWithAForecastMissing_ThenItSendsWithANote(t *testing.T) {
+func TestRunGivenTheWaitOverWithAForecastMissing_ThenItSendsWithANote(t *testing.T) {
 	av := &fakeAvalanche{byLat: map[float64]AvalancheForecast{alta.Latitude: caicToday, berthoud.Latitude: caicYesterday}}
 	report, mailer, _ := avalancheRun(t, av, denverAt(7, 30), newSentLog())
 	if want := (Report{Invited: 1, Sent: 1, Late: 1}); report != want {
@@ -722,14 +745,14 @@ func TestRunGivenTheCutoffPassedWithAForecastMissing_ThenItSendsWithANote(t *tes
 	}
 }
 
-func TestRunGivenACutoffOption_ThenItWaitsUntilThatTime(t *testing.T) {
+func TestRunGivenALaterWaitUntilTime_ThenItWaitsUntilThen(t *testing.T) {
 	av := &fakeAvalanche{byLat: map[float64]AvalancheForecast{alta.Latitude: caicYesterday}}
 	run := func(now func() time.Time) Report {
 		s, _ := newTestServiceWith(
 			fakeInvites{emails: []string{"a@example.com"}},
 			fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
 			fakeAreas{byUser: map[string][]Area{"uid-a": {alta}}},
-			&fakeMailer{}, newSentLog(), Options{Now: now, Avalanche: av, Cutoff: 8 * time.Hour},
+			&fakeMailer{}, newSentLog(), Options{Now: now, Avalanche: av, SendTimes: allHave(hours(t, "07:00", Zone, "08:00"))},
 		)
 		report, err := s.Run(context.Background())
 		if err != nil {
@@ -738,14 +761,14 @@ func TestRunGivenACutoffOption_ThenItWaitsUntilThatTime(t *testing.T) {
 		return report
 	}
 	if r := run(denverAt(7, 45)); r.Waiting != 1 || r.Sent != 0 {
-		t.Fatalf("at 07:45 with an 08:00 cutoff: %+v, want waiting", r)
+		t.Fatalf("at 07:45 waiting until 08:00: %+v, want waiting", r)
 	}
 	if r := run(denverAt(8, 0)); r.Sent != 1 || r.Late != 1 {
-		t.Fatalf("at 08:00 with an 08:00 cutoff: %+v, want sent late", r)
+		t.Fatalf("at 08:00 waiting until 08:00: %+v, want sent late", r)
 	}
 }
 
-func TestRunGivenTheDaylightSavingDay_ThenTheCutoffIsStill0730(t *testing.T) {
+func TestRunGivenTheDaylightSavingDay_ThenTheWaitStillEndsAt0730(t *testing.T) {
 	// Clocks jump from 02:00 to 03:00 in Denver on 2027-03-14.
 	at := func(hour, minute int) func() time.Time {
 		return func() time.Time { return time.Date(2027, 3, 14, hour, minute, 0, 0, denver) }
@@ -820,7 +843,7 @@ func TestRunGivenACenterWithNoForecastAtAll_ThenItSendsAtOnceWithoutNamingIt(t *
 	}
 }
 
-func TestRunPastTheCutoff_ThenTheNoteLeavesOutACenterThatStoppedPublishing(t *testing.T) {
+func TestRunAfterTheWait_ThenTheNoteLeavesOutACenterThatStoppedPublishing(t *testing.T) {
 	av := &fakeAvalanche{byLat: map[float64]AvalancheForecast{alta.Latitude: caicYesterday, berthoud.Latitude: caicThreeDaysOld}}
 	report, mailer, _ := avalancheRun(t, av, denverAt(7, 30), newSentLog())
 	if want := (Report{Invited: 1, Sent: 1, Late: 1}); report != want {
@@ -843,7 +866,7 @@ func TestRunGivenAStoppedCenterAndCalmWeather_ThenTheAreaKeepsItsBlockAndItsLine
 		fakeAreas{byUser: map[string][]Area{"uid-a": {berthoud}}},
 		fakeConditions{byName: map[string]Forecast{berthoud.Name: calm}}, newSentLog(), mailer,
 		slog.New(slog.DiscardHandler),
-		Options{Now: denverAt(5, 30), Avalanche: &fakeAvalanche{byLat: map[float64]AvalancheForecast{berthoud.Latitude: caicThreeDaysOld}}},
+		Options{Now: denverAt(5, 30), SendTimes: waits(t), Avalanche: &fakeAvalanche{byLat: map[float64]AvalancheForecast{berthoud.Latitude: caicThreeDaysOld}}},
 	)
 	if _, err := s.Run(context.Background()); err != nil {
 		t.Fatal(err)
@@ -947,24 +970,24 @@ func TestComposeGivenAreasWhoseForecastIsNotOut_ThenBothPartsNameThemAtTheTop(t 
 // unreadService builds a service for one person with Alta and Berthoud, whose forecasts fail for the
 // names in errs, at the given time. The conditions' error map is shared, so a test can fix a source
 // between runs.
-func unreadService(now func() time.Time, errs map[string]error, mailer *fakeMailer, sent SentLog) (*Service, *bytes.Buffer) {
+func unreadService(t *testing.T, now func() time.Time, errs map[string]error, mailer *fakeMailer, sent SentLog) (*Service, *bytes.Buffer) {
 	var logs bytes.Buffer
 	cond := fakeConditions{byName: map[string]Forecast{"Alta": {Summary: "Snow."}, "Berthoud Pass": {Summary: "Wind."}}, errs: errs}
 	return NewService(
 		fakeInvites{emails: []string{"a@example.com"}},
 		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
 		fakeAreas{byUser: map[string][]Area{"uid-a": {alta, berthoud}}},
-		cond, sent, mailer, slog.New(slog.NewTextHandler(&logs, nil)), Options{Now: now}), &logs
+		cond, sent, mailer, slog.New(slog.NewTextHandler(&logs, nil)), Options{Now: now, SendTimes: waits(t)}), &logs
 }
 
-func TestRunGivenAnAreaUnreadBeforeTheCutoff_ThenNoEmailGoesTheClaimIsReleasedAndThePersonWaits(t *testing.T) {
+func TestRunGivenAnAreaUnreadBeforeTheWaitEnds_ThenNoEmailGoesTheClaimIsReleasedAndThePersonWaits(t *testing.T) {
 	for name, errs := range map[string]map[string]error{
 		"one area":  {"Alta": errors.New("osm: 503")},
 		"all areas": {"Alta": errors.New("osm: 503"), "Berthoud Pass": errors.New("osm: 503")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mailer, sent := &fakeMailer{}, newSentLog()
-			s, _ := unreadService(denverAt(5, 30), errs, mailer, sent)
+			s, _ := unreadService(t, denverAt(5, 30), errs, mailer, sent)
 			report, err := s.Run(context.Background())
 			if err != nil {
 				t.Fatal(err)
@@ -982,7 +1005,7 @@ func TestRunGivenAnAreaUnreadBeforeTheCutoff_ThenNoEmailGoesTheClaimIsReleasedAn
 func TestRunGivenASourceRecovers_ThenALaterRunSendsOnce(t *testing.T) {
 	errs := map[string]error{"Alta": errors.New("osm: 503")}
 	mailer, sent := &fakeMailer{}, newSentLog()
-	s, _ := unreadService(denverAt(5, 30), errs, mailer, sent)
+	s, _ := unreadService(t, denverAt(5, 30), errs, mailer, sent)
 	if r, _ := s.Run(context.Background()); r.Waiting != 1 || r.Sent != 0 {
 		t.Fatalf("first run %+v, want waiting", r)
 	}
@@ -997,9 +1020,9 @@ func TestRunGivenASourceRecovers_ThenALaterRunSendsOnce(t *testing.T) {
 	}
 }
 
-func TestRunGivenAnAreaUnreadPastTheCutoff_ThenItSendsTheRestAndSaysHowManyWereUnread(t *testing.T) {
+func TestRunGivenAnAreaUnreadAfterTheWait_ThenItSendsTheRestAndSaysHowManyWereUnread(t *testing.T) {
 	mailer, sent := &fakeMailer{}, newSentLog()
-	s, logs := unreadService(denverAt(8, 0), map[string]error{"Alta": errors.New("osm: 503")}, mailer, sent)
+	s, logs := unreadService(t, denverAt(8, 0), map[string]error{"Alta": errors.New("osm: 503")}, mailer, sent)
 	report, err := s.Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -1015,7 +1038,7 @@ func TestRunGivenAnAreaUnreadPastTheCutoff_ThenItSendsTheRestAndSaysHowManyWereU
 	}
 }
 
-func TestRunGivenAnAreaWhoseLookupFailsBeforeTheCutoff_ThenThePersonWaitsWithNoClaimAndNoForecastRead(t *testing.T) {
+func TestRunGivenAnAreaWhoseLookupFailsBeforeTheWaitEnds_ThenThePersonWaitsWithNoClaimAndNoForecastRead(t *testing.T) {
 	reads := 0
 	mailer, sent := &fakeMailer{}, newSentLog()
 	now := denverAt(5, 30)
@@ -1028,7 +1051,7 @@ func TestRunGivenAnAreaWhoseLookupFailsBeforeTheCutoff_ThenThePersonWaitsWithNoC
 		fakeInvites{emails: []string{"a@example.com"}},
 		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
 		fakeAreas{byUser: map[string][]Area{"uid-a": {alta, berthoud}}},
-		cond, sent, mailer, slog.New(slog.DiscardHandler), Options{Now: func() time.Time { return now() }})
+		cond, sent, mailer, slog.New(slog.DiscardHandler), Options{Now: func() time.Time { return now() }, SendTimes: waits(t)})
 	// A failure that lasts all morning: every run before the cutoff waits and reads no forecast.
 	for range 3 {
 		report, err := s.Run(context.Background())
@@ -1052,7 +1075,7 @@ func TestRunGivenAnAreaWhoseLookupFailsBeforeTheCutoff_ThenThePersonWaitsWithNoC
 func TestRunGivenAnUnreadAreaAndAFailedRelease_ThenThePersonCountsAsFailedNotWaiting(t *testing.T) {
 	mailer, sent := &fakeMailer{}, newSentLog()
 	sent.releaseErr = errors.New("firestore: 503")
-	s, _ := unreadService(denverAt(5, 30), map[string]error{"Alta": errors.New("bad bundle")}, mailer, sent)
+	s, _ := unreadService(t, denverAt(5, 30), map[string]error{"Alta": errors.New("bad bundle")}, mailer, sent)
 	report, err := s.Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -1069,7 +1092,7 @@ func TestRunGivenAPersonWhoseReadFailsAheadOfAHealthyOne_ThenTheSendCapStillReac
 		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}, "b@example.com": {"uid-b"}}},
 		fakeAreas{byUser: map[string][]Area{"uid-a": {alta}, "uid-b": {berthoud}}},
 		fakeConditions{byName: map[string]Forecast{"Berthoud Pass": {Summary: "Wind."}}, errs: map[string]error{"Alta": errors.New("bad bundle")}},
-		sent, mailer, slog.New(slog.DiscardHandler), Options{Now: denverAt(5, 30), SendCap: 1})
+		sent, mailer, slog.New(slog.DiscardHandler), Options{Now: denverAt(5, 30), SendTimes: waits(t), SendCap: 1})
 	report, err := s.Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -1108,7 +1131,7 @@ func TestRunAsksForSummariesOnlyForAnEmailAboutToBeSent(t *testing.T) {
 				fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
 				fakeAreas{byUser: map[string][]Area{"uid-a": {alta, berthoud}}},
 				cond, sent, &fakeMailer{}, slog.New(slog.DiscardHandler),
-				Options{Now: c.now, Avalanche: &fakeAvalanche{byLat: c.avalanche}})
+				Options{Now: c.now, SendTimes: waits(t), Avalanche: &fakeAvalanche{byLat: c.avalanche}})
 			if _, err := s.Run(context.Background()); err != nil {
 				t.Fatal(err)
 			}
@@ -1169,7 +1192,7 @@ func choicesRun(t *testing.T, now func() time.Time, accounts ...[]Area) (Report,
 	av := &fakeAvalanche{byLat: map[float64]AvalancheForecast{berthoud.Latitude: caicYesterday}}
 	s := NewService(fakeInvites{emails: []string{"a@example.com"}}, fakeAccounts{ids: map[string][]string{"a@example.com": ids}},
 		fakeAreas{byUser: byUser}, askedConditions{asked}, newSentLog(), mailer, slog.New(slog.NewTextHandler(logs, nil)),
-		Options{Now: now, Avalanche: av})
+		Options{Now: now, Avalanche: av, SendTimes: waits(t)})
 	report, err := s.Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -1232,5 +1255,165 @@ func TestRunGivenAChoiceThatCannotBeRead_ThenEveryAreaIsInTheEmailAndItIsLogged(
 	}
 	if !strings.Contains(logs, "could not read the daily email choices") || strings.Contains(logs, "a@example.com") {
 		t.Errorf("logs %q, want the failure with no email address", logs)
+	}
+}
+
+// sendTimes is what each account saved, by user ID; an account in errs can't be read.
+type sendTimes struct {
+	saved map[string]morningemail.Settings
+	errs  map[string]error
+}
+
+func (s sendTimes) Get(_ context.Context, userID string) (morningemail.Settings, bool, error) {
+	settings, ok := s.saved[userID]
+	return settings, ok, s.errs[userID]
+}
+
+// undated is askedConditions for forecasts with no avalanche part, whose blocks say nothing of its day.
+type undated struct{ askedConditions }
+
+func (c undated) For(ctx context.Context, a Area) (Forecast, error) {
+	_, err := c.askedConditions.For(ctx, a)
+	return Forecast{}, err
+}
+
+// timesRun is one run at now for a@example.com, whose accounts are ids, with Alta and Berthoud Pass saved on
+// each. Berthoud's newest avalanche forecast is yesterday's, so an email that waits doesn't go.
+func timesRun(t *testing.T, now time.Time, times SendTimes, sent SentLog, ids ...string) (Report, *fakeMailer, map[string]bool, *fakeAvalanche, string) {
+	t.Helper()
+	byUser := map[string][]Area{}
+	for _, id := range ids {
+		byUser[id] = []Area{alta, berthoud}
+	}
+	mailer, asked, logs := &fakeMailer{}, map[string]bool{}, &bytes.Buffer{}
+	av := &fakeAvalanche{byLat: map[float64]AvalancheForecast{berthoud.Latitude: caicYesterday}}
+	s := NewService(fakeInvites{emails: []string{"a@example.com"}}, fakeAccounts{ids: map[string][]string{"a@example.com": ids}},
+		fakeAreas{byUser: byUser}, undated{askedConditions{asked}}, sent, mailer, slog.New(slog.NewTextHandler(logs, nil)),
+		Options{Now: func() time.Time { return now }, Avalanche: av, SendTimes: times})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report, mailer, asked, av, logs.String()
+}
+
+func TestRunGivenNoSavedSendTime_ThenItSendsFrom0600InDenverWithoutWaiting(t *testing.T) {
+	for clock, want := range map[string]Report{
+		"05:59": {Invited: 1, NotDue: 1},
+		"06:00": {Invited: 1, Sent: 1, Late: 1},
+		"12:00": {Invited: 1, Sent: 1, Late: 1}, // six hours late
+		"12:01": {Invited: 1, NotDue: 1},
+	} {
+		at, err := time.ParseInLocation("2006-01-02 15:04", "2026-12-27 "+clock, denver)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, times := range map[string]SendTimes{"nothing saved": sendTimes{}, "no store": nil} {
+			report, mailer, asked, av, _ := timesRun(t, at, times, newSentLog(), "uid-1")
+			if report != want || len(mailer.sent) != want.Sent {
+				t.Errorf("%s, %s: report %+v, want %+v", clock, name, report, want)
+			}
+			if want.Sent == 1 && !strings.Contains(mailer.sent[0].Body, notOutLine) {
+				t.Errorf("%s, %s: the email has no note about the missing forecast", clock, name)
+			}
+			if report.NobodyDue() != (want.NotDue == 1) || want.NotDue == 1 && (len(asked) != 0 || av.calls != 0) {
+				t.Errorf("%s, %s: nobody due %v, asked for %v, %d avalanche lookups", clock, name, report.NobodyDue(), asked, av.calls)
+			}
+		}
+	}
+}
+
+func TestRunGivenOnePersonNotDue_ThenOnlyTheOthersForecastIsAskedFor(t *testing.T) {
+	asked, mailer := map[string]bool{}, &fakeMailer{}
+	times := sendTimes{saved: map[string]morningemail.Settings{"uid-b": hours(t, "08:00", Zone, "")}}
+	s := NewService(fakeInvites{emails: []string{"a@example.com", "b@example.com"}},
+		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}, "b@example.com": {"uid-b"}}},
+		fakeAreas{byUser: map[string][]Area{"uid-a": {alta}, "uid-b": {berthoud}}}, askedConditions{asked}, newSentLog(), mailer,
+		slog.New(slog.DiscardHandler), Options{Now: denverAt(7, 0), SendTimes: times})
+	report, err := s.Run(context.Background())
+	if want := (Report{Invited: 2, Sent: 1, NotDue: 1}); err != nil || report != want || report.NobodyDue() {
+		t.Fatalf("report %+v, err %v; want %+v", report, err, want)
+	}
+	if len(mailer.sent) != 1 || mailer.sent[0].To != "a@example.com" || !asked["Alta"] || asked["Berthoud Pass"] {
+		t.Errorf("sent %+v, asked for %v; want a's email and Alta alone", mailer.sent, asked)
+	}
+}
+
+func TestRunGivenAWaitUntilTime_ThenItWaitsInThatZoneAndThenSendsWithTheNote(t *testing.T) {
+	// 06:30 to 07:15 in Los Angeles is 07:30 to 08:15 in Denver.
+	times := sendTimes{saved: map[string]morningemail.Settings{"uid-1": hours(t, "06:30", "America/Los_Angeles", "07:15")}}
+	for _, c := range []struct {
+		now  func() time.Time
+		want Report
+	}{
+		{denverAt(7, 29), Report{Invited: 1, NotDue: 1}},
+		{denverAt(7, 30), Report{Invited: 1, Waiting: 1}},
+		{denverAt(8, 14), Report{Invited: 1, Waiting: 1}},
+		{denverAt(8, 15), Report{Invited: 1, Sent: 1, Late: 1}},
+	} {
+		if report, _, _, _, _ := timesRun(t, c.now(), times, newSentLog(), "uid-1"); report != c.want {
+			t.Errorf("at %s: report %+v, want %+v", c.now().Format("15:04"), report, c.want)
+		}
+	}
+}
+
+// At 06:30 on the 28th in Auckland it is still the 27th in Denver, and its next morning begins on Denver's 28th.
+func TestRunGivenAZoneAheadOfDenver_ThenTheRecordAndTheDayAreThePersonsOwn(t *testing.T) {
+	zone, err := time.LoadLocation("Pacific/Auckland")
+	if err != nil {
+		t.Fatal(err)
+	}
+	times, sent := sendTimes{saved: map[string]morningemail.Settings{"uid-1": hours(t, "06:30", "Pacific/Auckland", "")}}, newSentLog()
+	first := time.Date(2026, 12, 28, 6, 30, 0, 0, zone)
+	for i, want := range []struct {
+		now time.Time
+		Report
+	}{
+		{first, Report{Invited: 1, Sent: 1, Late: 1}},
+		{first.Add(5 * time.Hour), Report{Invited: 1, AlreadySent: 1}},
+		{first.Add(24 * time.Hour), Report{Invited: 1, Sent: 1}},
+	} {
+		report, mailer, _, _, _ := timesRun(t, want.now, times, sent, "uid-1")
+		if report != want.Report {
+			t.Errorf("run %d: report %+v, want %+v", i, report, want.Report)
+		}
+		if day := want.now.Format(time.DateOnly); report.Sent == 1 && (mailer.sent[0].Day != day || !sent.records[day+" a@example.com"]) {
+			t.Errorf("run %d: the email's day is %s and the records %v, want %s", i, mailer.sent[0].Day, sent.records, day)
+		}
+	}
+}
+
+func TestRunGivenTwoAccountsWithOneEmail_ThenTheEarlierSavedSendTimeCounts(t *testing.T) {
+	late, early := hours(t, "08:00", Zone, ""), hours(t, "07:30", "America/New_York", "") // 05:30 in Denver
+	for name, c := range map[string]struct {
+		saved map[string]morningemail.Settings
+		now   func() time.Time
+		sent  int
+	}{
+		"before the earlier one":                 {map[string]morningemail.Settings{"uid-1": late, "uid-2": early}, denverAt(5, 29), 0},
+		"at the earlier one":                     {map[string]morningemail.Settings{"uid-1": late, "uid-2": early}, denverAt(5, 30), 1},
+		"in the other order":                     {map[string]morningemail.Settings{"uid-1": early, "uid-2": late}, denverAt(5, 30), 1},
+		"one saved none, before the saved one's": {map[string]morningemail.Settings{"uid-2": late}, denverAt(7, 59), 0},
+		"one saved none, at the saved one's":     {map[string]morningemail.Settings{"uid-2": late}, denverAt(8, 0), 1},
+	} {
+		if report, _, _, _, _ := timesRun(t, c.now(), sendTimes{saved: c.saved}, newSentLog(), "uid-1", "uid-2"); report.Sent != c.sent {
+			t.Errorf("%s: report %+v, want %d sent", name, report, c.sent)
+		}
+	}
+}
+
+func TestRunGivenASendTimeThatCannotBeRead_ThenTheDefaultCountsAndItIsLogged(t *testing.T) {
+	times := sendTimes{saved: map[string]morningemail.Settings{"uid-1": hours(t, "09:00", Zone, "")}, errs: map[string]error{"uid-2": errors.New("firestore answered 503")}}
+	for _, c := range []struct {
+		now  func() time.Time
+		sent int
+	}{{denverAt(5, 59), 0}, {denverAt(6, 0), 1}} {
+		report, _, _, _, logs := timesRun(t, c.now(), times, newSentLog(), "uid-1", "uid-2")
+		if report.Sent != c.sent || report.Failed != 0 {
+			t.Errorf("at %s: report %+v, want %d sent and none failed", c.now().Format("15:04"), report, c.sent)
+		}
+		if !strings.Contains(logs, "could not read the send time") || !strings.Contains(logs, "firestore answered 503") || strings.Contains(logs, "a@example.com") {
+			t.Errorf("logs %q, want the failure with no email address", logs)
+		}
 	}
 }

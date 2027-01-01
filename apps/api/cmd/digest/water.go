@@ -21,7 +21,8 @@ const maxAWDBCalls = 50
 // nightly runs the digest, then the alert check (MEDI-587), then records the measured SNOTEL water near the saved areas (MEDI-344,
 // ADR-0148), Alberta's snow water (MEDI-496), the water history backfill (MEDI-356) and the avalanche
 // forecasts (MEDI-674), then records how the digest ended (MEDI-609). These steps never change the report or
-// the exit code: their failures are logged only.
+// the exit code: their failures are logged only. A run with nobody due for an email skips them all but the
+// record, so it asks no forecast, Open-Meteo or avalanche source (MEDI-780).
 type nightly struct {
 	digest runner
 	// alerts is nil when the step is off. It runs first: people wait for it (MEDI-587).
@@ -42,11 +43,15 @@ type nightly struct {
 
 func (n nightly) Run(ctx context.Context) (digest.Report, error) {
 	report, err := n.digest.Run(ctx)
-	n.step(ctx, "alerts", n.alerts, alertsTimeout)
-	n.step(ctx, "measured water", n.water, waterTimeout)
-	n.step(ctx, "snow water", n.snowWater, snowWaterTimeout)
-	n.step(ctx, "water history backfill", n.backfill, backfillTimeout)
-	n.step(ctx, "avalanche history", n.avalanche, avalancheHistoryTimeout)
+	if err == nil && report.NobodyDue() {
+		n.logger.Info("digest: nobody is due for an email now; skipping the steps after it", "invited", report.Invited)
+	} else {
+		n.step(ctx, "alerts", n.alerts, alertsTimeout)
+		n.step(ctx, "measured water", n.water, waterTimeout)
+		n.step(ctx, "snow water", n.snowWater, snowWaterTimeout)
+		n.step(ctx, "water history backfill", n.backfill, backfillTimeout)
+		n.step(ctx, "avalanche history", n.avalanche, avalancheHistoryTimeout)
+	}
 	if n.record != nil {
 		n.record(ctx, worked(report, err))
 	}

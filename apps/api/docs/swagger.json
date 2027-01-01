@@ -1880,6 +1880,116 @@
                 }
             }
         },
+        "/me/morning-email": {
+            "get": {
+                "description": "Returns when the signed-in user gets the daily email: the send time, its time zone and how long it waits for an avalanche forecast that is not out (MEDI-780). A user who saved nothing has 06:00 America/Denver without waiting.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "When the daily email goes out",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.MorningEmailBody"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_invited, or invalid_user",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "morning_email_unavailable: the settings could not be read",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Saves the send time, its time zone and how long to wait for a missing avalanche forecast, on the signed-in user's own account. The next run of the daily email uses them.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Choose when the daily email goes out",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "All of the settings",
+                        "name": "settings",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.MorningEmailBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.MorningEmailBody"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_request or invalid_morning_email; nothing saved",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_invited, or invalid_user",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "morning_email_unavailable: the settings could not be saved",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/me/units": {
             "put": {
                 "description": "Saves inches (imperial) or metric on the signed-in user's own account. GET /me then returns it.",
@@ -6901,6 +7011,26 @@
                         "metric"
                     ],
                     "example": "imperial"
+                }
+            }
+        },
+        "main.MorningEmailBody": {
+            "type": "object",
+            "properties": {
+                "sendAt": {
+                    "description": "SendAt is HH:MM from 04:00 to 10:00, in 15 minute steps, in TimeZone.",
+                    "type": "string",
+                    "example": "06:00"
+                },
+                "timeZone": {
+                    "description": "TimeZone is an IANA name.",
+                    "type": "string",
+                    "example": "America/Denver"
+                },
+                "waitUntil": {
+                    "description": "WaitUntil is when the email stops waiting for a missing avalanche forecast: HH:MM in 15 minute steps, from\nSendAt, which means don't wait, to 4 hours after it. Left out of a PUT, it is SendAt.",
+                    "type": "string",
+                    "example": "06:00"
                 }
             }
         },
