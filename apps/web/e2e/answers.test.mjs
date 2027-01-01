@@ -67,6 +67,20 @@ describe("the stand-in API's answers", () => {
     expect([townForecast.town.status, townForecast.alerts.status]).toEqual(["ok", "ok"]);
   });
 
+  it("GivenAUserWithNoAreas_WhenAreasOpens_ThenTheAppsOwnClientReadsEveryOfficialPlace", async () => {
+    const client = clientAt(NOW, "no-areas");
+    expect(await client.listAreas()).toEqual({ ok: true, areas: [] });
+    const { places } = await client.getOfficialPlaces();
+    expect(places.length).toBeGreaterThan(200);
+    expect(places.find(({ id }) => id === "wolf-creek-pass-co")).toMatchObject({
+      name: "Wolf Creek Pass",
+      kind: "pass",
+      state: "Colorado",
+    });
+    expect(places.some(({ alsoCalled }) => alsoCalled.length > 1)).toBe(true);
+    expect(await clientAt(NOW, "no-areas-no-list").getOfficialPlaces()).toEqual({ ok: false });
+  });
+
   it("GivenTheAvalanchesLayer_WhenItAsks_ThenSinglesForAMonthAndGroupsForEverySeason", async () => {
     const box = { west: -109, south: 37, east: -106, north: 39 };
     const any = { size: "", trigger: "", aspect: "", elevation: "", month: "" };

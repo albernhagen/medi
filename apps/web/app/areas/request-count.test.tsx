@@ -277,6 +277,23 @@ describe("API requests per page and action (MEDI-487)", () => {
     ]);
   });
 
+  it("GivenNoAreas_WhenAreasOpens_ThenFourRequests_AndThreeForTheSearch (MEDI-845)", async () => {
+    const calls = await areasLoad();
+    expect(calls.sort()).toEqual([
+      "GET /areas",
+      "GET /avalanche/zones",
+      "GET /me",
+      "GET /places/official",
+    ]);
+    const before = api.calls.length;
+    await loaded(await AreasPage({ searchParams: Promise.resolve({ place: "custom" }) }));
+    expect(api.calls.slice(before).sort()).toEqual([
+      "GET /areas",
+      "GET /avalanche/zones",
+      "GET /me",
+    ]);
+  });
+
   it("GivenASaveThenFiveNearbyPlacesAdded_ThenTwentyRequests (MEDI-665)", async () => {
     const at = { latitude: 39.11539, longitude: -107.6584 };
     const before = api.calls.length;
