@@ -1,10 +1,10 @@
 "use client";
-// The sheet every Save opens (MEDI-349), one screen since MEDI-664: the name, which place's forecast
-// to follow when that is a real choice, and the elevations. It asks for its data as it opens, through
-// server actions (the browser never calls the API, ADR-0032), and Save area never needs the answers:
-// a part whose data isn't there is left out. Once saved, it says so and offers the nearby places
-// (saved-place.tsx, MEDI-665); leaving it opens the new area's forecast page. The rules and
-// sentences are in add-place.ts.
+// The sheet every Save opens (MEDI-349), one screen since MEDI-664: the name, whether the place is
+// official or the user's own with the choice between them when both are near (MEDI-846), and the
+// elevations. It asks for its data as it opens, through server actions (the browser never calls the API,
+// ADR-0032), and Save area never needs the answers: a part whose data isn't there is left out. Once
+// saved, it says so and offers the official places nearby (saved-place.tsx); leaving it opens the new
+// area's forecast page. The rules and sentences are in add-place.ts.
 import { unstable_rethrow } from "next/navigation";
 import {
   useEffect,
@@ -16,20 +16,22 @@ import {
   type FormEvent,
 } from "react";
 import type { Coordinates } from "../../lib/coordinates";
-import type { NearbyPlacesResult } from "../forecast/nearby";
 import { useOpenForm } from "../reload/open-forms";
 import { DASHBOARD_PATH } from "../sign-in/session";
 import {
   addNearbyAction,
   addPlaceAction,
   lookupPlaceAction,
-  placesAroundAction,
+  officialNearAction,
   sharedPlacesAction,
 } from "./actions";
 import {
+  CUSTOM_LINE,
+  CUSTOM_NAME_NOTE,
+  OFFICIAL_NAME_NOTE,
   firstElevations,
   forecastForChoices,
-  nearbyChoices,
+  OFFICIAL_LINE,
   placeToSave,
   type AddNearbyAnswer,
   type AddPlaceAnswer,
@@ -49,7 +51,7 @@ export interface AddPlaceActions {
   shared: (latitude: number, longitude: number) => Promise<SharedPlacesResult>;
   lookup: (latitude: number, longitude: number) => Promise<PlaceLookupResult>;
   add: (input: AddPlaceInput) => Promise<AddPlaceAnswer>;
-  around: (latitude: number, longitude: number) => Promise<NearbyPlacesResult>;
+  officialNear: (latitude: number, longitude: number) => Promise<SharedPlace[]>;
   addNearby: (input: NearbyInput) => Promise<AddNearbyAnswer>;
 }
 
@@ -57,10 +59,14 @@ const SERVER: AddPlaceActions = {
   shared: sharedPlacesAction,
   lookup: lookupPlaceAction,
   add: addPlaceAction,
-  around: placesAroundAction,
+  officialNear: officialNearAction,
   // Looked up at the press, not on import: a page test that never adds one needn't stand in for it.
   addNearby: (input) => addNearbyAction(input),
 };
+
+const LOOKING_FOR_PLACE =
+  "Checking for an official place here. You can save without waiting, as a custom place.";
+const LOOKING_FOR_ELEVATION = "Looking up this place's elevation. You can save without waiting.";
 
 /** The answer for `key`, asked for once `wanted`; null until it is in. A call that threw failed. */
 function useAnswer<T>(wanted: boolean, key: string, ask: () => Promise<T>, failed: T): T | null {
@@ -90,7 +96,7 @@ export function AddPlaceSheet({
   actions = SERVER,
 }: {
   fields: SaveAreaFields;
-  /** The user picked the place by `fields.name`, so the sheet doesn't ask which place they mean. */
+  /** The user picked the place by `fields.name`, so that is the area's name (see placeToSave). */
   picked?: boolean;
   /** The official place itself, when the user picked it from the list: nothing is looked up (MEDI-845). */
   official?: SharedPlace;
@@ -104,7 +110,8 @@ export function AddPlaceSheet({
   /** What the user typed as the name; until then the field follows the place. */
   const [typed, setTyped] = useState<string | null>(null);
   const [nameError, setNameError] = useState(false);
-  const [usePin, setUsePin] = useState(false);
+  /** The official place the user chose, or null for their pin; undefined until they choose. */
+  const [chosen, setChosen] = useState<string | null>();
   const [higher, setHigher] = useState(true);
   /** The look-ups as they were at the press on Save area, so a late one can't change the screen. */
   const [held, setHeld] = useState<{
@@ -125,11 +132,10 @@ export function AddPlaceSheet({
   );
   const sharedNow: SharedPlacesResult | null = official ? { ok: true, places: [official] } : looked;
   const shared = held ? held.shared : sharedNow;
-  const { place: first, ask } = placeToSave(
-    shared?.ok ? shared.places : [],
-    picked ? fields.name : null,
-  );
-  const place = ask && usePin ? null : first;
+  const nearby = shared?.ok ? shared.places : [];
+  const { place: first, ask } = placeToSave(nearby, point, picked ? fields.name : null);
+  const place =
+    chosen === undefined ? first : (nearby.find((choice) => choice.id === chosen) ?? null);
   // A shared place's elevation came with it; only the pin's own is looked up.
   const pinShown = shared !== null && (first === null || ask);
   const foundNow = useAnswer<PlaceLookupResult>(
@@ -143,11 +149,11 @@ export function AddPlaceSheet({
   // Asked for after the save: server actions run one at a time, so before it they would hold it up.
   const saved = answer?.status === "saved" ? answer : null;
   const near = saved ?? point;
-  const around = useAnswer<NearbyPlacesResult>(
+  const officialNear = useAnswer<SharedPlace[]>(
     saved !== null,
     `${near.latitude},${near.longitude}`,
-    () => actions.around(near.latitude, near.longitude),
-    { ok: false },
+    () => actions.officialNear(near.latitude, near.longitude),
+    [],
   );
 
   // Only a looked-up name is shortened, never one the user typed or picked (MEDI-723).
@@ -225,7 +231,7 @@ export function AddPlaceSheet({
         maxLength={NAME_MAX}
         autoComplete="off"
         aria-invalid={nameError ? true : undefined}
-        aria-describedby={`${id}-name-note`}
+        aria-describedby={`${id}-name-note ${id}-kind`}
       />
       {nameError ? (
         <p className="error" role="alert">
@@ -233,22 +239,26 @@ export function AddPlaceSheet({
         </p>
       ) : null}
       <p id={`${id}-name-note`} className="note quiet">
-        Only you see this name.
+        {place ? OFFICIAL_NAME_NOTE : CUSTOM_NAME_NOTE}
       </p>
+      {shared === null || ask ? null : (
+        <p id={`${id}-kind`} className="place-sheet-own">
+          {place ? OFFICIAL_LINE : CUSTOM_LINE}
+        </p>
+      )}
     </div>
   );
 
-  const words = ask && first ? forecastForChoices(first, pinFeet) : null;
-  const forecastFor = words ? (
+  const forecastFor = ask ? (
     <fieldset className="place-sheet-choices">
       <legend>Forecast for</legend>
-      {([words.place, words.pin] as const).map((choice, i) => (
-        <label key={i}>
+      {forecastForChoices(nearby, pinFeet).map((choice) => (
+        <label key={choice.id ?? "pin"}>
           <input
             type="radio"
             name={`${id}-place`}
-            checked={usePin === (i === 1)}
-            onChange={() => setUsePin(i === 1)}
+            checked={choice.id === (place?.id ?? null)}
+            onChange={() => setChosen(choice.id)}
           />
           <span>
             {choice.title}
@@ -286,7 +296,7 @@ export function AddPlaceSheet({
       {forecastFor}
       {elevations}
       <p className={loading ? "note quiet" : "visually-hidden"} role="status">
-        {loading ? "Looking up this place's elevation. You can save without waiting." : null}
+        {loading ? (shared === null ? LOOKING_FOR_PLACE : LOOKING_FOR_ELEVATION) : null}
       </p>
     </>
   );
@@ -312,7 +322,7 @@ export function AddPlaceSheet({
       {saved ? (
         <SavedPlace
           saved={saved}
-          places={around?.ok ? nearbyChoices(around.places) : []}
+          places={officialNear ?? []}
           add={actions.addNearby}
           headingId={`${id}-heading`}
           heading={heading}

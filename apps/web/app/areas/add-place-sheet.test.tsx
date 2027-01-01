@@ -3,8 +3,9 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AddPlaceSheet, type AddPlaceActions } from "./add-place-sheet";
 import { PlaceList } from "../forecast/nearby-view";
-import type { NearbyPlace } from "../forecast/nearby";
 import {
+  CUSTOM_LINE,
+  CUSTOM_NAME_NOTE,
   NEARBY_UNCONFIRMED,
   type AddNearbyAnswer,
   type SharedPlace,
@@ -22,12 +23,12 @@ vi.mock("./actions", () => ({
   sharedPlacesAction: server.shared,
   lookupPlaceAction: async () => ({ ok: false, failure: "unavailable" }),
   addPlaceAction: vi.fn(),
-  placesAroundAction: vi.fn(),
+  officialNearAction: vi.fn(),
   addNearbyAction: vi.fn(),
 }));
 
 const fields = { name: "Grand Mesa", latitude: "39.2", longitude: "-107.6" };
-/** A shared place 0.31 mile from the point: far enough to ask about. */
+/** An official place 0.31 mile from the point. */
 const pass: SharedPlace = {
   id: "p1",
   name: "Red Mountain Pass",
@@ -95,7 +96,7 @@ beforeEach(async () => {
       async () => ({ ok: true, place: { name: "Grand Mesa", elevationFeet: 10_500 } }) as const,
     ),
     add: vi.fn(async () => ({ status: "failed", message: "Refused." }) as const),
-    around: vi.fn(async () => ({ ok: true, places: [] }) as const),
+    officialNear: vi.fn(async () => []),
     addNearby: vi.fn(async () => ({ status: "added" }) as const),
   };
 });
@@ -154,9 +155,10 @@ describe("a point pressed on a map", () => {
     expect(actions.lookup).toHaveBeenCalledExactlyOnceWith(39.2, -107.6);
     expect(text()).toContain("Forecast for");
     expect(labels().slice(1, 3)).toEqual([
-      "Red Mountain Pass, 11,018 ft0.3 mi from your pin. Best when you mean the pass itself.",
-      "Your pin, 10,500 ftBest when the spot sits higher or lower than the pass.",
+      "Red Mountain Pass, 11,018 ftOfficial Medi place, 0.3 mi from your pin.",
+      "Your pin, 10,500 ftCustom place.",
     ]);
+    expect(text()).not.toContain(CUSTOM_LINE);
     expect(box("Red Mountain Pass").checked).toBe(true);
     expect(box("Your pin").checked).toBe(false);
     expect(nameField().value).toBe("Red Mountain Pass");
@@ -180,6 +182,8 @@ describe("a point pressed on a map", () => {
     await open();
     await page.press(box("Your pin"));
     expect(box("Your pin").checked).toBe(true);
+    expect(text()).toContain(CUSTOM_NAME_NOTE);
+    expect(text()).not.toContain("Only you see this name.");
     expect(nameField().value).toBe("Grand Mesa");
     expect(text()).toContain("10,500 ft, the place's own elevation");
     await press("Save area");
@@ -202,24 +206,47 @@ describe("a point pressed on a map", () => {
     actions.lookup.mockResolvedValue({ ok: false, failure: "unavailable" });
     await open();
     await page.press(box("Your pin"));
-    expect(labels().at(-1)).toMatch(/^Your pinBest when/);
+    expect(labels().at(-1)).toMatch(/^Your pinCustom place/);
     expect(text()).not.toContain("Elevations to forecast");
     await press("Save area");
     expect(sent()).toMatchObject({ placeId: null, elevations: null });
   });
 
-  it("GivenASharedPlaceWithin0Point1Mile_ThenItIsUsedWithoutAskingOrALookup", async () => {
-    actions.shared.mockResolvedValue({ ok: true, places: [{ ...pass, distanceMiles: 0.09 }] });
+  it("GivenTwoOfficialPlacesNear_ThenTheNearestIsFirstAndChosenAndTheOtherCanBe", async () => {
+    const ski = { ...pass, id: "p2", name: "Wolf Creek Ski Area", distanceMiles: 0.9 };
+    actions.shared.mockResolvedValue({ ok: true, places: [pass, ski] });
     await open();
+    expect(labels().slice(1, 4)).toEqual([
+      expect.stringMatching(/^Red Mountain Pass/),
+      expect.stringMatching(/^Wolf Creek Ski Area/),
+      expect.stringMatching(/^Your pin/),
+    ]);
+    expect(box("Red Mountain Pass").checked).toBe(true);
+    await page.press(box("Wolf Creek Ski Area"));
+    await press("Save area");
+    expect(sent()).toMatchObject({ name: "Wolf Creek Ski Area", placeId: "p2" });
+  });
+
+  it("GivenAnOfficialPlacesOwnPoint_ThenSaysItIsOfficialWithNoChoiceOrLookup", async () => {
+    const here = { ...pass, latitude: 39.2, longitude: -107.6, distanceMiles: 0 };
+    actions.shared.mockResolvedValue({ ok: true, places: [here] });
+    await open();
+    expect(text()).toContain("Official Medi place");
+    expect(text()).not.toMatch(/custom place/i);
     expect(text()).not.toContain("Forecast for");
     expect(actions.lookup).not.toHaveBeenCalled();
     await press("Save area");
     expect(sent()).toMatchObject({ name: "Red Mountain Pass", placeId: "p1" });
   });
 
-  it("GivenNoSharedPlace_ThenANewPlaceIsSavedWithoutAsking", async () => {
+  it("GivenNoSharedPlace_ThenSaysItIsCustomAndSavesItWithoutAsking", async () => {
     noneNearby();
     await open();
+    expect(text()).toContain("Your own custom place.");
+    // The owner can see it (MEDI-848), so the screen never says nobody else does.
+    expect(text()).toContain(CUSTOM_NAME_NOTE);
+    expect(text()).not.toMatch(/only you/i);
+    expect(text()).not.toContain("Official");
     expect(text()).not.toContain("Forecast for");
     await press("Save area");
     expect(sent()).toMatchObject({ name: "Grand Mesa", latitude: 39.2, placeId: null });
@@ -233,7 +260,7 @@ describe("the lookup's long names (MEDI-723)", () => {
     actions.shared.mockResolvedValue({ ok: true, places: [{ ...pass, name: address }] });
     await open();
     expect(nameField().value).toBe("Red Mountain Pass");
-    expect(labels()[1]).toMatch(/^Red Mountain Pass, 11,018 ft0\.3 mi from your pin\./);
+    expect(labels()[1]).toMatch(/^Red Mountain Pass, 11,018 ftOfficial Medi place/);
     await press("Save area");
     expect(sent()).toMatchObject({ name: "Red Mountain Pass", placeId: "p1" });
   });
@@ -268,21 +295,35 @@ describe("the lookup's long names (MEDI-723)", () => {
 });
 
 describe("a place picked by name (MEDI-488)", () => {
-  const road = { ...pass, name: "US 160", latitude: 39.2, longitude: -107.6, distanceMiles: 0 };
+  const here = { ...pass, name: "Wolf Creek", latitude: 39.2, longitude: -107.6, distanceMiles: 0 };
   const same = { ...pass, id: "p2", name: "wolf creek pass", distanceMiles: 0.4 };
 
   it.each([
-    ["a road's place at its point", [road], "p1"],
-    ["the same name, though another is nearer", [road, same], "p2"],
-    ["another name 0.31 mile away", [pass], null],
-    ["nothing near", [], null],
-  ])("Given %s_ThenNothingIsAskedAndThePickedNameIsKept", async (_name, places, placeId) => {
+    ["an official place's own point", [here], "p1", false],
+    ["the same name, though another is nearer", [pass, same], "p2", true],
+    ["another name 0.31 mile away", [pass], null, true],
+    ["nothing near", [], null, false],
+  ])("Given %s_ThenThePickedNameAndPlaceAreKept", async (_name, places, placeId, asks) => {
     actions.shared.mockResolvedValue({ ok: true, places });
     await open("Wolf Creek Pass");
-    expect(text()).not.toContain("Forecast for");
+    expect(text().includes("Forecast for")).toBe(asks);
     expect(nameField().value).toBe("Wolf Creek Pass");
     await press("Save area");
     expect(sent()).toMatchObject({ name: "Wolf Creek Pass", placeId });
+  });
+
+  it("GivenAnOfficialPlaceOfAnotherNameIsChosen_ThenThePickedNameStaysAndIsSentWithIt", async () => {
+    await open("Grand Mesa Summit");
+    await page.press(box("Red Mountain Pass"));
+    expect(box("Red Mountain Pass").checked).toBe(true);
+    expect(nameField().value).toBe("Grand Mesa Summit");
+    await press("Save area");
+    expect(sent()).toMatchObject({
+      name: "Grand Mesa Summit",
+      latitude: pass.latitude,
+      longitude: pass.longitude,
+      placeId: "p1",
+    });
   });
 
   it.each([
@@ -299,13 +340,15 @@ describe("a place picked by name (MEDI-488)", () => {
         save={vi.fn()}
       />,
     ],
-  ])("GivenThe %s Button_WhenPressed_ThenItsSheetDoesntAsk", async (button, shown) => {
+  ])("GivenThe %s Button_WhenPressed_ThenItsSheetStartsOnThePickedPlace", async (button, shown) => {
     server.shared.mockResolvedValue({ ok: true, places: [pass] });
     await act(async () => page.root.render(shown));
     await press(button);
     const [dialog] = all((n) => n.nodeName === "dialog");
     expect(dialog!.textContent).toContain("Save this area");
-    expect(dialog!.textContent).not.toContain("Forecast for");
+    // The official place near it has another name, so it is offered and not taken for it.
+    expect(box("Red Mountain Pass").checked).toBe(false);
+    expect(box("Your pin").checked).toBe(true);
     expect(
       dialog!
         .all((n) => n.nodeName === "input")
@@ -361,7 +404,7 @@ describe("when data is late or doesn't load", () => {
     actions.add.mockReturnValue(new Promise((resolve) => (added = resolve)));
     await open();
     expect(nameField().value).toBe("Grand Mesa");
-    expect(text()).toContain("You can save without waiting.");
+    expect(text()).toContain("You can save without waiting, as a custom place.");
     await press("Save area");
     expect(actions.add).toHaveBeenCalledExactlyOnceWith(fallback);
     await act(async () => shared({ ok: true, places: [pass] }));
@@ -392,7 +435,9 @@ describe("when data is late or doesn't load", () => {
     });
     await open();
     expect(all((n) => n.attributes.get("role") === "alert")).toEqual([]);
-    expect(text()).not.toContain("You can save without waiting.");
+    expect(text()).not.toContain("You can save without waiting");
+    // What Save area saves then.
+    expect(text()).toContain(CUSTOM_LINE);
     expect(text()).not.toContain("Elevations to forecast");
     await press("Save area");
     expect(sent()).toEqual(fallback);
@@ -434,26 +479,24 @@ describe("once the area is saved (MEDI-665)", () => {
     latitude: 39.201,
     longitude: -107.601,
   } as const;
-  const near = (name: string, change: Partial<NearbyPlace> = {}): NearbyPlace => ({
-    name,
+  const trico: SharedPlace = {
+    id: "trico-peak-co",
+    name: "Trico Peak",
     kind: "peak",
     latitude: 39.21,
     longitude: -107.6,
     elevationFeet: 12_493,
     distanceMiles: 0.94,
-    bearingDegrees: 0,
-    ...change,
-  });
-  const trico = near("Trico Peak");
-  const ski = near("Powder Hill", { kind: "ski area", elevationFeet: null, distanceMiles: 4 });
+  };
+  const ski: SharedPlace = { ...trico, id: "ski", name: "Powder Hill", kind: "ski area" };
   const row = (name: string) =>
     all((n) => n.nodeName === "li" && n.textContent.startsWith(name))[0]!;
   const rowButton = (name: string) => row(name).all((n) => n.nodeName === "button")[0]!;
   const waits = (name: string) => rowButton(name).attributes.get("aria-disabled") === "true";
   const add = (name: string) => page.press(rowButton(name));
-  const saveNow = async (places: NearbyPlace[] = [trico, ski]) => {
+  const saveNow = async (places: SharedPlace[] = [trico, { ...ski, distanceMiles: 14 }]) => {
     actions.add.mockResolvedValue(saved);
-    actions.around.mockResolvedValue({ ok: true, places });
+    actions.officialNear.mockResolvedValue(places);
     await open();
     await press("Save area");
   };
@@ -482,25 +525,22 @@ describe("once the area is saved (MEDI-665)", () => {
   });
 
   it("GivenTheNearbyPlacesAreSlow_ThenTheyAreAskedForAfterTheSaveAndHoldNothingUp", async () => {
-    let answer: (result: { ok: true; places: NearbyPlace[] }) => void = () => {};
+    let answer: (places: SharedPlace[]) => void = () => {};
     actions.add.mockResolvedValue(saved);
-    actions.around.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    actions.officialNear.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     await open();
-    expect(actions.around).not.toHaveBeenCalled();
+    expect(actions.officialNear).not.toHaveBeenCalled();
     await press("Save area");
-    expect(actions.around).toHaveBeenCalledExactlyOnceWith(39.201, -107.601);
+    expect(actions.officialNear).toHaveBeenCalledExactlyOnceWith(39.201, -107.601);
     expect(text()).toContain("Dawn patrol is saved");
     expect(buttons()).toEqual(["Done"]);
-    await act(async () => answer({ ok: true, places: [trico] }));
+    await act(async () => answer([trico]));
     expect(buttons()).toEqual(["Add Trico Peak", "Done"]);
   });
 
-  it.each([
-    ["is refused", () => actions.around.mockResolvedValue({ ok: false })],
-    ["breaks", () => actions.around.mockRejectedValue(new Error("offline"))],
-  ])("GivenTheNearbyRequest %s_ThenOnlyTheConfirmationAndDoneWithNoError", async (_name, fail) => {
+  it("GivenTheNearbyRequestBreaks_ThenOnlyTheConfirmationAndDoneWithNoError", async () => {
     actions.add.mockResolvedValue(saved);
-    fail();
+    actions.officialNear.mockRejectedValue(new Error("offline"));
     await open();
     await press("Save area");
     expect(text()).toContain("Dawn patrol is saved");
@@ -508,14 +548,14 @@ describe("once the area is saved (MEDI-665)", () => {
     expect(all((n) => n.attributes.get("role") === "alert")).toEqual([]);
   });
 
-  it("GivenNearbyPlaces_ThenARowEachSkiAreasFirstWithAnAddAndTheCredit", async () => {
+  it("GivenNearbyPlaces_ThenARowEachWithAnAddInTheOrderGivenAndNoMapCredit", async () => {
     await saveNow();
     expect(text()).toContain("Add nearby places too?");
     expect(all((n) => n.nodeName === "li").map((n) => n.textContent)).toEqual([
-      "Powder HillSki area, 4 mi awayAdd Powder Hill",
       "Trico PeakPeak, 12,493 ft, 0.9 mi awayAdd Trico Peak",
+      "Powder HillSki area, 12,493 ft, 14 mi awayAdd Powder Hill",
     ]);
-    expect(text()).toContain("Places from OpenStreetMap, found with Photon.");
+    expect(text()).not.toContain("OpenStreetMap");
     expect(text()).not.toMatch(/within 1 mile|already on medi/i);
   });
 
@@ -528,6 +568,7 @@ describe("once the area is saved (MEDI-665)", () => {
     await add("Powder Hill");
     await add("Trico Peak");
     expect(actions.addNearby).toHaveBeenCalledExactlyOnceWith({
+      placeId: "trico-peak-co",
       name: "Trico Peak",
       latitude: 39.21,
       longitude: -107.6,
@@ -537,23 +578,13 @@ describe("once the area is saved (MEDI-665)", () => {
     expect(rowButton("Trico Peak").all((n) => n.nodeName === "svg")).toHaveLength(1);
     expect(waits("Powder Hill")).toBe(false);
     expect(buttons().at(-1)).toBe("Done, 2 areas saved");
+    const spoken = all((n) => n.attributes.get("role") === "status").map((n) => n.textContent);
+    expect(spoken).toContain("Added Trico Peak.");
     // An added place isn't saved again.
     await add("Trico Peak");
     expect(actions.addNearby).toHaveBeenCalledOnce();
     await add("Powder Hill");
     expect(buttons().at(-1)).toBe("Done, 3 areas saved");
-  });
-
-  it("GivenItWasSavedAsAPlaceOfAnotherName_ThenItsRowSaysWhich", async () => {
-    await saveNow();
-    const savedAs = "Saved as US 550, 11,018 ft, 0.8 mi from Trico Peak.";
-    actions.addNearby.mockResolvedValueOnce({ status: "added", savedAs });
-    await add("Trico Peak");
-    expect(rowButton("Trico Peak").textContent).toBe("Added Trico Peak");
-    expect(row("Trico Peak").textContent).toContain(savedAs);
-    expect(row("Powder Hill").textContent).not.toContain("Saved as");
-    const spoken = all((n) => n.attributes.get("role") === "status").map((n) => n.textContent);
-    expect(spoken).toContain(`Added Trico Peak. ${savedAs}`);
   });
 
   it("GivenAPlaceTheUserAlreadyHas_ThenSaysSoAndDoesntCountIt", async () => {

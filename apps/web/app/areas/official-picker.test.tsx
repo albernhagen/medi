@@ -46,7 +46,7 @@ vi.mock("./actions", () => ({
   sharedPlacesAction: server.lookedUp,
   lookupPlaceAction: server.lookedUp,
   addPlaceAction: server.add,
-  placesAroundAction: async () => ({ ok: true, places: [] }),
+  officialNearAction: async () => [],
   addNearbyAction: vi.fn(),
   saveAreaAction: vi.fn(),
 }));
@@ -217,6 +217,7 @@ describe("a press on an official place", () => {
     await page.press(row("Molas Pass"));
     expect(nameField()).toBe("Molas Pass");
     expect(dialogs()[0]!.textContent).toContain("10,910 ft, the place's own elevation");
+    expect(dialogs()[0]!.textContent).toContain("Official Medi place");
     expect(dialogs()[0]!.textContent).not.toContain("Forecast for");
     expect(dialogs()[0]!.textContent).not.toContain("Looking up");
     await save();

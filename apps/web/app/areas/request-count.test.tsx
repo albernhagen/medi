@@ -14,12 +14,13 @@ import {
   addNearbyAction,
   addPlaceAction,
   lookupPlaceAction,
-  placesAroundAction,
+  officialNearAction,
   renameAreaAction,
   saveAreaAction,
   setDefaultElevationAction,
   sharedPlacesAction,
 } from "./actions";
+import { MAX_NEARBY } from "./add-place";
 import { SAVE_IDLE } from "./areas";
 import { GET as avalanchesRoute } from "./avalanches/route";
 import AreasPage from "./page";
@@ -244,6 +245,17 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(calls).not.toContain("GET /weather/discussion");
   });
 
+  it("GivenASavedPointMediDoesntCover_WhenItsAvalancheViewOpens_ThenTwoCallsGoUnused_StillUnderTheLargestView (MEDI-945)", async () => {
+    api = countingApi({ "/weather/forecast": () => reply({ code: "not_covered" }, 404) });
+    vi.stubGlobal("fetch", api.fetch);
+    api.save("Chamonix");
+    // The page asks for the avalanche parts before the weather says that it doesn't cover the point.
+    const overview = await forecastLoad({ ...point, area: "a1" });
+    expect(overview.sort()).toEqual(EVERY_VIEW);
+    const calls = await forecastLoad({ ...point, area: "a1", view: "avalanche" });
+    expect(calls.sort()).toEqual([...EVERY_VIEW, "GET /avalanche/activity"].sort());
+  });
+
   it("GivenASave_WhenItAnswers_ThenOneRequestAndTheForecastPageLoadsOnceMore", async () => {
     const before = api.calls.length;
     const state = await saveAreaAction(SAVE_IDLE, form({ name: "Mesa Lakes", ...point }));
@@ -294,28 +306,29 @@ describe("API requests per page and action (MEDI-487)", () => {
     ]);
   });
 
-  it("GivenASaveThenFiveNearbyPlacesAdded_ThenTwentyRequests (MEDI-665)", async () => {
+  it("GivenASaveThenTheMostNearbyPlacesAdded_ThenFourteenRequests (MEDI-846)", async () => {
     const at = { latitude: 39.11539, longitude: -107.6584 };
     const before = api.calls.length;
     await sharedPlacesAction(at.latitude, at.longitude);
     await lookupPlaceAction(at.latitude, at.longitude);
     await addPlaceAction({ name: "Mesa Lakes", ...at, placeId: null, elevations: null });
     // The sheet asks for these once the save is done.
-    await placesAroundAction(at.latitude, at.longitude);
+    await officialNearAction(at.latitude, at.longitude);
     expect(api.calls.slice(before)).toEqual([
       "GET /places/nearby",
       "GET /location/forecast-point",
       "GET /areas",
       "POST /areas",
-      "GET /places/around",
+      "GET /areas",
+      "GET /places/official",
     ]);
-    for (const i of [1, 2, 3, 4, 5]) {
+    for (let i = 1; i <= MAX_NEARBY; i++) {
       const start = api.calls.length;
-      const place = { name: `Peak ${i}`, latitude: 39 + i / 10 };
+      const place = { placeId: `p${i}`, name: `Pass ${i}`, latitude: 39 + i / 10 };
       expect(await addNearbyAction({ ...place, longitude: -107 })).toEqual({ status: "added" });
-      expect(api.calls.slice(start)).toEqual(["GET /areas", "GET /places/nearby", "POST /areas"]);
+      expect(api.calls.slice(start)).toEqual(["POST /areas"]);
     }
-    expect(api.calls.slice(before)).toHaveLength(20);
+    expect(api.calls.slice(before)).toHaveLength(14);
     expect(revalidated).toEqual([]);
   });
 

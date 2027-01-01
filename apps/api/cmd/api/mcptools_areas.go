@@ -535,14 +535,14 @@ func (app *App) saveAreaFor(ctx context.Context, user auth.User, wanted areas.Ne
 		Note: fmt.Sprintf("%s is on the person's Areas page now, and only they see it there. Renaming it, deleting it and changing its alerts is done in Medi.", saved.Name)}, nil
 }
 
-// placeNamed finds the one place of a name, as the site's search box does. When several places match, or none by
+// placeNamed finds the one place of a name on the map. ForArea then puts it on an official place. When several places match, or none by
 // that exact name, it is an error that lists what was found, so that nothing is saved on a guess.
 func (app *App) placeNamed(name string) (places.Place, error) {
 	name, err := areas.NormaliseName(name)
 	if err != nil {
 		return places.Place{}, err
 	}
-	found, err := app.placesService.Search(name, places.MaxResults)
+	found, err := app.placesService.SearchMap(name)
 	switch {
 	case errors.Is(err, places.ErrInvalidQuery):
 		return places.Place{}, errors.New("a name to look up must be at least 2 characters")

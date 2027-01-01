@@ -1,6 +1,6 @@
 ---
 title: A place is official or the user's own, and nothing a user saves is shared
-status: proposed
+status: proposed; its rule that no other user can read a custom place is amended by ADR-0941 (the owner sees a coarse row for a spot two or more users saved)
 date: 2027-01-01
 ---
 

@@ -1,6 +1,6 @@
 # Official places and your own
 
-A saved area is on an official place, or it is a place of the user's own (MEDI-842, [ADR-0355](../architecture/adr/0355-places-are-official-or-private.md)). [Official places](official-places.md) are the 287 well-known passes, peaks, ski areas and zones on a checked list, such as Wolf Creek Pass. A user's own place, called a custom place, is seen only by that user.
+A saved area is on an official place, or it is a place of the user's own (MEDI-842, [ADR-0355](../architecture/adr/0355-places-are-official-or-private.md)). [Official places](official-places.md) are the 287 well-known passes, peaks, ski areas and zones on a checked list, such as Wolf Creek Pass. A user's own place, called a custom place, is seen only by that user, with one exception: when two or more users save one within 1 mile of each other, Medi's owner sees a [candidate row](admin-status.md) with a name, a rounded point and a count (MEDI-848).
 
 Before this, every saved point became a place other users were offered, often under a road's name (MEDI-347).
 
@@ -10,7 +10,7 @@ One in, one out: this removes the shared list, its Firestore code and the runboo
 
 Every route needs a valid sign-in token, and counts toward the per-user rate limit.
 
-`GET /places/nearby?latitude=37.9&longitude=-107.713` answers the official places within 1 mile of the point, nearest first, at most 5. It never answers a place a user made:
+`GET /places/nearby?latitude=37.9&longitude=-107.713` answers the official places within 1 mile of the point, nearest first, at most 5. It never answers a place a user made. The [Save screen](add-a-place.md) offers these beside the user's own point:
 
 ```json
 {

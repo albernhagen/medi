@@ -90,6 +90,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await row(page, /^Molas Pass/).click();
     await expect(sheet(page).getByLabel("Name")).toHaveValue("Molas Pass");
     await expect(sheet(page)).toContainText("10,910 ft, the place's own elevation");
+    await expect(sheet(page)).toContainText("Official Medi place");
+    await expect(sheet(page).getByRole("radio")).toHaveCount(0);
     expect(asked).toEqual([]);
     await expectFits(page, "the sheet");
     await save(page, `first-area-sheet${suffix}`, testInfo, false);
@@ -150,6 +152,10 @@ test("GivenSomewhereElse_WhenPressed_ThenTheSearchAndTheMapPinAreThere_AndTheLis
   await frame.click({ position: { x: 60, y: 60 } });
   await expect(page.getByRole("region", { name: "Selected place" })).toBeVisible();
   await save(page, "first-area-custom", testInfo);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sheet(page)).toContainText("Your own custom place.");
+  await expect(sheet(page)).toContainText("Medi's owner may see the name and a rough location.");
+  await sheet(page).getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("link", { name: "Back to Medi's list of places" }).click();
   await expect(filter(page)).toBeVisible();
 });

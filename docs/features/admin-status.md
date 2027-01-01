@@ -1,10 +1,10 @@
 # Admin status
 
-MEDI-609, [ADR-0258](../architecture/adr/0258-each-daily-job-records-its-last-run.md). Security: [admin-status.md](../security/admin-status.md).
+MEDI-609, [ADR-0258](../architecture/adr/0258-each-daily-job-records-its-last-run.md); the candidate places are MEDI-848, [ADR-0941](../architecture/adr/0941-the-owner-sees-shared-custom-spots.md). Security: [admin-status.md](../security/admin-status.md).
 
 ## Product
 
-The owner can also ask Claude for these jobs and caps, without the invite list ([Claude's area tools](claude-area-tools.md)).
+The owner can also ask Claude for these jobs and caps, without the invite list or the candidate places ([Claude's area tools](claude-area-tools.md)).
 
 The owner's Admin page (`/admin`, [who sees it](invites.md)) has a Status section under Invites. It says in words whether three of Medi's daily jobs work and how close Medi is to four of its daily caps, so the owner needn't wait for an alert email or open Google Cloud.
 
@@ -37,11 +37,22 @@ A run that can't start, because a setting is missing or wrong, or that is killed
 - Open-Meteo can also refuse calls itself before Medi's cap. That is not stored, so this page can't show it.
 - Welcome emails share a second cap of 50 a day with the morning email ([daily digest](daily-digest.md)), which this page doesn't show.
 
+**Candidates for official places:** [custom places](place-registry.md) that two or more users saved within 1 mile of each other, so the owner can learn of a spot worth adding to the [official list](official-places.md). Adding one is still a pull request on the list's file ([runbook](../runbooks/official-places.md#from-a-candidate)); the page has no button.
+
+Each row has:
+
+- the name most of those users gave it (a tie goes to the first in the alphabet). A name with 7 or more digits is not used, because it may be a point: Medi names an unnamed pin by its coordinates. With no other name, the row says "Unnamed spot";
+- the middle of their areas, to 2 decimals, about half a mile;
+- the median of their stored elevations, to the nearest 100 ft, left out when none is stored;
+- how many users.
+
+It has no user ID, email or saved point. At most 50 rows show, most users first. A group is the area with the most users within 1 mile of it, plus those areas, and each area counts in one row. So two areas of one row can be 2 miles apart, and a user left just outside a group isn't counted in it. Areas saved on an official place never count. A row stays after its spot is added to the official list, because the users' areas stay custom.
+
 The section loads on its own, after the Invites section is on its way, so neither waits for the other. If all of it fails, it says "The status didn't load. Reload the page in a few minutes."
 
 ## API
 
-`GET /admin/status`, for the owner only; anyone else gets 403 `not_owner`. It makes 7 plain Firestore reads and nothing else: no data source, no Google Cloud API, and nothing taken from a cap.
+`GET /admin/status`, for the owner only; anyone else gets 403 `not_owner`. It makes 7 plain Firestore reads and one query of every saved area, in pages of 500, and nothing else: no data source, no Google Cloud API, and nothing taken from a cap. The query costs one document read per saved area, and stops with no list past 2,500 areas.
 
 ```json
 {
@@ -61,17 +72,27 @@ The section loads on its own, after the Invites section is on its way, so neithe
     { "name": "claude", "limit": 40, "used": 40, "reached": true },
     { "name": "welcome_emails", "limit": 20, "reached": false }
   ],
-  "dayEndsAt": "2027-01-01T00:00:00Z"
+  "dayEndsAt": "2027-01-01T00:00:00Z",
+  "candidates": [
+    {
+      "name": "Secret Bowl",
+      "latitude": 37.91,
+      "longitude": -107.71,
+      "elevationFeet": 11200,
+      "users": 3
+    }
+  ]
 }
 ```
 
-`state` is `worked`, `failed`, `no_record` or `unknown`. `finishedAt` is there only for the first two. A cap with no `used` could not be read, as `welcome_emails` above.
+`state` is `worked`, `failed`, `no_record` or `unknown`. `finishedAt` is there only for the first two. A cap with no `used` could not be read, as `welcome_emails` above. `candidates` is `[]` when no two users share a spot, and left out when the saved areas could not be read.
 
 ## Architecture
 
-- **Domain** (`apps/api/internal/adminstatus`): the lines, the 26 hours and the rule for a reached cap. `Service.Read` reads every line at the same time, within 5 seconds in all, and a failed read makes only its line unknown. `RecordFinish` is what a job calls last: it gives the write 5 seconds of its own, also after a stopped run, and only logs a failure.
+- **Domain** (`apps/api/internal/adminstatus`): the lines, the 26 hours and the rule for a reached cap. `Service.Read` reads every job and cap line at the same time, within 5 seconds in all, and a failed read makes only its line unknown. `ReadWithCandidates` reads the candidate places in the same 5 seconds; only the route uses it, so Claude's tool reads nothing from other users' areas. `RecordFinish` is what a job calls last: it gives the write 5 seconds of its own, also after a stopped run, and only logs a failure.
 - **Adapter** (`apps/api/internal/adminstatus/firestorestatus`): `jobRuns/{job}` with `finishedAt` and `worked`, and reads of the count documents the caps keep.
+- **Candidates** (`apps/api/internal/placecandidates`): the 1-mile grouping, the rounding and the 50 rows, behind the `Source` port that `firestoreareas.Store.CustomAreas` implements. An area saved before MEDI-842 and not read since is left out when the official list has its name within a mile, the same rule that decides it on read. Nothing is stored.
 - **Jobs:** `cmd/digest`, `cmd/forecastcheck` and `cmd/videoforecast` each write their own record. A new daily job adds its name to `adminstatus.Jobs` and to `JOBS` in the web app.
 - **Route** (`apps/api/cmd/api/adminstatus.go`): behind `requireOwner`. The caps come from the settings the API itself runs with; the email job's 1,500 is `openmeteo.DigestDailyCap`, which both use.
 - **Web** (`apps/web/app/admin`): `status-section.tsx` in its own Suspense boundary, and `status.ts` with the port and every sentence. A line the API leaves out or sends in an odd shape reads as unknown.
-- Tests: `adminstatus_test.go` and `firestorestatus_test.go`, `apps/api/cmd/api/adminstatus_test.go`, each job's `main_test.go`, and `apps/web/app/admin/page.test.tsx`.
+- Tests: `adminstatus_test.go`, `placecandidates_test.go`, `firestoreareas_test.go` and `firestorestatus_test.go`, `apps/api/cmd/api/adminstatus_test.go`, each job's `main_test.go`, and `apps/web/app/admin/page.test.tsx`.

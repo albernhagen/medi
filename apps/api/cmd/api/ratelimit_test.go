@@ -60,16 +60,16 @@ func TestRateLimit_GivenOverTheLimit_Then429WithRetryAfterAndOthersServed(t *tes
 
 // The API requests the web app makes for each step (MEDI-487), counted by
 // apps/web/app/areas/request-count.test.tsx and listed in docs/features/rate-limit.md. A save
-// is counted with five nearby places added after it (MEDI-665), 20 requests: 5 for the save and the
-// list of places, then 3 for each Add. A rename is one. A save's Done then opens a forecast page,
-// counted as two of its views (MEDI-706), each loaded in full: Overview, 8 requests, then Snowpack,
-// the busiest, 10 for a Canadian area. A view loaded in full includes the owner check (MEDI-639), and
-// every view asks what the sub nav's Discussion and Tomer tabs need (MEDI-757, ADR-0315). Next.js
-// renders one view in the rename's answer (ADR-0263).
+// is counted with the eight official places nearby, the most it offers, added after it (MEDI-846), 14
+// requests: 4 for the save, 2 for the list of places, then 1 for each Add. A rename is one. A save's Done
+// then opens a forecast page, counted as two of its views (MEDI-706), each loaded in full: Overview, 8
+// requests, then Snowpack, the busiest, 10 for a Canadian area. A view loaded in full includes the owner
+// check (MEDI-639), and every view asks what the sub nav's Discussion and Tomer tabs need (MEDI-757,
+// ADR-0315). Next.js renders one view in the rename's answer (ADR-0263).
 const (
 	busiestViewRequests  = 10
 	forecastPageRequests = 8 + busiestViewRequests
-	saveRequests         = 20 + forecastPageRequests
+	saveRequests         = 14 + forecastPageRequests
 	renameRequests       = 1 + busiestViewRequests
 )
 

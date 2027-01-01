@@ -2,7 +2,7 @@
 
 Covers `GET /places/nearby`, the `placeId` field of `POST /areas`, the decision about old areas on read, and the old Firestore collection `places` (MEDI-842, [ADR-0355](../architecture/adr/0355-places-are-official-or-private.md)). [Official places](official-places.md) covers the list itself.
 
-**Nothing a user saves is shown to another user.** Before MEDI-842 the point of every saved area became a place that any invited user could find nearby.
+**Nothing a user saves is shown to another user**, except what the owner sees of a spot two or more users saved: a name, a rounded point, an elevation and a count ([admin status](admin-status.md), MEDI-848). Before MEDI-842 the point of every saved area became a place that any invited user could find nearby.
 
 ## Entry points
 

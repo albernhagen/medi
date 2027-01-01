@@ -9,7 +9,7 @@ A place picked from search keeps its name: it heads the forecast page and names 
 - **Order:** a saved area's own name, then the link's name, then the location lookup's name.
 - The quiet line under the heading keeps the lookup's county and state, and the footer's Sources its full address.
 - **Rules:** the link's name follows an area name's rules: trimmed, 1 to 60 characters, no control characters. A name that breaks them is ignored whole, and the lookup's name shows. Markup shows as plain text.
-- Only the user sees it: nothing a user saves is shown to another.
+- Other users don't see it. The owner may see it on a coarse [candidate row](admin-status.md) when two or more users save a custom place within 1 mile of each other.
 - A sign-in that runs out while the forecast loads brings the user back to the point without the name.
 
 To check it: run the Compose stack, sign in, search for "Wolf Creek Pass" and pick it. The heading and the tab say "Wolf Creek Pass". Press Save this area, then Save area: the area has the same name.

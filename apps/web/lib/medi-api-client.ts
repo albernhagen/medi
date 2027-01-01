@@ -218,6 +218,7 @@ import {
   JOBS,
   type AdminStatusResult,
   type AdminStatusSource,
+  type PlaceCandidate,
   type CapStatus,
   type JobStatus,
 } from "../app/admin/status";
@@ -234,7 +235,7 @@ import {
 import { MAX_EMAIL_LENGTH } from "../app/sign-in/session";
 import {
   PLACE_KINDS,
-  toPlaces,
+  toPlacesFound,
   type PlaceSearchResult,
   type PlaceSearchSource,
 } from "../app/search/places";
@@ -329,11 +330,12 @@ export const AIR_TEMP_MAX_F = 150;
 export const NEARBY_PLACES_TIMEOUT_MS = 15_000;
 /** The API sends at most 5 nearby places. */
 export const NEARBY_PLACES_MAX = 5;
-// The shared places within a mile of a point (MEDI-347): one Firestore read.
+// The official places within a mile of a point (MEDI-842), from the API's memory.
 export const SHARED_PLACES_TIMEOUT_MS = 10_000;
 /** The most shared places the API sends. */
 export const SHARED_PLACES_MAX = 5;
-// Every official place (MEDI-845), from the API's memory. The page waits for it.
+// The official places (MEDI-845), from the API's memory: all of them, which the page waits for, or the
+// ones near a point (MEDI-846).
 export const OFFICIAL_PLACES_TIMEOUT_MS = 5_000;
 /** Far more than the 287 the API has, so a broken answer can't swell the page. */
 export const OFFICIAL_PLACES_MAX = 1_000;
@@ -386,6 +388,8 @@ export const BENCHMARK_TIMEOUT_MS = 30_000;
 export const INVITE_TIMEOUT_MS = 25_000;
 /** The most the API reads. The page adds at most 100, but the invite command has no cap. */
 export const INVITES_MAX = 3_000;
+/** The most candidate official places the API lists. */
+export const CANDIDATES_MAX = 50;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -669,6 +673,26 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     const welcome = isRecord(answer.body) ? answer.body.welcome : undefined;
     // The person is invited whatever this says, so an odd value only means no email to speak of.
     return { ok: true, welcome: WELCOMES.find((w) => w === welcome) ?? "failed" };
+  }
+
+  /** The official places near a point, each with its distance, from either route's answer. */
+  async function sharedPlaces(
+    asked: Promise<Answer>,
+    name: string,
+    most: number,
+  ): Promise<SharedPlacesResult> {
+    const answer = await asked;
+    if (answer.kind === "none") return { ok: false };
+    if (answer.kind === "error") {
+      log(`${name} returned HTTP ${answer.status}`);
+      return rateLimited(answer) ?? { ok: false };
+    }
+    const places = toSharedPlaces(answer.body, most);
+    if (!places) {
+      log(`${name} returned an unexpected shape`);
+      return { ok: false };
+    }
+    return { ok: true, places };
   }
 
   /** GET `path` for the point, at `elevationFeet` when it is given (MEDI-350). */
@@ -988,20 +1012,20 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return { ok: true, places };
     },
 
-    async getSharedPlaces(coordinates: Coordinates): Promise<SharedPlacesResult> {
+    getSharedPlaces(coordinates: Coordinates): Promise<SharedPlacesResult> {
       const name = "shared places";
-      const answer = await get("/places/nearby", coordinates, name, SHARED_PLACES_TIMEOUT_MS);
-      if (answer.kind === "none") return { ok: false };
-      if (answer.kind === "error") {
-        log(`${name} returned HTTP ${answer.status}`);
-        return rateLimited(answer) ?? { ok: false };
-      }
-      const places = toSharedPlaces(answer.body);
-      if (!places) {
-        log(`${name} returned an unexpected shape`);
-        return { ok: false };
-      }
-      return { ok: true, places };
+      const asked = get("/places/nearby", coordinates, name, SHARED_PLACES_TIMEOUT_MS);
+      return sharedPlaces(asked, name, SHARED_PLACES_MAX);
+    },
+
+    getOfficialPlacesNear(coordinates: Coordinates, miles: number): Promise<SharedPlacesResult> {
+      const name = "official places near a point";
+      const url = apiUrl("/places/official");
+      url?.searchParams.set("latitude", String(coordinates.latitude));
+      url?.searchParams.set("longitude", String(coordinates.longitude));
+      url?.searchParams.set("radiusMiles", String(miles));
+      const asked = send(url, name, OFFICIAL_PLACES_TIMEOUT_MS);
+      return sharedPlaces(asked, name, OFFICIAL_PLACES_MAX);
     },
 
     async getOfficialPlaces(): Promise<OfficialPlacesResult> {
@@ -1376,12 +1400,12 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         log(`${name} returned HTTP ${answer.status}`);
         return unavailable;
       }
-      const places = toPlaces(answer.body);
-      if (!places) {
+      const found = toPlacesFound(answer.body);
+      if (!found) {
         log(`${name} returned an unexpected shape`);
         return unavailable;
       }
-      return { ok: true, places };
+      return found;
     },
 
     async getAreaGlance(id: string): Promise<GlanceResult> {
@@ -2109,10 +2133,34 @@ function toInviteList(body: unknown): { people: InvitedPerson[]; owner: string }
   return { people, owner };
 }
 
+/** The candidate official places, or null when the API left the list out or any row is odd. */
+function toPlaceCandidates(value: unknown): PlaceCandidate[] | null {
+  if (!Array.isArray(value) || value.length > CANDIDATES_MAX) return null;
+  const places: PlaceCandidate[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) return null;
+    const name = shortText(item.name);
+    const latitude = finite(item.latitude);
+    const longitude = finite(item.longitude);
+    const users = finite(item.users);
+    if (!name || latitude === undefined || longitude === undefined || users === undefined) {
+      return null;
+    }
+    const elevationFeet = finite(item.elevationFeet) ?? null;
+    places.push({ name, latitude, longitude, elevationFeet, users });
+  }
+  return places;
+}
+
 /** The status from the API: every line the page shows, each one that is missing or odd as unknown. */
-function toAdminStatus(
-  body: unknown,
-): { jobs: JobStatus[]; caps: CapStatus[]; dayEndsAt: string | null } | undefined {
+function toAdminStatus(body: unknown):
+  | {
+      jobs: JobStatus[];
+      caps: CapStatus[];
+      dayEndsAt: string | null;
+      candidates: PlaceCandidate[] | null;
+    }
+  | undefined {
   if (!isRecord(body) || !Array.isArray(body.jobs) || !Array.isArray(body.caps)) return undefined;
   const jobs = body.jobs.filter(isRecord);
   const caps = body.caps.filter(isRecord);
@@ -2136,6 +2184,7 @@ function toAdminStatus(
       return { name, use: { used, limit, reached: line?.reached === true } };
     }),
     dayEndsAt: momentOf(body.dayEndsAt) ?? null,
+    candidates: toPlaceCandidates(body.candidates),
   };
 }
 
@@ -3367,11 +3416,14 @@ function sharedPlaceOf(value: unknown): SharedPlace | undefined {
   return { id, name, kind, ...point, elevationFeet, distanceMiles };
 }
 
-/** GET /places/nearby, untrusted: at most SHARED_PLACES_MAX places, each checked, or undefined. */
-export function toSharedPlaces(body: unknown): SharedPlace[] | undefined {
-  if (!isRecord(body) || !Array.isArray(body.places)) return undefined;
-  if (body.places.length > SHARED_PLACES_MAX) return undefined;
-  return listOf(body.places, sharedPlaceOf);
+/**
+ * GET /places/nearby, or GET /places/official with a point, untrusted: at most `most` places, each
+ * checked, or undefined.
+ */
+export function toSharedPlaces(body: unknown, most = SHARED_PLACES_MAX): SharedPlace[] | undefined {
+  if (!isRecord(body) || !Array.isArray(body.places) || body.places.length > most) return undefined;
+  const places = body.places.map(sharedPlaceOf);
+  return places.every((place) => place !== undefined) ? places : undefined;
 }
 
 function officialPlaceOf(value: unknown): OfficialPlace | undefined {

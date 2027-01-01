@@ -15,7 +15,7 @@ Under "Where do you ride?", in this order:
 3. **The map,** with a pin for each place, whatever the filter says. It is the [Areas map](areas-map.md) with the same base map, zoom buttons, danger colours and touch rule: a tap within 22 px of a pin presses it, and the nearest wins. A press anywhere else does nothing.
 4. **"Somewhere else? Search the whole map or drop a pin"** opens `/areas?place=custom`: the place search and the map where any spot can be pressed ([areas dashboard](areas-dashboard.md)). "Back to Medi's list of places" leads back.
 
-A press on a row or a pin opens the Save sheet on that place. It saves the area on the official place itself, with its point and elevation.
+A press on a row or a pin opens the Save sheet on that place. The sheet says "Official Medi place", and the area is saved on the place itself, with its point and elevation.
 
 | When                              | What shows                                                                                   |
 | --------------------------------- | -------------------------------------------------------------------------------------------- |

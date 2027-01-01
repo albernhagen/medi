@@ -1,6 +1,6 @@
 # Official places
 
-Medi holds a checked list of 287 well-known places: ski areas, highway passes, peaks, and touring and sledding zones (MEDI-840, [ADR-0336](../architecture/adr/0336-official-places-in-a-checked-in-file.md)). Each has its official name, the other names people use for it, a point and an elevation. The [save screen](add-a-place.md) offers the ones within a mile, and an area can be [on one](place-registry.md). Later tickets use them in pick lists, search and maps.
+Medi holds a checked list of 287 well-known places: ski areas, highway passes, peaks, and touring and sledding zones (MEDI-840, [ADR-0336](../architecture/adr/0336-official-places-in-a-checked-in-file.md)). Each has its official name, the other names people use for it, a point and an elevation. The [save screen](add-a-place.md) offers the ones within a mile, and after a save the ones within 25 miles. [Place search](place-search.md) lists the ones that match first. An area can be [on one](place-registry.md). A new user picks a first area [from the list](official-places-picker.md).
 
 One in, one out: the `GET /places/official` route came first, and then replaced the list of places users shared (MEDI-842).
 
@@ -39,7 +39,7 @@ With `latitude` and `longitude` it answers only the places within `radiusMiles` 
 ## Architecture
 
 - **The list** is `apps/api/internal/officialplaces/places.yaml`, built into the API binary, so the mock stack has it too. It changes only by pull request.
-- **Domain** (`apps/api/internal/officialplaces`): `Load` reads and checks the list, `All` and `Near` answer the route, `Nearby`, `Get` and `Named` serve [places near a point and saved areas](place-registry.md), and `Check` compares one place with live lookups behind the `Lookups` port. The API doesn't start with a list that is wrong, and a test fails first.
+- **Domain** (`apps/api/internal/officialplaces`): `Load` reads and checks the list, `All` and `Near` answer the route, `Search` finds places by name for the [place search](place-search.md), `Nearby`, `Get` and `Named` serve [places near a point and saved areas](place-registry.md), and `Check` compares one place with live lookups behind the `Lookups` port. The API doesn't start with a list that is wrong, and a test fails first.
 - **Route**: `apps/api/cmd/api/officialplaces.go`, on the `signedIn` group.
 - **Checking command**: `apps/api/cmd/officialplaces` adapts the location lookup and the place search to `Lookups`. The [runbook](../runbooks/official-places.md) says how to run it and how to add a place.
 

@@ -1,15 +1,14 @@
 // Domain for "Recent reports nearby" (MEDI-693, MEDI-764): the API's GET /avalanche/activity answer
-// (docs/features/avalanche-activity.md), when to ask for it, what the block says from it and which of the
+// (docs/features/avalanche-activity.md), what the block says from it and which of the
 // forecast's problems it matches. Pure functions only: no React, no fetch, no clock. A report is what a
 // person sent in, so every sentence about avalanches says "reported". A report's title, zone and text are a
 // stranger's plain text, never HTML.
 
-import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
+import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
 import { distance } from "../../lib/units";
 import {
   ASPECTS,
-  asksAvalanche,
   avalancheShown,
   BAND_NAMES,
   toProblems,
@@ -25,7 +24,6 @@ import {
   type ReportShown,
   type ReportsShown,
 } from "./avalanche-reports";
-import type { ForecastState } from "./forecast";
 import type { Dated } from "./freshness";
 import { formatTime } from "./time-text";
 
@@ -123,15 +121,13 @@ export interface ActivitySource {
   getAvalancheActivity(coordinates: Coordinates, days: ActivityDays): Promise<ActivityResult>;
 }
 
-/** The last 7 days near the typed point, or null when the page doesn't ask: where there is no forecast. */
+/** The last 7 days near the typed point, or null when it doesn't parse (no call then). */
 export async function lookUpActivity(
-  state: ForecastState,
+  input: LookupInput,
   source: ActivitySource,
 ): Promise<ActivityResult | null> {
-  if (!asksAvalanche(state)) return null;
-  const parsed = parseCoordinates(state.input);
-  if (!parsed.ok) return null;
-  return source.getAvalancheActivity(parsed.coordinates, ACTIVITY_DAYS[0]);
+  const parsed = parseCoordinates(input);
+  return parsed.ok ? source.getAvalancheActivity(parsed.coordinates, ACTIVITY_DAYS[0]) : null;
 }
 
 /** The API's compass points, in the order of ASPECTS. */

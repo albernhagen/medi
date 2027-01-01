@@ -218,22 +218,28 @@
   outline-offset: -4px;
 }
 
-/* The danger's place is always as wide as its longest word, drawn here and hidden, so the tabs after it
-   don't move when the rating arrives or differs. 2em is the number's chip and the space after it. */
+/* The danger's place is always as wide as one numbered chip, drawn here and hidden, so the tabs after
+   it don't move when the rating arrives or differs. It holds the words for screen readers too, so they
+   can't widen the page from a tab that is scrolled out of sight. */
 .area-nav-danger {
+  position: relative;
   display: inline-grid;
   font-size: var(--text-sm);
 }
 
 .area-nav-danger::before {
-  padding-left: 2em;
+  min-width: 1.5em;
   visibility: hidden;
-  content: "Considerable";
+  content: "0";
 }
 
 .area-nav-danger > *,
 .area-nav-danger::before {
   grid-area: 1 / 1;
+}
+
+.area-nav .danger-chip {
+  font-weight: 700;
 }
 
 .area-nav-name {

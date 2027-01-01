@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { toApiAvalancheForecast } from "../../lib/medi-api-client";
 import {
-  asksAvalanche,
   avalancheShown,
   dangerLabel,
   dangerRows,
@@ -10,6 +9,7 @@ import {
   likelihoodSteps,
   likelihoodWords,
   lookUpAvalanche,
+  showsAvalanche,
   observationsLink,
   sizeSteps,
   sizeWords,
@@ -343,28 +343,29 @@ describe("lookUpAvalanche", () => {
     forecast: { ...f, point: { ...f.point, countryCode: "CA" } },
   };
 
-  it("GivenEachPoint_WhenDeciding_ThenAsksForUsAndCanadianPointsOnly", () => {
-    expect(asksAvalanche(us)).toBe(true);
-    expect(asksAvalanche(canada)).toBe(true);
-    expect(asksAvalanche({ status: "failed", input, failure: "daily_limit" })).toBe(true);
-    expect(asksAvalanche({ status: "failed", input, failure: "unavailable" })).toBe(true);
-    expect(asksAvalanche({ status: "failed", input, failure: "not_covered" })).toBe(false);
-    expect(asksAvalanche({ status: "form", input, errors: {} })).toBe(false);
+  it("GivenEachPoint_WhenDeciding_ThenShowsItForUsAndCanadianPointsOnly", () => {
+    expect(showsAvalanche(us)).toBe(true);
+    expect(showsAvalanche(canada)).toBe(true);
+    expect(showsAvalanche({ status: "failed", input, failure: "daily_limit" })).toBe(true);
+    expect(showsAvalanche({ status: "failed", input, failure: "unavailable" })).toBe(true);
+    expect(showsAvalanche({ status: "failed", input, failure: "not_covered" })).toBe(false);
+    expect(showsAvalanche({ status: "form", input, errors: {} })).toBe(false);
   });
 
-  it("GivenAUsPoint_WhenLookedUp_ThenAsksForTheTypedPoint", async () => {
+  it("GivenAPoint_WhenLookedUp_ThenAsksForTheTypedPoint", async () => {
     const source = { getAvalancheForecast: vi.fn(() => Promise.resolve(ok())) };
-    expect(await lookUpAvalanche(us, source)).toEqual(ok());
+    expect(await lookUpAvalanche(input, source)).toEqual(ok());
     expect(source.getAvalancheForecast).toHaveBeenCalledWith({
       latitude: 39.11539,
       longitude: -107.6584,
     });
   });
 
-  it("GivenACanadianPoint_WhenLookedUp_ThenAsksTheRoute", async () => {
+  it("GivenNoPointOrABadOne_WhenLookedUp_ThenDoesntAsk", async () => {
     const source = { getAvalancheForecast: vi.fn(() => Promise.resolve(ok())) };
-    expect(await lookUpAvalanche(canada, source)).toEqual(ok());
-    expect(source.getAvalancheForecast).toHaveBeenCalledOnce();
+    expect(await lookUpAvalanche({ latitude: "", longitude: "" }, source)).toBeNull();
+    expect(await lookUpAvalanche({ latitude: "91", longitude: "-107" }, source)).toBeNull();
+    expect(source.getAvalancheForecast).not.toHaveBeenCalled();
   });
 });
 

@@ -197,6 +197,39 @@ describe("the Status section", () => {
     expect(plain(html)).toContain("The day ends at midnight UTC (Thu, Dec 31, 5:00 PM MST).");
   });
 
+  const withCandidates = (candidates: unknown) => () => reply({ jobs: [], caps: [], candidates });
+  const bowl = { name: "Secret Bowl", latitude: 37.9, longitude: -107.71, users: 3 };
+
+  it("GivenSharedSpots_WhenOpened_ThenListsEachWithItsUsersPointAndElevation", async () => {
+    const rows = [
+      { ...bowl, elevationFeet: 11200 },
+      { name: "The Shoulder", latitude: 39.5, longitude: -106.1, users: 2 },
+    ];
+    stubApi(owner, list, withCandidates(rows));
+    const html = await streamed(AdminPage);
+    expect(plain(html)).toContain("Candidates for official places");
+    expect(lines(html)).toMatchObject({
+      "Secret Bowl": "3 users. At 37.90, -107.71, about 11,200 ft.",
+      "The Shoulder": "2 users. At 39.50, -106.10.",
+    });
+    expect(html.indexOf("Secret Bowl")).toBeLessThan(html.indexOf("The Shoulder"));
+  });
+
+  it.each([
+    [
+      "no shared spot",
+      [],
+      "None yet. No two users have custom places within 1 mile of each other.",
+    ],
+    ["no list", undefined, "The candidates didn&#x27;t load."],
+    ["an odd row", [{ ...bowl, users: "3" }], "The candidates didn&#x27;t load."],
+  ])("GivenTheApiSends %s_WhenOpened_ThenSaysSo", async (_name, candidates, said) => {
+    stubApi(owner, list, withCandidates(candidates));
+    const html = await streamed(AdminPage);
+    expect(plain(html)).toContain(said);
+    expect(plain(html)).not.toContain("Secret Bowl");
+  });
+
   it.each([
     ["worked", "The last one worked and finished Tue, Dec 29, 7:30 AM MST."],
     ["failed", "The last one failed and finished Tue, Dec 29, 7:30 AM MST."],

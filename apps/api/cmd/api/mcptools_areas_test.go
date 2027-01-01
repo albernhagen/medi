@@ -85,7 +85,7 @@ func newAreaTools(t *testing.T) *areaTools {
 		siteSummaries: &stubSummaryService{}, siteVideos: &stubVideoSummaries{}}
 	app := f.app
 	app.officialPlaces = official
-	app.placesService = places.NewService(at.places, at.places, f.clock)
+	app.placesService = places.NewService(at.places, at.places, official, f.clock)
 	app.areasService = areas.NewService(at.store, officialAreaPlaces{list: official}, areaLocator{locations: areasLocator{}}, f.clock)
 	point := &stubLocationService{fp: testPoint()}
 	app.locationService, app.claude.locations = point, point
@@ -195,6 +195,18 @@ func TestSaveArea_GivenAName_ThenTheOnePlaceOfThatNameOrAQuestion(t *testing.T) 
 	}
 }
 
+func TestSaveArea_GivenANameAndNoMapSearch_ThenNothingIsSavedEvenWithAnOfficialPlaceOfThatName(t *testing.T) {
+	at := newAreaTools(t)
+	at.places.err = errors.New("photon is down")
+	_, failure := at.friend.call(t, "save_area", `{"name":"Wolf Creek Pass"}`)
+	if !strings.Contains(failure, searchUnavailableMessage) {
+		t.Errorf("failure = %q, want %q: the map may have another of the name", failure, searchUnavailableMessage)
+	}
+	if saved := at.siteAreas(t, "friend@example.com"); len(saved) != 0 {
+		t.Errorf("saved %+v, want nothing", saved)
+	}
+}
+
 func TestSaveArea_GivenAPlaceTheyHaveOr25Areas_ThenRefusedWithTheSitesReason(t *testing.T) {
 	at := newAreaTools(t)
 	const wolfCreek = `{"name":"Wolf Creek Pass","latitude":37.4829,"longitude":-106.8018}`
@@ -273,6 +285,9 @@ func TestAreaTools_GivenSomeoneElsesArea_ThenTheSameAnswerAsForNone(t *testing.T
 	}
 }
 
+// claudesTestShare is Claude's share of the day's calls, as in production. It is enough for the weather of 25 areas.
+const claudesTestShare = openmeteo.DefaultDailyCap * weather.MCPCapShare
+
 // liveCompare gives the site and Claude their own today service over one cache, with budgets of their own.
 func (at *areaTools) liveCompare(t *testing.T, host *countingHost) (budget, claudes *openmeteo.DailyBudget) {
 	t.Helper()
@@ -281,8 +296,8 @@ func (at *areaTools) liveCompare(t *testing.T, host *countingHost) (budget, clau
 	if err != nil {
 		t.Fatal(err)
 	}
-	budget = openmeteo.NewDailyBudget(1000, at.clock, at.app.logger)
-	claudes = budget.Share(250, "mcp")
+	budget = openmeteo.NewDailyBudget(openmeteo.DefaultDailyCap, at.clock, at.app.logger)
+	claudes = budget.Share(claudesTestShare, "mcp")
 	opts := openmeteo.CacheOptions{Now: at.clock, Store: newStore()}
 	page := openmeteo.NewCachingClient(host, budget, opts, at.app.logger)
 	glance := openmeteo.NewCachingClient(host, budget.Share(250, "glance"), opts, at.app.logger)
@@ -406,7 +421,7 @@ func TestCompareAreas_GivenClaudesShareIsUsedUp_ThenTheReasonAndTheRestOfTheRowA
 	at := newAreaTools(t)
 	id := at.save(t, at.friend, "First", 39)
 	_, claudes := at.liveCompare(t, &countingHost{})
-	if err := claudes.Spend(250); err != nil {
+	if err := claudes.Spend(claudesTestShare); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := at.friend.call(t, "compare_areas", `{}`)
@@ -442,6 +457,12 @@ func TestCompareAreas_Given25AreasWithEverythingThereIs_ThenAShortAnswerThatName
 	leftOut, _ := got["leftOut"].(string)
 	if n < 20 || n == areas.MaxAreas || n+strings.Count(leftOut, "A mountain pass") != areas.MaxAreas {
 		t.Errorf("%d areas, left out %q", n, leftOut)
+	}
+	// An area without weather is much shorter, and then the answer may fit with nothing left out.
+	for _, a := range got["areas"].([]any) {
+		if area := a.(map[string]any); area["weatherStatus"] != glanceWeatherOK {
+			t.Errorf("%s: weather %v, want everything there is", area["name"], area["weatherStatus"])
+		}
 	}
 }
 
@@ -657,7 +678,12 @@ func TestGetForecastScores_GivenAnAreaOrNone_ThenItsScoresOrTheBenchmarkSites(t 
 	}
 }
 
-type stubAdminStatus struct{ calls int }
+type stubAdminStatus struct{ calls, candidateReads int }
+
+func (s *stubAdminStatus) ReadWithCandidates(ctx context.Context) adminstatus.Status {
+	s.candidateReads++
+	return s.Read(ctx)
+}
 
 func (s *stubAdminStatus) Read(context.Context) adminstatus.Status {
 	s.calls++
@@ -686,6 +712,10 @@ func TestGetAdminStatus_GivenTheOwnerOrAnyoneElse_ThenListedAndAnsweredForTheOwn
 	got, failure := at.owner.call(t, "get_admin_status", `{}`)
 	if failure != "" {
 		t.Fatal(failure)
+	}
+	// Claude gets nothing from another user's areas (MEDI-848).
+	if _, ok := got["candidates"]; ok || status.candidateReads != 0 {
+		t.Errorf("the tool read the candidate places: %v", got)
 	}
 	wantFields(t, got["jobs"].([]any)[0].(map[string]any), map[string]any{"job": "morning_email", "state": "worked"})
 	wantFields(t, got["caps"].([]any)[0].(map[string]any), map[string]any{"name": "claude", "limit": 40.0, "used": 7.0})
