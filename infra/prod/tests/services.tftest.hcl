@@ -35,6 +35,22 @@ run "foundation" {
     error_message = "Saved forecasts must be deleted after their expiresAt."
   }
   assert {
+    condition = (
+      google_firestore_field.mcp_grants_ttl.collection == "mcpGrants" &&
+      google_firestore_field.mcp_grants_ttl.field == "expiresAt" &&
+      length(google_firestore_field.mcp_grants_ttl.ttl_config) == 1
+    )
+    error_message = "Claude's codes and tokens must be deleted after their expiresAt."
+  }
+  assert {
+    condition = (
+      google_firestore_field.snowpack_summaries_ttl.collection == "snowpackSummaries" &&
+      google_firestore_field.snowpack_summaries_ttl.field == "expiresAt" &&
+      length(google_firestore_field.snowpack_summaries_ttl.ttl_config) == 1
+    )
+    error_message = "Saved snowpack summaries must be deleted after their expiresAt."
+  }
+  assert {
     condition     = strcontains(google_firebaserules_ruleset.firestore.source[0].files[0].content, "allow read, write: if false;")
     error_message = "The deployed rules must refuse every client."
   }
