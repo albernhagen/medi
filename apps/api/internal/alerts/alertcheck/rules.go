@@ -150,7 +150,8 @@ func snowfall(inches int, snow *SnowRange, now time.Time, zone *time.Location) [
 		return nil
 	}
 	text := "Snow in the next 24 hours: " + wholeInches(snow.LowestIn, snow.HighestIn)
-	if math.Round(snow.LowestIn) != math.Round(snow.HighestIn) {
+	// With two models no number has most of them near it, so the range is all there is to say.
+	if snow.Models != 2 && math.Round(snow.LowestIn) != math.Round(snow.HighestIn) {
 		text += fmt.Sprintf(", most models near %.0f", math.Round(middle))
 	}
 	return []Event{{Type: alerts.Snow, ID: now.In(zone).Format(time.DateOnly), Tenths: tenths, Text: text + ".", Credit: openMeteoCredit}}

@@ -86,40 +86,61 @@ func New(o Options) *alertcheck.Service {
 // NewWeather reads a point's weather alerts, for one check: the National Weather Service's in the US and
 // Environment Canada's in Canada. Elsewhere there are none, and nobody is asked.
 func NewWeather(userAgent string, zones timezone.Service, now func() time.Time, logger *slog.Logger) func(latitude, longitude float64) ([]weather.WeatherAlert, error) {
-	return weatherFrom(zones,
-		weather.NewUSAlertServiceWithProvider(nws.NewClient(logger, userAgent), zones, logger, now),
-		weather.NewCanadaAlertService(eccc.NewClient(logger, userAgent), zones, logger, now))
+	return weatherFrom(zones, nws.NewClient(logger, userAgent), eccc.NewClient(logger, userAgent), now, logger)
 }
 
-func weatherFrom(zones alertcheck.Zones, us weather.USAlertService, canada weather.CanadaAlertService) func(latitude, longitude float64) ([]weather.WeatherAlert, error) {
-	askUS, askCanada := untilItFails(us.GetAlerts), untilItFails(canada.GetAlerts)
+// weatherFrom is NewWeather over any two sources. The failures are counted under the services, which keep an
+// answer, also a failed one, for the points that share it: a request that failed counts once.
+func weatherFrom(zones timezone.Service, nwsSource weather.AlertProvider, ecccSource weather.TownForecastProvider, now func() time.Time,
+	logger *slog.Logger) func(latitude, longitude float64) ([]weather.WeatherAlert, error) {
+	us := weather.NewUSAlertServiceWithProvider(&limitedNWS{next: nwsSource}, zones, logger, now)
+	canada := weather.NewCanadaAlertService(&limitedECCC{TownForecastProvider: ecccSource}, zones, logger, now)
 	return func(latitude, longitude float64) ([]weather.WeatherAlert, error) {
 		zone, err := zones.GetTimezone(latitude, longitude)
 		switch {
 		case err != nil:
 			return nil, err
 		case timezone.IsUS(zone):
-			return askUS(latitude, longitude)
+			return us.GetAlerts(latitude, longitude)
 		case timezone.IsCanadian(zone):
-			return askCanada(latitude, longitude)
+			return canada.GetAlerts(latitude, longitude)
 		}
 		return nil, nil
 	}
 }
 
-// untilItFails asks no more once maxFailedReads reads have failed.
-func untilItFails(read func(latitude, longitude float64) ([]weather.WeatherAlert, error)) func(latitude, longitude float64) ([]weather.WeatherAlert, error) {
-	failed := 0
-	return func(latitude, longitude float64) ([]weather.WeatherAlert, error) {
-		if failed >= maxFailedReads {
-			return nil, fmt.Errorf("not asked again in this check, after %d failed reads", failed)
-		}
-		list, err := read(latitude, longitude)
-		if err != nil {
-			failed++
-		}
-		return list, err
+// limitedNWS is the National Weather Service, asked no more once maxFailedReads requests have failed.
+type limitedNWS struct {
+	next   weather.AlertProvider
+	failed int
+}
+
+func (l *limitedNWS) GetActiveAlerts(latitude, longitude float64) (*nws.AlertsAPIResponse, error) {
+	return untilItFails(&l.failed, func() (*nws.AlertsAPIResponse, error) { return l.next.GetActiveAlerts(latitude, longitude) })
+}
+
+// limitedECCC is the same for Environment Canada's alerts.
+type limitedECCC struct {
+	weather.TownForecastProvider
+	failed int
+}
+
+func (l *limitedECCC) GetAlerts(west, south, east, north float64) (*eccc.AlertResponse, error) {
+	return untilItFails(&l.failed, func() (*eccc.AlertResponse, error) {
+		return l.TownForecastProvider.GetAlerts(west, south, east, north)
+	})
+}
+
+// untilItFails makes the request unless maxFailedReads have failed already. An empty answer is a failure.
+func untilItFails[T any](failed *int, request func() (*T, error)) (*T, error) {
+	if *failed >= maxFailedReads {
+		return nil, fmt.Errorf("not asked again in this check, after %d failed reads", *failed)
 	}
+	answer, err := request()
+	if err != nil || answer == nil {
+		*failed++
+	}
+	return answer, err
 }
 
 // NewMailer sends the alert emails through Resend: at most alertcheck.MaxEmailsPerDay a UTC day, inside the

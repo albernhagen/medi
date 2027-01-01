@@ -51,6 +51,19 @@ func TestRun_GivenTheMiddleOfTheModelsReachesTheAmount_ThenOneSnowAlertWithTheFu
 	}
 }
 
+func TestRun_GivenBothOfTwoModelsReachTheAmount_ThenTheAlertGivesOnlyTheRange(t *testing.T) {
+	w := newWorld()
+	w.areas["uid-1"] = []alertcheck.Area{area("Alta", 40.6, snowFrom(6))}
+	w.snow = map[string]alertcheck.SnowRange{"Alta": {LowestIn: 6, MiddleIn: 9, HighestIn: 12, Models: 2}}
+	if r := w.check(t); r != once {
+		t.Fatalf("report %+v, log %s", r, w.log.String())
+	}
+	const want = "Snow in the next 24 hours: 6 to 12 in."
+	if w.pushed[0].Body != want || !strings.Contains(w.mail[0].Body, want) || strings.Contains(w.mail[0].Body, "most models") {
+		t.Errorf("notification %q, email:\n%s", w.pushed[0].Body, w.mail[0].Body)
+	}
+}
+
 func TestRun_GivenTheMiddleOfTheModelsIsUnderTheAmount_ThenNoSnowAlert(t *testing.T) {
 	for name, snow := range map[string]map[string]alertcheck.SnowRange{
 		"only the highest model reaches it":     {"Alta": models(1, 5.9, 14)},

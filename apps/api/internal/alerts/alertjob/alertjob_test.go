@@ -19,6 +19,8 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/digest"
 	"medi/internal/firestorerest"
+	"medi/internal/providers/eccc"
+	"medi/internal/providers/nws"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/push"
@@ -302,38 +304,76 @@ type zoneAt map[float64]string // by latitude
 
 func (z zoneAt) GetTimezone(lat, _ float64) (string, error) { return z[lat], nil }
 
-// source is a country's warnings: it fails, or has one that names it.
-type source struct {
-	name  string
-	fails bool
-	reads *int
+// nwsSource and ecccSource are the two countries' sources: they count their requests, and fail where failAt says.
+type nwsSource struct {
+	failAt func(latitude float64) bool
+	reads  int
 }
 
-func (s source) GetAlerts(float64, float64) ([]weather.WeatherAlert, error) {
-	*s.reads++
-	if s.fails {
+func (s *nwsSource) GetActiveAlerts(lat, _ float64) (*nws.AlertsAPIResponse, error) {
+	s.reads++
+	if s.failAt(lat) {
 		return nil, errors.New("timeout")
 	}
-	return []weather.WeatherAlert{{Issuer: s.name}}, nil
+	return &nws.AlertsAPIResponse{}, nil
+}
+
+type ecccSource struct {
+	weather.TownForecastProvider
+	failAt func(south float64) bool
+	reads  int
+}
+
+func (s *ecccSource) GetAlerts(_, south, _, _ float64) (*eccc.AlertResponse, error) {
+	s.reads++
+	if s.failAt(south) {
+		return nil, errors.New("timeout")
+	}
+	return &eccc.AlertResponse{}, nil
 }
 
 func TestWeatherFrom_GivenAPoint_ThenOnlyItsOwnCountryIsAskedAndAFailingSourceOnlyThreeTimes(t *testing.T) {
-	zones := zoneAt{37.9: "America/Denver", 51.3: "America/Vancouver", 46: "Europe/Zurich"}
-	var usReads, canadaReads int
-	read := weatherFrom(zones, source{"US", true, &usReads}, source{"Canada", false, &canadaReads})
-	for range 5 {
-		if list, err := read(37.9, -107.7); err == nil || list != nil {
+	zones := zoneAt{37.9: "America/Denver", 38: "America/Denver", 39: "America/Denver", 40: "America/Denver",
+		51.3: "America/Vancouver", 46: "Europe/Zurich"}
+	us := &nwsSource{failAt: func(float64) bool { return true }}
+	canada := &ecccSource{failAt: func(float64) bool { return false }}
+	read := weatherFrom(zones, us, canada, time.Now, slog.New(slog.DiscardHandler))
+	for _, lat := range []float64{37.9, 38, 39, 40, 40} {
+		if list, err := read(lat, -107.7); err == nil || list != nil {
 			t.Errorf("US: %v, %v, want an error each time", list, err)
 		}
 	}
-	if list, err := read(51.3, -117.5); err != nil || len(list) != 1 || list[0].Issuer != "Canada" {
-		t.Errorf("Canada: %v, %v", list, err)
+	if _, err := read(51.3, -117.5); err != nil {
+		t.Errorf("Canada: %v", err)
 	}
 	if list, err := read(46, 7); err != nil || len(list) != 0 {
 		t.Errorf("Switzerland: %v, %v", list, err)
 	}
-	if usReads != maxFailedReads || canadaReads != 1 {
-		t.Errorf("%d US and %d Canadian reads, want %d and 1", usReads, canadaReads, maxFailedReads)
+	if us.reads != maxFailedReads || canada.reads != 1 {
+		t.Errorf("%d US and %d Canadian reads, want %d and 1", us.reads, canada.reads, maxFailedReads)
+	}
+}
+
+// A failed answer is kept for a minute and given again, to the same US point or the same Canadian cell.
+func TestWeatherFrom_GivenOneFailedRequestAnsweredAgain_ThenItCountsOnceAndOtherPointsAreRead(t *testing.T) {
+	zones := zoneAt{37.9: "America/Denver", 39: "America/Denver", 51.3: "America/Vancouver", 51.31: "America/Vancouver",
+		51.32: "America/Vancouver", 53: "America/Vancouver"}
+	us := &nwsSource{failAt: func(lat float64) bool { return lat == 37.9 }}
+	canada := &ecccSource{failAt: func(south float64) bool { return south < 52 }}
+	read := weatherFrom(zones, us, canada, time.Now, slog.New(slog.DiscardHandler))
+	// One US point three times, and three Canadian points in one cell.
+	for _, lat := range []float64{37.9, 37.9, 37.9, 51.3, 51.31, 51.32} {
+		if _, err := read(lat, -117.5); err == nil {
+			t.Errorf("%v: no error", lat)
+		}
+	}
+	for _, lat := range []float64{39, 53} {
+		if _, err := read(lat, -117.5); err != nil {
+			t.Errorf("%v: a healthy point was not read: %v", lat, err)
+		}
+	}
+	if us.reads != 2 || canada.reads != 2 {
+		t.Errorf("%d US and %d Canadian requests, want 2 and 2", us.reads, canada.reads)
 	}
 }
 
