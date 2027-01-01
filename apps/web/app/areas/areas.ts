@@ -43,6 +43,9 @@ export interface ApiArea {
  */
 export type AreasResult = { ok: true; areas: ApiArea[] } | { ok: false } | RateLimited;
 
+/** Whether an area is on a place of the user's own and not on an official one (MEDI-847). */
+export const isCustom = (area: ApiArea): boolean => area.placeId === undefined;
+
 /** Why the API refused a new area; "unavailable" is any answer that isn't one of its codes. */
 export type CreateAreaFailure =
   | "not_covered"

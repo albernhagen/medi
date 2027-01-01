@@ -12,7 +12,7 @@ Under "Where do you ride?", in this order:
 2. **The list,** by state or province, then mountain range, then name, each A to Z. Each place shows its kind and elevation: "Pass, 11,017 ft", or "Pass, 3,358 m" for an account on [metric](unit-choice.md) (MEDI-899). A touring or sledding zone is a "Riding area".
    - On a phone the states and provinces start closed, each with its number of places. On a wider screen they start open, and the list scrolls in a box of its own beside or above the map.
    - Typing in the filter opens every state that has a match. Clearing it puts them back as they started.
-3. **The map,** with a pin for each place, whatever the filter says. It is the [Areas map](areas-map.md) with the same base map, zoom buttons, danger colours and touch rule: a tap within 22 px of a pin presses it, and the nearest wins. A press anywhere else does nothing.
+3. **The map,** with a pin for each place, whatever the filter says. It is the [Areas map](areas-map.md) with the same base map, zoom buttons and danger colours, and a touch rule like it: a tap within 22 px of a pin presses it, and the nearest wins. A press anywhere else does nothing.
 4. **"Somewhere else? Search the whole map or drop a pin"** opens `/areas?place=custom`: the place search and the map where any spot can be pressed ([areas dashboard](areas-dashboard.md)). "Back to Medi's list of places" leads back.
 
 A press on a row or a pin opens the Save sheet on that place. The sheet says "Official Medi place", and the area is saved on the place itself, with its point and elevation.
@@ -33,7 +33,7 @@ To check it: `docker compose up --build`, sign in with an account that has no ar
 
 - **Domain** (`apps/web/app/areas/official-places.ts`): the `OfficialPlacesSource` port, the groups (`groupPlaces`), the filter (`matchingPlaces`) and the sentences. No React or network code.
 - **Adapter** (`getOfficialPlaces` in `apps/web/lib/medi-api-client.ts`): `GET /places/official` with no point, 5-second timeout. One odd place, no places or more than 1,000 make the answer unreadable.
-- **Page** (`app/areas/page.tsx`): reads the list of areas first, and asks for the official places only when there are none and the address asks for no other place. Nobody with an area pays for the request.
+- **Page** (`app/areas/page.tsx`): asks for the official places once per load, alongside the list of areas. With no areas they are this screen's list; otherwise, and at "Somewhere else", they are the [Areas map's open dots](areas-map.md) (MEDI-847).
 - **Screen** (`official-picker.tsx`, `official-places.css`): a client component. The list holds the filter and which states are open; the map is apart and memoised, so a key pressed in the filter doesn't redraw 287 pins. Which states start open is set in the browser, because the server can't know the screen's width.
 - **Map:** the shared `ZoneMap`. Left without `lookup` and `save`, it takes presses on pins only. A pin with `listed` is not a Tab stop.
 - **Save:** the sheet gets the place as `official`, so it asks the API for nothing until Save area, which sends the `placeId`.

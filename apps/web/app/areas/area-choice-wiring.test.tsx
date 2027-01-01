@@ -8,6 +8,7 @@ import { AreasMap } from "./areas-map-view";
 import { AreasView } from "./areas-view";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
 import { BASE_MAP_UNAVAILABLE } from "./map-style";
+import type { OfficialPlace } from "./official-places";
 import { MAP_TAB_ID, PHONE_QUERY, VIEW_STORAGE_KEY } from "./phone-view";
 
 // Runs the effects and presses that tie the map's pins to the table's rows (MEDI-322). The
@@ -24,6 +25,19 @@ const base = vi.hoisted(() => ({
 }));
 // The line with the data's age reads the app router, which only Next.js mounts (MEDI-647).
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
+// The add-place sheet's server actions. The look-ups never answer: Save area mustn't need them.
+const server = vi.hoisted(() => ({
+  add: vi.fn(async () => ({ status: "failed", message: "Refused." })),
+  shared: vi.fn(() => new Promise<never>(() => {})),
+}));
+vi.mock("./actions", () => ({
+  addPlaceAction: server.add,
+  sharedPlacesAction: server.shared,
+  lookupPlaceAction: () => new Promise<never>(() => {}),
+  officialNearAction: async () => [],
+  addNearbyAction: vi.fn(),
+}));
 
 vi.mock("./base-map", () => ({
   keepBaseMap: (on: { onState: typeof base.onState }) => {
@@ -56,7 +70,12 @@ const MESA = { latitude: 39.05, longitude: -108.06 };
 const ROGERS = { latitude: 51.3, longitude: -117.5 };
 const areas = [area("a1", "Mesa Lakes", MESA), area("a2", "Rogers Pass", ROGERS)];
 
-const page = (saved: readonly ApiArea[], around?: Coordinates): ReactNode => (
+const asked = vi.fn(async () => ({ ok: false, failure: "unavailable" }) as const);
+const page = (
+  saved: readonly ApiArea[],
+  around?: Coordinates,
+  official: readonly OfficialPlace[] = [],
+): ReactNode => (
   <AreasView
     result={{ ok: true, areas: [...saved] }}
     glances={{}}
@@ -64,16 +83,17 @@ const page = (saved: readonly ApiArea[], around?: Coordinates): ReactNode => (
     map={
       <AreasMap
         pins={saved.map(({ id, name, latitude, longitude }) => ({ id, name, latitude, longitude }))}
+        official={official}
         zones={{ ok: false }}
         around={around}
-        lookup={async () => ({ ok: false, failure: "unavailable" })}
+        lookup={asked}
         save={async (state: SaveAreaState) => state}
       />
     }
   />
 );
 
-let { container, root, scrolls, press } = {} as FakePage;
+let { container, root, scrolls, press, submit } = {} as FakePage;
 
 const find = (what: string, test: (node: FakeNode) => boolean): FakeNode => {
   const [found] = container.all(test);
@@ -96,13 +116,86 @@ const centredOn = (at: Coordinates) => viewBox({ ...initialView(areas), ...proje
 
 beforeEach(async () => {
   base.centred = [];
-  ({ container, root, scrolls, press } = await mountOnFakeDom());
+  ({ container, root, scrolls, press, submit } = await mountOnFakeDom());
   await act(async () => root.render(page(areas)));
 });
 
 afterEach(async () => {
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
+});
+
+describe("the official places on the Areas map (MEDI-847)", () => {
+  const PASS: OfficialPlace = {
+    id: "red-mountain-pass-co",
+    name: "Red Mountain Pass",
+    alsoCalled: [],
+    kind: "pass",
+    latitude: 37.898,
+    longitude: -107.713,
+    elevationFeet: 11_018,
+    region: "San Juans",
+    state: "Colorado",
+  };
+  const ABOUT = "Red Mountain Pass, Pass, 11,018 ft: see this place";
+  const dot = () => find("the open dot", (n) => n.attributes.get("aria-label") === ABOUT);
+  const card = () =>
+    find("the card", (n) => n.attributes.get("aria-label") === "Selected place").textContent;
+  beforeEach(async () => {
+    asked.mockClear();
+    await act(async () => root.render(page(areas, undefined, [PASS])));
+  });
+
+  it("GivenAPlaceThatIsntSaved_ThenAnOpenDotWithNoNameThatTabPassesBy_AndTheViewIsTheAreas", () => {
+    const [circle] = dot().all((n) => n.nodeName === "circle");
+    expect(circle!.attributes.get("class")).toBe("map-pin map-pin-place map-pin-official");
+    expect(dot().all((n) => n.nodeName === "text")).toEqual([]);
+    expect(dot().attributes.get("tabindex")).toBe("-1");
+    expect(shownView()).toBe(viewBox(initialView(areas)));
+    expect(container.textContent).toContain(
+      "Small open dots are official places you haven't saved.",
+    );
+  });
+
+  it.each([
+    ["the plain map", async () => press(dot())],
+    ["the base map", async () => act(async () => base.onPin(PASS.id))],
+  ])("GivenADotOn %s_WhenPressed_ThenItsCardOpensWithNoLookup", async (_map, pressDot) => {
+    await pressDot();
+    expect(card()).toContain("Red Mountain Pass");
+    expect(card()).toContain("11,018 ft");
+    expect(card()).toContain("Open forecast");
+    expect(card()).toContain("Save");
+    const link = find("the link", (n) => n.attributes.get("class") === "map-open");
+    // The link carries the name, so the forecast is headed with it (MEDI-488).
+    expect(link.attributes.get("href")).toBe(
+      "/forecast?latitude=37.898&longitude=-107.713&name=Red+Mountain+Pass",
+    );
+    expect(asked).not.toHaveBeenCalled();
+    expect(marked()).toEqual({ rows: [], pins: [] });
+  });
+
+  it("GivenADotsCard_WhenSaveThenSaveAreaArePressedAtOnce_ThenItSavesOnTheOfficialPlace", async () => {
+    await press(dot());
+    // The stand-in doesn't send a form at a press on its button, so each form is sent.
+    await submit(find("Save", (n) => n.attributes.get("class") === "map-save"));
+    const sheet = find("the sheet", (n) => n.nodeName === "dialog");
+    await submit(sheet.all((n) => n.nodeName === "form")[0]!);
+    expect(server.add).toHaveBeenCalledWith({
+      name: "Red Mountain Pass",
+      latitude: 37.898,
+      longitude: -107.713,
+      placeId: "red-mountain-pass-co",
+      elevations: expect.objectContaining({ ownFeet: 11_018 }),
+    });
+    // The card knows the place, so nothing is looked up for the sheet.
+    expect(server.shared).not.toHaveBeenCalled();
+  });
+
+  it("GivenNoPlaces_ThenTheHelpSaysNothingOfDots", async () => {
+    await act(async () => root.render(page(areas)));
+    expect(container.textContent).not.toContain("open dots");
+  });
 });
 
 describe("the Areas map and table together (MEDI-322)", () => {

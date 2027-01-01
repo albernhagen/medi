@@ -8,6 +8,8 @@
     "longitude": -117.5203,
     "placeName": "Rogers Pass, British Columbia",
     "createdAt": "2026-12-02T18:00:00Z",
+    "official": false,
+    "placeId": "",
     "elevations": [
       {
         "label": "Place",

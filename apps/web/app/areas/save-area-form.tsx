@@ -10,6 +10,7 @@
 // form's submit button, so both do the same thing. globals.css shows one of the two.
 import { useActionState, useState, type FormEvent } from "react";
 import { DASHBOARD_PATH } from "../sign-in/session";
+import type { SharedPlace } from "./add-place";
 import { AddPlaceSheet } from "./add-place-sheet";
 import { CREATE_MESSAGES, SAVE_IDLE, type SaveAreaState } from "./areas";
 
@@ -20,9 +21,9 @@ export type SaveAreaFields = { name: string; latitude: string; longitude: string
 
 /**
  * For each Save button: the form's `onSubmit`, which opens the add-place sheet in place of posting,
- * and the sheet to put after the form. `picked` is the sheet's (see AddPlaceSheet).
+ * and the sheet to put after the form. `picked` and `official` are the sheet's (see AddPlaceSheet).
  */
-export function useAddPlaceSheet(fields: SaveAreaFields, picked = false) {
+export function useAddPlaceSheet(fields: SaveAreaFields, picked = false, official?: SharedPlace) {
   const [open, setOpen] = useState(false);
   return {
     onSubmit: (event: FormEvent) => {
@@ -30,7 +31,12 @@ export function useAddPlaceSheet(fields: SaveAreaFields, picked = false) {
       setOpen(true);
     },
     sheet: open ? (
-      <AddPlaceSheet fields={fields} picked={picked} onClose={() => setOpen(false)} />
+      <AddPlaceSheet
+        fields={fields}
+        picked={picked}
+        official={official}
+        onClose={() => setOpen(false)}
+      />
     ) : null,
   };
 }
