@@ -3,6 +3,7 @@ package savedday
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -188,8 +189,8 @@ func TestDangerOn_GivenTheSourceCannotBeAsked_ThenAnErrorAndNotTheSavedRating(t 
 		records: map[string][]avalanchehistory.Record{"2747 2026-12-31": {record(31, at(30, 16, 30), at(31, 16, 30), 3, 2)}}}
 	for _, tc := range []struct {
 		err   error
-		calls int // once failedTTL has passed
-	}{{errors.New("avalanche.org down"), 2}, {avalanchehistory.ErrBlocked, 1}} {
+		calls int // once failedTTL has passed, and for another publish time
+	}{{errors.New("avalanche.org down"), 3}, {avalanchehistory.ErrBlocked, 1}} {
 		now := at(31, 18, 15)
 		published := &fakePublished{err: tc.err}
 		r := New(store, published, func() time.Time { return now })
@@ -198,6 +199,10 @@ func TestDangerOn_GivenTheSourceCannotBeAsked_ThenAnErrorAndNotTheSavedRating(t 
 				t.Errorf("got %+v, %v; want %v", got, err, tc.err)
 			}
 			now = now.Add(failedTTL)
+		}
+		// A block holds for another center and another publish time too, as a second point's forecast has.
+		if got, err := r.DangerOn("US", 39.6, -106.6, at(31, 0, 0), replaced.Add(time.Hour)); got != nil || !errors.Is(err, tc.err) {
+			t.Errorf("another publish time: got %+v, %v; want %v", got, err, tc.err)
 		}
 		if published.calls != tc.calls {
 			t.Errorf("%v: %d calls, want %d", tc.err, published.calls, tc.calls)
@@ -209,5 +214,100 @@ func TestDangerOn_GivenTheSourceCannotBeAsked_ThenAnErrorAndNotTheSavedRating(t 
 	r.countDay, r.listed = now.UTC().Format(time.DateOnly), ListCap
 	if _, err := r.DangerOn("US", 39.5, -106.5, at(31, 0, 0), replaced); !errors.Is(err, errListCap) || published.calls != 0 {
 		t.Errorf("err = %v after %d calls, want the cap and none", err, published.calls)
+	}
+}
+
+func TestDangerOn_GivenASourceThatRefusedACall_ThenOnlyItIsLeftAloneForAnHour(t *testing.T) {
+	tile := map[string]string{"2026-12-31": "2747"}
+	now := at(31, 16, 45)
+	published := &fakePublished{err: avalanchehistory.ErrBlocked}
+	r := New(&fakeStore{tiles: tile}, published, func() time.Time { return now })
+	ask := func(country string, before time.Time) error {
+		_, err := r.DangerOn(country, 39.5, -106.5, at(31, 0, 0), before)
+		return err
+	}
+	if err := ask("US", replaced); !errors.Is(err, avalanchehistory.ErrBlocked) || published.calls != 1 {
+		t.Fatalf("%v after %d calls, want a block after 1", err, published.calls)
+	}
+	published.err = nil
+	now = now.Add(blockedFor - time.Second)
+	if err := ask("US", replaced.Add(time.Minute)); !errors.Is(err, avalanchehistory.ErrBlocked) || published.calls != 1 {
+		t.Errorf("within the hour: %v after %d calls, want a block and no call", err, published.calls)
+	}
+	if err := ask("CA", replaced); err != nil || published.calls != 2 {
+		t.Errorf("the other source: %v after %d calls, want it asked", err, published.calls)
+	}
+	// The refusals given within the hour don't make it longer.
+	now = now.Add(failedTTL)
+	if err := ask("US", replaced.Add(time.Minute)); err != nil || published.calls != 3 {
+		t.Errorf("after the hour: %v after %d calls, want it asked", err, published.calls)
+	}
+}
+
+// inForce answers as Avalanche Canada does: with the forecast in force a minute before a time. A forecast is
+// replaced by the next one issued.
+type inForce struct {
+	issued []avalanchehistory.Record // oldest first
+	asked  []string
+}
+
+func (p *inForce) Issues(_ context.Context, _, _ string, _, before time.Time) ([]avalanchehistory.Record, error) {
+	p.asked = append(p.asked, before.In(denver).Format("02 15:04"))
+	when := before.Add(-time.Minute)
+	var out []avalanchehistory.Record
+	for _, r := range p.issued {
+		if !r.IssuedAt.After(when) {
+			out = nil
+			if r.ValidUntil.After(when) {
+				out = []avalanchehistory.Record{r}
+			}
+		}
+	}
+	return out, nil
+}
+
+// The morning's runs saved 3 for today; a later update raised it to 4.
+func TestDangerOn_GivenCanada_ThenTheForecastThatWasInForceBeforeTheEveningOnes(t *testing.T) {
+	zoned := func(r avalanchehistory.Record) avalanchehistory.Record {
+		r.ZoneID = "sea-to-sky"
+		return r
+	}
+	morning := zoned(record(31, at(30, 16, 0), at(31, 16, 0), 3, 2))
+	update := zoned(record(31, at(31, 10, 0), at(31, 16, 0), 4, 2))
+	evening := func(hour, minute int) avalanchehistory.Record {
+		return zoned(record(32, at(31, hour, minute), at(32, 16, 0), 1, 1))
+	}
+	other := record(31, at(31, 11, 0), at(31, 16, 0), 5, 5)
+	other.ZoneID = "another"
+	saved := []avalanchehistory.Record{morning}
+	for _, tc := range []struct {
+		name   string
+		saved  []avalanchehistory.Record
+		issued []avalanchehistory.Record
+		before time.Time
+		want   avalanche.DangerLevel
+		asked  []string
+	}{
+		{"replaced as it ended", saved, []avalanchehistory.Record{morning, update, evening(16, 0)}, at(31, 16, 0), 4, []string{"31 16:00"}},
+		{"tomorrow's ten minutes late", saved, []avalanchehistory.Record{morning, update, evening(16, 10)}, at(31, 16, 10), 4, []string{"31 16:10", "31 16:00"}},
+		{"tomorrow's reissued", saved, []avalanchehistory.Record{morning, update, evening(16, 0), evening(17, 30)}, at(31, 17, 30), 4, []string{"31 17:30", "31 16:00"}},
+		{"late and reissued", saved, []avalanchehistory.Record{morning, update, evening(16, 10), evening(17, 30)}, at(31, 17, 30), 4, []string{"31 17:30", "31 16:10", "31 16:00"}},
+		{"reissued again and again", saved, []avalanchehistory.Record{morning, evening(16, 0), evening(17, 0), evening(18, 0), evening(19, 0), evening(20, 0)}, at(31, 20, 0), 0,
+			[]string{"31 20:00", "31 19:00", "31 18:00", "31 17:00"}},
+		{"the source has none for the zone", saved, []avalanchehistory.Record{other}, at(31, 16, 10), 0, []string{"31 16:10", "31 16:00"}},
+		{"none saved and a gap", nil, []avalanchehistory.Record{update}, at(31, 16, 10), 0, []string{"31 16:10"}},
+		{"nothing for today since midnight", saved, []avalanchehistory.Record{zoned(record(32, at(30, 20, 0), at(32, 16, 0), 1, 1))}, at(31, 16, 10), 0, []string{"31 16:10"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &fakeStore{tiles: map[string]string{"2026-12-31": "sea-to-sky"}, records: map[string][]avalanchehistory.Record{"sea-to-sky 2026-12-31": tc.saved}}
+			published := &inForce{issued: tc.issued}
+			got, err := New(store, published, func() time.Time { return at(31, 21, 0) }).DangerOn("CA", 39.5, -106.5, at(31, 0, 0), tc.before)
+			if err != nil || (got != nil) != (tc.want != 0) || got != nil && got.Danger.Upper != tc.want {
+				t.Errorf("got %+v, %v; want %v", got, err, tc.want)
+			}
+			if !slices.Equal(published.asked, tc.asked) {
+				t.Errorf("asked before %q, want %q", published.asked, tc.asked)
+			}
+		})
 	}
 }

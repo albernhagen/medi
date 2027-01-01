@@ -18,6 +18,7 @@ type SavedDays interface {
 	// DangerOn returns the danger on the local day that starts at day, from the last forecast that was in force
 	// on it before the forecast published at replacedAt, or nil when Medi has none. An update that Medi never
 	// saved counts too: when the source can't be asked for one, the answer is an error and not an older rating.
+	// For Canada it is nil too when the source no longer gives a forecast that rates the day.
 	// country is "US" or "CA".
 	DangerOn(country string, latitude, longitude float64, day, replacedAt time.Time) (*SavedDay, error)
 }

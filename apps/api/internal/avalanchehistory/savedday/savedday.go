@@ -28,11 +28,15 @@ const (
 	ListCap = 500
 	// maxLists is how many of Published's answers are kept.
 	maxLists = 64
+	// maxSteps is the most calls one look-up makes for a Canadian zone: one for the forecast just before the one
+	// that replaced today's, and more when the evening's was reissued or today's had ended by then.
+	maxSteps = 4
+	// blockedFor is how long a source that refused a call (403 or 429) is not asked again, for any center or day.
+	blockedFor = time.Hour
 	// maxCached is how many points' answers are kept.
 	maxCached = 1024
 	// foundTTL, noneTTL and failedTTL are how long each answer is kept. Records are never changed, and a day
 	// with none can get one only from a later run.
-	// A source that refused a call (403 or 429) is not asked again for foundTTL.
 	foundTTL  = time.Hour
 	noneTTL   = 15 * time.Minute
 	failedTTL = time.Minute
@@ -57,7 +61,8 @@ type Store interface {
 // morning runs. avalanchehistory/sources.Published implements it.
 type Published interface {
 	// Issues returns one record for each zone of the center's forecasts around the local day that starts at
-	// day, up to the ones in force just before the time before. Each call makes one call to the source. An
+	// day, up to the ones in force just before the time before. For Canada it is only the ones in force then,
+	// so a zone has no record when it had no forecast at that time. Each call makes one call to the source. An
 	// error that is avalanchehistory.ErrBlocked means the source refused it.
 	Issues(ctx context.Context, country, centerID string, day, before time.Time) ([]avalanchehistory.Record, error)
 }
@@ -70,18 +75,20 @@ type Reader struct {
 	cache     *ttlcache.Cache[*avalanche.SavedDay]
 	lists     *ttlcache.Cache[[]avalanchehistory.Record]
 
-	// mu guards the counts of one UTC day.
+	// mu guards the counts of one UTC day and blockedUntil.
 	mu       sync.Mutex
 	countDay string
 	count    int
 	listed   int
+	// blockedUntil is when a source that refused a call may be asked again, by country: each has one source.
+	blockedUntil map[string]time.Time
 }
 
 var _ avalanche.SavedDays = (*Reader)(nil)
 
 // New returns a Reader over a Store and the sources.
 func New(store Store, published Published, now func() time.Time) *Reader {
-	return &Reader{store: store, published: published, now: now,
+	return &Reader{store: store, published: published, now: now, blockedUntil: map[string]time.Time{},
 		cache: ttlcache.New[*avalanche.SavedDay](maxCached), lists: ttlcache.New[[]avalanchehistory.Record](maxLists)}
 }
 
@@ -133,8 +140,7 @@ func (r *Reader) spendFrom(count *int, limit int, used error) error {
 
 // read looks for a forecast whose first day is the day, then for the day before's, whose second day it is. Each
 // is looked up in the zone that held the point that morning: Colorado and Avalanche Canada regroup their zones
-// from day to day, so tonight's zone can have been another area's this morning. The source's issues of that
-// zone count beside the saved ones, and only those from before the forecast that replaced them.
+// from day to day, so tonight's zone can have been another area's this morning.
 func (r *Reader) read(ctx context.Context, country string, latitude, longitude float64, day, before time.Time) (*avalanche.SavedDay, error) {
 	date := day.Format(time.DateOnly)
 	for _, first := range []string{date, day.AddDate(0, 0, -1).Format(time.DateOnly)} {
@@ -151,21 +157,15 @@ func (r *Reader) read(ctx context.Context, country string, latitude, longitude f
 			if err != nil {
 				return nil, fmt.Errorf("read the forecasts for %s: %w", first, err)
 			}
-			listed, err := r.issues(ctx, country, zone.CenterID, day, before)
+			newest := r.newestUS
+			if country == "CA" {
+				newest = r.newestCanada
+			}
+			found, err := newest(ctx, zone, saved, day, before)
 			if err != nil {
 				return nil, fmt.Errorf("ask %s for updates to the forecast for %s: %w", zone.CenterID, date, err)
 			}
-			// The source's first: of two with one issue time, last keeps the one it still shows.
-			var records []avalanchehistory.Record
-			for _, record := range listed {
-				if record.ZoneID == zone.ZoneID {
-					records = append(records, record)
-				}
-			}
-			records = slices.DeleteFunc(append(records, saved...), func(record avalanchehistory.Record) bool {
-				return !record.IssuedAt.Before(before)
-			})
-			if found := last(records, day); found != nil {
+			if found != nil {
 				return found, nil
 			}
 		}
@@ -173,22 +173,110 @@ func (r *Reader) read(ctx context.Context, country string, latitude, longitude f
 	return nil, nil
 }
 
-// issues is Published's answer, kept so that a center's zones share one call.
+// newestUS is the day's danger in a US zone's last issue from before the forecast that replaced it. avalanche.org
+// lists every issue around the day, and they count beside the saved ones.
+func (r *Reader) newestUS(ctx context.Context, zone avalanchehistory.MapZone, saved []avalanchehistory.Record, day, before time.Time) (*avalanche.SavedDay, error) {
+	listed, err := r.issues(ctx, "US", zone.CenterID, day, before)
+	if err != nil {
+		return nil, err
+	}
+	// The source's first: of two with one issue time, last keeps the one it still shows.
+	records := slices.DeleteFunc(append(ofZone(listed, zone.ZoneID), saved...), func(record avalanchehistory.Record) bool {
+		return !record.IssuedAt.Before(before)
+	})
+	return last(records, day), nil
+}
+
+// newestCanada is the day's danger in a Canadian zone's last issue from before the forecast that replaced it.
+// Avalanche Canada answers only with the forecasts in force at one time, so this steps back from before: past an
+// evening forecast that was reissued, and over a gap between the end of today's forecast and the next one. A
+// saved forecast only says when today's ended. Its rating is not shown unless the source gives it too: it can
+// have been raised since.
+func (r *Reader) newestCanada(ctx context.Context, zone avalanchehistory.MapZone, saved []avalanchehistory.Record, day, before time.Time) (*avalanche.SavedDay, error) {
+	for range maxSteps {
+		listed, err := r.issues(ctx, "CA", zone.CenterID, day, before)
+		if err != nil {
+			return nil, err
+		}
+		inForce := ofZone(listed, zone.ZoneID)
+		if found := last(inForce, day); found != nil {
+			return found, nil
+		}
+		var earlier time.Time
+		for _, record := range inForce {
+			earlier = latestBefore(before, earlier, record.IssuedAt)
+		}
+		if len(inForce) == 0 {
+			for _, record := range saved {
+				earlier = latestBefore(before, earlier, record.ValidUntil)
+			}
+		}
+		// A forecast replaced or ended before the day began was never in force on it.
+		if !earlier.After(day) {
+			return nil, nil
+		}
+		before = earlier
+	}
+	return nil, nil
+}
+
+// latestBefore is the later of a and b, leaving out b when it isn't before limit.
+func latestBefore(limit, a, b time.Time) time.Time {
+	if b.Before(limit) && b.After(a) {
+		return b
+	}
+	return a
+}
+
+// ofZone is the records of one zone, in a new slice.
+func ofZone(records []avalanchehistory.Record, zoneID string) []avalanchehistory.Record {
+	var out []avalanchehistory.Record
+	for _, record := range records {
+		if record.ZoneID == zoneID {
+			out = append(out, record)
+		}
+	}
+	return out
+}
+
+// issues is Published's answer, kept so that a center's zones share one call. A source that refused a call is
+// not asked again until blockedFor has passed.
 func (r *Reader) issues(ctx context.Context, country, centerID string, day, before time.Time) ([]avalanchehistory.Record, error) {
 	key := fmt.Sprintf("%s/%s/%s/%d", country, centerID, day.Format(time.DateOnly), before.Unix())
 	return r.lists.Load(key, r.now(),
 		func() ([]avalanchehistory.Record, error) {
+			if until := r.blocked(country); r.now().Before(until) {
+				return nil, fmt.Errorf("%w; not asked again until %s", avalanchehistory.ErrBlocked, until.UTC().Format(time.RFC3339))
+			}
 			if err := r.spendFrom(&r.listed, ListCap, errListCap); err != nil {
 				return nil, err
 			}
-			return r.published.Issues(ctx, country, centerID, day, before)
+			records, err := r.published.Issues(ctx, country, centerID, day, before)
+			if errors.Is(err, avalanchehistory.ErrBlocked) {
+				r.block(country)
+			}
+			return records, err
 		},
 		func(_ []avalanchehistory.Record, err error) time.Duration {
-			if err != nil && !errors.Is(err, avalanchehistory.ErrBlocked) {
+			if err != nil {
 				return failedTTL
 			}
 			return foundTTL
 		})
+}
+
+// blocked is when a country's source may be asked again; zero when it hasn't refused a call.
+func (r *Reader) blocked(country string) time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.blockedUntil[country]
+}
+
+// block notes that a country's source refused a call.
+func (r *Reader) block(country string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.blockedUntil[country] = r.now().Add(blockedFor)
 }
 
 // last is the day's danger from the last issue that rates it and was in force on it. An older forecast's
