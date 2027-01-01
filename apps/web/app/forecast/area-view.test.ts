@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { areaTabs, openView, type AreaTab, type SlowViews } from "./area-tabs";
+import { areaTabs, openView, type AreaTab, type Forecasters } from "./area-tabs";
 import {
   centred,
   chooseDay,
@@ -24,7 +24,7 @@ const at = (countryCode: string): ForecastState => {
 };
 
 const EVERY_TAB: AreaTab[] = AREA_VIEWS.map((view) => ({ view, has: true }));
-const NONE: SlowViews = { discussion: null, tomer: null };
+const NONE: Forecasters = { discussion: null, savedArea: false };
 const named = (tabs: AreaTab[]) => tabs.map((tab) => tab.view);
 
 describe("which view an address opens (MEDI-706)", () => {
@@ -46,8 +46,8 @@ describe("which view an address opens (MEDI-706)", () => {
   it("GivenAViewThisPointDoesntHave_ThenOverviewWithoutItsTab", async () => {
     const overview: AreaTab = { view: "overview", has: true };
     expect((await openView("history", [overview])).shown).toBe("overview");
-    const late = [overview, { view: "tomer", has: Promise.resolve(false) } as const];
-    expect(await openView("tomer", late)).toEqual({ shown: "overview", tabs: [overview] });
+    const late = [overview, { view: "discussion", has: Promise.resolve(false) } as const];
+    expect(await openView("discussion", late)).toEqual({ shown: "overview", tabs: [overview] });
   });
 
   it("GivenAViewThatWaitsForAnAnswer_ThenOnlyAnAddressThatNamesItWaits", async () => {
@@ -55,7 +55,7 @@ describe("which view an address opens (MEDI-706)", () => {
     const tabs: AreaTab[] = [
       { view: "overview", has: true },
       { view: "discussion", has: Promise.resolve(true) },
-      { view: "tomer", has: never },
+      { view: "history", has: never },
     ];
     expect((await openView(null, tabs)).shown).toBe("overview");
     const opened = await openView("discussion", tabs);
@@ -75,7 +75,7 @@ describe("the views a point has", () => {
   const yes = () => Promise.resolve(true);
 
   it("GivenAForecast_ThenHistoryShowsOnlyWithItsSection_AndTomerOnlyForASavedArea", () => {
-    const saved = { discussion: null, tomer: yes() };
+    const saved = { discussion: null, savedArea: true };
     expect(named(areaTabs(at("US"), true, saved))).toEqual([...AREA_VIEWS]);
     expect(named(areaTabs(at("US"), false, NONE))).toEqual([
       "overview",
@@ -87,31 +87,38 @@ describe("the views a point has", () => {
   });
 
   it("GivenAUsPoint_ThenItsDiscussionTabWaitsForNothing_AndACanadianOnesForTheAnswer", async () => {
-    const discussion = (state: ForecastState, slow: SlowViews) =>
+    const discussion = (state: ForecastState, slow: Forecasters) =>
       areaTabs(state, false, slow).find((tab) => tab.view === "discussion")?.has;
     expect(discussion(at("US"), NONE)).toBe(true);
     expect(discussion(at("CA"), NONE)).toBeUndefined();
-    const has = discussion(at("CA"), { discussion: yes(), tomer: null });
+    const has = discussion(at("CA"), { discussion: yes(), savedArea: false });
     expect(has).toBeInstanceOf(Promise);
     expect(await has).toBe(true);
   });
 
   it("GivenAnAnswerThatFails_ThenItsTabDoesntShowAndNothingIsThrown", async () => {
-    const failed = { discussion: null, tomer: Promise.reject(new Error("signed out")) };
-    const tomer = areaTabs(at("US"), false, failed).find((tab) => tab.view === "tomer");
-    expect(await tomer?.has).toBe(false);
+    const failed = { discussion: Promise.reject(new Error("signed out")), savedArea: false };
+    const discussion = areaTabs(at("CA"), false, failed).find((tab) => tab.view === "discussion");
+    expect(await discussion?.has).toBe(false);
+  });
+
+  it("GivenASavedArea_ThenItsTomerTabWaitsForNoAnswer (MEDI-907)", () => {
+    for (const country of ["US", "CA"]) {
+      const tabs = areaTabs(at(country), false, { discussion: null, savedArea: true });
+      expect(tabs).toContainEqual({ view: "tomer", has: true });
+    }
   });
 
   it("GivenNoForecast_ThenOnlyTheViewsThatStillHaveSomething", () => {
-    const failing = (failure: "unavailable" | "not_covered", slow: SlowViews) =>
+    const failing = (failure: "unavailable" | "not_covered", slow: Forecasters) =>
       named(areaTabs({ status: "failed", input, failure }, true, slow));
-    expect(failing("unavailable", { discussion: yes(), tomer: yes() })).toEqual([
+    expect(failing("unavailable", { discussion: yes(), savedArea: true })).toEqual([
       "overview",
       "avalanche",
       "discussion",
       "tomer",
     ]);
-    expect(failing("not_covered", NONE)).toEqual(["overview"]);
+    expect(failing("not_covered", { discussion: null, savedArea: true })).toEqual(["overview"]);
     expect(areaTabs({ status: "form", input, errors: {} }, true, NONE)).toEqual([]);
   });
 

@@ -19,26 +19,38 @@ import (
 )
 
 // statusFirestore answers batchGet from documents keyed "collection/id", where "DAY" stands for any day, the
-// query of every user's areas from areas, and 500 for a collection in down. It notes every request.
+// query of every user's areas from areas, the queries of videos and their summaries from videos, and 500 for a collection in down. It notes every request.
 type statusFirestore struct {
 	mu    sync.Mutex
 	docs  map[string]string
 	down  string
 	areas []string
-	asked []string
+	// videos holds the entries of videoTranscripts and videoSummaries.
+	videos map[string][]string
+	asked  []string
 }
 
 func (f *statusFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if strings.HasSuffix(r.URL.Path, "/documents:runQuery") {
-		f.asked = append(f.asked, "areas")
-		if f.down == "areas" {
+		var query struct {
+			StructuredQuery struct {
+				From []struct{ CollectionID string } `json:"from"`
+			} `json:"structuredQuery"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&query)
+		from, answer := query.StructuredQuery.From[0].CollectionID, f.areas
+		if from != "areas" {
+			answer = f.videos[from]
+		}
+		f.asked = append(f.asked, from)
+		if f.down == from {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"error":{"message":"secret-detail someone@example.com"}}`)
 			return
 		}
-		_, _ = io.WriteString(w, "["+strings.Join(f.areas, ",")+"]")
+		_, _ = io.WriteString(w, "["+strings.Join(answer, ",")+"]")
 		return
 	}
 	var body struct{ Documents []string }
@@ -138,7 +150,7 @@ func TestAdminStatus_GivenTheOwner_ThenShowsEveryJobAndCapFromReadsAlone(t *test
 		t.Errorf("day ends at %v, want the next midnight UTC", body.DayEndsAt)
 	}
 	slices.Sort(f.asked)
-	if want := []string{"apiOpenMeteoCalls", "areas", "claudeCalls", "digestOpenMeteoCalls", "jobRuns", "jobRuns", "jobRuns", "welcomeSends"}; !slices.Equal(f.asked, want) {
+	if want := []string{"apiOpenMeteoCalls", "areas", "claudeCalls", "digestOpenMeteoCalls", "jobRuns", "jobRuns", "jobRuns", "videoTranscripts", "welcomeSends"}; !slices.Equal(f.asked, want) {
 		t.Errorf("Firestore was asked %v, want one plain read each of %v", f.asked, want)
 	}
 }
@@ -167,6 +179,30 @@ func TestAdminStatus_GivenNoSharedSpot_ThenAnEmptyList(t *testing.T) {
 	app, _ := newStatusTestApp(t, &statusFirestore{})
 	if w := callAs(app, "owner@example.com", http.MethodGet, "/admin/status", ""); !strings.Contains(w.Body.String(), `"candidates":[]`) {
 		t.Errorf("status %d, body %s", w.Code, w.Body)
+	}
+}
+
+func TestAdminStatus_GivenTheNewestVideosSummaries_ThenCountsAndRulesWithNoText(t *testing.T) {
+	summaryDoc := func(county, text, failures, refusal string) string {
+		return `{"document":{"fields":{"videoId":{"stringValue":"aaaaaaaaaa1"},"county":{"stringValue":"` + county + `"},"state":{"stringValue":"Colorado"},"country":{"stringValue":"US"},` +
+			`"text":{"stringValue":"` + text + `"},"madeAt":{"timestampValue":"2026-12-31T17:10:00Z"},"format":{"integerValue":"4"},` +
+			`"failures":{"integerValue":"` + failures + `"},"refusal":{"stringValue":"` + refusal + `"}}}}`
+	}
+	const rule = "takeaway: an amount that is not in the transcript"
+	video := `{"document":{"fields":{"videoId":{"stringValue":"aaaaaaaaaa1"},"title":{"stringValue":"Invented title"},"publishedAt":{"timestampValue":"2026-12-31T17:06:00Z"}}}}`
+	f := &statusFirestore{videos: map[string][]string{"videoTranscripts": {video}, "videoSummaries": {
+		summaryDoc("Ouray County", "Zebra snow.", "0", ""), summaryDoc("Mesa County", "Zebra snow.", "0", ""),
+		summaryDoc("Routt County", "", "2", rule), summaryDoc("Park County", "", "1", ""), summaryDoc("Denver County", "", "0", ""),
+	}}}
+	app, _ := newStatusTestApp(t, f)
+	body := callAs(app, "owner@example.com", http.MethodGet, "/admin/status", "").Body.String()
+	want := `"tomerVideo":{"publishedAt":"2026-12-31T17:06:00Z","written":2,"refused":[{"rule":"` + rule + `","counties":1},{"rule":"the rule was not kept","counties":1}]}`
+	if !strings.Contains(body, want) || strings.Contains(body, "Zebra") || strings.Contains(body, "Routt") {
+		t.Errorf("body = %s\nwant %s", body, want)
+	}
+	f.down = "videoSummaries"
+	if body := callAs(app, "owner@example.com", http.MethodGet, "/admin/status", "").Body.String(); strings.Contains(body, "tomerVideo") || !strings.Contains(body, `"candidates":[]`) {
+		t.Errorf("when they can't be read: %s", body)
 	}
 }
 

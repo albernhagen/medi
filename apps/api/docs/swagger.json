@@ -54,14 +54,14 @@
         },
         "/admin/status": {
             "get": {
-                "description": "When the morning email, the forecast check and the Chris Tomer video job last finished and whether they worked, and today's use of each daily cap. Also lists the spots two or more users saved as custom places within 1 mile of each other, with no user and no saved point. Reads only what Medi's own Firestore holds: it calls no data source and spends nothing from a cap. A line that can't be read is unknown and the rest stand. Only for the owner.",
+                "description": "When the morning email, the forecast check and the Chris Tomer video job last finished and whether they worked, and today's use of each daily cap. Also lists the spots two or more users saved as custom places within 1 mile of each other, with no user and no saved point, and says how many counties have a summary of Chris Tomer's newest video and which rule refused the others. Reads only what Medi's own Firestore holds: it calls no data source and spends nothing from a cap. A line that can't be read is unknown and the rest stand. Only for the owner.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "admin"
                 ],
-                "summary": "Get the state of the daily jobs and caps, and the candidate official places",
+                "summary": "Get the state of the daily jobs, caps and video summaries, and the candidate official places",
                 "parameters": [
                     {
                         "type": "string",
@@ -811,14 +811,14 @@
         },
         "/areas/{id}/video-summary": {
             "get": {
-                "description": "For one of the signed-in user's areas: an AI summary of what the newest \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, wind and temperature, and the rest of the state, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: the newest AI summary Medi has of what a \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, wind and temperature, and the rest of the state, with the video's title, date and YouTube link. Areas in one county share it, and a county without one of its own shows another's in the same mountain region. It may be from an earlier video: newestVideo is then the newest one, which has no summary for the area yet. It is its own call because Claude can take several seconds when nothing is stored for an area; otherwise it asks Claude for nothing. Video is null when Medi has no summary for the area, for any reason. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "areas"
                 ],
-                "summary": "What Chris Tomer's newest video says for a saved area",
+                "summary": "What Chris Tomer says for a saved area",
                 "parameters": [
                     {
                         "type": "string",
@@ -855,7 +855,7 @@
                         }
                     },
                     "503": {
-                        "description": "the saved areas can't be read (code areas_unavailable)",
+                        "description": "the saved areas can't be read (code areas_unavailable), or the area's point or its stored summaries can't (code video_summary_unavailable)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -3790,6 +3790,14 @@
                     "items": {
                         "$ref": "#/definitions/main.JobStatus"
                     }
+                },
+                "tomerVideo": {
+                    "description": "TomerVideo is absent when it can't be read.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.TomerVideoStatus"
+                        }
+                    ]
                 }
             }
         },
@@ -4807,6 +4815,14 @@
                     "type": "string",
                     "example": "Not sure. The snow only comes if the storm tracks south."
                 },
+                "newestVideo": {
+                    "description": "NewestVideo is the newest video Medi knows, when the summary isn't from it or there is no summary. Left\nout when the summary is from it, and when Medi knows no video.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaVideo"
+                        }
+                    ]
+                },
                 "restOfState": {
                     "description": "RestOfState is what he says for the other parts of the area's state or province, at most 50 words. The\npage shows it as \"Rest of\" State.",
                     "type": "string",
@@ -4830,7 +4846,7 @@
                     "example": "The next storm is Jan 9 to 10, and he doubts the forecast for it."
                 },
                 "video": {
-                    "description": "Video is the video the summary comes from; null when there is nothing to show.",
+                    "description": "Video is the video the summary comes from, which may be days old; null when Medi has no summary for the\narea. That never means he said nothing about it.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/main.AreaVideo"
@@ -8232,6 +8248,41 @@
                     "items": {
                         "$ref": "#/definitions/main.AreaElevation"
                     }
+                }
+            }
+        },
+        "main.TomerVideoRefusal": {
+            "type": "object",
+            "properties": {
+                "counties": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "rule": {
+                    "type": "string",
+                    "example": "takeaway: an amount that is not in the transcript"
+                }
+            }
+        },
+        "main.TomerVideoStatus": {
+            "type": "object",
+            "properties": {
+                "publishedAt": {
+                    "description": "PublishedAt is when the newest video came out, absent when none is stored.",
+                    "type": "string",
+                    "example": "2026-12-31T16:00:00Z"
+                },
+                "refused": {
+                    "description": "Refused are the counties with none because Claude's answers broke a rule, by rule, most counties first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.TomerVideoRefusal"
+                    }
+                },
+                "written": {
+                    "description": "Written is how many counties with a saved area have a summary of it.",
+                    "type": "integer",
+                    "example": 4
                 }
             }
         },

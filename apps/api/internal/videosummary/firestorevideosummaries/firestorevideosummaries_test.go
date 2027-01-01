@@ -53,7 +53,10 @@ func TestPutThenGet(t *testing.T) {
 		{Amounts: "Only a line."},
 		{},
 	} {
-		want := videosummary.Summary{VideoID: "aaaaaaaaaa1", Place: place, Content: content, Format: videosummary.CurrentFormat, Failures: i, FailedBefore: i + 1, MadeAt: time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)}
+		want := videosummary.Summary{VideoID: "aaaaaaaaaa1", Place: place, Content: content, Format: videosummary.CurrentFormat, Failures: i, Refusal: "no words", FailedBefore: i + 1, MadeAt: time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)}
+		if i == 3 {
+			want.Earlier = videosummary.Content{Takeaway: "The old wording.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}}, Changed: "Slower."}
+		}
 		if err := store.Put(ctx, want); err != nil {
 			t.Fatal(err)
 		}
@@ -75,6 +78,29 @@ func TestGetReadsAnOldDocument(t *testing.T) {
 	got, found, err := store.Get(context.Background(), "k")
 	if err != nil || !found || got.Format != 0 || got.FailedBefore != 0 || got.Takeaway != "One invented paragraph." || got.Storms != nil {
 		t.Errorf("Get = %+v, %v, %v", got, found, err)
+	}
+}
+
+func TestFind(t *testing.T) {
+	doc := func(key, failures string) string {
+		return `{"found":{"name":"projects/demo-medi/databases/(default)/documents/videoSummaries/` + key + `","fields":{"videoId":{"stringValue":"aaaaaaaaaa1"},"county":{"stringValue":"Mineral County"},
+"state":{"stringValue":"Colorado"},"country":{"stringValue":"US"},"text":{"stringValue":"Snow."},"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"` + failures + `"}}}}`
+	}
+	status := http.StatusOK
+	store := newStore(t, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, ":batchGet") {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, "["+doc("a", "0")+","+doc("b", "x")+`,{"missing":"projects/demo-medi/databases/(default)/documents/videoSummaries/c"}]`)
+	})
+	got, err := store.Find(context.Background(), []string{"a", "b", "c"})
+	if err != nil || len(got) != 1 || got["a"].Takeaway != "Snow." || got["a"].Place.County != "Mineral County" {
+		t.Errorf("Find = %+v, %v; want the one that can be read", got, err)
+	}
+	status = http.StatusForbidden
+	if _, err := store.Find(context.Background(), []string{"a"}); err == nil {
+		t.Error("Find on a refusal: no error")
 	}
 }
 

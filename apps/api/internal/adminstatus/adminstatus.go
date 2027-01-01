@@ -1,7 +1,8 @@
 // Package adminstatus is the state of Medi's daily jobs and daily caps, for the owner's Admin page
 // (MEDI-609, ADR-0258): when each job last finished and whether it worked, and how much of each cap
 // today has used. It also carries the spots the owner may add to the official places (MEDI-848,
-// internal/placecandidates).
+// internal/placecandidates), and how far the summaries of Chris Tomer's newest video are (MEDI-907,
+// internal/videosummary).
 //
 // It only reads records other parts of Medi write. It takes nothing from any cap and calls no data
 // source. Each line is read on its own, so one failed read makes only that line unknown.
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"medi/internal/placecandidates"
+	"medi/internal/videosummary"
 )
 
 // Job is one daily job. Its value is also the ID of the job's record.
@@ -85,6 +87,9 @@ type CandidateLister interface {
 	List(ctx context.Context) ([]placecandidates.Candidate, error)
 }
 
+// VideoReader reads how many counties have a summary of Chris Tomer's newest video.
+type VideoReader func(ctx context.Context) (videosummary.Coverage, error)
+
 // Cap is one daily cap and where its use is counted.
 type Cap struct {
 	Name  CapName
@@ -136,9 +141,12 @@ type Status struct {
 	Caps []CapStatus
 	// DayEndsAt is the next midnight UTC, when every count starts again at 0.
 	DayEndsAt time.Time
-	// Candidates are the candidate official places, set only by ReadWithCandidates. Nil when they were not
+	// Candidates are the candidate official places, set only by ReadForPage. Nil when they were not
 	// asked for or could not be read; empty when there are none.
 	Candidates []placecandidates.Candidate
+	// Video is how far the newest video's summaries are, set only by ReadForPage. Nil when it was not asked for or
+	// could not be read.
+	Video *videosummary.Coverage
 }
 
 // Service reads the status.
@@ -146,13 +154,15 @@ type Service struct {
 	runs       RunReader
 	caps       []Cap
 	candidates CandidateLister
+	video      VideoReader
 	now        func() time.Time
 	logger     *slog.Logger
 }
 
-// NewService returns a Service over the jobs' records, these caps and the candidate places.
-func NewService(runs RunReader, caps []Cap, candidates CandidateLister, now func() time.Time, logger *slog.Logger) *Service {
-	return &Service{runs: runs, caps: caps, candidates: candidates, now: now, logger: logger}
+// NewService returns a Service over the jobs' records, these caps, the candidate places and the newest video's
+// summaries.
+func NewService(runs RunReader, caps []Cap, candidates CandidateLister, video VideoReader, now func() time.Time, logger *slog.Logger) *Service {
+	return &Service{runs: runs, caps: caps, candidates: candidates, video: video, now: now, logger: logger}
 }
 
 // Read reads every job and cap line at the same time. A line whose read fails is logged and comes back
@@ -161,12 +171,12 @@ func (s *Service) Read(ctx context.Context) Status {
 	return s.read(ctx, false)
 }
 
-// ReadWithCandidates is Read with the candidate places, read at the same time.
-func (s *Service) ReadWithCandidates(ctx context.Context) Status {
+// ReadForPage is Read with the candidate places and the newest video's summaries, read at the same time.
+func (s *Service) ReadForPage(ctx context.Context) Status {
 	return s.read(ctx, true)
 }
 
-func (s *Service) read(ctx context.Context, withCandidates bool) Status {
+func (s *Service) read(ctx context.Context, forPage bool) Status {
 	ctx, cancel := context.WithTimeout(ctx, ReadTimeout)
 	defer cancel()
 	now := s.now().UTC()
@@ -179,8 +189,9 @@ func (s *Service) read(ctx context.Context, withCandidates bool) Status {
 	for i, c := range s.caps {
 		reads.Go(func() { out.Caps[i] = s.capLine(ctx, c, day.Format(time.DateOnly)) })
 	}
-	if withCandidates {
+	if forPage {
 		reads.Go(func() { out.Candidates = s.listCandidates(ctx) })
+		reads.Go(func() { out.Video = s.videoCoverage(ctx) })
 	}
 	reads.Wait()
 	return out
@@ -193,6 +204,15 @@ func (s *Service) listCandidates(ctx context.Context) []placecandidates.Candidat
 		return nil
 	}
 	return list
+}
+
+func (s *Service) videoCoverage(ctx context.Context) *videosummary.Coverage {
+	got, err := s.video(ctx)
+	if err != nil {
+		s.logger.Warn("admin status: the newest video's summaries could not be read", "error", err)
+		return nil
+	}
+	return &got
 }
 
 func (s *Service) jobLine(ctx context.Context, job Job, now time.Time) JobStatus {

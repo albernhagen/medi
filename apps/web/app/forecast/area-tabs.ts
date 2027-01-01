@@ -11,10 +11,12 @@ export interface AreaTab {
   has: true | Promise<boolean>;
 }
 
-/** The answers that say whether the point has the forecasters' views; null when it can't have one. */
-export interface SlowViews {
+/** What says whether the point has the forecasters' views. */
+export interface Forecasters {
+  /** The answer that says so for the Discussion view; null when it can't have one. */
   discussion: Promise<boolean> | null;
-  tomer: Promise<boolean> | null;
+  /** Whether the point is a saved area. Its Tomer tab never waits for an answer or goes away (MEDI-907). */
+  savedArea: boolean;
 }
 
 /** Whether the point is a US one with a forecast, whose Discussion view always has something. */
@@ -27,16 +29,20 @@ const late = (has: Promise<boolean>) => has.catch(() => false);
  * The point's views, in the sub nav's order; none when the address has no point. While the weather
  * forecast is failing, the avalanche forecast and the forecasters' words still have theirs (MEDI-757).
  */
-export function areaTabs(state: ForecastState, accuracyOn: boolean, slow: SlowViews): AreaTab[] {
+export function areaTabs(
+  state: ForecastState,
+  accuracyOn: boolean,
+  { discussion: answer, savedArea }: Forecasters,
+): AreaTab[] {
   if (state.status === "form") return [];
   const ready = state.status === "ready";
-  const discussion = alwaysDiscussed(state) || (slow.discussion && late(slow.discussion));
-  const tomer = slow.tomer && late(slow.tomer);
+  const discussion = alwaysDiscussed(state) || (answer && late(answer));
   const tabs: AreaTab[] = [{ view: "overview", has: true }];
   if (ready) tabs.push({ view: "charts", has: true });
   if (showsAvalanche(state)) tabs.push({ view: "avalanche", has: true });
   if (discussion) tabs.push({ view: "discussion", has: discussion });
-  if (tomer) tabs.push({ view: "tomer", has: tomer });
+  // A point that can't show an avalanche forecast is one Medi doesn't cover.
+  if (savedArea && showsAvalanche(state)) tabs.push({ view: "tomer", has: true });
   if (ready) tabs.push({ view: "snowpack", has: true });
   if (accuracyOn && asksAccuracy(state)) tabs.push({ view: "history", has: true });
   return tabs;

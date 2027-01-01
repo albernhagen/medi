@@ -1,6 +1,6 @@
 ---
 title: Tell the video summary the area's mountain region from a checked-in table, and keep the rest of the state apart
-status: proposed
+status: proposed; the block that shows the email's "Rest of" line amended by ADR-0952 (the newest video's, and the first of those)
 date: 2026-12-31
 ---
 

@@ -224,13 +224,21 @@ func TestForecastsSummaryGivenNoneStoredOrAFailingStoreThenNone(t *testing.T) {
 
 func TestForecastsForAddsTheStoredVideoSummaryForThePointsCounty(t *testing.T) {
 	published := summarytest.ContractNow.Add(-20 * time.Hour)
-	shown := &videosummary.Shown{Content: videosummary.Content{Takeaway: "Invented snow.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}},
-		Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder.", RestOfState: "Less up north."}, Video: videoforecast.Video{ID: "aaaaaaaaaa1", PublishedAt: published}}
+	newer := videoforecast.Video{ID: "aaaaaaaaaa2", PublishedAt: published.Add(19 * time.Hour)}
+	shown := videosummary.Shown{Content: videosummary.Content{Takeaway: "Invented snow.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}},
+		Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder.", RestOfState: "Less up north."}, Video: videoforecast.Video{ID: "aaaaaaaaaa1", PublishedAt: published}, Newest: newer}
+	daysOld := func(age time.Duration) videosummary.Shown {
+		old := shown
+		old.Video.PublishedAt = summarytest.ContractNow.Add(-age)
+		return old
+	}
 	for name, tc := range map[string]struct {
-		shown *videosummary.Shown
+		shown videosummary.Shown
 		err   error
 		want  bool
-	}{"stored": {shown: shown, want: true}, "nothing": {}, "a failure": {err: errors.New("firestore answered 503")}} {
+	}{"stored": {shown: shown, want: true}, "nothing": {shown: videosummary.Shown{Newest: newer}}, "a failure": {err: errors.New("firestore answered 503")},
+		"7 days old":      {shown: daysOld(7 * 24 * time.Hour), want: true},
+		"over 7 days old": {shown: daysOld(7*24*time.Hour + time.Minute)}} {
 		t.Run(name, func(t *testing.T) {
 			f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return redMountainBundle(), nil }, nil)
 			locate := f.locate
@@ -240,7 +248,7 @@ func TestForecastsForAddsTheStoredVideoSummaryForThePointsCounty(t *testing.T) {
 				return p, err
 			}
 			var asked videosummary.Place
-			f.video = func(_ context.Context, p videosummary.Place) (*videosummary.Shown, error) {
+			f.video = func(_ context.Context, p videosummary.Place) (videosummary.Shown, error) {
 				asked = p
 				return tc.shown, tc.err
 			}
@@ -250,7 +258,8 @@ func TestForecastsForAddsTheStoredVideoSummaryForThePointsCounty(t *testing.T) {
 			}
 			want := &digest.Video{Takeaway: "Invented snow.", Storms: []digest.VideoStorm{{When: "Jan 1", What: "One."}}, Amounts: "An inch.",
 				DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder.", RestOfState: "Less up north.", State: "Colorado",
-				URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1", PublishedAt: published, TimeZone: redMountainBundle().TimeZone}
+				URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1", PublishedAt: tc.shown.Video.PublishedAt, TimeZone: redMountainBundle().TimeZone,
+				NewerURL: "https://www.youtube.com/watch?v=aaaaaaaaaa2", NewerPublishedAt: newer.PublishedAt}
 			if tc.want && !reflect.DeepEqual(fc.Video, want) {
 				t.Errorf("video = %+v, want %+v", fc.Video, want)
 			}

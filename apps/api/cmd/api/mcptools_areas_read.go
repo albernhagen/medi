@@ -40,7 +40,7 @@ type areaIDInput struct {
 type getAreaSummaryResult struct {
 	Area    string          `json:"area"`
 	Summary areaToolSummary `json:"summary" jsonschema:"Medi's AI summary of the conditions"`
-	Tomer   areaToolVideo   `json:"chrisTomer" jsonschema:"an AI summary of what Chris Tomer's newest Mountain Weather Update video says for the area"`
+	Tomer   areaToolVideo   `json:"chrisTomer" jsonschema:"the newest AI summary Medi has of what Chris Tomer says for the area in a Mountain Weather Update video"`
 }
 
 type areaToolSummary struct {
@@ -58,9 +58,9 @@ type areaToolSummary struct {
 
 type areaToolVideo struct {
 	Status string `json:"status" jsonschema:"stored, none or failed"`
-	Note   string `json:"note,omitempty" jsonschema:"why there is nothing; say it"`
+	Note   string `json:"note,omitempty" jsonschema:"what to say with it"`
 	// AreaVideoSummaryResponse is GET /areas/{id}/video-summary's answer.
-	Video *AreaVideoSummaryResponse `json:"fromVideo,omitempty" jsonschema:"credit Chris Tomer and give the video's link"`
+	Video *AreaVideoSummaryResponse `json:"fromVideo,omitempty" jsonschema:"credit Chris Tomer and give the video's link and its date, publishedAt: it may be days old. newestVideo is a newer video Medi has no summary of for the area"`
 }
 
 type getAreaHistoryInput struct {
@@ -120,7 +120,7 @@ func init() {
 		mcp.AddTool(server, &mcp.Tool{
 			Name:  "get_area_summary",
 			Title: "Summary of one of my areas",
-			Description: "Returns what Medi has stored in words for one of the person's saved areas: its AI summary of the conditions, and what Chris Tomer's newest video says for the area. " +
+			Description: "Returns what Medi has stored in words for one of the person's saved areas: its AI summary of the conditions, and the newest summary of what Chris Tomer says for the area in a video, which may be days old. " +
 				"Use it when the person asks for Medi's summary or for Chris Tomer; compare_areas has the numbers. It only reads what is stored and never makes a new one. When a part's status is none, say that none is stored." + avalancheToolRules,
 			Annotations: readOnly,
 		}, app.mcpGetAreaSummary)
@@ -195,24 +195,30 @@ func (app *App) storedSummary(ctx context.Context, point types.ForecastPoint) ar
 	return out
 }
 
-// storedVideoSummary reads what is stored of the newest video for the area's county.
+// storedVideoSummary reads the newest video summary stored for the area's county or its region, of any age.
 func (app *App) storedVideoSummary(ctx context.Context, areaID string, at types.LocationInfo) areaToolVideo {
 	none := areaToolVideo{Status: storedPartNone,
-		Note: "Nothing from Chris Tomer is stored for this area: he has no video from the last 48 hours, it says nothing about the area, or Medi has not summarized it for this county yet."}
+		Note: "Medi has no summary of a Chris Tomer video for this area yet. That doesn't mean he said nothing about it."}
 	place, ok := videosummary.PlaceOf(at)
 	if !ok {
 		return none
 	}
-	shown, err := videosummary.NewReader(app.claudeAreas.transcripts, app.claudeAreas.videoSummaries, app.mcp.now).Get(ctx, place)
+	shown, err := videosummary.NewReader(app.claudeAreas.transcripts, app.claudeAreas.videoSummaries).Get(ctx, place)
 	if err != nil {
 		app.logger.Error("a stored video summary could not be read for Claude", "error", err)
 		return areaToolVideo{Status: storedPartFailed, Note: "Chris Tomer's part could not be read right now. Ask again in a minute."}
 	}
-	if shown == nil {
-		return none
-	}
 	video := AreaVideoSummaryResponse{AreaID: areaID}
 	video.fill(shown, place)
+	if video.NewestVideo != nil {
+		video.NewestVideo.Title = plainWords(video.NewestVideo.Title)
+	}
+	if !shown.Found() {
+		if video.NewestVideo != nil {
+			none.Video = &video
+		}
+		return none
+	}
 	video.Video.Title = plainWords(video.Video.Title)
 	return areaToolVideo{Status: storedPartOK, Video: &video}
 }

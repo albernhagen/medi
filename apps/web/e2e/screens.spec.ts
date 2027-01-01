@@ -74,6 +74,12 @@ const SCREENS: Screen[] = [
   { name: "areas", ...AREAS },
   { name: "forecast-us", ...US_FORECAST },
   { name: "forecast-canada", ...CANADIAN_FORECAST },
+  // A saved area whose Tomer tab shows an older video's summary and links to the newest one (MEDI-907).
+  {
+    name: "forecast-canada-tomer",
+    ...CANADIAN_FORECAST,
+    path: `${CANADIAN_FORECAST.path}&view=tomer`,
+  },
   { name: "alerts", ...ALERTS },
   { name: "connect", ...CONNECT },
   { name: "connect-app", ...CONNECT_APP },
