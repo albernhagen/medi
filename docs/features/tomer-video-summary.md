@@ -1,10 +1,10 @@
 # What Chris Tomer says for an area
 
-MEDI-408, MEDI-667, MEDI-772, MEDI-775, MEDI-907 and MEDI-980, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md), [ADR-0321](../architecture/adr/0321-mountain-regions-and-the-rest-of-the-state.md), [ADR-0952](../architecture/adr/0952-always-show-the-newest-stored-video-summary.md) and [ADR-0971](../architecture/adr/0971-video-summaries-as-structured-output-and-retries.md). Security: [tomer-video-summary.md](../security/tomer-video-summary.md). The transcript it starts from: [video-forecast-transcript.md](video-forecast-transcript.md).
+MEDI-408, MEDI-667, MEDI-772, MEDI-775, MEDI-907, MEDI-980 and MEDI-985, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md), [ADR-0321](../architecture/adr/0321-mountain-regions-and-the-rest-of-the-state.md), [ADR-0952](../architecture/adr/0952-always-show-the-newest-stored-video-summary.md), [ADR-0971](../architecture/adr/0971-video-summaries-as-structured-output-and-retries.md) and [ADR-0975](../architecture/adr/0975-video-summary-snow-units-and-borrowing-across-formats.md). Security: [tomer-video-summary.md](../security/tomer-video-summary.md). The transcript it starts from: [video-forecast-transcript.md](video-forecast-transcript.md).
 
 ## Product
 
-Every saved area's forecast page has a Tomer tab ([area views](area-views.md), MEDI-757) with one short block: "What Chris Tomer says". It says what his "Mountain Weather Update" video means for the area, so a reader can tell in ten seconds what he expects there, when, how sure he is and what it depends on. It opens with one takeaway, then has a labelled line for each thing he talks about, in this order. A line he gives nothing for is left out. The takeaway is left out too when Medi could not check it but another line passed, and when he speaks only of the rest of the state.
+Every saved area's forecast page has a Tomer tab ([area views](area-views.md), MEDI-757) with one short block: "What Chris Tomer says". It says what his "Mountain Weather Update" video means for the area, so a reader can tell in ten seconds what he expects there, when, how sure he is and what it depends on. It opens with one takeaway, then has a labelled line for each thing he talks about, in this order. A line he gives nothing for is left out, and so is a line that only says so. A snow amount is shown with its unit. The takeaway is left out too when Medi could not check it but another line passed, and when he speaks only of the rest of the state.
 
 | Label                                   | What it holds                                                                                                                                    | At most        |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------- |
@@ -29,7 +29,7 @@ The newest one Medi has, until a newer one replaces it (MEDI-907). The first of 
 3. the county's newest earlier summary;
 4. the region's newest earlier summary.
 
-The county's own summary counts also when it is in an earlier format. One from another county counts only in the current format, and without the lines that name that county. Medi looks for the county in the newest 100 videos and for the region in the newest 14.
+The county's own summary counts also when it is in an earlier format. One from another county counts from format 4 on, the first that was written for the whole region, and without the lines that name that county. This goes by the format of the text, also when it is the text a rewrite was to replace. One in the current format comes before an older one, so changing the rules blanks nothing while the job writes the summaries again. Medi looks for the county in the newest 100 videos and for the region in the newest 14.
 
 The video's date always shows. When the video is older than yesterday's, in the area's time zone, the block opens with "From his video of Mon, Dec 28. Medi has no newer summary for this area yet." When there is a newer video without a summary for the area, a link names it: "Watch his newest video, Thu, Dec 31". Dates in an old summary can be in the past; they stay as written.
 
@@ -56,6 +56,7 @@ The prompt asks for his words only: spoken amounts with their place, doubts and 
 - a takeaway that changes which days to ski;
 - the region's name or the one he used, never the county, which he doesn't say;
 - an empty field, not a line saying something is missing;
+- a unit beside every snow amount, added to a number he says without one only when the transcript makes clear which he means, and otherwise no amount;
 - one Storms entry for one system, and dates he only lists together, as "Also listed: Jan 4, Jan 6 to 9";
 - no doubt about another state's mountains given as doubt about this area;
 - an in-joke said by what it means, or left out;
@@ -74,9 +75,13 @@ Code then checks every field: plain text, no links, no amount that isn't in the 
 
 It doesn't check these, so only the prompt guards them: a number he did say but for another place, period or unit, such as the "two" of "two and a half feet"; a number below ten in words with no unit near it; "a half" or another part with a word before the unit that is not on the check's short list (`describing` in `writer.go`), such as "a half or more feet"; words with no amount, such as "feet of snow"; and doubts left out, such as "less than".
 
+**A snow amount with no unit is left out** (MEDI-985, `units.go`): "Kicking Horse: 10 by the close of Jan 9" doesn't say inches or centimeters. The whole sentence goes, or the part before or after a semicolon, and the rest of the line stays. Code never cuts just the number, which would leave words that say something else. When the part to go holds "only", "if", "unless" or "otherwise", the whole line goes: the condition may be on an amount that would stay. A takeaway that loses anything this way is asked for once more, and what is left of it is kept only when the second answer gives no takeaway either, with the first answer's other lines in place of the second's. A storm with no words left drops the Storms line.
+
+Code takes a number for a bare amount by what follows it, such as "by", "at", "of snow", a comma or the end of the sentence. A counted thing ("2 storms", "12 hours"), odds ("50/50", "60-40"), a date, a time, a road, and a wind, temperature or elevation number are not amounts. In Wind and temperature only a number said to be snow counts. It doesn't see an amount with no number and no unit, such as "double digits", or a number followed by a word that is not on its list (`afterBare`). It also doesn't check that an added unit is the right one. Only the prompt guards those.
+
 The transcript's timestamps don't count as spoken numbers. A field over its limit loses whole sentences from its end, so the prompt asks for a few words fewer than the limit.
 
-A What changed, Wind and temperature or Rest of the state line that only says something is missing, such as "No wind given", is left out too. Code knows the usual wordings; a line with anything else in it is kept. Only the prompt guards other fields and other wordings. An answer that names the county is shown as it is.
+A How much, How sure, What changed, Wind and temperature or Rest of the state line that only says something is missing, such as "No wind given" or "No amount given for the San Juans", is left out too. Code knows the usual wordings; a line with anything else in it is kept, so "No amount for the San Juans. Statewide, 5 to 9 inches." stays. Only the prompt guards the takeaway, the Storms line and other wordings. An answer that names the county is shown as it is.
 
 A Rest of the state line whose words are all in one of the area's lines is left out. Only the prompt guards the same fact in other words, and words put under the wrong region.
 
@@ -97,7 +102,7 @@ All of it stays inside the day's 15 requests. His next video comes out a few hou
 
 ## Changing the fields
 
-Each stored summary has a format number (`CurrentFormat` in `apps/api/internal/videosummary/videosummary.go`, now 4). A summary with another number, or none, is written again by the next job run, once, inside the daily limits. Until then the page and the email show it as it is. When the new answer can't be used, the old text stays, in the document's `earlier` field. Raise the number when the fields, their meaning or what the prompt asks for change. The mark that a video is covered holds the number too, so it can't hide old summaries.
+Each stored summary has a format number (`CurrentFormat` in `apps/api/internal/videosummary/videosummary.go`, now 5). A summary with another number, or none, is written again by the next job run, once, inside the daily limits. Until then the page and the email show it as it is. When the new answer can't be used, the old text stays, in the document's `earlier` field, with its format in `earlierFormat`. Raise the number when the fields, their meaning or what the prompt asks for change. The mark that a video is covered holds the number too, so it can't hide old summaries.
 
 A video summary counts in the shared 40 Claude requests a day and in its own limit of 15.
 
@@ -108,7 +113,7 @@ The job logs one line, "video summary: a county is done", for each county it get
 | `outcome`                                                   | Meaning                                                                                                                     |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `written`                                                   | Stored whole. A rule after "first answer:" was broken only by the answer that was asked again.                              |
-| `written, fields dropped`                                   | Stored without the fields in `failed`; without a takeaway when that is one of them.                                         |
+| `written, fields dropped`                                   | Stored without the fields, or the sentences, that `failed` names; without a takeaway when that is the one lost.             |
 | `refused`                                                   | Nothing could be used, or "not covered" was doubted. The next run asks again; after two tries, a run 3 hours or more later. |
 | `not covered`                                               | Claude says the video doesn't cover the area's state or region, and no other county in the state has a summary.             |
 | `written before`, `not covered before` and `refused before` | Nothing was asked: this is what an earlier run or an opened page stored.                                                    |

@@ -1,6 +1,6 @@
 ---
 title: Always show the newest stored video summary for an area, with its video's date
-status: proposed
+status: proposed; "only a summary in the current format is borrowed" amended by ADR-0975 (one from format 4 on, written for the whole region)
 date: 2027-01-01
 ---
 

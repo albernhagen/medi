@@ -102,8 +102,9 @@ func pick(ctx context.Context, list videoLister, store Store, p Place) (Shown, e
 }
 
 // borrowed returns what the video says for p's mountain region, from another county's summary, or nothing. Only
-// one in CurrentFormat counts: since format 4 the counties of a region are asked about with the same region,
-// so the text is for all of it, and before that it was for the one county.
+// text from regionFormat on counts: since then the counties of a region are asked about with the same region,
+// so the text is for all of it, and before that it was for the one county. A summary in CurrentFormat comes
+// first; without one, the older text shows until it is written again (ADR-0975).
 func borrowed(ctx context.Context, store Store, v videoforecast.Video, p Place) (Content, error) {
 	in, _, ok := region.Of(p.County, p.State, p.Country)
 	if !ok {
@@ -114,19 +115,30 @@ func borrowed(ctx context.Context, store Store, v videoforecast.Video, p Place) 
 		return Content{}, fmt.Errorf("read the video's summaries: %w", err)
 	}
 	// In the same order each time, so the text doesn't change from one page view to the next.
-	slices.SortFunc(all, func(a, b Summary) int { return cmp.Compare(a.Place.County, b.Place.County) })
+	slices.SortFunc(all, func(a, b Summary) int {
+		return cmp.Or(cmp.Compare(a.rank(), b.rank()), cmp.Compare(a.Place.County, b.Place.County))
+	})
 	for _, s := range all {
-		if s.Format != CurrentFormat || !strings.EqualFold(s.Place.State, p.State) || !strings.EqualFold(s.Place.Country, p.Country) {
+		text, format := s.textAndFormat()
+		if format < regionFormat || !strings.EqualFold(s.Place.State, p.State) || !strings.EqualFold(s.Place.Country, p.Country) {
 			continue
 		}
 		if theirs, _, ok := region.Of(s.Place.County, s.Place.State, s.Place.Country); !ok || theirs.Name != in.Name {
 			continue
 		}
-		if text := s.without(s.Place.County); !text.empty() {
+		if text = text.without(s.Place.County); !text.empty() {
 			return text, nil
 		}
 	}
 	return Content{}, nil
+}
+
+// rank puts a summary with text of its own in CurrentFormat before one that only has older text.
+func (s Summary) rank() int {
+	if s.Format == CurrentFormat && !s.empty() {
+		return 0
+	}
+	return 1
 }
 
 // without is c without the lines that name the county. The prompt forbids the name, but no check refuses it, and

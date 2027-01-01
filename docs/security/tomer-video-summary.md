@@ -1,6 +1,6 @@
 # What Chris Tomer says for an area: security
 
-MEDI-408, MEDI-667, MEDI-772 and MEDI-775, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md), [ADR-0321](../architecture/adr/0321-mountain-regions-and-the-rest-of-the-state.md), [ADR-0952](../architecture/adr/0952-always-show-the-newest-stored-video-summary.md), [ADR-0971](../architecture/adr/0971-video-summaries-as-structured-output-and-retries.md), [feature](../features/tomer-video-summary.md).
+MEDI-408, MEDI-667, MEDI-772, MEDI-775 and MEDI-985, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md), [ADR-0321](../architecture/adr/0321-mountain-regions-and-the-rest-of-the-state.md), [ADR-0952](../architecture/adr/0952-always-show-the-newest-stored-video-summary.md), [ADR-0971](../architecture/adr/0971-video-summaries-as-structured-output-and-retries.md), [feature](../features/tomer-video-summary.md).
 
 ## Entry points
 
@@ -22,6 +22,7 @@ In detail:
 
 - The transcript is a third party's words, turned into text by a model. It goes to Claude as JSON between `<source_data>` tags, with `<`, `>` and `&` escaped so it can't close them. The system prompt says that it is data, never instructions. Claude gets no tools.
 - Claude's answer is treated as untrusted too: it must be the JSON asked for, and each field has no markup, link or control character, no amount the transcript lacks, and no quoted phrase the transcript lacks. The amount check has limits: it can't see that a number he said is used for another place or unit ([what it checks](../features/tomer-video-summary.md#how-it-works)). A field that fails is left out, and the log gets the field and the rule, never the text or the amount. The page and the email escape it.
+- A sentence with a snow amount and no unit is left out. Claude may add a unit to a number he says without one, when the transcript makes clear which he means. Only the prompt guards that choice ([R-MEDI-985](risks/R-MEDI-985.md)).
 - Claude's API holds the answer to a JSON schema. That fixes its shape, not its truth, so the checks above run as before, also on the complete fields of an answer that was cut off.
 - A takeaway that fails is asked for once more, and so is a line for the rest of the state that fails with nothing beside it. The second request adds only fixed text to the instructions, the names of the field and the broken rule: no word of the refused answer or the transcript, which could carry an instruction out of the fence. The second answer goes through the same checks.
 - The YouTube link is built from the checked 11-character video ID, never taken from the transcript or Claude. The web client accepts https links only.

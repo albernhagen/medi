@@ -114,8 +114,11 @@ func TestGetAreaVideoSummary_GivenSomethingStored_ThenTheNewestOfItWithItsDateAn
 			want:   "Next door.", from: newest.ID},
 		"a county elsewhere in the state is not borrowed from": {videos: []videoforecast.Video{newest, before},
 			stored: []videosummary.Summary{said(newest, steamboat, current, "Up north."), said(before, ouray, current, "Yesterday's.")}, want: "Yesterday's.", from: before.ID, newer: newest.ID},
-		"an earlier format is not borrowed": {videos: []videoforecast.Video{newest, before},
-			stored: []videosummary.Summary{said(newest, telluride, current-1, "For Telluride."), said(before, ouray, current, "Yesterday's.")}, want: "Yesterday's.", from: before.ID, newer: newest.ID},
+		// Since format 4 a summary is for the whole region (ADR-0975).
+		"an earlier format for the region is borrowed": {videos: []videoforecast.Video{newest, before},
+			stored: []videosummary.Summary{said(newest, telluride, 4, "Next door, old rules."), said(before, ouray, current, "Yesterday's.")}, want: "Next door, old rules.", from: newest.ID},
+		"a format for one county is not borrowed": {videos: []videoforecast.Video{newest, before},
+			stored: []videosummary.Summary{said(newest, telluride, 3, "For Telluride."), said(before, ouray, current, "Yesterday's.")}, want: "Yesterday's.", from: before.ID, newer: newest.ID},
 		"the region's earlier one, last": {videos: []videoforecast.Video{newest, before},
 			stored: []videosummary.Summary{said(before, telluride, current, "Next door, yesterday.")}, want: "Next door, yesterday.", from: before.ID, newer: newest.ID},
 		"a video of 11 days ago, the newest there is": {videos: []videoforecast.Video{older},
