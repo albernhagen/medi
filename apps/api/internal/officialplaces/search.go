@@ -46,7 +46,7 @@ func (l *List) Search(query string, limit int) []Place {
 		}
 	}
 	slices.SortStableFunc(found, func(a, b match) int { return cmp.Compare(a.rank, b.rank) })
-	places := make([]Place, 0, min(len(found), limit))
+	places := []Place{}
 	for _, m := range found[:min(len(found), limit)] {
 		places = append(places, m.place)
 	}
@@ -84,7 +84,9 @@ func (p Place) Is(name, kind string, latitude, longitude float64) bool {
 		return false
 	}
 	skiArea := p.Kind == placeregistry.KindSkiArea && kind == placeregistry.KindSkiArea
+	name = withoutApostrophes(name)
 	return slices.ContainsFunc(append([]string{p.Name}, p.AlsoCalled...), func(own string) bool {
+		own = withoutApostrophes(own)
 		return SameWholeName(own, name) || (skiArea && sameName(own, name))
 	})
 }

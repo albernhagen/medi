@@ -80,6 +80,7 @@ func TestListSearch_GivenTheRealList_ThenEveryPlaceAnswersToEachOfItsNames(t *te
 func TestPlaceIs_GivenAPlaceOnTheMap_ThenTheSameOnlyNearbyAndByName(t *testing.T) {
 	alta := Place{Name: "Alta", AlsoCalled: []string{"Alta Ski Area"}, Kind: "ski area", Latitude: 40.58, Longitude: -111.63}
 	pass := Place{Name: "Red Mountain Pass", AlsoCalled: []string{"Skyway"}, Kind: "pass", Latitude: 37.898, Longitude: -107.713}
+	kings := Place{Name: "Kings Peak", AlsoCalled: []string{"Parleys Pass"}, Kind: "peak", Latitude: 40.776, Longitude: -110.373}
 	for name, c := range map[string]struct {
 		place      Place
 		name, kind string
@@ -94,6 +95,8 @@ func TestPlaceIs_GivenAPlaceOnTheMap_ThenTheSameOnlyNearbyAndByName(t *testing.T
 		"its trailhead":                     {pass, "Red Mountain Pass Trailhead", "trailhead", 0, false},
 		"a ski area's longer name":          {alta, "Alta Ski Resort", "ski area", 0, true},
 		"a shop named after a ski area":     {alta, "Alta Ski Shop", "other", 0, false},
+		"an apostrophe on the map":          {kings, "King’s Peak", "peak", 0, true},
+		"an apostrophe in another name":     {kings, "Parley's Pass", "pass", 0, true},
 	} {
 		if got := c.place.Is(c.name, c.kind, c.place.Latitude+c.north, c.place.Longitude); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)

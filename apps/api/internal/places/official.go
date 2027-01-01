@@ -12,7 +12,7 @@ const MaxOfficialResults = 5
 
 // merge puts the official places first, then the map's results that aren't one of them, at most limit in all.
 func merge(official []officialplaces.Place, found []Place, limit int) []Place {
-	merged := make([]Place, 0, limit)
+	merged := []Place{}
 	for _, p := range official {
 		merged = append(merged, Place{
 			Name: p.Name, Kind: p.Kind, Region: officialRegion(p), Latitude: p.Latitude, Longitude: p.Longitude,
