@@ -20,7 +20,7 @@ import { retryProbabilitiesAction } from "./actions";
 import { areaTabs, openView } from "./area-tabs";
 import { DAY_PARAM, queryText, VIEW_PARAM, viewNamed } from "./area-view";
 import { AvalancheDetailsSlot, AvalancheSlot, DangerChipSlot } from "./avalanche";
-import { showsAvalanche } from "./avalanche-forecast";
+import { dateIn, showsAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
 import { ByElevationSlot } from "./by-elevation-slot";
 import { CaicDiscussionSlot } from "./caic";
@@ -31,6 +31,8 @@ import { ElevationSwitch } from "./elevation-switch";
 import { accuracyEnabled, asksAccuracy } from "./forecast-accuracy";
 import { ForecastScreen } from "./forecast-screen";
 import { ForecastStart } from "./forecast-start";
+import { HISTORY_PARAM, historyRange } from "./history";
+import { HistorySlot } from "./history-section";
 import {
   areaIdInput,
   chosenElevationFor,
@@ -45,6 +47,7 @@ import {
   loadDiscussion,
   loadElevationForecasts,
   loadForecast,
+  loadHistory,
   loadNearbyPlaces,
   loadNearbyStations,
   loadProbabilities,
@@ -83,7 +86,7 @@ import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { countryUnknown, hasOfficeWords, isCanadian } from "./town-forecast";
 import { VideoSourceSlot, VideoSummarySlot } from "./video-summary-section";
 import { knownZone } from "./time-text";
-import { headingName } from "./view";
+import { elevationWords, headingName } from "./view";
 
 const DESCRIPTION = "Every weather model's snow forecast for a place, from Open-Meteo.";
 
@@ -150,8 +153,10 @@ export async function generateMetadata({
 // - The nearest SNOTEL station's depth and 24-hour new snow, as the last of the "Right now" readings,
 //   only for a US point (MEDI-299), from the same stations answer as the table. The weather's
 //   readings show without it.
+// - In History, the danger and the problems Medi saved for the last 7 days, or for the range the address
+//   names (MEDI-701). A press on another range makes one more call, for that section alone.
 // - How each model's water forecast compared with that station over the last 60 days, under the
-//   snow by model table, also only for a US point (MEDI-346).
+//   history, also only for a US point (MEDI-346).
 // - The heading: a saved area's own name, when the point is one of the user's areas (MEDI-280); else
 //   the name in the link, which search adds (MEDI-488); else the place. The link's area id only
 //   picks between two areas at one point.
@@ -217,7 +222,7 @@ export default async function ForecastPage({
   // It waits for an answer only when the address names a view that depends on one.
   const { shown, tabs } = await openView(
     asked.get(VIEW_PARAM),
-    areaTabs(state, accuracyEnabled(process.env), {
+    areaTabs(state, {
       discussion: town && hasOfficeWords(state, nws, town),
       savedArea: savedHere !== undefined,
     }),
@@ -249,7 +254,9 @@ export default async function ForecastPage({
       ? loadSnowSeason(input, state)
       : null;
   const accuracy =
-    shows("forecast-accuracy") && asksAccuracy(state) ? loadAccuracy(input, state) : null;
+    shows("forecast-accuracy") && asksAccuracy(state) && accuracyEnabled(process.env)
+      ? loadAccuracy(input, state)
+      : null;
   const zone = ready ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
     ready && shows("hourly")
@@ -261,6 +268,8 @@ export default async function ForecastPage({
     : 0;
   const units = await accountReads;
   const now = new Date();
+  const range = historyRange(asked.get(HISTORY_PARAM));
+  const history = ready && shows("history") ? loadHistory(input, range, dateIn(now, zone)) : null;
   const options = elevationOptions(area);
   const ownFeet = options.find((option) => option.own)?.feet ?? 0;
   const shownFeet = elevation ?? ownFeet;
@@ -314,6 +323,7 @@ export default async function ForecastPage({
             caic,
             stations,
             season,
+            history,
             accuracy,
           ],
           ...[probabilities, elevations, nearby?.places],
@@ -445,6 +455,17 @@ export default async function ForecastPage({
       seasonSnowpack={
         season && shows("season-snowpack") ? (
           <SeasonSnowpackSlot result={season} pointElevationFeet={ownElevation} />
+        ) : null
+      }
+      history={
+        history && ready ? (
+          <HistorySlot
+            result={history}
+            range={range}
+            input={input}
+            zone={zone}
+            place={`${headingName(state.forecast.point, givenName)}, ${elevationWords(state.forecast.point)}`}
+          />
         ) : null
       }
       accuracy={

@@ -58,7 +58,7 @@ Each view's sections, in this order on every width:
 | Tomer      | "What Chris Tomer says"                                                                                                                                                         |
 | Snowpack   | "Snowpack this season", then "Nearby stations and places": the station table, the places                                                                                        |
 | Maps       | NOAA's snow depth or snow water, or the avalanche zones, with the snow stations on top                                                                                          |
-| History    | "Forecast accuracy"                                                                                                                                                             |
+| History    | "History", then "Forecast accuracy"                                                                                                                                             |
 
 - **What the avalanche center says:** the bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes and CAIC's Regional Discussion.
 - **What the weather office says:** the key messages show, or its first section when it has none, then the rest under "Read the full discussion", which starts open because the reader chose this view (MEDI-757). Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line.
@@ -206,7 +206,7 @@ The five levels of the North American Public Avalanche Danger Scale. The colours
 - Text on each colour meets 4.5:1: 7.7, 15.1, 9.3, 4.6 and 21.0 to 1 for levels 1 to 5.
 - On dark, Extreme is almost the ground colour (1.1:1), so it gets a 1 px outline in dark quiet text `#B6B8BE` (Medi's choice of outline colour; 10.6:1 against the swatch).
 - Danger colours are used only for danger ratings. Never use them for anything else, such as errors, temperatures, snow amounts or the snowpack's percent of normal (a low snowpack isn't a rating).
-- A danger colour always appears with the level number and the word, such as "3 Considerable". Colour is never the only cue. Andy's one exception (MEDI-850): the area page's sub nav shows the number alone on its colour beside "Avalanche" (see Area page, Sub nav).
+- A danger colour always appears with the level number and the word, such as "3 Considerable". Colour is never the only cue. Two exceptions. The area page's sub nav shows the number alone on its colour beside "Avalanche" (MEDI-850, Andy; see Area page, Sub nav). A day in History shows the number alone, and only the colour where a day is under 26 px wide: the legend in the same panel has each number and word, and each day has both for screen readers (MEDI-701; see History).
 - "No rating" (the API's level -1) shows the words "No rating" in quiet text with no danger colour (Medi's choice).
 - **On the Areas map's base map (MEDI-516, Claude's starting values):** a zone is its danger colour at 45% over the base map, with a 1 px outline in quiet text, under the base map's labels so town names stay readable. "No rating" is the outline with no fill.
 - **Avalanches on the Areas map (MEDI-695, Claude's starting values):** no danger colour is used. Each dot is 12 px across for size 1 to 28 px for size 5, 10 px with no size, with a 2 px outline. Natural is ground with an ink outline, a person the link colour with an ink outline, explosives ground with a link outline, and another or unreported trigger quiet text with a ground outline, so fill and outline tell them apart without hue. The dot whose card is open has a 5 px outline. A group is an ink circle with its count in ground at 14 px. The key draws the dots on the map's light ground in both themes. Under the map, the rose's cells are the link colour at 25, 50, 75 or 100% of the largest count, and the months are bars in the link colour on a rule-coloured track, each with its count. On a phone the filters are a sheet on the raised colour with a 1 px rule on top, above the navigation and at most half the screen tall; an avalanche's card takes its place.
@@ -396,6 +396,20 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - **Compare a season:** a select above the chart, None at first, with the highest and lowest peaks on record labelled.
 - **Reading a date:** a 2 px white marker moved by hover, drag, tap or the slider under the chart (the stake slider's look). The date and its readings sit above the chart, each beside a sample of its line. On phones the readings keep two rows, so the chart doesn't move. The marker follows the snow stake's rule for when it is drawn (MEDI-819, Andy's message of 2026-12-31), without a pin: when the pointer leaves and the keyboard isn't in the section's chart block, it fades out and the readings go back to the newest date. After a tap or a drag it stays until a tap outside that block.
 - The drawing and its key are hidden from screen readers; the slider announces the date's reading, and a visually hidden table has a row for the 1st of each month.
+
+### History
+
+**MEDI-701.** How the danger and the listed problems changed, in the History view over "Forecast accuracy". Andy said on 2026-12-30 to build it without a review of its mock. `docs/features/area-history-section.md` has the words.
+
+- **Head:** "History", then the area's name and elevation in a quiet note, then one joined row of three 44 px buttons: 7 days (the first shown), 30 days, Season. The elevation switch's look, the pressed one filled with the link colour.
+- **The panel** is a box of the snow field colour, in both themes. Every strip has one column a day, oldest left, so all share one time axis. A later strip is one more row on the same columns.
+- **Axis, on top,** in field quiet text: at 7 days each day's weekday and date, at 30 days the Mondays, for the season the start of each month. At 30 days and the season a label starts at a 1 px line at its day. One too near today ends at its line, and on phones it is left out.
+- **Danger:** three rows, Alpine, Treeline and Below treeline, each day 28 px tall in its danger colour with its number in 14 px bold where the day is 26 px wide or more. Extreme is black with a 2 px white line above and under it. Days are 2 px apart, and touch in a season.
+- **No forecast saved, or no rating:** a 1 px outline, white at 45% over the field (4.4 and 4.3 to 1), never a colour. In a season, such days in a row share one outline.
+- **Problems:** one row for each problem listed in the range, by the first day it was. A 14 px bar on each day it was listed, whiter with its likelihood: white at 48% for Possible, 72% for Likely, full for Very likely and Almost certain, 36% for Unlikely. An outline when the center gave no likelihood. No danger colour.
+- **Row names** are in a 152 px column left of the days, and above them on phones. Nothing scrolls sideways: a season's days get thinner.
+- **Legend, at the foot of the panel,** because white bars can't show on the light page: the five levels with number and word, the outline, and the likelihoods in words.
+- **Under the panel,** a quiet line names the center with a link.
 
 ### Small screens and credit
 
