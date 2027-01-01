@@ -83,7 +83,7 @@ The day's answer in about three phone screens. A part with no data is left out, 
 
 - A new section declares its view in `apps/web/app/forecast/page-sections.ts`.
 - A view never holds more than four readings or links in one group. Tables, the charts' per-model readings and lists of stations, places or reports are data and aren't counted (Medi's choice).
-- What explains a section goes in one closed "How to read this" disclosure per section, at its top. What names a colour, a line or a number stays in view. One exception (MEDI-654, approved by Andy as a mock on 2026-12-30): the likely range in Charts has a second one, by the first chart that draws it, which is always open above 700 px and open the first time on a phone.
+- What explains a section goes in one closed "How to read this" disclosure per section, at its top. What names a colour, a line or a number stays in view. Two exceptions. The 14 days' snow bar is explained inside that section's disclosure (MEDI-851; the snow bar rule under "14 days, day by day"). And (MEDI-654, approved by Andy as a mock on 2026-12-30) the likely range in Charts has a second one, by the first chart that draws it, which is always open above 700 px and open the first time on a phone.
 
 **By elevation (MEDI-653, approved by Andy as a mock on 2026-12-30)**
 
@@ -100,7 +100,8 @@ The day's answer in about three phone screens. A part with no data is left out, 
 - On the ground, above a 1 px rule. A quiet note under the heading says why later ranges narrow, with today's sunrise and sunset.
 - Each day has the shared button outline (1 px rule border, 6 px radius, at least 44 px tall), not a raised card: no fill and no shadow. Pressing anywhere on it moves the stake, except on the snow type word, which is a button of its own. The stake's day has a 2 px border in the link colour and `aria-pressed`.
 - 7 across above 1000 px, 5 to 1000 px, 3 to 700 px, 2 at 480 px and narrower.
-- In order: weekday and date, the snow range at the day range size, a 4 px bar of the range in the link colour on a rule-coloured track from 0 to 10″, the snow type word, the sky word, the light ("Flat light, 80% cloud", the word in ink and the rest in quiet text, MEDI-661), high and low, peak gust, and "N of M models" in quiet text.
+- In order: weekday and date, the snow range at the day range size, a 4 px bar of the day's snow on a rule-coloured track, the snow type word, the sky word, the light ("Flat light, 80% cloud", the word in ink and the rest in quiet text, MEDI-661), high and low, peak gust, and "N of M models" in quiet text.
+- **The snow bar (MEDI-851):** it grows from zero, solid link colour to the day's low end, then 70% of the link colour mixed with the rule colour to the high end (at least 3 to 1 on the track in both themes). All the days shown share one scale, 0 to the largest high end rounded up to a whole 5″, and never less than 10″. "No snow" is the empty track. The same bar is on cards and phone rows. One sentence in the section's "How to read this" says what it is and names the scale's top.
 
 **Snow field rows**
 
