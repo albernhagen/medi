@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks a running made-up-data stack (docs/features/mock-data.md): signs a test account in, opens the Areas and
-# forecast pages, reads the two stored seasons from the history route and the avalanches of the map, runs the video
-# job and the digest once, and fails if any outside call had no stand-in. CI's compose-smoke job runs it. Needs curl, jq and sha256sum.
+# forecast pages, reads the two stored seasons from the history route, the avalanches of the map and the snow map, runs
+# the video job and the digest once, and fails if any outside call had no stand-in. CI's compose-smoke job runs it. Needs curl, jq and sha256sum.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 
@@ -79,6 +79,17 @@ on_map() {
 }
 on_map "groups" "" '.grouped and (.groups | length > 0) and .avalanches == [] and .summary.avalanches > 500'
 on_map "single avalanches" "&month=2" '(.grouped | not) and (.avalanches | length >= 100) and .groups == []'
+
+# The snow map: a tile of each layer, and both numbers at a point.
+for layer in depth water; do
+  type=$(curl -fsS --max-time 30 -o /dev/null -w '%{content_type}' -H "Authorization: Bearer $token" \
+    "http://localhost:8080/snow/map/$layer/7/25/49") || fail "the snow map has no $layer tile"
+  [ "$type" = image/png ] || fail "the snow map's $layer tile is $type"
+done
+curl -fsS --max-time 30 -H "Authorization: Bearer $token" \
+  "http://localhost:8080/snow/map/point?latitude=37.8986&longitude=-107.7123" |
+  jq -e '.depthInches > 0 and .waterInches > 0' >/dev/null || fail "the snow map has no snow at Red Mountain Pass"
+echo "smoke: the snow map has its tiles and the snow at Red Mountain Pass"
 
 # The scheduled runs would race the ones below.
 "${compose[@]}" stop digest-cron
