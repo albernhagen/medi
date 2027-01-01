@@ -70,6 +70,8 @@ type ZoneOutline struct {
 	Center string
 	// Zone is the zone's name.
 	Zone string
+	// State is the two-letter US state; empty for a Canadian zone.
+	State string
 	// Danger is the zone's single rating: avalanche.org's map rating, or the highest of Avalanche
 	// Canada's three bands. DangerNone when the center is off-season, gave no rating, or the
 	// rating has expired or has no expiry time.
@@ -78,6 +80,9 @@ type ZoneOutline struct {
 	Link string
 	// ValidUntil is when the rating expires; zero when the source gave no usable time.
 	ValidUntil time.Time
+	// Expired is true when the center is in season and ValidUntil has passed, so a missing Danger is an old
+	// one and not a zone without a rating.
+	Expired bool
 	// Polygons are the outline, simplified: each polygon's first ring is its edge, the others holes.
 	Polygons [][][][2]float64
 }
@@ -200,6 +205,7 @@ func (s *zonesService) GetZones() (*ZoneMap, error) {
 			// Outlines are shared, never changed.
 			zone := r.outline
 			zone.Danger = r.dangerAt(now)
+			zone.Expired = !r.offSeason && !zone.ValidUntil.IsZero() && !now.Before(zone.ValidUntil)
 			m.Zones = append(m.Zones, zone)
 		}
 	}
@@ -375,6 +381,7 @@ func buildZoneRecords(layer *nac.MapLayerResponse) []zoneRecord {
 				CenterID:   p.CenterId,
 				Center:     p.Center,
 				Zone:       p.Name,
+				State:      p.State,
 				Link:       HTTPURL(p.Link),
 				ValidUntil: parseLocalTime(p.EndDate, p.Timezone),
 				Polygons:   polygons,

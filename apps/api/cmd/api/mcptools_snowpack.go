@@ -39,7 +39,7 @@ const (
 
 const snowToolFailedReason = "The snow station source failed. Ask again in a minute."
 
-var errSnowToolPanic = errors.New("a snowpack lookup panicked")
+var errSnowToolPanic = errors.New("a lookup for Claude panicked")
 
 type snowToolPlace struct {
 	Name      string  `json:"name,omitempty" jsonschema:"what to call the place in the answer"`
@@ -331,7 +331,7 @@ func snowToolBefore[T any](ctx context.Context, app *App, f func() (T, error)) (
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				app.logger.Error("a snowpack lookup for Claude panicked", "panic", r)
+				app.logger.Error("a lookup for Claude panicked", "panic", r)
 				done <- answer{err: errSnowToolPanic}
 			}
 		}()

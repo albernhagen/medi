@@ -89,6 +89,7 @@ func newMCPFixture(t *testing.T, issuer string) *mcpFixture {
 			}),
 			invites: me,
 			limiter: ratelimit.New(mcpCallsPerMinute, f.clock),
+			now:     f.clock,
 		},
 	}
 	f.app.registerRoutes()

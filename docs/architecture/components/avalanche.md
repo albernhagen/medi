@@ -35,3 +35,7 @@ The same job fills in the avalanche forecasts back to October 1, 2026, a few on 
 `GET /avalanche/discussion` serves CAIC's Regional Discussion through its own adapter (`internal/providers/caic`) and service: only the accounts `MEDI_CAIC_OWNEREMAIL` names and those the owner turned on at `/admin` (at most 3 in all, which `internal/invites` decides) get the text, read from CAIC's own JSON after robots.txt and cached once for all of Colorado; everyone else gets a link, with no call to CAIC. `/forecast` streams it under a CAIC forecast's text ([ADR-0068](../adr/0068-caic-regional-discussion-for-one-account.md), [ADR-0144](../adr/0144-caic-regional-discussion-for-named-accounts.md), [ADR-0239](../adr/0239-the-owner-picks-caic-readers-on-the-admin-page.md), [feature](../../features/caic-regional-discussion.md)).
 
 Each time the service fetches the text, it also saves one copy per region and issue date in Firestore, behind the port `DiscussionStore` (adapter `internal/avalanche/firestorediscussions`). A failed or slow save never stops the live answer. The API reads a copy only after the same account check, and no route does yet ([ADR-0257](../adr/0257-keep-caic-regional-discussions.md)).
+
+## Claude's tools
+
+Claude reads the same services through four tools on `/mcp`: forecasts for up to 10 places, danger by zone, avalanches near a place and CAIC's Regional Discussion. Who gets CAIC's text and records is the same account check as on the routes ([ADR-0345](../adr/0345-avalanche-tools-for-claude.md), [feature](../../features/claude-avalanche-tools.md)).
