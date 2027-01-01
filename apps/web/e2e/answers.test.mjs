@@ -67,6 +67,19 @@ describe("the stand-in API's answers", () => {
     expect([townForecast.town.status, townForecast.alerts.status]).toEqual(["ok", "ok"]);
   });
 
+  it("GivenTheAvalanchesLayer_WhenItAsks_ThenSinglesForAMonthAndGroupsForEverySeason", async () => {
+    const box = { west: -109, south: 37, east: -106, north: 39 };
+    const any = { size: "", trigger: "", aspect: "", elevation: "", month: "" };
+    const client = clientAt(NOW);
+    const month = { ...box, from: "2026-12-16", to: "2027-01-15", ...any };
+    const { map } = await client.getAvalancheMap(month);
+    expect([map.grouped, map.avalanches.length]).toEqual([false, 6]);
+    const { map: natural } = await client.getAvalancheMap({ ...month, trigger: "natural" });
+    expect(natural.summary.avalanches).toBe(2);
+    const { map: all } = await client.getAvalancheMap({ ...month, from: "2010-10-01" });
+    expect([all.grouped, all.groups.length, all.summary.avalanches]).toEqual([true, 6, 1842]);
+  });
+
   it("GivenARecordingFromAnotherDay_WhenServed_ThenTheForecastAndChancesStartTodayAtThePoint", async () => {
     // 06:59 UTC on February 1 is still January 31 in Colorado.
     const client = clientAt("2027-02-01T06:59:00Z");

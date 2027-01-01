@@ -287,6 +287,10 @@ const TRIGGERS: Readonly<Record<string, string>> = {
   other: "other trigger",
 };
 
+/** "Size 2, triggered by a person, north aspect, near treeline": the Areas map's list (MEDI-695). */
+export const avalancheFacts = (avalanche: ApiActivityAvalanche): string =>
+  factsOf(avalanche, placeOf(avalanche));
+
 function factsOf({ size, trigger }: ApiActivityAvalanche, { aspects, bands }: Place): string {
   const names = aspects.map(nameOf);
   const facts = [
@@ -323,8 +327,18 @@ function patternText(
     .join(" ");
 }
 
-/** The rose's cells and their words, from the API's counts. A cell without both codes can't be drawn. */
-function roseOf(rose: readonly ApiRoseCount[]): { cells: string[]; places: string[] } {
+/** The steps of a filled cell's strength on the Areas map's rose. */
+const STRENGTH_STEPS = 4;
+
+/**
+ * The rose's cells and their words, from the API's counts. A cell without both codes can't be drawn.
+ * `strengths` is each cell's share of the largest one, in quarters.
+ */
+export function roseOf(rose: readonly ApiRoseCount[]): {
+  cells: string[];
+  places: string[];
+  strengths: Map<string, number>;
+} {
   const counted = rose.flatMap(({ aspect, elevation, count }) => {
     const i = COMPASS.indexOf(aspect);
     const band = BANDS[elevation];
@@ -335,7 +349,14 @@ function roseOf(rose: readonly ApiRoseCount[]): { cells: string[]; places: strin
     if (own.length === 0) return [];
     return [`${BAND_NAMES[band]}: ${own.map((c) => `${nameOf(c.i)} ${c.count}`).join(", ")}.`];
   });
-  return { cells: counted.map((c) => `${nameOf(c.i)} ${c.band}`), places };
+  const key = (c: (typeof counted)[number]) => `${nameOf(c.i)} ${c.band}`;
+  const most = Math.max(0, ...counted.map((c) => c.count));
+  const strength = (count: number) => Math.ceil((count / most) * STRENGTH_STEPS) / STRENGTH_STEPS;
+  return {
+    cells: counted.map(key),
+    places,
+    strengths: new Map(counted.map((c) => [key(c), strength(c.count)])),
+  };
 }
 
 /** What the block shows from one answer, with times written in the point's zone. */

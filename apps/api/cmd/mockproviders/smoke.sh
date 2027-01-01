@@ -80,6 +80,11 @@ on_map() {
 on_map "groups" "" '.grouped and (.groups | length > 0) and .avalanches == [] and .summary.avalanches > 500'
 on_map "single avalanches" "&month=2" '(.grouped | not) and (.avalanches | length >= 100) and .groups == []'
 
+# The Areas map's Avalanches layer asks Medi's own route for the same.
+layer="/areas/avalanches?west=-125&south=36&east=-101&north=56&from=2010-10-01&to=$(date -u +%F)"
+page "$layer" '"grouped":true' '"count":'
+page "$layer&month=2" '"grouped":false' '"trigger":"'
+
 # The scheduled runs would race the ones below.
 "${compose[@]}" stop digest-cron
 job() { "${compose[@]}" run --rm -T --no-deps --entrypoint "/app/$1" digest-cron "${@:2}"; }

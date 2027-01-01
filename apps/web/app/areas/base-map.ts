@@ -4,9 +4,20 @@
 // so no page carries the map library until it draws a map. Every failure (no WebGL, the style can't
 // be fetched or isn't one, the map errors before it has drawn) rejects, and the caller keeps the
 // plain map. Panning and zooming ask the two tile hosts for tiles and never Medi's API; a click
-// hands its point to the caller, which makes the one lookup.
+// hands its point to the caller, which makes the one lookup. The Areas map also hears where the map
+// stops, for its Avalanches layer (MEDI-695), which draws between the zones and the pins.
 import type { Coordinates } from "../../lib/coordinates";
 import { touchedPin, type LonLat, type MapPoint, type MapZone } from "./areas-map";
+import { areaInView, type AreaInView } from "./avalanche-layer";
+import {
+  AVALANCHE_LAYER,
+  AVALANCHES_SOURCE,
+  GROUPS_SOURCE,
+  avalancheLayers,
+  avalanchesGeoJson,
+  groupsGeoJson,
+  type AvalancheMarks,
+} from "./avalanche-layer-style";
 import {
   BASE_STYLE_URL,
   LAYER,
@@ -14,6 +25,7 @@ import {
   PINS_SOURCE,
   STATION_IMAGE,
   ZONES_SOURCE,
+  baseFont,
   buildMapStyle,
   canDrawWebGl,
   initialBounds,
@@ -37,6 +49,14 @@ const FIT_PADDING = { top: 32, right: 64, bottom: 64, left: 56 };
 
 /** The layers a press on a pin can land on. */
 const PIN_LAYERS: string[] = [LAYER.pins, LAYER.stations, LAYER.pinLabels];
+/** The same without their labels, which give way to an avalanche drawn under one. */
+const PIN_DOTS: string[] = [LAYER.pins, LAYER.stations];
+
+/** The layers a press on an avalanche or a circle of them can land on. */
+const MARK_LAYERS: string[] = Object.values(AVALANCHE_LAYER);
+
+/** How much closer a press on a circle of avalanches brings the map, in zoom levels. */
+const CIRCLE_ZOOM = 2;
 
 /** What the page can ask of a drawn base map. */
 export interface BaseMapHandle {
@@ -46,6 +66,8 @@ export interface BaseMapHandle {
   setPicked(point: Coordinates | null): void;
   /** Swaps the zones and pins without moving the map. */
   setAreas(zones: readonly MapZone[], pins: readonly StylePin[]): void;
+  /** Draws these avalanches, or none with null. */
+  setAvalanches(marks: AvalancheMarks | null): void;
   /** Moves the map to put a point in the middle, at the same zoom. */
   centre(point: Coordinates): void;
   remove(): void;
@@ -86,7 +108,9 @@ export function isFatalMapError(event: object): boolean {
 /**
  * Draws the base map in `container` and resolves once it has drawn. `onPick` gets the point of a
  * click or tap away from a pin; `onPin` gets the pin's id when a pin or its label is pressed, or
- * when a finger lands near one.
+ * when a finger lands near one. `onAvalanche` is the same for an avalanche; a press on a circle of them
+ * zooms in on it. `onArea` gets null when the map starts to move and what is in view when it stops, and
+ * once when it has drawn.
  */
 export async function startBaseMap({
   container,
@@ -95,6 +119,8 @@ export async function startBaseMap({
   bounds,
   onPick,
   onPin,
+  onAvalanche,
+  onArea,
 }: {
   container: HTMLElement;
   zones: readonly MapZone[];
@@ -103,6 +129,8 @@ export async function startBaseMap({
   bounds?: readonly [LonLat, LonLat] | undefined;
   onPick: (point: Coordinates) => void;
   onPin: (id: string) => void;
+  onAvalanche?: ((id: string) => void) | undefined;
+  onArea?: ((area: AreaInView | null) => void) | undefined;
 }): Promise<BaseMapHandle> {
   if (!canDrawWebGl(document.createElement("canvas"))) throw new Error("no WebGL");
   const [maplibre, base] = await Promise.all([
@@ -161,38 +189,98 @@ export async function startBaseMap({
 
   let shownZones = zones;
   let shownPins = pins;
+  let marks: AvalancheMarks | null = null;
+  let marksAdded = false;
   // Whether the last press was a finger's: not every browser says so on the click itself.
   let byTouch = false;
   map.getCanvasContainer().addEventListener("pointerdown", (event) => {
     byTouch = event.pointerType === "touch";
   });
-  /** The pin near a finger that landed at `at`, on it or not. */
-  const nearTouch = (at: MapPoint) =>
-    touchedPin(
-      shownPins
-        .filter((pin) => pin.does)
-        .map(({ id, longitude, latitude }) => {
-          const { x, y } = map.project([longitude, latitude]);
-          return { id, x, y };
-        }),
+  /** The pin, avalanche or circle near a finger that landed at `at`, on it or not. */
+  const nearTouch = (at: MapPoint) => {
+    const onScreen =
+      (press: (id: string) => void) =>
+      ({ id, longitude, latitude }: Coordinates & { id: string }) => {
+        const { x, y } = map.project([longitude, latitude]);
+        return { press: () => press(id), x, y };
+      };
+    return touchedPin(
+      [
+        ...shownPins.filter((pin) => pin.does).map(onScreen(onPin)),
+        ...(marks ? [...marks.avalanches, ...marks.circles].map(onScreen(pressMark)) : []),
+      ],
       at,
     );
+  };
+  /** An avalanche opens its card; a circle brings the map closer, and its area is asked for again. */
+  const pressMark = (id: string) => {
+    const circle = marks?.circles.find((c) => c.id === id);
+    if (!circle) return onAvalanche?.(id);
+    map.easeTo({
+      center: [circle.longitude, circle.latitude],
+      zoom: map.getZoom() + CIRCLE_ZOOM,
+    });
+  };
   const setSource = (id: string, data: unknown) => {
     const source = map.getSource(id) as { setData?: (data: unknown) => unknown } | undefined;
     void source?.setData?.(data);
   };
   map.on("click", (event) => {
     const near = byTouch ? nearTouch(event.point) : undefined;
-    if (near) return onPin(near.id);
-    const [pin] = map.queryRenderedFeatures(event.point, {
-      layers: PIN_LAYERS,
-    });
-    if (pin) onPin(String(pin.properties?.id));
+    if (near) return near.press();
+    const under = (layers: string[]) => {
+      const [hit] = map.queryRenderedFeatures(event.point, { layers });
+      return hit && String(hit.properties?.id);
+    };
+    if (marks) {
+      const mark = under(PIN_DOTS) === undefined ? under(MARK_LAYERS) : undefined;
+      if (mark !== undefined) return pressMark(mark);
+    }
+    const pin = under(PIN_LAYERS);
+    if (pin !== undefined) onPin(pin);
     else onPick({ latitude: event.lngLat.lat, longitude: event.lngLat.wrap().lng });
   });
-  for (const layer of PIN_LAYERS) {
-    map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
-    map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
+  const pointAtLayers = (layers: readonly string[]) => {
+    for (const layer of layers) {
+      map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
+    }
+  };
+  pointAtLayers(PIN_LAYERS);
+  /** Most visits never turn the layer on, so it joins the map the first time there is something to draw. */
+  const addMarks = () => {
+    marksAdded = true;
+    for (const id of [AVALANCHES_SOURCE, GROUPS_SOURCE]) {
+      map.addSource(id, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    }
+    for (const layer of avalancheLayers(colours, baseFont(base))) {
+      // As for the style: Medi's own type names only the fields it writes.
+      // The counts go over the pins' dots, so a pin in a circle leaves its number readable.
+      map.addLayer(
+        layer as unknown as Parameters<typeof map.addLayer>[0],
+        layer.id === AVALANCHE_LAYER.counts ? LAYER.pinLabels : LAYER.stations,
+      );
+    }
+    pointAtLayers(MARK_LAYERS);
+  };
+  if (onArea) {
+    const report = () => {
+      const box = map.getBounds();
+      onArea(
+        areaInView(
+          {
+            west: box.getWest(),
+            south: box.getSouth(),
+            east: box.getEast(),
+            north: box.getNorth(),
+          },
+          container.clientWidth,
+        ),
+      );
+    };
+    map.on("movestart", () => onArea(null));
+    map.on("moveend", report);
+    report();
   }
 
   return {
@@ -207,6 +295,14 @@ export async function startBaseMap({
       shownZones = nextZones;
       shownPins = nextPins;
       setSource(PINS_SOURCE, pinsGeoJson(nextPins));
+    },
+    setAvalanches(next) {
+      marks = next;
+      if (next && !marksAdded) addMarks();
+      if (!marksAdded) return;
+      const drawn = next ?? { avalanches: [], circles: [], chosen: null };
+      setSource(AVALANCHES_SOURCE, avalanchesGeoJson(drawn));
+      setSource(GROUPS_SOURCE, groupsGeoJson(drawn));
     },
     centre: ({ latitude, longitude }) => void map.easeTo({ center: [longitude, latitude] }),
     remove: () => map.remove(),
@@ -233,12 +329,13 @@ export function keepBaseMap({
   let run = 0;
   let areas: Areas = { zones: [], pins: [] };
   let picked: Coordinates | null = null;
+  let avalanches: AvalancheMarks | null = null;
   let toCentre: Coordinates | null = null;
   return {
     /** Starts the map. Call once, when the container is in the page. */
     attach(
       container: HTMLElement,
-      on: Pick<Parameters<typeof startBaseMap>[0], "bounds" | "onPick" | "onPin">,
+      on: Omit<Parameters<typeof startBaseMap>[0], "container" | "zones" | "pins">,
     ) {
       const mine = ++run;
       handle?.remove();
@@ -250,6 +347,7 @@ export function keepBaseMap({
           // What arrived while the map was starting.
           handle.setAreas(areas.zones, areas.pins);
           handle.setPicked(picked);
+          if (avalanches) handle.setAvalanches(avalanches);
           if (toCentre) handle.centre(toCentre);
           toCentre = null;
           onState("ready");
@@ -266,6 +364,10 @@ export function keepBaseMap({
     setPicked(point: Coordinates | null) {
       picked = point;
       handle?.setPicked(point);
+    },
+    setAvalanches(marks: AvalancheMarks | null) {
+      avalanches = marks;
+      handle?.setAvalanches(marks);
     },
     centre(point: Coordinates) {
       if (handle) handle.centre(point);

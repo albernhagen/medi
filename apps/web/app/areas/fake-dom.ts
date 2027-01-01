@@ -114,6 +114,8 @@ export class FakeNode {
   reset() {}
   scrollIntoView(options: unknown) {
     scrolls.push({ on: this.attributes.get("id") ?? this.textContent, options });
+    // As in newer browsers, so an effect that returns it by mistake fails here too.
+    return Promise.resolve();
   }
 }
 

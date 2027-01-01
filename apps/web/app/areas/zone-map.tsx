@@ -58,6 +58,8 @@ import {
   type PlaceLookupResult,
   type ZonesResult,
 } from "./areas-map";
+import type { AreaInView } from "./avalanche-layer";
+import type { AvalancheMarks } from "./avalanche-layer-style";
 import { keepBaseMap } from "./base-map";
 import { onPhone } from "./phone-view";
 import { useAddPlaceSheet, type SaveAreaFields } from "./save-area-form";
@@ -323,6 +325,26 @@ function PlainPin({
   );
 }
 
+/** The Areas map's Avalanches layer (MEDI-695, avalanche-layer-view.tsx): its parts, and what it hears. */
+export interface MapLayer {
+  /** Its switch and what stands beside it, over the map. */
+  controls: ReactNode;
+  /** The card for a pressed avalanche, in the place of any other card. */
+  card: ReactNode;
+  /** What it found, its key and its filters, right under the map; null while it is off. */
+  panel: ReactNode;
+  /** The pattern of what is in view, after the map's own key and credits. */
+  pattern: ReactNode;
+  marks: AvalancheMarks | null;
+  onAvalanche: (id: string) => void;
+  /** Null while the base map moves, and what it shows once it has stopped. */
+  onArea: (area: AreaInView | null) => void;
+  /** The base map can't be drawn, so neither can the layer. */
+  onNoBaseMap: () => void;
+  /** Closes what the layer has open over the page; false when nothing was. */
+  close: () => boolean;
+}
+
 type Drag = { id: number; from: { x: number; y: number }; view: MapView; moved: boolean };
 
 /** The map, its zoom buttons, the card for a clicked point, and the key. */
@@ -342,6 +364,7 @@ export function ZoneMap({
   savedAs,
   lookup,
   save,
+  layer,
 }: {
   /** The section's id; its heading and help take theirs from it. */
   id: string;
@@ -372,10 +395,11 @@ export function ZoneMap({
   savedAs?: (point: Coordinates) => string | null;
   lookup: Lookup;
   save: SaveAction;
+  layer?: MapLayer;
 }) {
   const [view, setView] = useState<MapView>(() => first ?? initialView(pins));
   const [picked, setPicked] = useState<{ point: Coordinates; seq: number } | null>(null);
-  const [card, setCard] = useState<CardLookup>({ status: "loading" });
+  const [lookedUp, setCard] = useState<CardLookup>({ status: "loading" });
   const drag = useRef<Drag | null>(null);
   const plainMap = useRef<SVGSVGElement | null>(null);
   /** Whether the last press on the plain map was a finger's tap: not a mouse's, and not a pan. */
@@ -385,9 +409,14 @@ export function ZoneMap({
   // it can't load, the plain map below is the map.
   const [base, setBase] = useState<"pending" | "ready" | "failed">("pending");
   const baseContainer = useRef<HTMLDivElement | null>(null);
-  const pressRef = useRef<{ pick: (point: Coordinates) => void; pin: (id: string) => void }>({
+  const pressRef = useRef<{
+    pick: (point: Coordinates) => void;
+    pin: (id: string) => void;
+    layer: MapLayer | undefined;
+  }>({
     pick: () => {},
     pin: () => {},
+    layer: undefined,
   });
   const frameBox = useRef<HTMLDivElement | null>(null);
   const [frame, setFrame] = useState(FIRST_FRAME);
@@ -407,6 +436,7 @@ export function ZoneMap({
 
   /** Drops the temporary pin and makes this click's one lookup. A later click wins. */
   function pick(point: Coordinates) {
+    layer?.close();
     const mine = ++seq.current;
     setPicked({ point, seq: mine });
     setCard({ status: "loading" });
@@ -421,6 +451,7 @@ export function ZoneMap({
   function press(pinId: string) {
     const pin = pins.find((p) => p.id === pinId);
     if (!pin?.does) return;
+    layer?.close();
     if (!pin.facts) {
       if (pinCard !== undefined && onPhone()) close();
       return onPin(pin.id);
@@ -435,23 +466,37 @@ export function ZoneMap({
     setPicked(null);
   }
 
-  pressRef.current = { pick, pin: press };
+  pressRef.current = { pick, pin: press, layer };
   // One base map for the life of this component: started once, then handed each new set of zones
   // and pins (the page reloads its list after a save) and the picked point.
-  const [keeper] = useState(() => keepBaseMap({ onState: (state) => setBase(state) }));
+  const [keeper] = useState(() =>
+    keepBaseMap({
+      onState: (state) => {
+        setBase(state);
+        if (state === "failed") pressRef.current.layer?.onNoBaseMap();
+      },
+    }),
+  );
   useEffect(() => {
     keeper.setAreas(zones.ok ? zones.zones : [], pins);
   }, [keeper, pins, zones]);
   useEffect(() => {
     if (!centreOn) return;
     // A phone shows one card: an area chosen off the map takes a clicked place's card's place.
-    if (pinCard !== undefined && onPhone()) close();
+    if (pinCard !== undefined && onPhone()) {
+      close();
+      layer?.close();
+    }
     keeper.centre(centreOn);
     setView((before) => ({ ...before, ...project(centreOn) }));
   }, [keeper, centreOn]);
   useEffect(() => {
     keeper.setPicked(picked ? picked.point : null);
   }, [keeper, picked]);
+  const marks = layer?.marks ?? null;
+  useEffect(() => {
+    keeper.setAvalanches(marks);
+  }, [keeper, marks]);
   useEffect(() => {
     const container = baseContainer.current;
     if (!container) return;
@@ -460,6 +505,15 @@ export function ZoneMap({
         bounds: first ? viewBounds(first) : undefined,
         onPick: (point) => pressRef.current.pick(point),
         onPin: (pinId) => pressRef.current.pin(pinId),
+        ...(layer
+          ? {
+              onAvalanche: (id: string) => {
+                close();
+                pressRef.current.layer?.onAvalanche(id);
+              },
+              onArea: (area: AreaInView | null) => pressRef.current.layer?.onArea(area),
+            }
+          : {}),
       });
     if (!lazy || typeof IntersectionObserver === "undefined") {
       start();
@@ -571,12 +625,15 @@ export function ZoneMap({
 
   /** Escape closes the card from anywhere in the section: either map, the zoom buttons, the card. */
   function onEscape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !picked) return;
+    if (event.key !== "Escape") return;
     // The card's Save sheet closes with the key itself, and the card stays.
     if ((event.target as Element).closest("dialog")) return;
+    if (!layer?.close()) {
+      if (!picked) return;
+      close();
+    }
     // The key is used, so it doesn't also release the forecast charts' pinned time.
     event.preventDefault();
-    close();
   }
 
   const scale = unitsPerPixel(view, frame);
@@ -594,9 +651,26 @@ export function ZoneMap({
       };
     }),
   );
+  // One card at a time: a pressed avalanche's, a clicked place's or the caller's.
+  const card = layer?.card ? (
+    layer.card
+  ) : picked ? (
+    <PlaceCard
+      key={picked.seq}
+      point={picked.point}
+      lookup={lookedUp}
+      zones={zones}
+      save={save}
+      savedAs={savedAs?.(picked.point) ?? null}
+      onClose={close}
+    />
+  ) : (
+    pinCard
+  );
   return (
     <section id={id} className="areas-map" aria-labelledby={`${id}-heading`} onKeyDown={onEscape}>
       {heading}
+      {layer?.controls}
       <div ref={frameBox} className="map-frame" data-base={base}>
         <div
           className="base-map"
@@ -682,6 +756,12 @@ export function ZoneMap({
           </button>
         </div>
       </div>
+      {layer?.panel ? (
+        <>
+          {card}
+          {layer.panel}
+        </>
+      ) : null}
       <p id={`${id}-help`} className="map-note quiet">
         {help}
       </p>
@@ -701,20 +781,9 @@ export function ZoneMap({
           <a href={TERRAIN_ATTRIBUTION_URL}>Terrain Tiles</a>.
         </p>
       ) : null}
-      {picked ? (
-        <PlaceCard
-          key={picked.seq}
-          point={picked.point}
-          lookup={card}
-          zones={zones}
-          save={save}
-          savedAs={savedAs?.(picked.point) ?? null}
-          onClose={close}
-        />
-      ) : (
-        pinCard
-      )}
+      {layer?.panel ? null : card}
       <ZonesNote zones={zones} />
+      {layer?.pattern}
     </section>
   );
 }

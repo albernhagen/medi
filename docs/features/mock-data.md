@@ -110,7 +110,7 @@ A new path on a known host doesn't fail that test. It answers 502 and shows unde
 - At start it makes a certificate authority. Only the public certificate leaves the process: it is written to a volume that the API and jobs read through `SSL_CERT_FILE`. After a restart of `mockproviders`, restart `api` too, because the certificate is new.
 - `apps/api/cmd/mockseed` adds the test people, their areas, the map's avalanches and the [stored history](mock-season.md) through Medi's own stores. Running it again changes nothing. Its flag `-avalanche-reports` stores made-up avalanche reports in the normal stack. This stack leaves it off, so the API collects the reports from the stand-in with its real client.
 - Both are in their own image, `apps/api/cmd/mockproviders/Dockerfile`. The production image has neither.
-- `apps/api/cmd/mockproviders/smoke.sh` is what CI runs against the started stack: pages for a US and a Canadian area, both areas' stored history, the avalanche map, the video job, the digest, and an empty `unmocked` list.
+- `apps/api/cmd/mockproviders/smoke.sh` is what CI runs against the started stack: pages for a US and a Canadian area, both areas' stored history, the avalanche map from the API and through the Areas map's own route, the video job, the digest, and an empty `unmocked` list.
 
 ## Without Docker
 
