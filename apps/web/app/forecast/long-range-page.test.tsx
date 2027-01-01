@@ -102,7 +102,7 @@ describe("the 14-day strip on days 8 to 14", () => {
     expect(shown).toHaveLength(14);
     shown.forEach((card, d) => {
       expect(visible(card)).toContain("2″");
-      expect(card).toMatch(/style="left:[\d.]+%;width:[\d.]+%"/);
+      expect(card).toMatch(/class="day-card-bar-high" style="width:[\d.]+%"/);
       expect(card).toContain('class="snow-type-word"');
       // ECMWF stops at the end of day 10.
       expect(visible(card)).toContain(`${d < 10 ? 2 : 1} of 2 models`);
