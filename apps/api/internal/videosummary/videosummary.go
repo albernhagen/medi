@@ -81,8 +81,13 @@ func Current(v videoforecast.Video, now time.Time) bool { return now.Sub(v.Publi
 // CurrentFormat is the version of Content that new summaries are stored with. A stored summary of any other
 // version is written again, and its text shows until then, so raise it when the fields, their meaning or what
 // SystemPrompt asks for change. 0 is the one paragraph of MEDI-408, which had no version (ADR-0273); 3 cut
-// filler and repeats from what 2 asked for; 4 added the region and RestOfState (ADR-0321).
-const CurrentFormat = 4
+// filler and repeats from what 2 asked for; 4 added the region and RestOfState (ADR-0321); 5 asks for a unit
+// beside every snow amount (MEDI-985).
+const CurrentFormat = 5
+
+// regionFormat is the first format whose text is for a county's whole mountain region, so another county there
+// may show it (ADR-0975).
+const regionFormat = 4
 
 // Content is what one video says for one place, in plain text. Any field may be empty; with all of them empty
 // the video says nothing for the place.
