@@ -1,12 +1,12 @@
 # Area history
 
-`GET /history` returns everything Medi stored about a point for each day of a date range (MEDI-683, part of the area history epic MEDI-673). No page uses it yet.
+`GET /history` returns everything Medi stored about a point for each day of a date range (MEDI-683, part of the area history epic MEDI-673). The area page's [History section](area-history-section.md) shows its danger and problems.
 
 One in, one out: this adds an endpoint and two data stores (each morning's avalanche zone outlines, and which days a point has an AI summary). They replace nothing: no route gives past days, and neither was kept anywhere.
 
 ## Product
 
-The History section and a Trend column on the Areas page will read it, each with one request. The AI summary reads its last 7 days from the same service, without the route ([summary input](summary-input-bundle.md#history)).
+The [History section](area-history-section.md) reads it, one request for each range. A Trend column on the Areas page will too. The AI summary reads its last 7 days from the same service, without the route ([summary input](summary-input-bundle.md#history)).
 
 **Asked for** with `latitude`, `longitude`, `from` and `to` (local dates, `YYYY-MM-DD`, both included), at most 250 days. Like every route it needs a sign-in and counts toward the account's rate limit.
 

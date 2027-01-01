@@ -35,6 +35,7 @@ import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
 import { lookUpActivity, type ActivityResult } from "./recent-avalanches";
 import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
 import { accuracyEnabled, lookUpAccuracy, type AccuracyResult } from "./forecast-accuracy";
+import { historySpan, type HistoryRange, type HistoryResult } from "./history";
 import { lookUpSnowSeason, type SnowSeasonResult } from "./season-snowpack";
 import {
   lookUpNearbyPlaces,
@@ -386,6 +387,25 @@ export function loadSnowSeason(
       return { ok: false, failure: "unavailable" };
     },
   );
+}
+
+/**
+ * What Medi saved about the point for each day of a range, up to `today` in its own zone (MEDI-701). It
+ * rejects only with the redirect to sign-in: any other failure is a history that didn't load.
+ */
+export function loadHistory(
+  point: LookupInput,
+  range: HistoryRange,
+  today: string | null,
+): Promise<HistoryResult> {
+  const parsed = parseCoordinates(point);
+  if (!parsed.ok || today === null) return Promise.resolve({ ok: false, failure: "unavailable" });
+  return signedIn(point, (api) =>
+    api.getHistory(parsed.coordinates, historySpan(range, today)),
+  ).catch((error: unknown): HistoryResult => {
+    unstable_rethrow(error);
+    return { ok: false, failure: "unavailable" };
+  });
 }
 
 /**

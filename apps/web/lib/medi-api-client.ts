@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, GET and PUT /chart-models, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /history, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, GET and PUT /chart-models, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiConditions,
@@ -67,6 +67,15 @@ import {
   type ApiActivitySource,
   type ApiRoseCount,
 } from "../app/forecast/recent-avalanches";
+import {
+  HISTORY_MAX_DAYS,
+  type ApiHistoryAvalanche,
+  type ApiHistoryDay,
+  type ApiHistoryProblem,
+  type DaySpan,
+  type HistoryResult,
+  type HistorySource,
+} from "../app/forecast/history";
 import type {
   ApiCaicDiscussion,
   ApiRegionalDiscussion,
@@ -328,6 +337,8 @@ export const SNOW_DEPTH_MAX_DAYS = 60;
 // The season snowpack's own cap (MEDI-476): with nothing cached the API reads the station list, up to
 // 10 stations' recent water and one station's whole record. It streams in apart from the rest.
 export const SNOW_SEASON_TIMEOUT_MS = 20_000;
+// The API gives one answer up to 20 seconds, for a season's reads and the snow station.
+export const HISTORY_TIMEOUT_MS = 22_000;
 // The API sends 10 past seasons plus the highest and lowest; more than this is not its answer.
 export const SNOW_SEASON_MAX_PAST = 20;
 // The deepest snowpacks on record hold under 200 inches of water; more is not a reading.
@@ -450,6 +461,7 @@ export type MediApiClientOptions = {
   caicDiscussionTimeoutMs?: number;
   snowDepthTimeoutMs?: number;
   snowSeasonTimeoutMs?: number;
+  historyTimeoutMs?: number;
   snowStationsTimeoutMs?: number;
   accuracyTimeoutMs?: number;
   areasTimeoutMs?: number;
@@ -468,6 +480,7 @@ export type MediApiClient = WeatherForecastSource &
   CaicDiscussionSource &
   SnowDepthSource &
   SnowSeasonSource &
+  HistorySource &
   SnowStationsSource &
   NearbyPlacesSource &
   SharedPlacesSource &
@@ -528,6 +541,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     caicDiscussionTimeoutMs = CAIC_DISCUSSION_TIMEOUT_MS,
     snowDepthTimeoutMs = SNOW_DEPTH_TIMEOUT_MS,
     snowSeasonTimeoutMs = SNOW_SEASON_TIMEOUT_MS,
+    historyTimeoutMs = HISTORY_TIMEOUT_MS,
     snowStationsTimeoutMs = SNOW_STATIONS_TIMEOUT_MS,
     accuracyTimeoutMs = ACCURACY_TIMEOUT_MS,
     areasTimeoutMs = AREAS_TIMEOUT_MS,
@@ -1015,6 +1029,29 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return unavailable;
       }
       return { ok: true, season };
+    },
+
+    async getHistory(coordinates: Coordinates, { from, to }: DaySpan): Promise<HistoryResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "history";
+      const path = `/history?from=${from}&to=${to}`;
+      const answer = await get(path, coordinates, name, historyTimeoutMs);
+      if (answer.kind === "none") return unavailable;
+      // 503 {"code":"daily_limit"}: the day's reads for everyone are used up. 503
+      // {"code":"history_unavailable"}, a 400 and any other failure: "unavailable".
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        if (answer.status === 503 && answer.code === "daily_limit") {
+          return { ok: false, failure: "daily_limit" };
+        }
+        return rateLimited(answer) ?? unavailable;
+      }
+      const days = toApiHistoryDays(answer.body);
+      if (!days || days[0]?.date !== from || days.at(-1)?.date !== to) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, days };
     },
 
     async getNearbyStations(coordinates: Coordinates): Promise<NearbyStationsResult> {
@@ -2816,6 +2853,59 @@ function problemOf(value: unknown): ApiAvalancheProblem | undefined {
     locations,
     discussion,
   };
+}
+
+function historyProblemOf(value: unknown): ApiHistoryProblem | undefined {
+  // The rest of a problem is as in the forecast, so it is checked by the same rules.
+  const problem = problemOf(value);
+  if (!problem) return undefined;
+  return {
+    name: problem.name,
+    likelihood: problem.likelihood,
+    likelihoodText: problem.likelihoodText ?? null,
+  };
+}
+
+function historyAvalancheOf(value: unknown): ApiHistoryAvalanche | undefined {
+  if (!isRecord(value) || !isRecord(value.center)) return undefined;
+  const center = linkOf({ name: value.center.name, url: value.url });
+  if (!center) return undefined;
+  const { danger: bands } = value;
+  let danger: ApiHistoryAvalanche["danger"] = null;
+  if (bands !== null) {
+    if (!isRecord(bands)) return undefined;
+    const [upper, middle, lower] = [bands.upper, bands.middle, bands.lower].map(dangerBandOf);
+    if (!upper || !middle || !lower) return undefined;
+    danger = { upper, middle, lower };
+  }
+  // Null means Medi didn't read them, which is not the same as none.
+  if (value.problems === null) return { center, danger, problems: null };
+  if (!Array.isArray(value.problems) || value.problems.length > AVALANCHE_MAX_PROBLEMS) {
+    return undefined;
+  }
+  const problems = listOf(value.problems, historyProblemOf);
+  return problems && { center, danger, problems };
+}
+
+/**
+ * The avalanche part of the API's history JSON, which is untrusted input. Every day must follow the one
+ * before, and a rating's number and word must agree. One odd day makes the whole answer unreadable, so the
+ * page never shows a rating, or a day without one, that the API didn't give.
+ */
+export function toApiHistoryDays(body: unknown): ApiHistoryDay[] | undefined {
+  if (!isRecord(body) || !Array.isArray(body.days)) return undefined;
+  if (body.days.length === 0 || body.days.length > HISTORY_MAX_DAYS) return undefined;
+  const days: ApiHistoryDay[] = [];
+  for (const value of body.days) {
+    if (!isRecord(value) || typeof value.date !== "string" || !isDay(value.date)) return undefined;
+    const { date } = value;
+    const previous = days.at(-1)?.date;
+    if (previous !== undefined && !isNextDay(previous, date)) return undefined;
+    const avalanche = value.avalanche === null ? null : historyAvalancheOf(value.avalanche);
+    if (avalanche === undefined) return undefined;
+    days.push({ date, avalanche });
+  }
+  return days;
 }
 
 /** Today's danger from the forecast that ended: its day needs a date, so it can't pass for another day's. */

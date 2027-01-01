@@ -62,6 +62,10 @@ type AreaVideo struct {
 	PublishedAt time.Time `json:"publishedAt" example:"2026-12-30T16:30:00Z"`
 }
 
+// videoSummaryTimeout bounds one video summary request. Its answer may be longer than an area summary's, so a try may
+// take 50 seconds (anthropic.LongestRequest): this holds a try and its retry, under Cloud Run's 120 seconds.
+const videoSummaryTimeout = 110 * time.Second
+
 // handleGetAreaVideoSummary godoc
 // @Summary      What Chris Tomer says for a saved area
 // @Description  For one of the signed-in user's areas: the newest AI summary Medi has of what a "Mountain Weather Update" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, wind and temperature, and the rest of the state, with the video's title, date and YouTube link. Areas in one county share it, and a county without one of its own shows another's in the same mountain region. It may be from an earlier video: newestVideo is then the newest one, which has no summary for the area yet. It is its own call because Claude can take several seconds when nothing is stored for an area; otherwise it asks Claude for nothing. Video is null when Medi has no summary for the area, for any reason. Another user's area answers 404, like a missing one.
@@ -101,7 +105,7 @@ func (app *App) handleGetAreaVideoSummary(c *gin.Context) {
 		return
 	}
 	// Not cancelled when the caller leaves: the Claude request is already counted and paid for.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), summaryTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), videoSummaryTimeout)
 	defer cancel()
 	shown, err := app.videoSummaries.Get(ctx, place)
 	switch {

@@ -156,7 +156,8 @@ export async function lookUpAvalanche(
   return parsed.ok ? source.getAvalancheForecast(parsed.coordinates) : null;
 }
 
-const DANGER_WORDS = ["Low", "Moderate", "Considerable", "High", "Extreme"];
+/** The scale's words, Low to Extreme: level 1 is the first. */
+export const DANGER_WORDS = ["Low", "Moderate", "Considerable", "High", "Extreme"];
 
 export const BAND_NAMES: Record<Band, string> = {
   upper: "Above treeline",
