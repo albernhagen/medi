@@ -372,6 +372,8 @@ interface Parts {
   /** The other elevations' snow totals. Never rejects: a failure is no lines. */
   otherElevations?: Promise<readonly ElevationLine[]> | undefined;
   manage?: ReactNode;
+  /** The saved area is on a place of the user's own. */
+  custom?: boolean | undefined;
   saveArea?: ReactNode;
   aiSummary?: ReactNode;
   snowpackLine?: ReactNode;
@@ -406,6 +408,7 @@ export function LiveForecast({
   byElevation,
   otherElevations,
   manage,
+  custom,
   saveArea,
   aiSummary,
   snowpackLine,
@@ -548,6 +551,7 @@ export function LiveForecast({
       <div className="forecast-wrap forecast-intro">
         <AreaHead
           name={view.name}
+          custom={custom}
           facts={[
             `${view.elevationApproximate ? "About " : ""}${view.elevationFeet} ft`,
             ...(view.place ? [view.place] : []),
@@ -740,7 +744,7 @@ export function LiveForecast({
  *   area's notes on the models (MEDI-429), which also show when the forecast didn't load.
  * Every view has `sources`, the streamed lines in Sources for what it asked for (MEDI-425), and the
  * header: `givenName` is the saved area's name or the link's (see headingName), `manage` a saved
- * area's controls, `saveArea` the button for a place that isn't saved, `elevationSwitch` a saved
+ * area's controls, `custom` its tag, `saveArea` the button for a place that isn't saved, `elevationSwitch` a saved
  * area's elevations, which Charts has over its charts instead, under `byElevation`, the table of them
  * (MEDI-653). `dataAge` is the line with Refresh when there is no forecast.
  * `remember` and `kept` draw nothing: they keep a forecast with data as the last one opened

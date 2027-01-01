@@ -271,6 +271,64 @@ describe("startBaseMap round one point (MEDI-306)", () => {
   });
 });
 
+describe("startBaseMap with official places (MEDI-847)", () => {
+  const place = { ...pin("place"), mark: "official" as const, does: "see this place" };
+
+  it("GivenPlacesFarAway_ThenTheMapStillOpensFittedToTheSavedAreas", async () => {
+    const { map } = await start([{ ...place, latitude: 61, longitude: -149 }, pin("a")]);
+    expect(map.options.bounds).toEqual(initialBounds([pin("a")]));
+  });
+
+  it("GivenAMouseOnADotOverAnAvalancheOrACircle_ThenThatWins_ElseThePlaceOpens", async () => {
+    const chosen: string[] = [];
+    const avalanches: string[] = [];
+    const starting = startBaseMap({
+      container: { clientWidth: 420 } as HTMLElement,
+      zones: [],
+      pins: [place],
+      onPick: () => {},
+      onPin: (id) => chosen.push(id),
+      onAvalanche: (id) => avalanches.push(id),
+      onArea: () => {},
+    });
+    await vi.waitFor(() => expect(FakeMap.last).toBeDefined());
+    const map = FakeMap.last;
+    map.fire("load");
+    (await starting).setAvalanches({
+      avalanches: [],
+      circles: [{ id: "group-0", latitude: 37.9, longitude: -107.7, count: 12 }],
+      chosen: null,
+    });
+    const click = () => map.fire("click", { point: {}, lngLat: { lat: 0, wrap: () => ({}) } });
+    map.hit = [{ properties: { id: "place", mark: "official" } }];
+
+    map.hitMark = [{ properties: { id: "x.1" } }];
+    click();
+    map.hitMark = [{ properties: { id: "group-0" } }];
+    click();
+    expect(avalanches).toEqual(["x.1"]);
+    expect(map.eased).toHaveLength(1);
+    expect(chosen).toEqual([]);
+
+    map.hitMark = [];
+    click();
+    expect(chosen).toEqual(["place"]);
+  });
+
+  it("GivenAFingerNearerAPlace_ThenASavedAreaInReachWins_ElseThePlace", async () => {
+    const chosen: string[] = [];
+    // The saved area is at 30, 10 px and the place at 45, 10 px.
+    const saved = { ...pin("a"), does: "mark its row" };
+    const { starting, map } = await start([{ ...place, longitude: -107.55 }, saved], chosen);
+    map.fire("load");
+    await starting;
+    map.press({ pointerType: "touch" });
+    map.fire("click", { point: { x: 45, y: 10 } });
+    map.fire("click", { point: { x: 55, y: 10 } });
+    expect(chosen).toEqual(["a", "place"]);
+  });
+});
+
 describe("startBaseMap with the table (MEDI-322)", () => {
   it("GivenSavedAreas_ThenTheMapOpensFittedToThemWithTheCreditShown", async () => {
     const pins = [pin("a"), { ...pin("b"), latitude: 51.3, longitude: -117.5 }];

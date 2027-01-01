@@ -26,6 +26,7 @@ import {
   zonePath,
   zoom,
   type MapZone,
+  type PinMark,
   type ZonesResult,
 } from "./areas-map";
 
@@ -289,6 +290,24 @@ describe("touchedPin (MEDI-650)", () => {
     expect(touchedPin([a, b], { x, y })?.id).toBe(id);
     expect(touchedPin([b, a], { x, y })?.id).toBe(id);
   });
+
+  const at = (id: string, x: number, mark?: PinMark) => ({ id, x, y: 100, ...(mark && { mark }) });
+  it.each([
+    ["a saved area in reach", [at("saved", 100, "area")], "saved"],
+    ["a saved area out of reach", [at("saved", 90, "area")], "place"],
+    ["a farther avalanche", [at("avalanche", 110)], "place"],
+    [
+      "a nearer avalanche and a saved area",
+      [at("avalanche", 119), at("saved", 100, "area")],
+      "avalanche",
+    ],
+  ])(
+    "GivenAnOfficialPlaceAnd %s_ThenOnlyASavedAreaWinsFromFartherAway (MEDI-847)",
+    (_name, others, id) => {
+      const pins = [at("place", 122, "official"), ...others];
+      expect(touchedPin(pins, { x: 120, y: 100 })?.id).toBe(id);
+    },
+  );
 });
 
 describe("card text", () => {
