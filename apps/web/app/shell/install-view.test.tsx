@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AreasResult } from "../areas/areas";
 import { AreasView } from "../areas/areas-view";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import { AppShell } from "./app-shell";
@@ -141,10 +142,14 @@ describe("InstallNote and InstallEntry", () => {
 
   it("GivenTheNote_WhenDismissed_ThenStoresItKeepsTheEntryAndFocusesTheHeading", async () => {
     await open();
+    const focus = vi.spyOn(page.container.constructor.prototype as FakeNode, "focus");
     await press(note(), "Dismiss");
     expect(note()).toBeUndefined();
     expect(entry()).toBeDefined();
     expect(stored.get(DISMISSED_KEY)).toBe("1");
+    // The note is at the foot of the page: the heading takes focus where the page is.
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    focus.mockRestore();
     expect((document.activeElement as unknown as FakeNode).textContent).toBe("Areas");
   });
 
@@ -220,17 +225,42 @@ describe("InstallNote and InstallEntry", () => {
 });
 
 describe("where they show", () => {
-  it("GivenTheAreasPage_WhenOpened_ThenTheNoteIsUnderTheHeadingAndAboveTheAreas", async () => {
+  const mesa = {
+    id: "grand-mesa",
+    name: "Grand Mesa",
+    placeName: "Grand Mesa",
+    latitude: 39.05,
+    longitude: -108,
+    timeZone: "America/Denver",
+    createdAt: "2026-12-26T18:00:00Z",
+    elevations: [],
+    avalancheZoneId: null,
+  };
+  const areasPage = async (result: AreasResult) => {
     await act(async () =>
       page.root.render(
-        <AreasView result={{ ok: true, areas: [] }} fetchedAt="2026-12-31T14:00:00Z" />,
+        <AreasView result={result} fetchedAt="2026-12-31T14:00:00Z" map={<p>the map</p>} />,
       ),
     );
     const [main] = page.container.all((n) => n.nodeName === "main");
-    const order = main!.childNodes.map(
-      (n) => n.attributes.get("class") ?? n.nodeName.toLowerCase(),
-    );
-    expect(order).toEqual(["h1", "data-age", "install-note", "first-area", "div"]);
+    return () => main!.childNodes.map((n) => n.attributes.get("class") ?? n.nodeName.toLowerCase());
+  };
+
+  it.each<[string, AreasResult, string[]]>([
+    ["saved areas", { ok: true, areas: [mesa] }, ["areas-views"]],
+    ["no saved areas", { ok: true, areas: [] }, ["first-area", "div"]],
+    ["a list that didn't load", { ok: false }, ["areas-views"]],
+  ])("Given %s, when Areas is opened, then the note is last", async (_, result, content) => {
+    const order = await areasPage(result);
+    expect(order()).toEqual(["h1", "data-age", ...content, "install-note"]);
+  });
+
+  it("GivenMapChosen_WhenShown_ThenTheNoteIsStillLast", async () => {
+    const order = await areasPage({ ok: true, areas: [mesa] });
+    const [views] = page.container.all((n) => n.attributes.get("class") === "areas-views");
+    await press(views, "Map");
+    expect(views!.attributes.get("data-view")).toBe("map");
+    expect(order().at(-1)).toBe("install-note");
   });
 
   it("GivenTheShell_WhenGivenAnEntry_ThenPutsItInTheFooterAfterTheThemeSwitch", () => {
@@ -247,6 +277,10 @@ describe("where they show", () => {
 
 describe("install styles", () => {
   const css = readFileSync(new URL("./install.css", import.meta.url), "utf8");
+
+  it("GivenTheNote_WhenStyled_ThenARuleSeparatesItFromWhatIsAbove", () => {
+    expect(css).toMatch(/\.install-note \{[^}]*border-top: 1px solid var\(--rule\);/);
+  });
 
   it("GivenTheNoteAndEntry_WhenStyled_ThenNothingFloatsOverContentAndTheSummaryIsTallEnough", () => {
     expect(css).not.toMatch(/position:\s*(fixed|absolute|sticky)/);

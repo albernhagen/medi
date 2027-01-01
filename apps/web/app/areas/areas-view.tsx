@@ -86,7 +86,7 @@ export function SavedAreas({ result, glances, notice, allOpen = false }: SavedAr
  * The dashboard page: when its data was loaded with the Refresh button and the count of areas, the
  * map, then the saved areas; the last two side by side above 1000 px. A phone shows one of the two,
  * the saved areas first, behind a List and Map switch (MEDI-649). With no areas saved, the search
- * for the first one, then the map across the page's width.
+ * for the first one, then the map across the page's width. A phone's install note comes last.
  */
 export function AreasView({
   fetchedAt,
@@ -114,7 +114,6 @@ export function AreasView({
         failed={!result.ok}
         more={count > 0 ? `${count} of ${AREA_LIMIT} areas.` : undefined}
       />
-      <InstallNote focusId={HEADING_ID} />
       <AreaChoiceProvider>
         {first ? <FirstArea hasMap={hasMap} /> : null}
         {/* The map keeps its place in the tree when the first area arrives, so a save sheet open
@@ -128,6 +127,8 @@ export function AreasView({
           </div>
         </PhoneViews>
       </AreaChoiceProvider>
+      {/* Last on the page, so a phone has the saved areas on its first screen (MEDI-752). */}
+      <InstallNote focusId={HEADING_ID} />
     </main>
   );
 }
