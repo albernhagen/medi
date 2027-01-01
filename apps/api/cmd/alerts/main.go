@@ -21,7 +21,7 @@
 // avalanche forecast.
 //
 // It reads avalanche.org, Avalanche Canada, the National Weather Service and Environment Canada, and asks
-// OpenStreetMap for an area's county while there is a new video to tell. It never calls Open-Meteo or Claude: its
+// OpenStreetMap for an area's county, once for each point, while there is a new video to tell. It never calls Open-Meteo or Claude: its
 // snow comes from saved forecasts and his words from stored summaries. Exit codes: 0 when nothing failed; 1 when a
 // read or send failed or the run stopped early; 2 for a bad setting, which it names without its value.
 package main
@@ -209,7 +209,7 @@ type endpoints struct {
 // open builds the check over the emulators and Mailpit, or over Google and Resend with the job's service
 // account.
 func open(s settings, e endpoints) (checker, error) {
-	var mailer digest.Mailer
+	var mailer, followUps digest.Mailer // followUps stays nil for Mailpit, which has no cap
 	var err error
 	if !s.real {
 		// First: it refuses a mail server that is not local before anything is read.
@@ -236,7 +236,7 @@ func open(s settings, e endpoints) (checker, error) {
 		return nil, err
 	}
 	if s.real {
-		if mailer, err = alertjob.NewMailer(store, s.resendKey, s.from, s.now, s.logger, e.resend); err != nil {
+		if mailer, followUps, err = alertjob.NewMailers(store, s.resendKey, s.from, s.now, s.logger, e.resend); err != nil {
 			return nil, err
 		}
 	}
@@ -257,5 +257,5 @@ func open(s settings, e endpoints) (checker, error) {
 		Avalanche: forecasts.GetForecast, Zones: zones,
 		Weather: alertjob.NewWeather(s.userAgent, zones, s.now, s.logger),
 		Places:  alertjob.NewPlaces(s.userAgent),
-		Mailer:  mailer, Phone: phone, Portal: s.portal, Cutoff: s.cutoff, Now: s.now, Logger: s.logger}), nil
+		Mailer:  mailer, FollowUpMailer: followUps, Phone: phone, Portal: s.portal, Cutoff: s.cutoff, Now: s.now, Logger: s.logger}), nil
 }

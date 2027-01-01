@@ -10,6 +10,7 @@ import (
 
 	"medi/internal/alerts"
 	"medi/internal/alerts/alertcheck"
+	"medi/internal/avalanche"
 	"medi/internal/digest"
 	"medi/internal/push"
 )
@@ -28,15 +29,29 @@ type videoBox struct {
 	texts  map[string]alertcheck.VideoText
 	errs   map[string]error
 	reads  int
+	// unknown are the areas whose county no check has looked up yet; a lookup is noted with onLookUp. With
+	// capped, no more are looked up.
+	unknown  map[string]bool
+	capped   bool
+	onLookUp func(context.Context)
 }
 
 func (b *videoBox) Newest(context.Context) (alertcheck.Video, bool, error) {
 	return b.newest, b.newest.ID != "", b.err
 }
 
-func (b *videoBox) Text(_ context.Context, v alertcheck.Video, a alertcheck.Area) (alertcheck.VideoText, bool, error) {
+func (b *videoBox) Text(ctx context.Context, v alertcheck.Video, a alertcheck.Area, lookUp bool) (alertcheck.VideoText, bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.unknown[a.Name] {
+		if !lookUp || b.capped {
+			return alertcheck.VideoText{}, false, alertcheck.ErrVideoLater
+		}
+		if b.onLookUp != nil {
+			b.onLookUp(ctx)
+		}
+		delete(b.unknown, a.Name)
+	}
 	b.reads++
 	text, ok := b.texts[a.Name]
 	return text, ok && v.ID == b.newest.ID, b.errs[a.Name]
@@ -229,15 +244,111 @@ func TestNewVideo_GivenNothingToTell_ThenNothingIsClaimed(t *testing.T) {
 			t.Errorf("%s: %+v, claims %v", name, r, w.claims)
 		}
 	}
-	w := videoWorld(map[string]alertcheck.VideoText{"A": {Takeaway: "One."}}, area("A", 37.9, videoBoth), area("B", 39.8, videoBoth))
-	w.videos.errs = map[string]error{"B": errors.New("the place lookup gave no usable answer")}
-	if r := w.check(t); r != (alertcheck.Report{Emails: 1, Notifications: 1, Failed: 1}) || w.videos.reads != 2 {
-		t.Errorf("one area that can't be read: %+v, %d reads, want each point read once", r, w.videos.reads)
-	}
-	w = videoWorld(nil, area("A", 37.9, videoBoth))
+	w := videoWorld(nil, area("A", 37.9, videoBoth))
 	w.videos.err = errors.New("firestore answered 503")
 	if r := w.check(t); r != (alertcheck.Report{Failed: 1}) {
 		t.Errorf("a store that is down: %+v", r)
+	}
+}
+
+func TestNewVideo_GivenAnAreaThatCantBeRead_ThenALaterCheckTellsBoth(t *testing.T) {
+	w := videoWorld(map[string]alertcheck.VideoText{"A": {Takeaway: "One."}, "B": {Takeaway: "Two."}},
+		area("A", 37.9, videoBoth), area("B", 39.8, videoBoth))
+	w.videos.errs = map[string]error{"B": errors.New("the place lookup gave no usable answer")}
+	// The text is over 15 minutes old, yet nothing goes without B.
+	if r := w.check(t); r != (alertcheck.Report{Failed: 1}) || len(w.claims) != 0 || w.videos.reads != 2 {
+		t.Fatalf("one area that can't be read: %+v, claims %v, %d reads, want each point read once", r, w.claims, w.videos.reads)
+	}
+	w.videos.errs, w.now = nil, at(10, 10)
+	if r := w.check(t); r != (alertcheck.Report{Emails: 1, Notifications: 1}) || !strings.Contains(w.mail[0].Body, "Two.") {
+		t.Errorf("the next check: %+v, %v", r, w.mail)
+	}
+}
+
+func TestNewVideo_GivenAnAreaThatStillCantBeReadHoursLater_ThenTheOthersGoWithoutIt(t *testing.T) {
+	w := videoWorld(map[string]alertcheck.VideoText{"A": {Takeaway: "One."}}, area("A", 37.9, videoBoth), area("B", 39.8, videoBoth))
+	w.videos.errs = map[string]error{"B": errors.New("firestore answered 503")}
+	w.now = at(12, 0) // under 3 hours after the text of 9:07
+	if r := w.check(t); r != (alertcheck.Report{Failed: 1}) || len(w.claims) != 0 {
+		t.Fatalf("before 3 hours: %+v", r)
+	}
+	w.now = at(12, 10)
+	if r := w.check(t); r != (alertcheck.Report{Emails: 1, Notifications: 1, Failed: 1}) || strings.Contains(w.mail[0].Body, "B in Medi") {
+		t.Errorf("after 3 hours: %+v, %v", r, w.mail)
+	}
+}
+
+// A slow county lookup must delay no danger or warning alert.
+func TestNewVideo_GivenACountyToLookUp_ThenItComesAfterEveryonesAlertsWithADeadline(t *testing.T) {
+	w := videoWorld(map[string]alertcheck.VideoText{"A": {Takeaway: "One."}}, area("A", 37.9, videoBoth))
+	w.invited = []string{friend, "other@example.com"}
+	w.accounts["other@example.com"] = []string{"uid-2"}
+	w.areas["uid-2"] = []alertcheck.Area{area("Alta", 40.6, on{alerts.Danger: both})}
+	w.forecasts[40.6] = rated(at(6, 0), 4, 4)
+	w.videos.unknown = map[string]bool{"A": true}
+	mails, pushes, deadline := -1, -1, false
+	w.videos.onLookUp = func(ctx context.Context) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		mails, pushes = len(w.mail), len(w.pushed)
+		_, deadline = ctx.Deadline()
+	}
+	if r := w.check(t); r != (alertcheck.Report{Emails: 2, Notifications: 2}) {
+		t.Fatalf("report %+v, log %s", r, w.log.String())
+	}
+	if mails != 1 || pushes != 1 || !deadline {
+		t.Errorf("at the lookup %d emails and %d notifications had gone, deadline %v; want 1, 1 and true", mails, pushes, deadline)
+	}
+	if w.mail[1].To != friend || !strings.Contains(w.mail[1].Body, "One.") {
+		t.Errorf("the video's email: %+v", w.mail[1])
+	}
+}
+
+// The lookups' cap is not a failure, and the message waits however long it takes.
+func TestNewVideo_GivenNoMoreLookupsInThisCheck_ThenItWaitsAndNothingFails(t *testing.T) {
+	w := videoWorld(map[string]alertcheck.VideoText{"A": {Takeaway: "One."}, "B": {Takeaway: "Two."}},
+		area("A", 37.9, videoBoth), area("B", 39.8, videoBoth))
+	w.videos.unknown, w.videos.capped, w.now = map[string]bool{"B": true}, true, at(15, 0)
+	if r := w.check(t); r != (alertcheck.Report{}) || len(w.claims) != 0 {
+		t.Fatalf("at the cap: %+v, claims %v", r, w.claims)
+	}
+	if n := strings.Count(w.log.String(), "level=WARN"); n != 1 {
+		t.Errorf("%d warnings, want 1:\n%s", n, w.log.String())
+	}
+	w.videos.capped = false
+	if r := w.check(t); r != (alertcheck.Report{Emails: 1, Notifications: 1}) || !strings.Contains(w.mail[0].Body, "Two.") {
+		t.Errorf("the next check: %+v, %v", r, w.mail)
+	}
+}
+
+// followUpCap is the follow-ups' mailer with its cap used up.
+type followUpCap struct{ asked int }
+
+func (c *followUpCap) Send(context.Context, digest.Message) error {
+	c.asked++
+	return digest.ErrDailyLimit
+}
+
+func TestFollowUps_GivenTheirCapIsUsedUp_ThenAWarningStillSends(t *testing.T) {
+	w := lateWorld(2)
+	w.invited = []string{friend, "other@example.com"}
+	w.accounts["other@example.com"] = []string{"uid-2"}
+	w.areas["uid-1"][0].Choices[alerts.ForecastAfterEmail] = alerts.Choice{Email: true}
+	w.areas["uid-2"] = []alertcheck.Area{area("Brighton", 40.7, on{alerts.AvalancheWarning: {Email: true}, alerts.ForecastAfterEmail: {Email: true}})}
+	f := rated(at(7, 45), 4, 4)
+	f.Notices = []avalanche.Notice{{Kind: avalanche.NoticeWarning, ID: "7"}}
+	w.forecasts[40.7] = f
+	w.emailed["other@example.com 2026-12-30"] = map[string]digest.SentArea{"id-Brighton": {}}
+	followUps := &followUpCap{}
+	o := w.options()
+	o.FollowUpMailer = followUps
+	r, err := alertcheck.NewService(o).Run(context.Background())
+	if err != nil || r != (alertcheck.Report{Emails: 1, Capped: 1}) || followUps.asked != 1 {
+		t.Fatalf("report %+v, err %v, %d follow-up sends", r, err, followUps.asked)
+	}
+	// An email with a warning is not a follow-up, whatever else it holds.
+	if m := w.mail[0]; m.To != "other@example.com" || !strings.Contains(m.Body, "Avalanche warning in effect.") || !strings.Contains(m.Body, "Today's avalanche forecast is out.") {
+		t.Errorf("email to %q:\n%s", m.To, m.Body)
 	}
 }
 

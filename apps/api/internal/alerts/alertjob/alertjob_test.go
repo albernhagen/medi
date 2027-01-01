@@ -109,7 +109,7 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		answer(map[string]any{"documents": list})
-	case r.Method == http.MethodPost && (path == "alertSent" || path == firestoresent.Collection):
+	case r.Method == http.MethodPost && (path == "alertSent" || path == "alertPlaces" || path == firestoresent.Collection):
 		id := path + "/" + r.URL.Query().Get("documentId")
 		if _, ok := b.docs[id]; ok {
 			w.WriteHeader(http.StatusConflict)
@@ -239,7 +239,7 @@ func TestCheck_EndToEnd_CallsNoForecastOrClaudeHost(t *testing.T) {
 	if _, err := phone.(*push.Service).Add(context.Background(), "uid-1", browser.Subscription, "iPhone"); err != nil {
 		t.Fatal(err)
 	}
-	mailer, err := NewMailer(client, "re_key", "Medi <digest@medi.example>", clock, logger, "http://"+host+"/emails")
+	mailer, _, err := NewMailers(client, "re_key", "Medi <digest@medi.example>", clock, logger, "http://"+host+"/emails")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,22 +286,96 @@ func TestCheck_EndToEnd_CallsNoForecastOrClaudeHost(t *testing.T) {
 	}
 }
 
-func TestNewMailer_GivenTwentyAlertEmailsToday_ThenNoMoreAndTheDigestsCountIsLeftAlone(t *testing.T) {
+func TestNewMailers_GivenADaysEmails_ThenFollowUpsStopAtTwelveAndAllAlertsAtTwenty(t *testing.T) {
 	b := &backend{t: t, docs: map[string]map[string]any{}}
 	host := invitestest.Start(t, &invitestest.Server{}, b)
 	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: host})
 	if err != nil {
 		t.Fatal(err)
 	}
-	mailer, err := NewMailer(client, "re_key", "Medi <digest@medi.example>",
+	alertMail, followUps, err := NewMailers(client, "re_key", "Medi <digest@medi.example>",
 		func() time.Time { return time.Date(2026, 12, 30, 13, 30, 0, 0, time.UTC) }, slog.New(slog.DiscardHandler), "http://"+host+"/emails")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.docs["alertSends/2026-12-30"] = map[string]any{"count": map[string]any{"integerValue": "20"}}
-	err = mailer.Send(context.Background(), digest.Message{To: "friend@example.com", Subject: "s", Body: "b"})
-	if !errors.Is(err, digest.ErrDailyLimit) || len(b.emails) != 0 || len(b.docs) != 1 {
-		t.Errorf("err %v, %d emails, records %v", err, len(b.emails), b.docs)
+	send := func(mailer digest.Mailer, times int) (sent int) {
+		for i := range times {
+			err := mailer.Send(context.Background(), digest.Message{To: "friend@example.com", Subject: "s", Body: fmt.Sprint(i)})
+			switch {
+			case err == nil:
+				sent++
+			case !errors.Is(err, digest.ErrDailyLimit):
+				t.Fatal(err)
+			}
+		}
+		return sent
+	}
+	if got := send(followUps, 15); got != 12 {
+		t.Errorf("%d follow-up emails, want 12", got)
+	}
+	// What is left is a warning's.
+	if got := send(alertMail, 15); got != 8 || len(b.emails) != 20 {
+		t.Errorf("%d other alert emails and %d in all, want 8 and 20", got, len(b.emails))
+	}
+	if count := b.docs["digestSends/2026-12-30"]["count"].(map[string]any)["integerValue"]; count != "20" {
+		t.Errorf("the shared count is %v", count)
+	}
+}
+
+// More points than one check may look up: what it learns is kept, so the next check goes on from there.
+func TestFollowUps_GivenMorePointsThanOneCheckLooksUp_ThenTheNextCheckLooksUpTheRest(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 30, 16, 40, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	b := &backend{t: t, docs: map[string]map[string]any{}}
+	host := invitestest.Start(t, &invitestest.Server{Invited: func() []string { return []string{"friend@example.com"} }}, b)
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: "demo-medi", EmulatorHost: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := &counties{byLatitude: map[float64]string{}}
+	created := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for i := range maxLookups + 1 {
+		latitude := 37 + float64(i)/100
+		county := "Montrose County" // no summary
+		if i == maxLookups {
+			county = "San Juan County"
+		}
+		lookup.byLatitude[latitude] = county
+		b.docs[fmt.Sprintf("users/uid-1/areas/A%02d", i)] = map[string]any{"name": str(fmt.Sprintf("Area %d", i)),
+			"latitude": map[string]any{"doubleValue": latitude}, "longitude": map[string]any{"doubleValue": -107.7},
+			"createdAt": map[string]any{"timestampValue": created.Add(time.Duration(i) * time.Hour).Format(time.RFC3339)}}
+	}
+	const video = "aaaaaaaaaa1"
+	b.docs["videoTranscripts/"+video] = map[string]any{"videoId": str(video), "title": str("Mountain Weather Update"),
+		"publishedAt": map[string]any{"timestampValue": "2026-12-30T15:45:00Z"}}
+	if err := firestorevideosummaries.New(client).Put(ctx, videosummary.Summary{VideoID: video,
+		Place: videosummary.Place{County: "San Juan County", State: "Colorado", Country: "US"}, Format: videosummary.CurrentFormat,
+		MadeAt: now.Add(-time.Hour), Content: videosummary.Content{Takeaway: "Next storm Jan 2."}}); err != nil {
+		t.Fatal(err)
+	}
+	mailer, followUps, err := NewMailers(client, "re_key", "Medi <digest@medi.example>", clock, slog.New(slog.DiscardHandler), "http://"+host+"/emails")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each check is a process of its own, with its own count of lookups.
+	check := func() (alertcheck.Report, error) {
+		return New(Options{Client: client, Invites: invites, Accounts: accounts{}, Zones: denver{}, Mailer: mailer, FollowUpMailer: followUps,
+			Weather: warnings, Places: placesFrom(lookup, 0), Portal: "https://medi.example", Now: clock, Logger: slog.New(slog.DiscardHandler),
+			Avalanche: func(float64, float64) (*avalanche.AvalancheForecast, error) { return nil, avalanche.ErrNoZone }}).Run(ctx)
+	}
+	if report, err := check(); err != nil || report != (alertcheck.Report{}) || lookup.asked != maxLookups {
+		t.Fatalf("the first check: %+v, %v, %d lookups", report, err, lookup.asked)
+	}
+	if report, err := check(); err != nil || report != (alertcheck.Report{Emails: 1}) || lookup.asked != maxLookups+1 {
+		t.Fatalf("the second: %+v, %v, %d lookups", report, err, lookup.asked)
+	}
+	if text, _ := b.emails[0]["text"].(string); !strings.Contains(text, "Next storm Jan 2.") {
+		t.Errorf("email:\n%s", text)
 	}
 }
 
@@ -509,7 +583,7 @@ func TestFollowUps_EndToEnd(t *testing.T) {
 
 	var log bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&log, nil))
-	mailer, err := NewMailer(client, "re_key", "Medi <digest@medi.example>", clock, logger, "http://"+host+"/emails")
+	mailer, followUps, err := NewMailers(client, "re_key", "Medi <digest@medi.example>", clock, logger, "http://"+host+"/emails")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -517,21 +591,38 @@ func TestFollowUps_EndToEnd(t *testing.T) {
 		PublishedTime: now.Add(-2 * time.Hour), ExpiresTime: now.Add(22 * time.Hour), BottomLine: "<p>Wind slabs.</p>",
 		DangerRatings: []avalanche.DangerRating{{ValidDay: "current", Upper: 3, Middle: 3, Lower: 2}}}
 	lookup := &counties{byLatitude: map[float64]string{38.01: "Ouray County", 37.9: "San Juan County", 38.5: "Montrose County"}}
-	check := New(Options{Client: client, Invites: invites, Accounts: accounts{}, Zones: denver{}, Mailer: mailer, Weather: warnings,
-		Places: placesFrom(lookup, 0),
-		Avalanche: func(latitude, _ float64) (*avalanche.AvalancheForecast, error) {
-			if latitude > 38.1 {
-				return nil, avalanche.ErrNoZone
-			}
-			return forecast, nil
-		},
-		Portal: "https://medi.example", Now: clock, Logger: logger})
+	// Each check is a process of its own.
+	check := func() (alertcheck.Report, error) {
+		return New(Options{Client: client, Invites: invites, Accounts: accounts{}, Zones: denver{}, Mailer: mailer, FollowUpMailer: followUps,
+			Weather: warnings, Places: placesFrom(lookup, 0),
+			Avalanche: func(latitude, _ float64) (*avalanche.AvalancheForecast, error) {
+				if latitude > 38.1 {
+					return nil, avalanche.ErrNoZone
+				}
+				return forecast, nil
+			},
+			Portal: "https://medi.example", Now: clock, Logger: logger}).Run(ctx)
+	}
 
-	report, err := check.Run(ctx)
-	if err != nil || report != (alertcheck.Report{Emails: 1, Failed: 1}) { // the one failure is Nowhere's county
+	// Nowhere's county can't be looked up yet: the forecast goes, and the video waits for it.
+	report, err := check()
+	if err != nil || report != (alertcheck.Report{Emails: 1, Failed: 1}) {
 		t.Fatalf("report %+v, err %v, log:\n%s", report, err, log.String())
 	}
-	text, _ := b.emails[0]["text"].(string)
+	// The next check asks for that county alone, and tells the video.
+	lookup.byLatitude[39.9] = "Grand County"
+	now = now.Add(30 * time.Minute)
+	asked := lookup.asked
+	if report, err = check(); err != nil || report != (alertcheck.Report{Emails: 1}) || lookup.asked != asked+1 {
+		t.Fatalf("report %+v, err %v, %d more lookups, log:\n%s", report, err, lookup.asked-asked, log.String())
+	}
+	// Both emails held only follow-ups.
+	if count := b.docs["alertFollowUpSends/2026-12-30"]["count"].(map[string]any)["integerValue"]; count != "2" {
+		t.Errorf("%v follow-up emails counted", count)
+	}
+	forecastText, _ := b.emails[0]["text"].(string)
+	videoText, _ := b.emails[1]["text"].(string)
+	text := forecastText + videoText
 	for _, want := range []string{"Danger today 3 Considerable, up from 2 Moderate in your morning email.", "Wind slabs.",
 		// The line that names the neighbor's county is left out for Ouray, as on its page.
 		"Ouray Ice Park\nNext storm for the San Juans is Jan 2 to 4.\nOuray Ice Park in Medi\n",
@@ -552,8 +643,8 @@ func TestFollowUps_EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Hour)
-	asked := lookup.asked
-	if again, err := check.Run(ctx); err != nil || again != (alertcheck.Report{}) || lookup.asked != asked || len(b.emails) != 1 {
+	asked = lookup.asked
+	if again, err := check(); err != nil || again != (alertcheck.Report{}) || lookup.asked != asked || len(b.emails) != 2 {
 		t.Errorf("a later check: %+v, %v, %d more lookups", again, err, lookup.asked-asked)
 	}
 	if len(watch.hosts) != 1 || watch.hosts[host] == 0 {
@@ -561,6 +652,19 @@ func TestFollowUps_EndToEnd(t *testing.T) {
 	}
 	if strings.Contains(log.String(), "39.9") || strings.Contains(log.String(), "friend@") {
 		t.Errorf("the log holds a saved point or an address:\n%s", log.String())
+	}
+}
+
+func TestPlacesFrom_GivenTheCapOfLookups_ThenTheRestAreForALaterCheck(t *testing.T) {
+	lookup := &counties{byLatitude: map[float64]string{37.9: "Ouray County"}}
+	places := placesFrom(lookup, 0)
+	for range maxLookups {
+		if _, err := places(context.Background(), 37.9, -107.7); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := places(context.Background(), 37.9, -107.7); !errors.Is(err, alertcheck.ErrVideoLater) || lookup.asked != maxLookups {
+		t.Errorf("err %v after %d requests", err, lookup.asked)
 	}
 }
 

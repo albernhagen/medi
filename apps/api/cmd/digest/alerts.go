@@ -49,9 +49,10 @@ func openAlerts(s settings, a adapters, forecast func(lat, lon float64) (*avalan
 		return nil
 	}
 	mailer := a.mailer
+	var followUps digest.Mailer // nil for Mailpit, which has no cap
 	if s.real {
 		var err error
-		if mailer, err = alertjob.NewMailer(a.client, s.resendKey, s.from, time.Now, s.logger, resendURL); err != nil {
+		if mailer, followUps, err = alertjob.NewMailers(a.client, s.resendKey, s.from, time.Now, s.logger, resendURL); err != nil {
 			s.logger.Error("alerts: the mailer refused its settings; no alert check this run", "error", err)
 			return nil
 		}
@@ -68,7 +69,8 @@ func openAlerts(s settings, a adapters, forecast func(lat, lon float64) (*avalan
 	}
 	return alertStep{logger: s.logger, check: alertjob.New(alertjob.Options{Client: a.client, Invites: a.invites,
 		Accounts: a.accounts, Avalanche: forecast, Zones: zones,
-		Weather: alertjob.NewWeather(s.userAgent, zones, time.Now, s.logger), Places: alertjob.NewPlaces(s.userAgent), Mailer: mailer, Phone: phone, Portal: s.portal,
+		Weather: alertjob.NewWeather(s.userAgent, zones, time.Now, s.logger), Places: alertjob.NewPlaces(s.userAgent), Mailer: mailer, FollowUpMailer: followUps,
+		Phone: phone, Portal: s.portal,
 		Cutoff: s.cutoff, Now: time.Now, Logger: s.logger})}.run
 }
 

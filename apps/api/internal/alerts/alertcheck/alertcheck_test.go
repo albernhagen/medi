@@ -157,10 +157,12 @@ func newWorld() *world {
 		forecasts: map[float64]*avalanche.AvalancheForecast{}, claims: map[alertcheck.Key]bool{}, tenths: map[alertcheck.Key]int{}, now: at(9, 0)}
 }
 
-func (w *world) service() *alertcheck.Service {
-	return alertcheck.NewService(alertcheck.Options{Invites: w, Accounts: w, Areas: areaList{w}, Avalanche: w.forecast, Weather: w.weatherAt, Zones: w,
+func (w *world) service() *alertcheck.Service { return alertcheck.NewService(w.options()) }
+
+func (w *world) options() alertcheck.Options {
+	return alertcheck.Options{Invites: w, Accounts: w, Areas: areaList{w}, Avalanche: w.forecast, Weather: w.weatherAt, Zones: w,
 		Sent: w, Mailer: w, Phone: w, Snow: w, Emailed: w, Videos: &w.videos, Portal: "https://medi.example", Now: func() time.Time { return w.now },
-		Logger: slog.New(slog.NewTextHandler(&w.log, nil))})
+		Logger: slog.New(slog.NewTextHandler(&w.log, nil))}
 }
 
 func (w *world) check(t *testing.T) alertcheck.Report {

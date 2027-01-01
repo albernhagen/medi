@@ -2,6 +2,7 @@ package alertcheck
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -23,6 +24,11 @@ const (
 	// areas has none: the job that writes them, one county at a time, may still be running. Each person gets one
 	// message a video, so one sent too early would miss those areas.
 	videoSettles = 15 * time.Minute
+	// videoGivesUp is how old that last text is before the message goes without an area that can't be read. Until
+	// then each check tries the area again.
+	videoGivesUp = 3 * time.Hour
+	// videoLookupTime bounds the county lookups of one check, which run after everyone's other alerts.
+	videoLookupTime = 90 * time.Second
 	// maxBottomLine and maxPhoneBottomLine cut the center's bottom line, in characters.
 	maxBottomLine      = 2000
 	maxPhoneBottomLine = 300
@@ -49,13 +55,18 @@ type VideoText struct {
 	MadeAt            time.Time
 }
 
+// ErrVideoLater is what Videos.Text answers when it would have to look the area's county up and may not: not
+// asked to, or no more in this check. It is not a failure, and the message waits however long it takes.
+var ErrVideoLater = errors.New("the area's county is not looked up yet")
+
 // Videos reads what is stored of Chris Tomer's videos. It must never ask Claude.
 type Videos interface {
 	// Newest is the newest video with a transcript; found is false when there is none.
 	Newest(ctx context.Context) (v Video, found bool, err error)
 	// Text is what that video says for the area's county or its mountain region, never another video's text.
-	// found is false when nothing is stored.
-	Text(ctx context.Context, v Video, a Area) (text VideoText, found bool, err error)
+	// found is false when nothing is stored. A county that was looked up before is kept between checks; one that
+	// was not is looked up only with lookUp.
+	Text(ctx context.Context, v Video, a Area, lookUp bool) (text VideoText, found bool, err error)
 }
 
 // afterEmail is the follow-up for an avalanche forecast that came out after the area's daily email went out
@@ -172,55 +183,65 @@ func (t videoTexts) Names() string {
 
 // newVideo is what to tell about the newest video for the areas in list, or nil: when it is no longer news, was
 // told before, has nothing stored for them, or has to wait. It waits while one of the areas is in quiet hours,
-// and while more texts may be on their way (videoSettles). It claims nothing. key names the person and the route.
-func (r *run) newVideo(ctx context.Context, key Key, list []Area, who slog.Attr) *videoMessage {
+// while more texts may be on their way (videoSettles) and while an area can't be read (videoGivesUp). It claims
+// nothing. key names the person and the route. later is true when a county has to be looked up first.
+func (r *run) newVideo(ctx context.Context, key Key, list []Area, who slog.Attr) (m *videoMessage, later bool) {
 	if len(list) == 0 || ctx.Err() != nil {
-		return nil
+		return nil, false
 	}
 	now := r.Now()
 	v, found := r.newestVideo(ctx)
 	if !found || now.Sub(v.PublishedAt) >= videoNews {
-		return nil
+		return nil, false
 	}
 	var home *time.Location
 	for _, a := range list {
 		zone, err := r.zone(a)
 		if err != nil {
 			r.fail("could not tell an area's time zone; no video follow-up", who, "error", err)
-			return nil
+			return nil, false
 		}
 		if Quiet(now, zone) {
-			return nil
+			return nil, false
 		}
 		if home == nil {
 			home = zone
 		}
 	}
 	key.Alert, key.Event = alerts.NewVideo, v.ID
-	// Before the texts, which need each area's county looked up.
+	// Before the texts, which need each area's county.
 	if _, told, err := r.Sent.Sent(ctx, key); err != nil || told {
 		if err != nil {
 			r.fail("could not read an alert's record; not sending it", who, "alert", key.Alert, "route", key.Route, "error", err)
 		}
-		return nil
+		return nil, false
 	}
-	m := &videoMessage{URL: v.URL, Published: v.PublishedAt.In(home).Format("Mon Jan 2, 3:04 PM MST"), key: key}
-	missing, newest := false, time.Time{}
+	m = &videoMessage{URL: v.URL, Published: v.PublishedAt.In(home).Format("Mon Jan 2, 3:04 PM MST"), key: key}
+	missing, unread, newest := false, false, time.Time{}
 	for _, a := range list {
-		text, ok := r.videoText(ctx, v, a, who)
-		if !ok {
+		text, ok, err := r.videoText(ctx, v, a, who)
+		switch {
+		case errors.Is(err, ErrVideoLater):
+			later = true
+		case err != nil:
+			unread = true
+		case !ok:
 			missing = true
-			continue
+		default:
+			if text.MadeAt.After(newest) {
+				newest = text.MadeAt
+			}
+			m.add(videoArea{Name: clean(a.Name), URL: videoURL(r.Portal, a)}, cut(oneLine(text.Takeaway), maxVideoLine), cut(oneLine(text.Changed), maxVideoLine))
 		}
-		if text.MadeAt.After(newest) {
-			newest = text.MadeAt
-		}
-		m.add(videoArea{Name: clean(a.Name), URL: videoURL(r.Portal, a)}, cut(oneLine(text.Takeaway), maxVideoLine), cut(oneLine(text.Changed), maxVideoLine))
 	}
-	if len(m.Texts) == 0 || missing && now.Sub(newest) < videoSettles {
-		return nil
+	if later {
+		return nil, true
 	}
-	return m
+	age := now.Sub(newest)
+	if len(m.Texts) == 0 || missing && age < videoSettles || unread && age < videoGivesUp {
+		return nil, false
+	}
+	return m, false
 }
 
 // add puts the area with the areas that have the same text. An area that lacks a line the others have, because it
@@ -235,25 +256,70 @@ func (m *videoMessage) add(a videoArea, takeaway, changed string) {
 	}
 }
 
-// videoText reads each point's text once a check, also when that failed.
-func (r *run) videoText(ctx context.Context, v Video, a Area, who slog.Attr) (VideoText, bool) {
+// videoText reads each point's text once a check, also when that failed. A county is looked up only in the
+// check's second pass, until its time for that is over.
+func (r *run) videoText(ctx context.Context, v Video, a Area, who slog.Attr) (VideoText, bool, error) {
 	at := [2]float64{a.Latitude, a.Longitude}
-	got, ok := r.videoTexts[at]
-	if !ok {
-		var err error
-		if got.text, got.found, err = r.Videos.Text(ctx, v, a); err != nil {
-			got.found = false
-			r.fail("could not read what the new video says for an area", who, "error", err)
-		}
-		r.videoTexts[at] = got
+	if got, ok := r.videoTexts[at]; ok {
+		return got.text, got.found, got.err
 	}
-	return got.text, got.found
+	lookUp, tctx := r.lookups != nil && r.lookups.Err() == nil, ctx
+	if lookUp {
+		tctx = r.lookups
+	}
+	var got storedText
+	got.text, got.found, got.err = r.Videos.Text(tctx, v, a, lookUp)
+	if got.err != nil && lookUp && tctx.Err() != nil {
+		got.err = ErrVideoLater // the time for lookups ran out under this one
+	}
+	if errors.Is(got.err, ErrVideoLater) {
+		if r.lookups != nil && !r.waitLogged {
+			r.waitLogged = true
+			r.Logger.Warn("alerts: not every area's county was looked up; those video follow-ups wait for a later check")
+		}
+		return VideoText{}, false, got.err // not kept: the second pass asks again
+	}
+	if got.err != nil {
+		got.found = false
+		r.fail("could not read what the new video says for an area", who, "error", got.err)
+	}
+	r.videoTexts[at] = got
+	return got.text, got.found, got.err
 }
 
 // storedText is what Videos.Text gave.
 type storedText struct {
 	text  VideoText
 	found bool
+	err   error
+}
+
+// videoLater is one person's video follow-up that has to look a county up, so it goes after everyone's other
+// alerts: a slow lookup then delays no danger or warning.
+type videoLater struct {
+	email string
+	who   slog.Attr
+	// byEmail are the areas of the email; phones the accounts whose notification waits.
+	byEmail []Area
+	phones  []*account
+}
+
+// laterVideos is the check's second pass, over the follow-ups that wait for a lookup.
+func (r *run) laterVideos(ctx context.Context) {
+	lookups, cancel := context.WithTimeout(ctx, videoLookupTime)
+	defer cancel()
+	r.lookups = lookups
+	for _, d := range r.deferred {
+		if ctx.Err() != nil {
+			return
+		}
+		for _, acc := range d.phones {
+			r.videoPhone(ctx, acc, d.who)
+		}
+		if video, _ := r.newVideo(ctx, Key{Person: d.email, Route: ByEmail}, d.byEmail, d.who); video != nil {
+			r.email(ctx, d.email, nil, video, d.who)
+		}
+	}
 }
 
 // claimVideo makes the message's claim. False means another check has it, or the claim could not be made.
