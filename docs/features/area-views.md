@@ -6,15 +6,15 @@ One in, one out: the sub nav replaces the "On this page" row of jumps (MEDI-431)
 
 ## Product
 
-| View                 | Sections                                                                                                                                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview (the first) | Warning lines, four "right now" readings, the danger summary beside "Next storm", "14 days, day by day", the percent-of-normal line                                                                           |
-| Charts               | "By elevation" for an area with two or three ([forecast elevations](forecast-elevations.md)), "Hour by hour", "Snow by model"                                                                                 |
-| Avalanche            | Weather warnings in full, "Avalanche danger" with avalanche warnings first and the problems last, the AI summary's suggestions, "What the avalanche center says" with the Regional Discussion, public reports |
-| Discussion           | "What the weather office says", its full text open; for a Canadian point the town forecast                                                                                                                    |
-| Tomer                | "What Chris Tomer says", for a saved area                                                                                                                                                                     |
-| Snowpack             | "Snowpack this season", then "Nearby stations and places": the stations, the map, the places                                                                                                                  |
-| History              | "Forecast accuracy"                                                                                                                                                                                           |
+| View                 | Sections                                                                                                                                                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Overview (the first) | Warning lines, four "right now" readings, the danger summary beside "Next storm", "14 days, day by day", the percent-of-normal line                                                                                                                                |
+| Charts               | "By elevation" for an area with two or three ([forecast elevations](forecast-elevations.md)), "Hour by hour", "Snow by model"                                                                                                                                      |
+| Avalanche            | Weather warnings in full, "Avalanche danger" with avalanche warnings first and the problems last, the AI summary's suggestions, "What the avalanche center says" with the Regional Discussion, ["Recent avalanches nearby"](avalanche-activity.md), public reports |
+| Discussion           | "What the weather office says", its full text open; for a Canadian point the town forecast                                                                                                                                                                         |
+| Tomer                | "What Chris Tomer says", for a saved area                                                                                                                                                                                                                          |
+| Snowpack             | "Snowpack this season", then "Nearby stations and places": the stations, the map, the places                                                                                                                                                                       |
+| History              | "Forecast accuracy"                                                                                                                                                                                                                                                |
 
 The sections show in the order listed (MEDI-707).
 

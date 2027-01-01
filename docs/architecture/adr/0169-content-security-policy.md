@@ -1,6 +1,6 @@
 ---
 title: The web app sends a content security policy that allows only Medi, Google sign-in and OpenFreeMap tiles
-status: proposed; its one outside data host amended by ADR-0180 (the browser also loads elevation tiles from elevation-tiles-prod.s3.amazonaws.com)
+status: proposed; its one outside data host amended by ADR-0180 (the browser also loads elevation tiles from elevation-tiles-prod.s3.amazonaws.com); form-action amended for /connect only by ADR-0343
 date: 2026-12-30
 ---
 

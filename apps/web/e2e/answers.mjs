@@ -179,6 +179,10 @@ function placeAndRoute(path, query) {
   return { place, route: path };
 }
 
+/** A fixture's key: its route, with the days for the one route that takes them. */
+const fixtureKey = (route, query) =>
+  query?.has("days") ? `${route}?days=${query.get("days")}` : route;
+
 /** The status and body for one GET. Like the real API, every route but /health needs a token. */
 export function answerFor({ path, query, token }, now = new Date()) {
   if (path === "/health") return { status: 200, body: { status: "ok" } };
@@ -189,7 +193,7 @@ export function answerFor({ path, query, token }, now = new Date()) {
     place &&
     (Object.hasOwn(FOR_PLACE, route)
       ? FOR_PLACE[route](place, now, query)
-      : movedToNow(place.answers[route], place, now));
+      : movedToNow(place.answers[fixtureKey(route, query)], place, now));
   if (body === undefined) return { status: 404, body: { error: "no answer", code: "no_answer" } };
   return { status: 200, body };
 }

@@ -8,8 +8,8 @@ import { createMediApiClient, SignedOutError, type MediApiClient } from "../../l
 import { sessionToken, toSignIn } from "../areas/load";
 import type { MeAnswer } from "../sign-in/session";
 
-/** One GET /me per page request: the navigation's Admin item and an owner page share the answer. */
-const whoIs = cache((token: string): Promise<MeAnswer> =>
+/** One GET /me per page request: the navigation's Admin item and the page share the answer. */
+export const whoIs = cache((token: string): Promise<MeAnswer> =>
   getMe(token, {
     baseUrl: process.env.MEDI_API_URL,
     audience: process.env.MEDI_API_AUDIENCE,

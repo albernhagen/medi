@@ -1,6 +1,7 @@
 // The Areas map's server side (MEDI-323): waits for the zones the page asked for once at the start,
 // turns the saved areas into pins, and hands the map the lookup and save server actions. The map
 // streams in on its own, so a slow zones answer never holds up the list.
+import type { Coordinates } from "../../lib/coordinates";
 import { lookupPlaceAction, saveAreaAction } from "./actions";
 import type { AreasResult } from "./areas";
 import type { ZonesResult } from "./areas-map";
@@ -22,17 +23,21 @@ export async function AreasMapSlot({
   result,
   zones,
   glances,
+  around,
 }: {
   result: AreasResult;
   zones: Promise<ZonesResult>;
   /** The table's own glances, for the pins' snow ranges: the map asks for none of its own. */
   glances: Glances;
+  /** The point the address names, for the map to open on. */
+  around?: Coordinates | undefined;
 }) {
   return (
     <AreasMap
       pins={mapPins(result)}
       zones={await zones}
       glances={glances}
+      around={around}
       lookup={lookupPlaceAction}
       save={saveAreaAction}
     />

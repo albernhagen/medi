@@ -192,6 +192,20 @@ describe("AreasPage", () => {
 });
 
 describe("the Areas map (MEDI-323)", () => {
+  it("GivenAPointInTheAddress_ThenTheMapOpensOnIt_AndABadOneIsIgnored (MEDI-693)", async () => {
+    const viewOf = async (params?: Record<string, string>) => {
+      const props = params ? { searchParams: Promise.resolve(params) } : {};
+      const { prelude } = await prerender(await AreasPage(props));
+      return /viewBox="([^"]+)" role|class="zone-map[^]*?viewBox="([^"]+)"/.exec(
+        await new Response(prelude).text(),
+      )?.[0];
+    };
+    const usual = await viewOf();
+    expect(usual).toBeTruthy();
+    expect(await viewOf({ latitude: "39.8", longitude: "-105.78" })).not.toBe(usual);
+    expect(await viewOf({ latitude: "x", longitude: "-105.78" })).toBe(usual);
+  });
+
   const streamedText = async () => {
     const { prelude } = await prerender(await AreasPage());
     return new Response(prelude).text();

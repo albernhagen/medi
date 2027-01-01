@@ -190,21 +190,36 @@ export function alertsPath(areaId: string | null): string {
     : `${NOTIFICATIONS_PATH}?${new URLSearchParams({ area: areaId })}`;
 }
 
+/** Where a person approves Claude's request to connect (MEDI-831, ADR-0343). */
+export const CONNECT_PATH = "/connect";
+
+/**
+ * The longest `/connect?…` address kept through sign-in, once encoded. Its query holds two addresses, a
+ * challenge and Claude's state, up to about 2,000 characters. Encoded, it goes in one cookie on the way
+ * to Google (google-flow.ts), and browsers drop a cookie over 4,096 bytes, its name included.
+ */
+export const MAX_ENCODED_CONNECT_PATH_LENGTH = 4_000;
+
+const isTooLong = (path: string) =>
+  path.startsWith(`${CONNECT_PATH}?`)
+    ? encodeURIComponent(path).length > MAX_ENCODED_CONNECT_PATH_LENGTH
+    : path.length > MAX_RETURN_PATH_LENGTH;
+
 /** The pages a return path may name with or without a query. */
 const RETURN_PAGES: readonly string[] = [DASHBOARD_PATH, NOTIFICATIONS_PATH];
 
 /**
- * The page to go back to after sign-in, or null. Only a forecast address (`/forecast?…`), the
- * areas dashboard (`/areas`) or the Alerts page (`/notifications`), the last two with or without a
- * query, on this site passes, so it can't name another host (`//evil`, `https:`). It may not hold a
- * backslash, a space or a control character, which some browsers read as a host.
+ * The page to go back to after sign-in, or null. Only a forecast address (`/forecast?…`), a request to
+ * connect (`/connect?…`), the areas dashboard (`/areas`) or the Alerts page (`/notifications`), the last
+ * two with or without a query, on this site passes, so it can't name another host (`//evil`, `https:`).
+ * It may not hold a backslash, a space or a control character, which some browsers read as a host.
  */
 export function returnPath(value: unknown): string | null {
   const text = Array.isArray(value) ? (value as unknown[])[0] : value;
-  if (typeof text !== "string" || text.length > MAX_RETURN_PATH_LENGTH) return null;
-  const page = text.startsWith("/forecast?")
-    ? "/forecast"
-    : RETURN_PAGES.find((path) => text === path || text.startsWith(`${path}?`));
+  if (typeof text !== "string" || isTooLong(text)) return null;
+  const page =
+    ["/forecast", CONNECT_PATH].find((path) => text.startsWith(`${path}?`)) ??
+    RETURN_PAGES.find((path) => text === path || text.startsWith(`${path}?`));
   if (!page) return null;
   // eslint-disable-next-line no-control-regex
   if (/[\\\s\u0000-\u001f\u007f]/.test(text)) return null;
@@ -221,11 +236,24 @@ export function returnPath(value: unknown): string | null {
 export const PUBLIC_PAGE = "/welcome";
 
 /**
+ * The addresses proxy.ts leaves to the API (MEDI-831, ADR-0343): Claude calls them, not a browser. The
+ * API checks its own tokens on them and answers 401 itself.
+ */
+export const API_PATHS: ReadonlySet<string> = new Set([
+  "/mcp",
+  "/oauth/token",
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp",
+  "/.well-known/oauth-authorization-server",
+]);
+
+/**
  * The only addresses a visitor without a session may open (MEDI-413, ADR-0143): the public page and
  * robots.txt (ADR-0243), the sign-in page and its Google routes, its tab icon, and the search box's
  * route, which answers 401 itself. Then the app manifest and its icons (ADR-0212): browsers fetch
  * them without the cookie, and they hold only Medi's name and logo. Last, the service worker's
- * script (ADR-0303): a browser can't update it from behind a redirect, and it holds no data.
+ * script (ADR-0303): a browser can't update it from behind a redirect, and it holds no data. And the
+ * ones Claude calls (ADR-0343).
  */
 const OPEN_PATHS: ReadonlySet<string> = new Set([
   PUBLIC_PAGE,
@@ -241,6 +269,7 @@ const OPEN_PATHS: ReadonlySet<string> = new Set([
   "/app-icons/icon-512.png",
   "/app-icons/maskable-512.png",
   "/sw.js",
+  ...API_PATHS,
 ]);
 
 /**
@@ -267,8 +296,11 @@ export function readsSession(method: string, path: string): boolean {
 }
 
 /** What the sign-in page calls the page it goes back to. */
-export function returnName(next: string): "this forecast" | "your areas" | "your alerts" {
+export function returnName(
+  next: string,
+): "this forecast" | "your areas" | "your alerts" | "Claude's request" {
   if (next.startsWith("/forecast?")) return "this forecast";
+  if (next.startsWith(`${CONNECT_PATH}?`)) return "Claude's request";
   return next.startsWith(NOTIFICATIONS_PATH) ? "your alerts" : "your areas";
 }
 

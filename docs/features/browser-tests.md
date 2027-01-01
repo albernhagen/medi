@@ -6,17 +6,19 @@ One in, one out: adds no screen, setting, store or endpoint. It replaces opening
 
 ## What runs
 
-| Screen            | Address                                      | Theme          | Screenshot                        |
-| ----------------- | -------------------------------------------- | -------------- | --------------------------------- |
-| Sign-in           | `/sign-in`, signed out                       | Light          | `sign-in`                         |
-| Areas             | `/areas`                                     | Light and dark | `areas`, `areas-dark`             |
-| Alerts            | `/notifications`, open at one area           | Light and dark | `alerts`, `alerts-dark`           |
-| US forecast       | `/forecast` at Red Mountain Pass, Colorado   | Light and dark | `forecast-us`, `forecast-us-dark` |
-| Canadian forecast | `/forecast` at Rogers Pass, British Columbia | Light          | `forecast-canada`                 |
+| Screen                 | Address                                                          | Theme          | Screenshot                                      |
+| ---------------------- | ---------------------------------------------------------------- | -------------- | ----------------------------------------------- |
+| Sign-in                | `/sign-in`, signed out                                           | Light          | `sign-in`                                       |
+| Areas                  | `/areas`                                                         | Light and dark | `areas`, `areas-dark`                           |
+| Alerts                 | `/notifications`, open at one area                               | Light and dark | `alerts`, `alerts-dark`                         |
+| US forecast            | `/forecast` at Red Mountain Pass, Colorado                       | Light and dark | `forecast-us`, `forecast-us-dark`               |
+| Canadian forecast      | `/forecast` at Rogers Pass, British Columbia                     | Light          | `forecast-canada`                               |
+| Connect Claude to Medi | `/connect`, for Claude's website and for an app on this computer | Light and dark | `connect`, `connect-app`, and both with `-dark` |
+| Connect Claude         | `/connect-claude`                                                | Light and dark | `connect-claude`, `connect-claude-dark`         |
 
 Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`), and its screenshot is named `<screen>-<size>.png`.
 
-The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light and dark at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`. A run saves 40 in all.
+The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light and dark at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`. A run saves 52 in all.
 
 On the phone, Areas shows its list or its map ([List and Map switch](areas-dashboard.md)). The test presses Map, checks that the map loads, then goes back to List for the screenshot.
 
@@ -26,7 +28,7 @@ The check fails when a screen:
 
 - lacks its `h1`, or never finishes loading a part of the page;
 - scrolls sideways;
-- has a control under 44 px tall, on the Alerts page only (`tallControls` in the spec);
+- has a control under 44 px tall, on the Alerts page and the two pages that connect Claude (`tallControls` in the spec);
 - logs an error in the browser's console;
 - has a map that is hidden or doesn't load (the plain map in its place doesn't count);
 - asks for anything from an outside service.
@@ -35,7 +37,11 @@ The check fails when a screen:
 
 `by-elevation.spec.ts` opens Charts for an area with two and with three elevations (MEDI-653), at both sizes: the elevations are side by side, nothing scrolls sideways, and the buttons are 44 px. It presses the switch and the table, makes another elevation the default and reloads, and checks the page when neither the save nor the other forecast works. Each test has a made-up session of its own, because the stand-in API keeps a session's default. It saves `by-elevation` and `by-elevation-dark` screenshots.
 
+`connect.spec.ts` connects Claude (MEDI-831). It presses Allow with and without JavaScript, for `claude.ai` and for an app on this computer, and the browser must go there with the code and the state and no content security policy error. It also presses Cancel, opens a request the API refuses, goes through sign-in with a long request, and calls `/mcp` as Claude does. Chromium is told that `claude.ai` is a closed port on this machine, because Playwright can't answer a redirect itself. The stand-in's answers for it are in `claude-answers.mjs`.
+
 `alerts-back.spec.ts` also changes an alert, opens a forecast and presses the browser's Back button: the Alerts page must show the saved change, and the next save must keep it.
+
+`recent-avalanches.spec.ts` opens the Avalanche view, in light and dark at both sizes, and presses 30 days in [Recent avalanches nearby](avalanche-activity.md) (MEDI-693): only that block changes, and nothing scrolls sideways. It also follows "See on the map". It saves `recent-avalanches` screenshots.
 
 `notifications.spec.ts` turns on notifications, hands the real service worker a push, checks that the browser's caches stay empty, and signs out. The sign-up with a push server, the permission and the drawing of the notification are stand-ins.
 

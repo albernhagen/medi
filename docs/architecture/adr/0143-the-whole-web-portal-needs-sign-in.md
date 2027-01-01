@@ -1,6 +1,6 @@
 ---
 title: The whole web portal needs a session, checked in front of every route
-status: proposed; its open list extended by ADR-0212 and ADR-0303 (/sw.js); sessions renewed before the check by ADR-0223; amended by ADR-0243 (/welcome is public)
+status: proposed; its open list extended by ADR-0212 and ADR-0303 (/sw.js), and by ADR-0343 (the five addresses Claude calls); sessions renewed before the check by ADR-0223; amended by ADR-0243 (/welcome is public)
 date: 2026-12-30
 ---
 

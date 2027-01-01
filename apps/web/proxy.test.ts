@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { contentSecurityPolicy } from "./lib/content-security-policy";
+import { API_PATHS } from "./app/sign-in/session";
 import { config, proxy } from "./proxy";
 
 const ORIGIN = "https://medi.example.com";
@@ -44,12 +45,17 @@ const publicFiles = () =>
   readdirSync(join(import.meta.dirname, "public")).map((file) => `/${file}`);
 
 const OPEN = [
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp",
   "/app-icons/icon-192.png",
   "/app-icons/icon-512.png",
   "/app-icons/maskable-512.png",
   "/apple-icon",
   "/icon.svg",
   "/manifest.webmanifest",
+  "/mcp",
+  "/oauth/token",
   "/robots.txt",
   "/search/places",
   "/sign-in",
@@ -103,6 +109,13 @@ describe("proxy", () => {
     "/sw.js/other",
     "/sw.js.map",
     "/maplibre-gl-worker.mjs",
+    // Only the addresses Claude calls (ADR-0343). The API's other two OAuth routes need a session.
+    "/mcp/other",
+    "/oauth/request",
+    "/oauth/approve",
+    "/.well-known/openid-configuration",
+    "/connect",
+    "/connect-claude",
   ])("GivenNoSession_When%sIsOpened_ThenGoesToSignIn", async (path) => {
     const response = await visit(path);
     expect(response.status).toBe(307);
@@ -216,6 +229,37 @@ describe("proxy", () => {
     }
   });
 
+  it("GivenAnyCookies_WhenAnAddressClaudeCallsIsAsked_ThenTheSessionIsNeitherReadNorRenewed", async () => {
+    vi.stubEnv("MEDI_PUBLIC_URL", ORIGIN);
+    vi.stubEnv("MEDI_GOOGLE_CLIENTID", "client");
+    vi.stubEnv("MEDI_GOOGLE_CLIENTSECRET", "not-a-secret");
+    vi.stubEnv("MEDI_FIREBASE_APIKEY", "not-a-key");
+    const fetch = vi.fn(async () => new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      for (const path of API_PATHS) {
+        const { headers, status } = await visit(path, { cookie: "medi_session=a; medi_refresh=b" });
+        expect(status).toBe(200);
+        for (const name of ["location", "set-cookie", "x-medi-account"]) {
+          expect(headers.has(name), `${path} ${name}`).toBe(false);
+        }
+        expect(headers.get("x-middleware-override-headers")!.split(",")).not.toContain("cookie");
+        expect(headers.get("content-security-policy")).toContain("default-src 'self'");
+      }
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("GivenNoSession_WhenARequestToConnectIsOpened_ThenSignInGetsAllOfIt (MEDI-831)", async () => {
+    const path = `/connect?client_id=https%3A%2F%2Fclaude.ai%2Fa&state=${"s%2F".repeat(450)}`;
+    const location = new URL((await visit(path)).headers.get("location")!);
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("next")).toBe(path);
+  });
+
   it("GivenNoSession_WhenAServerActionIsSent_ThenTheActionAnswers", async () => {
     expect((await visit("/areas", { action: true })).headers.has("location")).toBe(false);
   });
@@ -289,6 +333,29 @@ describe("content security policy", () => {
       }
     },
   );
+
+  it("GivenThePageThatConnectsClaude_WhenBuilt_ThenOnlyItsFormMayEndAtTheClient (ADR-0343)", async () => {
+    const policyOf = async (path: string) =>
+      directives(
+        (await visit(path, { session: "token-1" })).headers.get("content-security-policy")!,
+      );
+    const connect = await policyOf("/connect?state=1");
+    expect(connect.get("form-action")).toEqual([
+      "'self'",
+      "https://accounts.google.com",
+      "https://claude.ai",
+      "https://claude.com",
+      "http://localhost:*",
+      "http://127.0.0.1:*",
+    ]);
+    // It can't be framed, so another site can't trick a person into pressing Allow.
+    expect(connect.get("frame-ancestors")).toEqual(["'none'"]);
+    for (const path of ["/connect-claude", "/areas", "/sign-in"]) {
+      const policy = await policyOf(path);
+      expect(policy.get("form-action")).toEqual(["'self'", "https://accounts.google.com"]);
+      expect([...policy.keys()]).toEqual([...connect.keys()]);
+    }
+  });
 
   it("GivenAPage_WhenServed_ThenNextJsAndTheLayoutGetTheSameNonceAsTheBrowser", async () => {
     const response = await visit("/areas", { session: "token-1" });
