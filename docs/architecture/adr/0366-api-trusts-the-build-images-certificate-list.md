@@ -4,7 +4,7 @@ status: proposed
 date: 2027-01-01
 ---
 
-# ADR-0359: The API images trust the build image's list of certificate authorities
+# ADR-0366: The API images trust the build image's list of certificate authorities
 
 ## Context
 

@@ -30,9 +30,11 @@ Dependabot (`.github/dependabot.yml`) checks the three Dockerfiles weekly and op
 | A new Node major version (such as `node:24` to `26`)                       | By hand, together with `.nvmrc`          |
 | `andreysenov/firebase-tools` and `axllent/mailpit` in `compose.yaml`       | By hand                                  |
 
+Review a Dependabot PR with a new `golang` digest as a trust change before it merges: it changes which certificate authorities production trusts. After the deploy, look for `x509:` errors (next section). Nothing enforces this review (`docs/security/risks/R-MEDI-471.md`).
+
 ## Trusted certificate authorities
 
-The API image and the test tools' image take `/etc/ssl/certs/ca-certificates.crt`, the list of certificate authorities Go trusts, from their build stage (`golang:1.26-alpine`), not from distroless ([ADR-0359](../architecture/adr/0359-api-trusts-the-build-images-certificate-list.md)).
+The API image and the test tools' image take `/etc/ssl/certs/ca-certificates.crt`, the list of certificate authorities Go trusts, from their build stage (`golang:1.26-alpine`), not from distroless ([ADR-0366](../architecture/adr/0366-api-trusts-the-build-images-certificate-list.md)).
 
 Why: distroless carries Debian's list, which can be months behind. The newest `static-debian12` and `static-debian13` images lacked the root "SwissSign RSA TLS Root CA 2022 - 1" (MEDI-917). The certificate of `www.env.gov.bc.ca`, British Columbia's snow readings, leads to that root, so every reading failed in production. Tests and laptops use their own, newer list and don't show this.
 

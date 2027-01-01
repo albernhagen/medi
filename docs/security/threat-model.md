@@ -67,7 +67,7 @@ Severity: `critical` (exploitable now, big blast radius) · `high` (exploitable 
 ## Mitigations in place
 
 - Project baseline: `main` ruleset, required checks, secret scanning + push protection, Dependabot, read-only default workflow token, actions pinned to SHAs.
-- Jobs holding a write token or OIDC check out the base commit or the default branch, never PR code (except the two CodeQL jobs, whose one write permission is `security-events`); no workflow uses `pull_request_target`.
+- Jobs holding a write token or OIDC run no code from a PR, with these exceptions. `codeql` and `codeql-go` read the PR's code with `security-events: write`, and `codeql-go` compiles its Go code. The security and adversarial review jobs hold `pull-requests: write`; their agents only read the PR's code. The Terraform `plan` job signs in with OIDC as the read-only `medi-tf-plan` and runs `infra/prod/plan-summary.sh` from the PR's merge commit; a PR that changes `infra/` waits for Andy's `plan-approval` first. No workflow uses `pull_request_target`.
 - `CODEOWNERS` keeps `.github/`, `AGENTS.md` and `infra/` for Andy to merge.
 - Dependabot: 7-day cooldown, at most 5 open PRs per ecosystem; Actions and major updates wait for Andy.
 - Note (2026-12-21): platform action pins span three baseline commits (`1a42244`, `d80ab10`, `fc9c447`) while `.andy/baseline.json` records `b992ac9`. All are SHAs; a fix in a platform action reaches a caller only when its pin moves.
