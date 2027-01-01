@@ -2490,6 +2490,63 @@ definitions:
         example: Bearer
         type: string
     type: object
+  main.OfficialPlace:
+    properties:
+      alsoCalled:
+        description: AlsoCalled is other names people search by. Empty when there
+          are none.
+        example:
+        - Skyway
+        items:
+          type: string
+        type: array
+      country:
+        description: Country is US or CA.
+        example: US
+        type: string
+      distanceMiles:
+        description: DistanceMiles is from the asked point, in a straight line. Left
+          out when no point was asked about.
+        example: 0.31
+        type: number
+      elevationFeet:
+        example: 11017
+        type: number
+      id:
+        description: ID never changes and is never used again for another place.
+        example: red-mountain-pass-co
+        type: string
+      kind:
+        description: 'Kind is one of: peak, pass, ski area, town, trailhead, lake,
+          other.'
+        example: pass
+        type: string
+      latitude:
+        example: 37.898
+        type: number
+      longitude:
+        example: -107.713
+        type: number
+      name:
+        example: Red Mountain Pass
+        type: string
+      region:
+        description: Region is the mountain region it is in.
+        example: San Juans
+        type: string
+      state:
+        example: Colorado
+        type: string
+    type: object
+  main.OfficialPlacesResponse:
+    properties:
+      places:
+        description: Places are every official place or, with a point, those within
+          the radius, nearest first. Empty when none.
+        items:
+          $ref: '#/definitions/main.OfficialPlace'
+        type: array
+    type: object
   main.PingResponse:
     properties:
       message:
@@ -5780,6 +5837,57 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Shared places near a point
+      tags:
+      - places
+  /places/official:
+    get:
+      description: 'The checked list of well-known ski areas, passes, peaks and touring
+        and sledding zones. Without a point, every place. With latitude and longitude,
+        the places within radiusMiles in a straight line, nearest first, each with
+        its distance. The list is built into the API: no outside call.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees; needs longitude
+        example: 37.8986
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        type: number
+      - description: Longitude in decimal degrees; needs latitude
+        example: -107.7123
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        type: number
+      - default: 25
+        description: How far from the point to look, above 0 and at most 100
+        in: query
+        maximum: 100
+        name: radiusMiles
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.OfficialPlacesResponse'
+        "400":
+          description: only one of latitude and longitude, or a point out of range
+            (code invalid_point); a radius out of range (code invalid_radius)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Official places
       tags:
       - places
   /places/search:

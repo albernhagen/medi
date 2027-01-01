@@ -28,6 +28,7 @@ import (
 	"medi/internal/history"
 	"medi/internal/invites"
 	"medi/internal/location"
+	"medi/internal/officialplaces"
 	"medi/internal/placeregistry"
 	"medi/internal/placeregistry/firestoreplaces"
 	"medi/internal/places"
@@ -134,6 +135,8 @@ type App struct {
 	// nearbyPlacesService serves GET /places/nearby from the shared places in Firestore (MEDI-347,
 	// ADR-0135). It makes no outside call.
 	nearbyPlacesService NearbyPlacesService
+	// officialPlaces serves GET /places/official from the list built into the binary (MEDI-840, ADR-0336).
+	officialPlaces *officialplaces.List
 	// regionalDiscussionService reads CAIC's Regional Discussion for GET /avalanche/discussion
 	// (MEDI-84, ADR-0068). It asks CAIC only for an account isCAICReader lets through.
 	regionalDiscussionService avalanche.RegionalDiscussionService
@@ -366,6 +369,11 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	officialPlaces, err := officialplaces.Load()
+	if err != nil {
+		return nil, err
+	}
+
 	locationSvc := location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget)
 	registry := placeregistry.NewService(firestoreplaces.New(fsClient), time.Now)
 	areasSvc := newAreasService(fsClient, registry, areaLocator{locations: locationSvc})
@@ -412,6 +420,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		meService:             meSvc,
 		areasService:          areasSvc,
 		nearbyPlacesService:   registry,
+		officialPlaces:        officialPlaces,
 		router:                router,
 		logger:                logger,
 		locationService:       locationSvc,
