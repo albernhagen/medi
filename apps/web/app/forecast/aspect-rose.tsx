@@ -27,9 +27,12 @@ function sectorPath(index: number, [inner, outer]: [number, number]): string {
 /** Eight aspects around three rings: above treeline in the centre, below treeline outside. */
 export function AspectRose({
   locations,
+  strengths,
 }: {
   /** "north upper" style keys: an aspect and a band. */
   locations: ReadonlySet<string>;
+  /** How strongly each is filled, above 0 to 1; all fully when missing (MEDI-695). */
+  strengths?: ReadonlyMap<string, number>;
 }) {
   return (
     <svg width="140" height="140" viewBox="-70 -70 140 140" aria-hidden="true">
@@ -38,6 +41,7 @@ export function AspectRose({
           <path
             key={`${aspect}-${band}`}
             className={locations.has(`${aspect} ${band}`) ? "rose-on" : "rose-off"}
+            fillOpacity={strengths?.get(`${aspect} ${band}`)}
             d={sectorPath(i, RINGS[band])}
           />
         )),

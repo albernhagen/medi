@@ -16,7 +16,7 @@ The avalanche log (`internal/avalanchelog`) keeps what the public reported in Fi
 
 `/forecast` asks for it in the Avalanche view and streams it into "Recent avalanches nearby", with how many match the forecast's best-matching problem. A press on 30 days asks again through a server action, for that block alone.
 
-`GET /avalanche/map` answers from the same log with the avalanches in a map box for any range of days, grouped when more than 500 match. It reads one prepared list per source and season, which the store updates with every save, so a request costs at most 536 Firestore reads ([ADR-0338](../adr/0338-avalanche-map-from-season-lists.md)).
+`GET /avalanche/map` answers from the same log with the avalanches in a map box for any range of days, grouped when more than 500 match. It reads one prepared list per source and season, which the store updates with every save, so a request costs at most 536 Firestore reads. The Areas map's [Avalanches layer](../../features/areas-map.md) reads it through the web server ([ADR-0338](../adr/0338-avalanche-map-from-season-lists.md)).
 
 `GET /avalanche/reports` reads the same log: for a Canadian point only, the reports within 50 km and 7 days in Avalanche Canada's own codes, which `/forecast` streams into their own section under the avalanche forecast ([ADR-0065](../adr/0065-avalanche-canada-public-reports.md), [feature](../../features/avalanche-canada-reports.md)).
 

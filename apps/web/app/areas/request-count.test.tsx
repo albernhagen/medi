@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { NextRequest } from "next/server";
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,7 @@ import {
   sharedPlacesAction,
 } from "./actions";
 import { SAVE_IDLE } from "./areas";
+import { GET as avalanchesRoute } from "./avalanches/route";
 import AreasPage from "./page";
 
 // How many API requests each page and action makes (MEDI-487). The API allows each signed-in user
@@ -362,6 +364,17 @@ describe("API requests per page and action (MEDI-487)", () => {
     const before = api.calls.length;
     await lookupPlaceAction(39.11539, -107.6584);
     expect(api.calls.slice(before)).toEqual(["GET /location/forecast-point"]);
+  });
+
+  it("GivenTheAvalanchesLayer_WhenTheMapStops_ThenOneRequestAndNoForecast (MEDI-695)", async () => {
+    const before = api.calls.length;
+    const query = "west=-109&south=37&east=-102&north=41&from=2026-12-01&to=2026-12-31";
+    await avalanchesRoute(
+      new NextRequest(`http://medi/areas/avalanches?${query}`, {
+        headers: { cookie: "medi_session=token-1" },
+      }),
+    );
+    expect(api.calls.slice(before)).toEqual(["GET /avalanche/map"]);
   });
 });
 
