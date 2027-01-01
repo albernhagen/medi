@@ -232,6 +232,47 @@ func TestComposeShowsWhatChrisTomerSays(t *testing.T) {
 	}
 }
 
+// MEDI-907: an older video's summary still shows, and says so in words.
+func TestComposeDatesAnOlderVideo(t *testing.T) {
+	const old = "From his video of Mon, Dec 28. Medi has no newer summary for this area yet."
+	const newest = "Watch his newest video, Thu, Dec 31"
+	sent := time.Date(2026, 12, 31, 12, 30, 0, 0, time.UTC) // 5:30 AM in Denver
+	for name, tc := range map[string]struct {
+		video Video
+		want  []string
+		not   string
+	}{
+		"today's, just after midnight": {video: Video{PublishedAt: time.Date(2026, 12, 31, 7, 1, 0, 0, time.UTC)}, want: []string{"Snow."}, not: "From his video"},
+		"yesterday's, just after midnight": {video: Video{PublishedAt: time.Date(2026, 12, 30, 7, 1, 0, 0, time.UTC)},
+			want: []string{"Snow.", "Chris Tomer, yesterday 12:01 AM."}, not: "From his video"},
+		"the day before, just before midnight": {video: Video{PublishedAt: time.Date(2026, 12, 30, 6, 59, 0, 0, time.UTC)},
+			want: []string{"From his video of Tue, Dec 29. Medi has no newer summary for this area yet.", "Snow."}, not: "newest video"},
+		"three days old, with a newer video": {video: Video{PublishedAt: time.Date(2026, 12, 28, 17, 0, 0, 0, time.UTC),
+			NewerURL: "https://www.youtube.com/watch?v=aaaaaaaaaa2", NewerPublishedAt: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)},
+			want: []string{old, "Snow.", "Chris Tomer, Mon, Dec 28, 10:00 AM.", newest}, not: "nothing"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fc := redMountainForecast()
+			tc.video.Takeaway, tc.video.TimeZone = "Snow.", "America/Denver"
+			fc.Video = &tc.video
+			msg, err := Compose("friend@example.com", []AreaForecast{{redMountain, fc}}, sent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			html, _ := visibleText(t, msg.HTML)
+			for part, text := range map[string]string{"text": msg.Body, "html": html} {
+				inOrder(t, part, text, append([]string{"What Chris Tomer says"}, tc.want...)...)
+				if _, block, _ := strings.Cut(text, "What Chris Tomer says"); strings.Contains(block, tc.not) {
+					t.Errorf("%s part has %q", part, tc.not)
+				}
+			}
+			if tc.video.NewerURL != "" && (!strings.Contains(msg.HTML, `href="`+tc.video.NewerURL+`"`) || !strings.Contains(msg.Body, newest+"\n"+tc.video.NewerURL)) {
+				t.Error("the newer video has no link")
+			}
+		})
+	}
+}
+
 func TestComposeShowsTheRestOfAStateOnce(t *testing.T) {
 	area := func(name string, v Video) AreaForecast {
 		fc := redMountainForecast()

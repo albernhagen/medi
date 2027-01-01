@@ -33,7 +33,7 @@ Saves a place under the person's own name for it, with up to 2 other elevations.
 
 ### `get_area_summary`
 
-Medi's [AI summary](ai-summary.md) and [Chris Tomer's part](tomer-video-summary.md) for one area, as stored. Each has a `status`: `stored`, `none` or `failed`, and a note in words for the last two.
+Medi's [AI summary](ai-summary.md) and [Chris Tomer's part](tomer-video-summary.md) for one area, as stored. His part may be from a video of some days ago: it has the video's date, and the newest video when that is another. Each has a `status`: `stored`, `none` or `failed`, and a note in words for the last two.
 
 It never asks Claude or Gemini for a new one. The stored summary is checked again against the avalanche forecast of now, as on the site, so a slope the center no longer rates Low or Moderate isn't suggested. One made from a replaced or expired forecast, or 24 hours old, counts as none. The site may make a new one where this tool says `none`.
 

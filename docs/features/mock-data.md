@@ -58,8 +58,8 @@ The API keeps answers in memory and in Firestore, so set a failure before you op
 | Video  | What happens                                                                                |
 | ------ | ------------------------------------------------------------------------------------------- |
 | `new`  | The default: a video from this morning. The page and the email show "What Chris Tomer says" |
-| `none` | The channel has no forecast video. The block is left out                                    |
-| `old`  | The newest video is over 48 hours old. The block is left out                                |
+| `none` | The channel has no forecast video. The email has no block; the page has no summary          |
+| `old`  | The newest video is 9 days old. Medi makes no summary of it; the page links to it           |
 | `bad`  | Claude's takeaway holds an amount the transcript lacks. The block shows without a takeaway  |
 
 Set the video before the first run of the video job. A summary stored earlier stays until the stack starts over.

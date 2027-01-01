@@ -22,6 +22,8 @@ Only the last run counts, with no history. The morning email and the video job r
 
 A run that can't start, because a setting is missing or wrong, or that is killed outright leaves no record. The page then keeps the run before it, and says the job is late after 26 hours. The alert email comes sooner.
 
+**Under the video job's line** (MEDI-907): when the newest stored video came out, and how many counties have a summary of it, such as "Newest video: Thu, Dec 31, 10:06 AM MST. Areas in 4 counties have a summary of it." Areas in one county share [one summary](tomer-video-summary.md), so counties are what Medi can count. For each rule that refused Claude's answer, it says how many counties were refused by it. The rule is Medi's own fixed words. No summary, transcript, county or area shows.
+
 **Not shown:** the daily recording of forecasts at the benchmark sites ([benchmark sites](benchmark-sites.md)) and its own cap of 450 Open-Meteo calls. MEDI-609 asked for the three jobs and four caps on this page only, so a quiet page says nothing about that recording.
 
 **Used today:** the day's use against each cap, and when the day ends (midnight UTC, with the Denver time).
@@ -52,7 +54,7 @@ The section loads on its own, after the Invites section is on its way, so neithe
 
 ## API
 
-`GET /admin/status`, for the owner only; anyone else gets 403 `not_owner`. It makes 7 plain Firestore reads and one query of every saved area, in pages of 500, and nothing else: no data source, no Google Cloud API, and nothing taken from a cap. The query costs one document read per saved area, and stops with no list past 2,500 areas.
+`GET /admin/status`, for the owner only; anyone else gets 403 `not_owner`. It makes 7 plain Firestore reads, two queries for the newest video and its summaries, and one query of every saved area, in pages of 500, and nothing else: no data source, no Google Cloud API, and nothing taken from a cap. The query costs one document read per saved area, and stops with no list past 2,500 areas.
 
 ```json
 {
@@ -81,15 +83,20 @@ The section loads on its own, after the Invites section is on its way, so neithe
       "elevationFeet": 11200,
       "users": 3
     }
-  ]
+  ],
+  "tomerVideo": {
+    "publishedAt": "2026-12-31T17:06:00Z",
+    "written": 4,
+    "refused": [{ "rule": "takeaway: an amount that is not in the transcript", "counties": 1 }]
+  }
 }
 ```
 
-`state` is `worked`, `failed`, `no_record` or `unknown`. `finishedAt` is there only for the first two. A cap with no `used` could not be read, as `welcome_emails` above. `candidates` is `[]` when no two users share a spot, and left out when the saved areas could not be read.
+`state` is `worked`, `failed`, `no_record` or `unknown`. `finishedAt` is there only for the first two. A cap with no `used` could not be read, as `welcome_emails` above. `candidates` is `[]` when no two users share a spot, and left out when the saved areas could not be read. `tomerVideo` is left out when it could not be read, and has no `publishedAt` when no video is stored.
 
 ## Architecture
 
-- **Domain** (`apps/api/internal/adminstatus`): the lines, the 26 hours and the rule for a reached cap. `Service.Read` reads every job and cap line at the same time, within 5 seconds in all, and a failed read makes only its line unknown. `ReadWithCandidates` reads the candidate places in the same 5 seconds; only the route uses it, so Claude's tool reads nothing from other users' areas. `RecordFinish` is what a job calls last: it gives the write 5 seconds of its own, also after a stopped run, and only logs a failure.
+- **Domain** (`apps/api/internal/adminstatus`): the lines, the 26 hours and the rule for a reached cap. `Service.Read` reads every job and cap line at the same time, within 5 seconds in all, and a failed read makes only its line unknown. `ReadForPage` also reads the candidate places and the newest video's summaries (`videosummary.ReadCoverage`) in the same 5 seconds; only the route uses it, so Claude's tool reads nothing from other users' areas. `RecordFinish` is what a job calls last: it gives the write 5 seconds of its own, also after a stopped run, and only logs a failure.
 - **Adapter** (`apps/api/internal/adminstatus/firestorestatus`): `jobRuns/{job}` with `finishedAt` and `worked`, and reads of the count documents the caps keep.
 - **Candidates** (`apps/api/internal/placecandidates`): the 1-mile grouping, the rounding and the 50 rows, behind the `Source` port that `firestoreareas.Store.CustomAreas` implements. An area saved before MEDI-842 and not read since is left out when the official list has its name within a mile, the same rule that decides it on read. Nothing is stored.
 - **Jobs:** `cmd/digest`, `cmd/forecastcheck` and `cmd/videoforecast` each write their own record. A new daily job adds its name to `adminstatus.Jobs` and to `JOBS` in the web app.

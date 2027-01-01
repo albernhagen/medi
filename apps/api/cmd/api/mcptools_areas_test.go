@@ -60,6 +60,13 @@ func (s *videoStore) Newest(context.Context) (videoforecast.Transcript, bool, er
 	return *s.transcript, true, s.err
 }
 
+func (s *videoStore) Recent(context.Context, int) ([]videoforecast.Video, error) {
+	if s.transcript == nil {
+		return nil, s.err
+	}
+	return []videoforecast.Video{s.transcript.Video}, s.err
+}
+
 func (s *videoStore) Get(_ context.Context, key string) (videosummary.Summary, bool, error) {
 	out, ok := s.stored[key]
 	return out, ok, s.err
@@ -69,7 +76,10 @@ var errOnlyReads = errors.New("a tool may only read summaries")
 
 func (s *videoStore) Put(context.Context, videosummary.Summary) error { return errOnlyReads }
 func (s *videoStore) OfVideo(context.Context, string) ([]videosummary.Summary, error) {
-	return nil, errOnlyReads
+	return nil, s.err
+}
+func (s *videoStore) Find(context.Context, []string) (map[string]videosummary.Summary, error) {
+	return nil, s.err
 }
 func (s *videoStore) Covered(context.Context, string) (string, error)   { return "", errOnlyReads }
 func (s *videoStore) MarkCovered(context.Context, string, string) error { return errOnlyReads }
@@ -512,6 +522,11 @@ func TestGetAreaSummary_GivenWhatIsStored_ThenItAndNothingIsEverAskedOfClaudeOrG
 		"nothing":              {func(*areaTools) {}, "none", "none", "no current AI summary stored"},
 		"a summary of 2 days":  {func(at *areaTools) { at.putSummary(t, meNow.Add(-48*time.Hour)) }, "none", "none", "no current AI summary stored"},
 		"a video, not written": {func(at *areaTools) { at.videos.transcript = &video }, "none", "none", "no current AI summary stored"},
+		"a video of 10 days ago": {func(at *areaTools) {
+			old := video
+			old.Video.PublishedAt = meNow.AddDate(0, 0, -10)
+			at.videos.transcript, at.videos.stored = &old, stored
+		}, "none", "stored", "no current AI summary stored"},
 		"the avalanche forecast fails": {func(at *areaTools) {
 			at.app.claudeAreas.bundles = summary.NewBuilder(summary.Sources{Avalanche: &stubAvalancheService{err: errors.New("down")}}, at.clock)
 		}, "failed", "none", "can't tell"},
@@ -543,6 +558,10 @@ func TestGetAreaSummary_GivenWhatIsStored_ThenItAndNothingIsEverAskedOfClaudeOrG
 				}
 			} else if note, _ := sum["note"].(string); !strings.Contains(note, c.note) || sum["text"] != nil {
 				t.Errorf("summary = %v, want a note with %q", sum, c.note)
+			}
+			if fromVideo, ok := tomer["fromVideo"].(map[string]any); name == "a video, not written" &&
+				(!ok || fromVideo["newestVideo"] == nil || fromVideo["summary"] != nil || !strings.Contains(fmt.Sprint(tomer["note"]), "doesn't mean he said nothing")) {
+				t.Errorf("chrisTomer = %v, want the newest video and no claim about it", tomer)
 			}
 			if at.siteSummaries.calls != 0 || len(at.siteVideos.asked) != 0 || at.summaries.Puts() != puts {
 				t.Error("a service that can ask Claude was called, or something was stored")
@@ -680,7 +699,7 @@ func TestGetForecastScores_GivenAnAreaOrNone_ThenItsScoresOrTheBenchmarkSites(t 
 
 type stubAdminStatus struct{ calls, candidateReads int }
 
-func (s *stubAdminStatus) ReadWithCandidates(ctx context.Context) adminstatus.Status {
+func (s *stubAdminStatus) ReadForPage(ctx context.Context) adminstatus.Status {
 	s.candidateReads++
 	return s.Read(ctx)
 }

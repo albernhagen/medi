@@ -1,10 +1,10 @@
 # What Chris Tomer says for an area
 
-MEDI-408, MEDI-667, MEDI-772 and MEDI-775, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md) and [ADR-0321](../architecture/adr/0321-mountain-regions-and-the-rest-of-the-state.md). Security: [tomer-video-summary.md](../security/tomer-video-summary.md). The transcript it starts from: [video-forecast-transcript.md](video-forecast-transcript.md).
+MEDI-408, MEDI-667, MEDI-772, MEDI-775 and MEDI-907, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md) and [ADR-0321](../architecture/adr/0321-mountain-regions-and-the-rest-of-the-state.md) and [ADR-0952](../architecture/adr/0952-always-show-the-newest-stored-video-summary.md). Security: [tomer-video-summary.md](../security/tomer-video-summary.md). The transcript it starts from: [video-forecast-transcript.md](video-forecast-transcript.md).
 
 ## Product
 
-For a saved area, the forecast page has a Tomer tab ([area views](area-views.md), MEDI-757) with one short block: "What Chris Tomer says". Without a summary there is no tab. Every view of a saved area asks for the summary, to know that. It says what his newest "Mountain Weather Update" video means for the area, so a reader can tell in ten seconds what he expects there, when, how sure he is and what it depends on. It opens with one takeaway, then has a labelled line for each thing he talks about, in this order. A line he gives nothing for is left out. The takeaway is left out too when Medi could not check it but another line passed, and when he speaks only of the rest of the state.
+Every saved area's forecast page has a Tomer tab ([area views](area-views.md), MEDI-757) with one short block: "What Chris Tomer says". It says what his "Mountain Weather Update" video means for the area, so a reader can tell in ten seconds what he expects there, when, how sure he is and what it depends on. It opens with one takeaway, then has a labelled line for each thing he talks about, in this order. A line he gives nothing for is left out. The takeaway is left out too when Medi could not check it but another line passed, and when he speaks only of the rest of the state.
 
 | Label                                   | What it holds                                                                                                                                    | At most        |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------- |
@@ -20,23 +20,34 @@ The area's mountains are the [mountain region](mountain-regions.md) its county i
 
 The block names him, gives the day and time the video came out and links to it on YouTube, and a line in Sources credits it. The daily email has the same block, with the same labels in the same order, for each area. When two areas in one email share a state, the "Rest of" line shows once, in the first block that has one.
 
-The block is left out, with its tab on the page, and the rest of the page and email stay as they are, when:
+### Which summary shows
 
-- the video says nothing about the area's state or a region that holds it;
-- the newest video is over 48 hours old;
-- the point isn't a saved area, or its state can't be looked up;
-- the day's Claude requests are used up, Claude fails, or no Claude key is set;
-- no line of Claude's answers passed the checks, in two tries.
+The newest one Medi has, until a newer one replaces it (MEDI-907). The first of these that is stored:
 
-The page and the email never say that he said nothing about an area: they can't tell these reasons apart.
+1. the county's summary of the newest video;
+2. another county's summary of that video, when that county is in the same [mountain region](mountain-regions.md);
+3. the county's newest earlier summary;
+4. the region's newest earlier summary.
+
+The county's own summary counts also when it is in an earlier format. One from another county counts only in the current format, and without the lines that name that county. Medi looks for the county in the newest 100 videos and for the region in the newest 14.
+
+The video's date always shows. When the video is older than yesterday's, in the area's time zone, the block opens with "From his video of Mon, Dec 28. Medi has no newer summary for this area yet." When there is a newer video without a summary for the area, a link names it: "Watch his newest video, Thu, Dec 31". Dates in an old summary can be in the past; they stay as written.
+
+With nothing stored, the tab says "No summary for this area yet." and links to the newest video. When the call fails, it says that the summary couldn't be loaded. The page and the email never say that he said nothing about an area: Medi can't tell that from a refused answer, a used-up limit or a summary that isn't written yet.
+
+The email leaves the block out when nothing is stored, and when the video is over 7 days old. The page has no age limit. A point that isn't saved has no tab.
 
 The video usually comes out in the morning, after the 5:30 AM email. So the email carries the day before's video, with its date.
+
+The owner's [Admin page](admin-status.md) says when the newest video came out, in how many counties areas have a summary of it, and which rule refused the others.
 
 ## How it works
 
 1. The hourly `videoforecast` job stores a new transcript, then reads the points of every saved area, looks up each point's county and state, and writes the summaries the newest video lacks, one per county, at most 10 a run. It does this also when the transcript step failed, for the last stored video. Once a run has written them all, later runs do nothing until there is a new video or the saved areas change.
-2. `GET /areas/{id}/video-summary` returns `{ areaId, video: { title, url, publishedAt }, summary, storms: [{ when, what }], amounts, dependsOn, changed, windAndTemperature, restOfState, state }`, or `video: null` when there is nothing to show. `summary` is the takeaway, and an empty line is left out. `state` is the name for the "Rest of" label and comes only with `restOfState`. The page shows `summary` alone when an older API sends nothing else, and no "Rest of" line when it doesn't send that one. It writes the summary when the county has none yet, so an area saved later gets one when it is opened. After a failed request it waits 15 minutes before it asks again for that county.
-3. The digest reads the stored video summary and never asks Claude for one.
+2. `GET /areas/{id}/video-summary` returns `{ areaId, video: { title, url, publishedAt }, newestVideo, summary, storms: [{ when, what }], amounts, dependsOn, changed, windAndTemperature, restOfState, state }`. `video` is the one the text is from, and `null` when nothing is stored for the area. `newestVideo` has the same three fields and comes only when the text isn't from the newest video, or there is no text. `summary` is the takeaway, and an empty line is left out. `state` is the name for the "Rest of" label and comes only with `restOfState`. The page shows `summary` alone when an older API sends nothing else, and no "Rest of" line when it doesn't send that one. When anything can be shown it answers from the store at once. Only when nothing is stored for the county or its region does it ask Claude, for the newest video, so an area saved later gets a summary when its Tomer tab is opened. After a failed request it waits 15 minutes before it asks again for that county. It answers 503 `video_summary_unavailable` when the area's point or the stored summaries can't be read.
+3. The digest and Claude's `get_area_summary` tool pick the same way and never ask Claude for a summary.
+
+No new summary is made of a video over 7 days old (`MaxAge`).
 
 The request gives Claude the area's region, its corner of the state, its other names and its places, and the same for the state's other regions. The prompt also says that one name can stand for two places: "Red Mountain" beside Revelstoke, Schweitzer or Whitewater is the ski area in British Columbia, not Red Mountain Pass.
 
@@ -80,11 +91,11 @@ A full answer is about 600 tokens, well under the 3,072 a Claude request may wri
 
 ## Changing the fields
 
-Each stored summary has a format number (`CurrentFormat` in `apps/api/internal/videosummary/videosummary.go`, now 4). A summary with another number, or none, counts as not written: the page and the email show nothing for it, and the next job run or page view writes it again, once, inside the daily limits. Raise the number when the fields, their meaning or what the prompt asks for change. The mark that a video is covered holds the number too, so it can't hide old summaries.
+Each stored summary has a format number (`CurrentFormat` in `apps/api/internal/videosummary/videosummary.go`, now 4). A summary with another number, or none, is written again by the next job run, once, inside the daily limits. Until then the page and the email show it as it is. When the new answer can't be used, the old text stays, in the document's `earlier` field. Raise the number when the fields, their meaning or what the prompt asks for change. The mark that a video is covered holds the number too, so it can't hide old summaries.
 
 A video summary counts in the shared 40 Claude requests a day and in its own limit of 15.
 
-## Why a county has no block
+## Why a county has no new summary
 
 The job logs one line, "video summary: a county is done", for each county it gets to, with `video`, `county`, `state`, `outcome` and, in `failed`, each rule an answer broke. It holds no transcript or summary text and no saved point. The API logs the same line when an opened page writes a summary.
 

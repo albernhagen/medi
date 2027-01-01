@@ -8,9 +8,10 @@
 // An avalanche zone is not used: CAIC redraws and renumbers its zones, so a summary made in the
 // afternoon would not be found by the next morning's email.
 //
-// A video over MaxAge old has no summary to show. A video that says nothing about the area's state or
-// region is kept as an empty summary, so it isn't asked about again, and shows nothing. That answer is not
-// believed at first when the same video has a summary for another county in the state (ADR-0298).
+// What is shown is the newest text stored for the county or its region, with the video it is from (shown.go,
+// ADR-0952). A video that says nothing about the area's state or region is kept as an empty summary, so it
+// isn't asked about again. That answer is not believed at first when the same video has a summary for another
+// county in the state (ADR-0298).
 //
 // The package has no network or database imports; its adapters are
 // internal/videosummary/firestorevideosummaries, internal/videoforecast/firestorevideos and
@@ -35,8 +36,9 @@ import (
 	"medi/internal/videoforecast"
 )
 
-// MaxAge is how old a video may be and still be shown.
-const MaxAge = 48 * time.Hour
+// MaxAge is how old a video may be and still get a new summary, and still be in the daily email. What is
+// stored shows on the page at any age.
+const MaxAge = 7 * 24 * time.Hour
 
 // MaxPerRun caps the summaries one Cover call writes.
 const MaxPerRun = 10
@@ -69,13 +71,13 @@ func Key(videoID string, p Place) string {
 	return videoID + "-" + hex.EncodeToString(sum[:8])
 }
 
-// Current reports whether a video is still recent enough to show.
+// Current reports whether a video is at most MaxAge old.
 func Current(v videoforecast.Video, now time.Time) bool { return now.Sub(v.PublishedAt) <= MaxAge }
 
 // CurrentFormat is the version of Content that new summaries are stored with. A stored summary of any other
-// version counts as not written, so raise it when the fields, their meaning or what SystemPrompt asks for
-// change. 0 is the one paragraph of MEDI-408, which had no version (ADR-0273); 3 cut filler and repeats from
-// what 2 asked for; 4 added the region and RestOfState (ADR-0321).
+// version is written again, and its text shows until then, so raise it when the fields, their meaning or what
+// SystemPrompt asks for change. 0 is the one paragraph of MEDI-408, which had no version (ADR-0273); 3 cut
+// filler and repeats from what 2 asked for; 4 added the region and RestOfState (ADR-0321).
 const CurrentFormat = 4
 
 // Content is what one video says for one place, in plain text. Any field may be empty; with all of them empty
@@ -119,9 +121,21 @@ type Summary struct {
 	MadeAt time.Time
 	// Failures counts the tries that gave no usable answer; Content is empty while it isn't 0.
 	Failures int
+	// Refusal is the rule the last such try broke, in Medi's words; empty while Failures is 0.
+	Refusal string
 	// FailedBefore counts those tries from before this answer, so they still count if the answer is doubted
 	// later.
 	FailedBefore int
+	// Earlier is this video's text in an earlier format, kept while Content is empty (ADR-0952).
+	Earlier Content
+}
+
+// text is what can be shown of the summary, in the newest format there is.
+func (s Summary) text() Content {
+	if s.empty() {
+		return s.Earlier
+	}
+	return s.Content
 }
 
 // settled is false while another request may still give a summary.
@@ -135,6 +149,8 @@ type Store interface {
 	Put(ctx context.Context, s Summary) error
 	// OfVideo returns every summary stored for the video, in any format.
 	OfVideo(ctx context.Context, videoID string) ([]Summary, error)
+	// Find returns the summaries stored under the keys, in any format, by key. A key with none has no entry.
+	Find(ctx context.Context, keys []string) (map[string]Summary, error)
 	// Covered returns the fingerprint of the saved areas the video has been written for in full, or "".
 	Covered(ctx context.Context, videoID string) (string, error)
 	// MarkCovered replaces it.
@@ -154,12 +170,8 @@ type Transcripts interface {
 	// Newest returns the transcript of the most recently published video; found is false when none is
 	// stored.
 	Newest(ctx context.Context) (t videoforecast.Transcript, found bool, err error)
-}
-
-// Shown is a summary with the video it came from.
-type Shown struct {
-	Video videoforecast.Video
-	Content
+	// Recent returns the most recently published videos with a stored transcript, newest first, at most limit.
+	Recent(ctx context.Context, limit int) ([]videoforecast.Video, error)
 }
 
 // Service serves stored summaries and writes missing ones.
@@ -187,19 +199,27 @@ func NewService(transcripts Transcripts, store Store, writer *Writer, now func()
 		writing: make(chan struct{}, 1), failed: map[string]failure{}}
 }
 
-// Get returns the newest video's summary for p, writing it when it isn't stored. It returns nil when
-// there is nothing to show: no current video, or one that says nothing for the place. After a request
-// that made no summary it makes no other for that place for failureWait.
-func (s *Service) Get(ctx context.Context, p Place) (*Shown, error) {
+// Get returns what is stored to show for p (pick), at once. Only when nothing is, it asks Claude for the newest
+// video's summary, unless that video is over MaxAge old. After a request that made no summary it makes no other
+// for that place for failureWait. An error with a Newest video is about making a summary: nothing is stored for
+// the place. One without is a failed read.
+func (s *Service) Get(ctx context.Context, p Place) (Shown, error) {
+	out, err := pick(ctx, s.transcripts, s.store, p)
+	if err != nil || out.Found() || out.Newest.ID == "" || !Current(out.Newest, s.now()) {
+		return out, err
+	}
 	t, ok, err := newest(ctx, s.transcripts, s.now())
 	if err != nil || !ok {
-		return nil, err
+		return out, err
 	}
 	stored, _, err := s.ensure(ctx, t, p)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	return shown(t.Video, stored), nil
+	if !stored.empty() {
+		out = Shown{Video: t.Video, Content: stored.Content, Newest: t.Video}
+	}
+	return out, nil
 }
 
 // Report is what one Cover call did, in places.
@@ -282,7 +302,7 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 		if !stateHasSummary(all, a.Place) {
 			continue
 		}
-		a.Failures, a.FailedBefore = a.FailedBefore+1, 0
+		a.Failures, a.FailedBefore, a.Refusal = a.FailedBefore+1, 0, ruleOf(errDoubted)
 		if err := s.store.Put(ctx, a.Summary); err != nil {
 			return r, fmt.Errorf("count an unusable answer: %w", err)
 		}
@@ -357,10 +377,18 @@ func unusable(err error) bool {
 	return errors.Is(err, ErrBadAnswer) || errors.Is(err, ErrTooLong) || errors.Is(err, summary.ErrNoSummary)
 }
 
-// ensure returns the stored summary, or writes and stores it. wrote is true for a new one.
+// ruleOf is the rule an unusable answer broke, for Summary.Refusal. Like the log's, it holds nothing the video or
+// an answer says.
+func ruleOf(err error) string {
+	rule := strings.TrimPrefix(err.Error(), ErrBadAnswer.Error()+": ")
+	return strings.TrimPrefix(rule, "videosummary: ")
+}
+
+// ensure returns the stored summary in CurrentFormat, or writes and stores it. wrote is true for a new one.
+// Text in an earlier format stays in Earlier until there is new text.
 func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Place) (out Summary, wrote bool, err error) {
 	key := Key(t.Video.ID, p)
-	if out, found, err := read(ctx, s.store, key); err != nil || found && out.settled() {
+	if out, err := read(ctx, s.store, key); err != nil || out.Format == CurrentFormat && out.settled() {
 		return out, false, err
 	}
 	select {
@@ -370,11 +398,14 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 		return Summary{}, false, ctx.Err()
 	}
 	// Another request may have stored it while this one waited.
-	out, found, err := read(ctx, s.store, key)
-	if err != nil || found && out.settled() {
+	out, err = read(ctx, s.store, key)
+	if err != nil || out.Format == CurrentFormat && out.settled() {
 		return out, false, err
 	}
-	failures := out.Failures
+	failures, earlier := 0, out.text()
+	if out.Format == CurrentFormat {
+		failures = out.Failures
+	}
 	if cause := s.recentFailure(key); cause != nil {
 		return Summary{}, false, cause
 	}
@@ -387,12 +418,15 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 			failed = append(failed, err.Error())
 		}
 	}
+	if out.empty() {
+		out.Earlier = earlier
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			s.remember(key, err)
 		}
 		if unusable(err) {
-			out.Failures = failures + 1
+			out.Failures, out.Refusal = failures+1, ruleOf(err)
 			s.log(out, refusedOutcome, failed)
 			if perr := s.store.Put(ctx, out); perr != nil {
 				// Without the count this place could be asked about again and again.
@@ -417,16 +451,14 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 	return out, true, nil
 }
 
-// read returns the summary stored under key. One in another format is not found.
-func read(ctx context.Context, store Store, key string) (Summary, bool, error) {
-	out, found, err := store.Get(ctx, key)
+// read returns the summary stored under key, in any format: the zero Summary, which is in none that is written
+// now, when there is none.
+func read(ctx context.Context, store Store, key string) (Summary, error) {
+	out, _, err := store.Get(ctx, key)
 	if err != nil {
-		return Summary{}, false, fmt.Errorf("read the stored video summary: %w", err)
+		return Summary{}, fmt.Errorf("read the stored video summary: %w", err)
 	}
-	if !found || out.Format != CurrentFormat {
-		return Summary{}, false, nil
-	}
-	return out, true, nil
+	return out, nil
 }
 
 func (s *Service) remember(key string, cause error) {
@@ -447,37 +479,6 @@ func (s *Service) recentFailure(key string) error {
 	return s.failed[key].cause
 }
 
-// Reader reads what is stored and never asks Claude: the daily email uses it. It reads the newest
-// transcript once, however many areas ask.
-type Reader struct {
-	transcripts Transcripts
-	store       Store
-	now         func() time.Time
-
-	once  sync.Once
-	video videoforecast.Transcript
-	ok    bool
-	err   error
-}
-
-// NewReader returns a Reader for one run.
-func NewReader(transcripts Transcripts, store Store, now func() time.Time) *Reader {
-	return &Reader{transcripts: transcripts, store: store, now: now}
-}
-
-// Get returns the newest video's stored summary for p, or nil when there is none to show.
-func (r *Reader) Get(ctx context.Context, p Place) (*Shown, error) {
-	r.once.Do(func() { r.video, r.ok, r.err = newest(ctx, r.transcripts, r.now()) })
-	if r.err != nil || !r.ok {
-		return nil, r.err
-	}
-	stored, found, err := read(ctx, r.store, Key(r.video.Video.ID, p))
-	if err != nil || !found {
-		return nil, err
-	}
-	return shown(r.video.Video, stored), nil
-}
-
 // newest returns the newest transcript while its video is current.
 func newest(ctx context.Context, transcripts Transcripts, now time.Time) (videoforecast.Transcript, bool, error) {
 	t, found, err := transcripts.Newest(ctx)
@@ -488,11 +489,4 @@ func newest(ctx context.Context, transcripts Transcripts, now time.Time) (videof
 		return videoforecast.Transcript{}, false, nil
 	}
 	return t, true, nil
-}
-
-func shown(v videoforecast.Video, s Summary) *Shown {
-	if s.empty() {
-		return nil
-	}
-	return &Shown{Video: v, Content: s.Content}
 }

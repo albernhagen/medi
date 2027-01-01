@@ -60,9 +60,9 @@ type forecasts struct {
 	// key: the email then shows only what is stored.
 	ask         askSummary
 	summaryTime *timeBudget
-	// video reads the stored summary of Chris Tomer's newest video for a place (MEDI-408). It never asks
+	// video reads the newest stored summary of a Chris Tomer video for a place (MEDI-408). It never asks
 	// Claude. Nil leaves the email's video section out.
-	video func(ctx context.Context, p videosummary.Place) (*videosummary.Shown, error)
+	video func(ctx context.Context, p videosummary.Place) (videosummary.Shown, error)
 	// budget is the digest's Open-Meteo budget; the water history backfill spends from a share of it.
 	budget *openmeteo.DailyBudget
 	now    func() time.Time
@@ -207,14 +207,15 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (read, error) {
 			fc.Outlook = outlookFrom(today, danger)
 		}
 	}
-	fc.Video = f.videoFor(ctx, point, bundle.TimeZone)
+	fc.Video = f.videoFor(ctx, point, bundle.TimeZone, out.now)
 	out.forecast, out.danger = fc, danger
 	return out, nil
 }
 
-// videoFor is the stored video summary for the point's county, or nil. The section is optional: a
-// failure is logged and the email goes without it.
-func (f *forecasts) videoFor(ctx context.Context, point *types.ForecastPoint, zone string) *digest.Video {
+// videoFor is the newest stored video summary for the point's county or region, or nil when there is none or its
+// video is over videosummary.MaxAge old. The section is optional: a failure is logged and the email goes
+// without it.
+func (f *forecasts) videoFor(ctx context.Context, point *types.ForecastPoint, zone string, now time.Time) *digest.Video {
 	place, ok := videosummary.PlaceOf(point.Location)
 	if f.video == nil || !ok {
 		return nil
@@ -224,13 +225,16 @@ func (f *forecasts) videoFor(ctx context.Context, point *types.ForecastPoint, zo
 		f.logger.Warn("digest: could not read the video summary; sending without it", "error", err)
 		return nil
 	}
-	if shown == nil {
+	if !shown.Found() || !videosummary.Current(shown.Video, now) {
 		return nil
 	}
 	out := &digest.Video{
 		Takeaway: shown.Takeaway, Amounts: shown.Amounts, DependsOn: shown.DependsOn, Changed: shown.Changed,
 		WindAndTemperature: shown.WindAndTemperature, RestOfState: shown.RestOfState, State: place.State,
 		URL: videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt, TimeZone: zone,
+	}
+	if newer, ok := shown.Newer(); ok {
+		out.NewerURL, out.NewerPublishedAt = videoforecast.WatchURL(newer.ID), newer.PublishedAt
 	}
 	for _, s := range shown.Storms {
 		out.Storms = append(out.Storms, digest.VideoStorm{When: s.When, What: s.What})

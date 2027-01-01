@@ -152,8 +152,8 @@ type App struct {
 	summaryService SummaryService
 	// summaryBundles gathers one area's sources for the summary.
 	summaryBundles SummaryBundler
-	// videoSummaries serves GET /areas/{id}/video-summary (MEDI-408). Nil when no Claude key is set: the
-	// route answers with nothing to show.
+	// videoSummaries serves GET /areas/{id}/video-summary (MEDI-408). Without a Claude key it still serves what
+	// is stored. Nil only in tests: the route then answers with no summary.
 	videoSummaries VideoSummaryService
 	cfg            *config.Config
 	// ownerEmail is MEDI_OWNEREMAIL, normalised: the one account that manages the invite list
@@ -507,17 +507,17 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			Locations:    locationSvc,
 		}, time.Now)
 		app.summaryService = summary.NewService(storedSummaries, summary.NewWriter(claude, time.Now), time.Now, 0)
-		// Video summaries count in their own daily cap as well as the shared one.
-		videoClaude := newSummaryClient(cfg, logger, summary.CallShare{
-			Own:    firestorecalls.NewIn(fsClient, firestorevideosummaries.CallCollection),
-			Shared: firestorecalls.New(fsClient),
-			Max:    videosummary.MaxDailyCalls,
-		})
-		app.videoSummaries = videosummary.NewService(firestorevideos.New(fsClient), firestorevideosummaries.New(fsClient),
-			videosummary.NewWriter(videoClaude, logger), time.Now)
 	} else {
 		logger.Warn("MEDI_ANTHROPIC_APIKEY is not set: area summaries answer not_configured")
 	}
+	// Video summaries count in their own daily cap as well as the shared one.
+	videoClaude := newSummaryClient(cfg, logger, summary.CallShare{
+		Own:    firestorecalls.NewIn(fsClient, firestorevideosummaries.CallCollection),
+		Shared: firestorecalls.New(fsClient),
+		Max:    videosummary.MaxDailyCalls,
+	})
+	app.videoSummaries = videosummary.NewService(firestorevideos.New(fsClient), firestorevideosummaries.New(fsClient),
+		videosummary.NewWriter(videoClaude, logger), time.Now)
 
 	// Register routes
 	app.registerRoutes()

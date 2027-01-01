@@ -199,7 +199,9 @@ import {
 } from "../app/areas/summary";
 import {
   videoLines,
+  type ApiVideo,
   type ApiVideoSummary,
+  type VideoSummaryAnswer,
   type VideoSummaryResult,
   type VideoSummarySource,
 } from "../app/forecast/video-summary";
@@ -219,6 +221,7 @@ import {
   type AdminStatusResult,
   type AdminStatusSource,
   type PlaceCandidate,
+  type TomerVideo,
   type CapStatus,
   type JobStatus,
 } from "../app/admin/status";
@@ -1501,12 +1504,12 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         log(`${name} returned HTTP ${answer.status}`);
         return rateLimited(answer) ?? { ok: false };
       }
-      const video = toApiVideoSummary(answer.body);
-      if (video === undefined) {
+      const summary = toApiVideoSummary(answer.body);
+      if (!summary) {
         log(`${name} returned an unexpected shape`);
         return { ok: false };
       }
-      return { ok: true, video };
+      return summary;
     },
   };
 }
@@ -1899,20 +1902,16 @@ export function toApiSummary(body: unknown): ApiSummary | undefined {
   return { status, summary, ride, avoid, watch, gaps, createdAt, forecastUrl };
 }
 
-/**
- * GET /areas/{id}/video-summary's answer, which is untrusted input: null when there is nothing to
- * show, undefined for a shape that isn't the API's.
- */
-export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undefined {
+/** GET /areas/{id}/video-summary's answer, which is untrusted input: undefined for another shape. */
+export function toApiVideoSummary(body: unknown): VideoSummaryAnswer | undefined {
   if (!isRecord(body)) return undefined;
-  if (body.video === null) return null;
-  if (!isRecord(body.video)) return undefined;
+  // A bad link to the newest video drops only itself. An API from before MEDI-907 sends none.
+  const newest = videoOf(body.newestVideo) ?? null;
+  if (body.video === null) return { ok: true, video: null, newest };
+  const from = videoOf(body.video);
   // The API leaves the takeaway out when it failed its check and only lines are left (MEDI-772).
   const summary = shortText(body.summary ?? "", SUMMARY_TEXT_MAX_CHARS);
-  const title = shortText(body.video.title, SUMMARY_TEXT_MAX_CHARS);
-  const url = httpsUrl(body.video.url);
-  const publishedAt = timeOrNull(body.video.publishedAt);
-  if (summary === undefined || title === undefined || !url || !publishedAt) return undefined;
+  if (summary === undefined || !from) return undefined;
   // A line that is missing or odd drops only itself: the rest is still worth showing.
   const line = (value: unknown) => shortText(value, SUMMARY_TEXT_MAX_CHARS) ?? "";
   const video = {
@@ -1924,9 +1923,17 @@ export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undef
     windAndTemperature: line(body.windAndTemperature),
     restOfState: line(body.restOfState),
     state: line(body.state),
-    video: { title, url, publishedAt },
+    video: from,
   };
-  return summary || videoLines(video).length > 0 ? video : undefined;
+  return summary || videoLines(video).length > 0 ? { ok: true, video, newest } : undefined;
+}
+
+function videoOf(value: unknown): ApiVideo | undefined {
+  if (!isRecord(value)) return undefined;
+  const title = shortText(value.title, SUMMARY_TEXT_MAX_CHARS);
+  const url = httpsUrl(value.url);
+  const publishedAt = timeOrNull(value.publishedAt);
+  return title === undefined || !url || !publishedAt ? undefined : { title, url, publishedAt };
 }
 
 function videoStormOf(value: unknown): ApiVideoSummary["storms"][number] | undefined {
@@ -2159,6 +2166,7 @@ function toAdminStatus(body: unknown):
       caps: CapStatus[];
       dayEndsAt: string | null;
       candidates: PlaceCandidate[] | null;
+      tomerVideo: TomerVideo | null;
     }
   | undefined {
   if (!isRecord(body) || !Array.isArray(body.jobs) || !Array.isArray(body.caps)) return undefined;
@@ -2185,7 +2193,24 @@ function toAdminStatus(body: unknown):
     }),
     dayEndsAt: momentOf(body.dayEndsAt) ?? null,
     candidates: toPlaceCandidates(body.candidates),
+    tomerVideo: toTomerVideo(body.tomerVideo),
   };
+}
+
+/** How far the newest video's summaries are; null for a missing or odd part. */
+function toTomerVideo(value: unknown): TomerVideo | null {
+  if (!isRecord(value) || !Array.isArray(value.refused)) return null;
+  const written = finite(value.written);
+  const publishedAt = value.publishedAt === undefined ? null : momentOf(value.publishedAt);
+  const refused = value.refused.map((item: unknown) => {
+    const rule = isRecord(item) ? shortText(item.rule, 300) : undefined;
+    const counties = isRecord(item) ? finite(item.counties) : undefined;
+    return rule && counties !== undefined ? { rule, counties } : undefined;
+  });
+  if (written === undefined || publishedAt === undefined || !refused.every((item) => item)) {
+    return null;
+  }
+  return { publishedAt, written, refused: refused.filter((item) => item !== undefined) };
 }
 
 /** A time the page can format, as the API sent it. */
