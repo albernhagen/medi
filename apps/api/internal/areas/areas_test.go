@@ -460,7 +460,7 @@ func (writeFailsStore) SetPlace(context.Context, string, string, string, float64
 	return areas.Area{}, errors.New("firestore down")
 }
 
-func TestListAndRename_GivenTheLinkCantBeWritten_ThenTheAreaIsStillAnsweredDecided(t *testing.T) {
+func TestListAndRename_GivenTheLinkCantBeWritten_ThenAnsweredDecidedAndNotRenamed(t *testing.T) {
 	store := areastest.NewStore()
 	old := oldArea("Red Mountain Pass", 37.8986)
 	store.Users["uid-1"] = map[string]areas.Area{old.ID: old}
@@ -469,8 +469,66 @@ func TestListAndRename_GivenTheLinkCantBeWritten_ThenTheAreaIsStillAnsweredDecid
 	if err != nil || len(list) != 1 || list[0].Link != areas.LinkOfficial || len(list[0].Elevations) != 1 {
 		t.Errorf("list = %+v, %v", list, err)
 	}
-	if got, err := svc.Rename(context.Background(), "uid-1", old.ID, "Home"); err != nil || got.Link != areas.LinkCustom {
-		t.Errorf("renamed = %+v, %v; want it decided, not undecided", got, err)
+	// A new name stored without the link would decide the area from that name on the next read.
+	if _, err := svc.Rename(context.Background(), "uid-1", old.ID, "Home"); err == nil {
+		t.Error("renamed an area whose link could not be stored")
+	}
+	if got := store.Users["uid-1"][old.ID]; !reflect.DeepEqual(got, old) {
+		t.Errorf("stored = %+v, want it unchanged", got)
+	}
+}
+
+func TestRename_GivenAnOldAreaPastTheCap_ThenDecidedByTheNameItHad(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		from, to, placeID string
+		link              areas.Link
+	}{
+		{"Red Mountain Pass", "Home", redMountain.ID, areas.LinkOfficial},
+		{"Home", "Red Mountain Pass", "", areas.LinkCustom},
+	} {
+		svc, store, _ := newService()
+		store.Users["uid-1"] = map[string]areas.Area{}
+		var last string
+		for i := range areas.MaxLinksPerRead + 1 {
+			a := oldArea(c.from, 37.8986)
+			a.ID = fmt.Sprintf("A%019d", i)
+			store.Users["uid-1"][a.ID], last = a, a.ID
+		}
+		if _, err := svc.List(ctx, "uid-1"); err != nil {
+			t.Fatal(err)
+		}
+		if got := store.Users["uid-1"][last].Link; got != areas.LinkUndecided {
+			t.Fatalf("the area past the cap is stored as %q", got)
+		}
+		got, err := svc.Rename(ctx, "uid-1", last, c.to)
+		if err != nil || got.Name != c.to || got.Link != c.link || got.PlaceID != c.placeID {
+			t.Errorf("%s renamed to %s: %+v, %v", c.from, c.to, got, err)
+		}
+		if got := store.Users["uid-1"][last]; got.Name != c.to || got.Link != c.link || got.PlaceID != c.placeID {
+			t.Errorf("%s renamed to %s: stored %+v", c.from, c.to, got)
+		}
+	}
+}
+
+func TestRename_GivenAnOldAreaWithNoElevation_ThenRefusedUntilTheLookupWorks(t *testing.T) {
+	svc, store, locator := newService()
+	ctx := context.Background()
+	old := oldArea("Red Mountain Pass", 37.8986)
+	old.ElevationFeet, old.ElevationKnown = 0, false
+	store.Users["uid-1"] = map[string]areas.Area{old.ID: old}
+	locator.err = areas.ErrNotCovered
+	// The lookup's error is not the rename's: the caller sent only a name.
+	if _, err := svc.Rename(ctx, "uid-1", old.ID, "Home"); err == nil || errors.Is(err, areas.ErrNotCovered) {
+		t.Errorf("err = %v, want a failure that is not ErrNotCovered", err)
+	}
+	if got := store.Users["uid-1"][old.ID]; !reflect.DeepEqual(got, old) {
+		t.Errorf("stored = %+v, want it unchanged", got)
+	}
+	locator.err = nil
+	got, err := svc.Rename(ctx, "uid-1", old.ID, "Home")
+	if err != nil || got.Link != areas.LinkOfficial || got.ElevationFeet != 10000 || got.Name != "Home" {
+		t.Errorf("once it works = %+v, %v", got, err)
 	}
 }
 

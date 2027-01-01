@@ -248,7 +248,8 @@ func (s *Service) List(ctx context.Context, userID string) ([]Area, error) {
 	for i := range list {
 		if list[i].Link == LinkUndecided && settled < MaxLinksPerRead {
 			settled++
-			list[i] = s.settle(ctx, userID, list[i])
+			// Best effort: a failed write leaves the area for the next read.
+			list[i], _ = s.settle(ctx, userID, list[i])
 		}
 		list[i] = s.ready(list[i])
 	}
@@ -283,25 +284,26 @@ func (s *Service) decide(a Area) Area {
 }
 
 // settle decides an undecided area and saves that, so a later rename doesn't change it and no area needs a
-// hand migration. An area whose elevation is not known yet gets the location lookup's. It is best effort: when
-// the lookup or the store fails, the area is answered as far as it is known and the next read tries again.
-func (s *Service) settle(ctx context.Context, userID string, a Area) Area {
+// hand migration. An area whose elevation is not known yet gets the location lookup's. When the lookup or the
+// store fails, nothing is saved: it returns the area as far as it is known, with the error.
+func (s *Service) settle(ctx context.Context, userID string, a Area) (Area, error) {
 	if a.Link != LinkUndecided {
-		return a
+		return a, nil
 	}
 	a = s.decide(a)
 	if !a.ElevationKnown {
 		found, err := s.locator.Lookup(a.Latitude, a.Longitude)
 		if err != nil {
-			return a
+			// Not wrapped: to a caller this is a failed save, not a bad point.
+			return a, fmt.Errorf("look up the elevation to store the area's link: %v", err)
 		}
 		a.ElevationFeet, a.ElevationKnown = found.ElevationFeet, true
 	}
 	saved, err := s.store.SetPlace(ctx, userID, a.ID, a.PlaceID, a.ElevationFeet)
 	if err != nil {
-		return a
+		return a, fmt.Errorf("store the area's link: %w", err)
 	}
-	return saved
+	return saved, nil
 }
 
 // ready is an area as the Service answers it: decided, with its elevations filled in.
@@ -319,7 +321,8 @@ func (s *Service) Get(ctx context.Context, userID, areaID string) (Area, error) 
 	if err != nil {
 		return Area{}, err
 	}
-	return s.ready(s.settle(ctx, userID, a)), nil
+	a, _ = s.settle(ctx, userID, a) // best effort, as in List
+	return s.ready(a), nil
 }
 
 // Create saves an area. With a place ID, the official place must exist and not be one the user already has, and
@@ -400,7 +403,9 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 	return s.ready(area), nil
 }
 
-// Rename checks the new name and renames the user's area. An area on an official place stays on it.
+// Rename checks the new name and renames the user's area. An area on an official place stays on it. An area
+// not yet decided is decided by the name it has now, and that is saved first; when it can't be saved, the
+// area is not renamed, since the next read would decide it from the new name.
 func (s *Service) Rename(ctx context.Context, userID, areaID, name string) (Area, error) {
 	if !ValidUserID(userID) {
 		return Area{}, ErrInvalidUser
@@ -412,7 +417,14 @@ func (s *Service) Rename(ctx context.Context, userID, areaID, name string) (Area
 	if err != nil {
 		return Area{}, err
 	}
-	a, err := s.store.Rename(ctx, userID, areaID, name)
+	a, err := s.store.Get(ctx, userID, areaID)
+	if err != nil {
+		return Area{}, err
+	}
+	if _, err := s.settle(ctx, userID, a); err != nil {
+		return Area{}, err
+	}
+	a, err = s.store.Rename(ctx, userID, areaID, name)
 	if err != nil {
 		return Area{}, err
 	}

@@ -19,7 +19,7 @@ Every point a user saved became a place that other users were offered, under the
 - **Nearby.** `GET /places/nearby` answers official places within 1 mile, from the list in the binary.
 - **Once each.** A user can't have two saves of one official place. The check is in the same Firestore transaction as the limit of 25 areas, so a double press can't pass it. The refusal is 409 `place_already_saved` and gives the user's own name for the area.
 - **Stored fields.** The area document gains `official`, true or false. `placeId` is an official place's ID and is there only when `official` is true.
-- **Old areas are decided on read.** A document without `official` was saved before this. When it is read, the nearest official place within 1 mile whose name, or one of whose other names, is the area's name makes it official. Otherwise it is custom. Case and punctuation don't count, and "Mt." is "Mount". The area keeps its name, point and elevation. The result is saved, at most 5 areas a list, so a later rename doesn't change it.
+- **Old areas are decided on read.** A document without `official` was saved before this. When it is read, the nearest official place within 1 mile whose name, or one of whose other names, is the area's name makes it official. Otherwise it is custom. Case and punctuation don't count, and "Mt." is "Mount". The area keeps its name, point and elevation. The result is saved, at most 5 areas a list. Renaming an area that is not saved yet first saves the result for its old name, and fails when that can't be saved, so a rename never changes it.
 - **The registry's store is removed.** `internal/placeregistry` keeps only the rules for a place's name, kind and point. The old `places/{placeId}` documents stay in Firestore, unread.
 
 ## Consequences
@@ -29,7 +29,7 @@ Every point a user saved became a place that other users were offered, under the
 - If an official place's point or elevation is corrected later, the areas saved on it keep the old values.
 - A custom place has no kind (peak, pass and so on). `POST /areas` ignores the `kind` it used to take, because only the shared places used it.
 - Two users who save their own points near each other get two forecasts. Two who pick the official place share one.
-- Going back to the API before this change is safe: it links an area without `placeId` again and leaves one with an ID alone.
+- Going back to the API before this change is not safe: custom places would be shared again. That code treats an area without `placeId` as unlinked. On the next read it makes a `places/{placeId}` document at the area's point, named by the location lookup, and `GET /places/nearby` offers it to every user. Roll forward instead. If it was rolled back, delete the `places` documents created while the old code ran.
 
 ## Alternatives considered
 

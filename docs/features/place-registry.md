@@ -50,14 +50,14 @@ The first time such an area is read, Medi decides what it is:
 - **Official,** when its point is within 1 mile of an official place and its name is that place's name or one of its other names (`alsoCalled`). Case and punctuation don't count, and "Mt." is "Mount". It must be the whole name: "Wolf Creek Pass parking" doesn't count.
 - **Custom** otherwise.
 
-The area keeps its own name, point and elevation. So an old area on an official place can be up to a mile from it. Every read answers the decision, and one list saves it for at most 5 areas; the next reads save the rest. An old area with no elevation stored also gets it looked up then.
+The area keeps its own name, point and elevation. So an old area on an official place can be up to a mile from it. Every read answers the decision, and one list saves it for at most 5 areas; the next reads save the rest. An old area with no elevation stored also gets it looked up then. Renaming an area that is not saved yet first saves the decision for its old name. If that fails (the database, or the elevation lookup), the rename fails too.
 
 **The old `places/{placeId}` documents stay in Firestore.** No route and no job reads or writes them. They hold a name, kind, point, elevation and time, and no user.
 
 ## Architecture
 
 - **Official places** (`apps/api/internal/officialplaces`): `Nearby` answers the route, `Get` finds a place by ID, and `Named` finds the one within a mile that goes by a name.
-- **Areas** (`apps/api/internal/areas`): `Area.Link` is official, custom, or undecided for an area from before. `Create` sets it; `List` and `Get` decide an undecided one and save that with `Store.SetPlace`. The `Places` port is adapted from the list by `officialAreaPlaces` in `cmd/api/areas.go`.
+- **Areas** (`apps/api/internal/areas`): `Area.Link` is official, custom, or undecided for an area from before. `Create` sets it; `List`, `Get` and `Rename` decide an undecided one and save that with `Store.SetPlace`. The `Places` port is adapted from the list by `officialAreaPlaces` in `cmd/api/areas.go`.
 - **Stored fields** (`apps/api/internal/areas/firestoreareas`): `official` on `users/{uid}/areas/{areaId}`, and `placeId` only when it is true. A document without `official` is undecided, and its `placeId` is ignored.
 - **Shared rules** (`apps/api/internal/placeregistry`): the name, kind, point and distance rules of every place. Its name is from when it kept the shared list.
 - **Route**: `apps/api/cmd/api/nearbyplaces.go`, on the `signedIn` group.
