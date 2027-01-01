@@ -1,0 +1,47 @@
+name: Practice a database restore
+
+# Proves that the daily backup works (ADR-0373): restores the newest one into a separate database, counts
+# what is in it and deletes it. Only started by hand, and it waits for Andy. The live database is never
+# written to. The repo is public, so only counts are printed. When to use it: docs/runbooks/alerts.md.
+on:
+  workflow_dispatch:
+
+# One at a time: every run uses the same database name.
+concurrency:
+  group: restore-practice
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  practice:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    environment: apply # waits here for Andy
+    permissions:
+      contents: read
+      id-token: write # signs in as medi-restore
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          # Spelled out, so that nobody has to add a repo variable by hand. Made in infra/prod/restore-practice.tf.
+          service_account: medi-restore@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Restore the newest backup into a copy and count it
+        id: check
+        timeout-minutes: 105 # leaves time to delete the copy
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: infra/prod/practice-restore.sh check
+      # A step of its own, so that it also runs when the check fails, runs out of time or is cancelled.
+      - name: Delete the copy
+        if: always() && steps.check.outcome != 'skipped'
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: infra/prod/practice-restore.sh delete
