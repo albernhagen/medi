@@ -594,16 +594,18 @@ function dangerChip(
     >
       <span>
         <span className="visually-hidden">, danger </span>
-        <span className={`danger-chip danger-swatch-${level}`}>{number}</span> {word}
+        <span className={`danger-chip danger-swatch-${level}`}>{number}</span>
+        <span className="visually-hidden">{` ${word}`}</span>
       </span>
     </span>
   );
 }
 
 /**
- * Today's highest danger beside the sub nav's "Avalanche" (MEDI-706), so the link is named
- * "Avalanche, danger 4 High". Until the forecast loads, an empty space as wide as the longest word, so
- * the tabs after it don't move when the rating arrives (MEDI-757). Without a current rating, nothing.
+ * Today's highest danger beside the sub nav's "Avalanche" (MEDI-706): its number on its colour, with
+ * the word for screen readers only (MEDI-850), so the link is named "Avalanche, danger 4 High". Until
+ * the forecast loads, an empty space as wide as one chip, so the tabs after it don't move when the
+ * rating arrives (MEDI-757). Without a current rating, nothing.
  * While another view loads, the last rating stays (MEDI-922).
  */
 export function DangerChipSlot({ result, now, zone }: Pick<SlotProps, "result" | "now" | "zone">) {
