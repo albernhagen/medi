@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
 import { UntilExpiry } from "../../components/until-expiry";
 import { AspectRose } from "./aspect-rose";
-import type { ReportsShown } from "./avalanche-reports";
+import { MIN_NAME, MIN_URL, type ReportsShown } from "./avalanche-reports";
 // The switch has the elevation switch's look, and like it is left out of a page kept for no connection.
 import "./by-elevation.css";
 import { FreshnessLine } from "./freshness-line";
@@ -255,6 +255,8 @@ function Body({
           reports={own}
           count={published?.kind === "list" ? published.total : own.length}
         />
+        {/* No activity answer, so no sources to credit: these reports still need theirs. */}
+        <Credits credits={own.length > 0 ? [{ name: MIN_NAME, url: MIN_URL }] : []} />
       </>
     );
   }

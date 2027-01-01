@@ -193,6 +193,13 @@ describe("ForecastPage with a Canadian point's public reports", () => {
     expect(words).toContain("Cold and clear.");
     expect(words).toContain("Selkirks. Skiing, ice climbing.");
     expect(words).toContain("Source's reports page");
+    // The reports' source is still named and linked without the activity answer's credits.
+    expect(words).toContain(
+      "Counts only what was reported to Avalanche Canada Mountain Information Network.",
+    );
+    expect(list(html)).toContain(
+      '<a href="https://avalanche.ca/min" rel="noreferrer">Avalanche Canada Mountain Information Network</a>',
+    );
   });
 
   it("GivenNoReportsNearby_ThenSaysNoFieldReports", async () => {

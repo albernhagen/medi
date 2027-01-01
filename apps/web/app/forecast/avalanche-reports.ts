@@ -10,6 +10,8 @@ import type { RateLimited } from "../../lib/rate-limit";
 
 /** Avalanche Canada's Mountain Information Network, where the public posts the reports. */
 export const MIN_URL = "https://avalanche.ca/min";
+/** The credit's words, as the activity answer names this source. */
+export const MIN_NAME = "Avalanche Canada Mountain Information Network";
 
 export interface ApiReportedAvalanche {
   /** Avalanche Canada's codes, or empty: "1", "W, NW", "belowTreeline", "natural", "stormSlab". */
