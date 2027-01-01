@@ -380,6 +380,7 @@ interface Parts {
   nearby?: ReactNode;
   maps?: ReactNode;
   seasonSnowpack?: ReactNode;
+  history?: ReactNode;
   accuracy?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
@@ -414,6 +415,7 @@ export function LiveForecast({
   nearby,
   maps,
   seasonSnowpack,
+  history,
   accuracy,
   alerts,
   avalanche,
@@ -635,12 +637,13 @@ export function LiveForecast({
           </StakeLinkProvider>
         ) : null}
 
-        {modelTable || seasonSnowpack || nearby || maps || accuracy ? (
+        {modelTable || seasonSnowpack || nearby || maps || history || accuracy ? (
           <div className="forecast-wrap forecast-lower">
             {modelTable}
             {seasonSnowpack}
             {nearby}
             {maps}
+            {history}
             {accuracy}
           </div>
         ) : null}
@@ -737,7 +740,8 @@ export function LiveForecast({
  * - `nearby` and `seasonSnowpack` (Snowpack): the stations and places (MEDI-306), and the season.
  * - `maps` (Maps): NOAA's snow, the stations and the avalanche zones on a map (MEDI-811), also while
  *   there is no weather forecast.
- * - `accuracy` (History): the forecast accuracy table (MEDI-346).
+ * - `history` and `accuracy` (History): the danger and problems of past days (MEDI-701), and the forecast
+ *   accuracy table (MEDI-346).
  * Every view has `sources`, the streamed lines in Sources for what it asked for (MEDI-425), and the
  * header: `givenName` is the saved area's name or the link's (see headingName), `manage` a saved
  * area's controls, `custom` its tag, `saveArea` the button for a place that isn't saved, `elevationSwitch` a saved
@@ -794,13 +798,14 @@ export function ForecastScreen({
     case "ready": {
       const view = buildForecastView(state.forecast, now, givenName);
       if (!view.hasData) {
-        const { nearby, seasonSnowpack, maps, accuracy } = parts;
+        const { nearby, seasonSnowpack, maps, history, accuracy } = parts;
         const lower =
-          nearby || seasonSnowpack || maps || accuracy ? (
+          nearby || seasonSnowpack || maps || history || accuracy ? (
             <>
               {seasonSnowpack}
               {nearby}
               {maps}
+              {history}
               {accuracy}
             </>
           ) : null;

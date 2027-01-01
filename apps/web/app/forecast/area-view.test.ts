@@ -74,22 +74,15 @@ describe("which view an address opens (MEDI-706)", () => {
 describe("the views a point has", () => {
   const yes = () => Promise.resolve(true);
 
-  it("GivenAForecast_ThenHistoryShowsOnlyWithItsSection_AndTomerOnlyForASavedArea", () => {
+  it("GivenAForecast_ThenEveryViewButTomer_WhichIsForASavedArea (MEDI-701)", () => {
     const saved = { discussion: null, savedArea: true };
-    expect(named(areaTabs(at("US"), true, saved))).toEqual([...AREA_VIEWS]);
-    expect(named(areaTabs(at("US"), false, NONE))).toEqual([
-      "overview",
-      "charts",
-      "avalanche",
-      "discussion",
-      "snowpack",
-      "maps",
-    ]);
+    expect(named(areaTabs(at("US"), saved))).toEqual([...AREA_VIEWS]);
+    expect(named(areaTabs(at("US"), NONE))).toEqual(AREA_VIEWS.filter((view) => view !== "tomer"));
   });
 
   it("GivenAUsPoint_ThenItsDiscussionTabWaitsForNothing_AndACanadianOnesForTheAnswer", async () => {
     const discussion = (state: ForecastState, slow: Forecasters) =>
-      areaTabs(state, false, slow).find((tab) => tab.view === "discussion")?.has;
+      areaTabs(state, slow).find((tab) => tab.view === "discussion")?.has;
     expect(discussion(at("US"), NONE)).toBe(true);
     expect(discussion(at("CA"), NONE)).toBeUndefined();
     const has = discussion(at("CA"), { discussion: yes(), savedArea: false });
@@ -99,20 +92,20 @@ describe("the views a point has", () => {
 
   it("GivenAnAnswerThatFails_ThenItsTabDoesntShowAndNothingIsThrown", async () => {
     const failed = { discussion: Promise.reject(new Error("signed out")), savedArea: false };
-    const discussion = areaTabs(at("CA"), false, failed).find((tab) => tab.view === "discussion");
+    const discussion = areaTabs(at("CA"), failed).find((tab) => tab.view === "discussion");
     expect(await discussion?.has).toBe(false);
   });
 
   it("GivenASavedArea_ThenItsTomerTabWaitsForNoAnswer (MEDI-907)", () => {
     for (const country of ["US", "CA"]) {
-      const tabs = areaTabs(at(country), false, { discussion: null, savedArea: true });
+      const tabs = areaTabs(at(country), { discussion: null, savedArea: true });
       expect(tabs).toContainEqual({ view: "tomer", has: true });
     }
   });
 
   it("GivenNoForecast_ThenOnlyTheViewsThatStillHaveSomething", () => {
     const failing = (failure: "unavailable" | "not_covered", slow: Forecasters) =>
-      named(areaTabs({ status: "failed", input, failure }, true, slow));
+      named(areaTabs({ status: "failed", input, failure }, slow));
     expect(failing("unavailable", { discussion: yes(), savedArea: true })).toEqual([
       "overview",
       "avalanche",
@@ -121,7 +114,7 @@ describe("the views a point has", () => {
       "maps",
     ]);
     expect(failing("not_covered", { discussion: null, savedArea: true })).toEqual(["overview"]);
-    expect(areaTabs({ status: "form", input, errors: {} }, true, NONE)).toEqual([]);
+    expect(areaTabs({ status: "form", input, errors: {} }, NONE)).toEqual([]);
   });
 
   it("GivenATownForecastAnswer_ThenTheDiscussionViewShowsUnlessThereIsNone (MEDI-757)", async () => {

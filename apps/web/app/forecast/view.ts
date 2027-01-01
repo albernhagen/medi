@@ -72,6 +72,12 @@ export function fullAddress(point: ApiForecast["point"]): string {
   return parts.length ? parts.join(", ") : coordinatesText(point);
 }
 
+/** "11,018 ft", or "about 11,018 ft" when it is from Open-Meteo's elevation model and not USGS. */
+export function elevationWords(point: ApiForecast["point"]): string {
+  const feet = Math.round(point.elevation).toLocaleString("en-US");
+  return `${point.elevationSource === "open-meteo" ? "about " : ""}${feet} ft`;
+}
+
 /** "Mesa County, Colorado": the county and the state or province, as far as they are known. */
 export function countyAndState(point: ApiForecast["point"]): string {
   return [point.county, point.state]
