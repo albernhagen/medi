@@ -2,6 +2,7 @@ package bcsnow
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,6 +39,11 @@ const (
 	mmPerInch  = 25.4
 	cmPerInch  = 2.54
 	ftPerMetre = 3.28084
+
+	// A depth is checked against the snow water of its hour, or of the closest hour at most pairHours away,
+	// when that water is at least checkedWaterIn inches (MEDI-934).
+	pairHours      = 3
+	checkedWaterIn = 2
 )
 
 // stationIDPattern is a station id, such as 1A01P or 2B08P.
@@ -65,6 +72,9 @@ type table struct {
 	// localDays is each station's readings of each day in snowpack.BCDayZone, by date (MEDI-682). It is
 	// empty for Precipitation, which no history reads.
 	localDays map[string]map[string]localDay
+	// hourly is each station's readings of the whole file, oldest first, to check depths against. Only SnowWater
+	// has it.
+	hourly map[string][]hourValue
 	// firstFullDay is the first day in snowpack.BCDayZone the file covers from midnight on; empty when it has
 	// no row.
 	firstFullDay string
@@ -80,6 +90,33 @@ type dailyValue struct {
 	date  string
 	value float64
 	at    time.Time
+}
+
+// hourValue is one reading, kept small: a season of every station's is over a million.
+type hourValue struct {
+	// hour counts from the Unix epoch.
+	hour  int32
+	value float32
+}
+
+func hourOf(at time.Time) int32 { return int32(at.Unix() / 3600) }
+
+// impossibleDepth reports whether a depth read at at can't be right: less than the water in the snow, which is
+// what a failing depth sensor reads (MEDI-934). It compares the water of the same hour, or else of the closest
+// one within pairHours, the earlier of two as close. With no such water, or under checkedWaterIn of it, the
+// depth stands.
+func impossibleDepth(depthIn float64, at time.Time, water []hourValue) bool {
+	hour := hourOf(at)
+	// water[i] is the first reading at or after the hour.
+	i, _ := slices.BinarySearchFunc(water, hour, func(v hourValue, h int32) int { return cmp.Compare(v.hour, h) })
+	gap, paired := int32(pairHours+1), float32(0)
+	for _, v := range water[max(i-1, 0):min(i+1, len(water))] {
+		if d := max(v.hour-hour, hour-v.hour); d < gap {
+			gap, paired = d, v.value
+		}
+	}
+	// Compared as float32, so a depth equal to its water stays equal.
+	return gap <= pairHours && paired >= checkedWaterIn && float32(depthIn) < paired
 }
 
 // localDay is one station's readings of one day: the last one, the lowest and highest, and how many.
@@ -148,6 +185,7 @@ func parseReadings(body []byte, f File, fetchedAt time.Time) (*table, error) {
 	recent := map[string][]snowpack.Reading{}
 	daily := map[string]map[string]dailyValue{}
 	localDays := map[string]map[string]localDay{}
+	hourly := map[string][]hourValue{}
 	var firstAt time.Time
 	today, firstDate, lastDate := fetchedAt.UTC().Format(dateLayout), "", ""
 	for rows := 0; ; rows++ {
@@ -203,6 +241,9 @@ func parseReadings(body []byte, f File, fetchedAt time.Time) (*table, error) {
 			if f == Precipitation {
 				continue
 			}
+			if f == SnowWater {
+				hourly[id] = append(hourly[id], hourValue{hour: hourOf(at), value: float32(v)})
+			}
 			if localDays[id] == nil {
 				localDays[id] = map[string]localDay{}
 			}
@@ -210,13 +251,17 @@ func parseReadings(body []byte, f File, fetchedAt time.Time) (*table, error) {
 		}
 	}
 
-	t := &table{recent: recent, daily: map[string][]dailyValue{}, localDays: localDays, columns: seen,
+	t := &table{recent: recent, daily: map[string][]dailyValue{}, localDays: localDays, hourly: hourly,
+		columns:   seen,
 		firstDate: firstDate, lastDate: lastDate, fetchedAt: fetchedAt}
 	if !firstAt.IsZero() {
 		t.firstFullDay = firstFullDay(firstAt)
 	}
 	for id := range recent {
 		sort.SliceStable(recent[id], func(i, j int) bool { return recent[id][i].Time.Before(recent[id][j].Time) })
+	}
+	for _, values := range hourly {
+		slices.SortStableFunc(values, func(a, b hourValue) int { return cmp.Compare(a.hour, b.hour) })
 	}
 	for id, byDate := range daily {
 		days := make([]dailyValue, 0, len(byDate))

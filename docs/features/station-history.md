@@ -8,7 +8,7 @@ One in, one out: this adds no screen, link, setting, data store or endpoint, and
 
 - **Asked for** with a latitude, a longitude and two dates, both included, at most 366 days: a week, a month or a season.
 - **Each day** has these values. A value with no reading is missing, never 0; a measured 0 stays 0.
-  - Snow depth: the day's last reading, in inches.
+  - Snow depth: the day's last reading, in inches. For British Columbia it is missing when that reading is less than the water in the snow of that hour ([a failing sensor](bc-snow-stations.md)). An earlier reading of the day does not replace it.
   - New snow: the rise in depth from the day before, never below 0. Missing when either day's depth is.
   - Snow water (the water held in the snow): the day's last reading, in inches.
   - Low and high temperature, in °F.

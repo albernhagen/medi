@@ -138,14 +138,16 @@ func (c *Client) Stations() ([]snowpack.NetworkStation, error) {
 	})
 }
 
-// Readings returns every station's recent hourly snow depth, snow water and air temperature. It fails when
-// any of the three files fails.
+// Readings returns every station's recent hourly snow depth, snow water and air temperature. A depth that
+// can't be right for its water (impossibleDepth) is left out of DepthIn and its time put in DepthLeftOut. It
+// fails when any of the three files fails.
 func (c *Client) Readings() (snowpack.NetworkReadings, error) {
 	files := []File{SnowDepth, SnowWater, AirTemp}
 	tables, err := c.loadAll(files)
 	if err != nil {
 		return snowpack.NetworkReadings{}, err
 	}
+	water := tables[1]
 	out := snowpack.NetworkReadings{Stations: map[string]snowpack.StationSeries{}, FetchedAt: tables[0].fetchedAt}
 	for _, t := range tables {
 		if t.fetchedAt.Before(out.FetchedAt) {
@@ -157,7 +159,7 @@ func (c *Client) Readings() (snowpack.NetworkReadings, error) {
 			s := out.Stations[id]
 			switch f {
 			case SnowDepth:
-				s.DepthIn = readings
+				s.DepthIn, s.DepthLeftOut = checkDepths(readings, water.hourly[id])
 			case SnowWater:
 				s.WaterIn = readings
 			case AirTemp:
@@ -167,6 +169,19 @@ func (c *Client) Readings() (snowpack.NetworkReadings, error) {
 		}
 	}
 	return out, nil
+}
+
+// checkDepths splits a station's depths into those that can be right and the times of those that can't. It
+// leaves readings, which is cached, as it is.
+func checkDepths(readings []snowpack.Reading, water []hourValue) (kept []snowpack.Reading, leftOut []time.Time) {
+	for _, r := range readings {
+		if impossibleDepth(r.Value, r.Time, water) {
+			leftOut = append(leftOut, r.Time)
+		} else {
+			kept = append(kept, r)
+		}
+	}
+	return kept, leftOut
 }
 
 // DailyWater returns one station's snow water and precipitation gauge reading for each UTC day of the water

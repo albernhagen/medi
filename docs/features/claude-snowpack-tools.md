@@ -15,7 +15,7 @@ Takes `places`, 1 to 10 of `{name, latitude, longitude}`. It answers with one en
 - **The station** is the one `GET /snow/season` picks ([the rule](snowpack-normals.md)), with its network, elevation and distance.
 - **The water:** `waterInches`, `normalInches`, `percentOfNormal`, `usualPeak` and `percentOfUsualPeak`, all for `readingDate`, the station's day.
 - **The reading time:** `readingAt` is the midnight that ends that day at a SNOTEL station. It is `null` for British Columbia, whose daily file gives only the day, and for Alberta, where Medi keeps the day's last reading without its time.
-- **The depth** is the same station's latest, with its own day and time. Alberta's stations have none, because Medi reads only their water.
+- **The depth** is the same station's latest, with its own day and time. Alberta's stations have none, because Medi reads only their water. A British Columbia depth that is less than its water is left out, and `depthReason` says so ([the rule](bc-snow-stations.md)).
 - **A missing number has its reason in words** next to it: `percentOfNormalReason`, `percentOfUsualPeakReason` and `depthReason`. For example, the normal is under 1 inch, or no station is in range.
 - **`status`** is `ok`, `no_station` or `failed`. A place that failed doesn't hold back the others. A place that isn't in after 25 seconds is `failed`, and asking again usually works because its answer is kept once it arrives.
 
