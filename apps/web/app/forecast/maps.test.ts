@@ -148,6 +148,9 @@ describe("the stations", () => {
     expect(measuredBesideText(answer.stations, "imperial")).toBe(
       "Measured at Invented Mesa SNOTEL, 1.4 miles away: 44″ on Wed, Dec 30.",
     );
+    expect(measuredBesideText(answer.stations, "metric")).toContain(
+      "SNOTEL, 2.3 km away: 112 cm on",
+    );
     expect(measuredBesideText(answer.stations.slice(1), "imperial")).toBeNull();
     const silent = { ...answer.stations[0]!, depthInches: null };
     expect(measuredBesideText([silent], "imperial")).toBeNull();
