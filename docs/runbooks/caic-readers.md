@@ -72,4 +72,4 @@ Use this if CAIC objects to Medi keeping its records. The delete can't be undone
 
 The daily database backups still hold the records for 7 days. If you [restore one](alerts.md) from before, delete both collections again.
 
-To collect again later, take the setting out of `infra/prod/alertcheck.tf` and delete the documents `caic` and `caic_reports`. Medi then reads the whole history of avalanches, and this season's field reports, again.
+To collect again later, open a PR that takes `MEDI_CAIC_COLLECT` out of `infra/prod/alertcheck.tf` and out of the list of `alert_check_settings.env` keys in `infra/prod/tests/services.tftest.hcl`. With only the first, the required check fails. Once it is applied and deployed, delete the documents `caic` and `caic_reports`. Medi then reads the whole history of avalanches, and this season's field reports, again.
