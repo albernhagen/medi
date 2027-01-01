@@ -132,6 +132,9 @@ definitions:
         example: 1
         type: integer
       reports:
+        description: |-
+          Reports counts the field reports. A CAIC avalanche without one, with no text and no sign of instability,
+          is in reports and total but not in this count.
         example: 12
         type: integer
       reportsWithCollapsing:
