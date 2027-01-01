@@ -7,7 +7,7 @@ Medi stores the avalanches and field reports people post, in one form for every 
 
 ## Product
 
-No new screen yet; later work reads the route. The [public reports section](avalanche-canada-reports.md) and the [AI summary](ai-summary.md) look the same, and now read stored reports. They keep working for a day when Avalanche Canada's site is down. Neither ever holds a CAIC record, and no email does.
+No new screen yet; later work reads the route. Claude can [list the avalanches near a place](claude-avalanche-tools.md). The [public reports section](avalanche-canada-reports.md) and the [AI summary](ai-summary.md) look the same, and now read stored reports. They keep working for a day when Avalanche Canada's site is down. Neither ever holds a CAIC record, and no email does.
 
 ## The route
 
@@ -38,8 +38,8 @@ CAIC is in `sources` only for one of its readers, at a point in or near Colorado
 - `avalanchelog/avcanlog`: Avalanche Canada's reports turned into Medi's codes, over `internal/providers/avcan`. The made-up samples are in `avcanlog/avcanlogtest`, which only the tests and two test tools use.
 - `avalanchelog/caiclog`: the same for CAIC, over `internal/providers/caic`. Its made-up samples are in `caiclog/caiclogtest`, and `caiclog/caicfeedtest` serves them over HTTP in tests.
 - `avalanchelog/firestorelog`: the store. `avalanchelog/memorylog`: the same in memory, for the `summarize` command and tests. Both pass the contract in `avalanchelogtest`.
-- Readers: this route, and `avalanche.ReportsService` for `GET /avalanche/reports` and the AI summary, which takes only Avalanche Canada's reports.
-- `avalanchelog.Access` goes with every read down to the store's query. Its zero value leaves CAIC out. Only this route sets it, from `isCAICReader` in `cmd/api/avalanchediscussion.go`.
+- Readers: this route, Claude's `list_nearby_avalanches`, and `avalanche.ReportsService` for `GET /avalanche/reports` and the AI summary, which takes only Avalanche Canada's reports.
+- `avalanchelog.Access` goes with every read down to the store's query. Its zero value leaves CAIC out. Only this route and Claude's [`list_nearby_avalanches`](claude-avalanche-tools.md) set it, from `isCAICReader` in `cmd/api/avalanchediscussion.go`.
 
 ## Collecting
 

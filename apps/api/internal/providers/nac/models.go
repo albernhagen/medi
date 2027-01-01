@@ -24,6 +24,8 @@ type MapLayerProperties struct {
 	// Center is the avalanche center's name, such as "Bridgeport Avalanche Center".
 	Center   string `json:"center"`
 	CenterId string `json:"center_id"`
+	// State is the zone's two-letter US state, such as "CO".
+	State string `json:"state"`
 	// Timezone is the zone's IANA time zone. StartDate and EndDate are local times in it, with no offset.
 	Timezone     string `json:"timezone"`
 	DangerLevel  int    `json:"danger_level"`
