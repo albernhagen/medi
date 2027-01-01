@@ -78,23 +78,32 @@ The first requests can fail for about a minute.
 
 ## Restore the database
 
-This is the one job that still needs commands. Run them in [Cloud Shell](https://console.cloud.google.com/?cloudshell=true), in the browser, with the project picked. Restore into a copy first. This changes nothing on the live site, so it is also the practice run:
+### Practice it
+
+This shows that the newest backup works. It changes nothing on the live site. Each practice costs less than a cent.
+
+1. Actions, [Practice a database restore](https://github.com/albernhagen/medi/actions/workflows/restore-practice.yml), **Run workflow**, on `main`.
+2. Open the run, press **Review deployments** and approve `apply`.
+3. Wait for it to finish. It can take up to 2 hours, and nobody has to watch. The run's page then says "The backup from … works" and how many `users` and `invites` the copy holds. `users` counts the people who have saved an area, so it can be lower than `invites`.
+
+The run deletes the copy itself. Don't cancel it while it restores: Google may refuse to delete the copy until the restore is done.
+
+When the run fails, its page says why:
+
+- **"no finished backup" or "no backup from the last 2 days":** the daily backup stopped. Run [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml), which puts the backup schedule back if it is gone, and practice again two days later.
+- **"empty or incomplete":** the backup doesn't hold what it should. Compare the counts with the live `users` and `invites` in [Firestore](https://console.cloud.google.com/firestore).
+- **"Google refused the restore":** wait 10 minutes and run it again. Google blocks the copy's name for a few minutes after the last one was deleted.
+- **"could not be deleted":** the copy costs money until it is gone. Run the workflow again: it deletes an old copy first. If that fails too, open [Firestore](https://console.cloud.google.com/firestore), pick the database `restore-practice` and delete it there. Check the name first. Never delete `(default)`, which is the live one.
+- **The sign-in step fails:** the account `medi-restore` isn't there yet. Approve the waiting Terraform apply first.
+
+### Bring the live database back
+
+This is the one job that still needs commands. Run them in [Cloud Shell](https://console.cloud.google.com/?cloudshell=true), in the browser, with the project picked.
+
+The app needs the data in `(default)`. That means deleting the live database, so everything written since the backup is lost and the site fails until it finishes. Only do it when the live data is already useless:
 
 ```sh
 gcloud firestore backups list --format="table(name,snapshotTime,state)"
-gcloud firestore databases restore \
-  --source-backup=<name from the list> --destination-database=restore-check
-```
-
-Look at `users` and `invites` in the copy, in the Firestore console. Then delete the copy:
-
-```sh
-gcloud firestore databases delete --database=restore-check
-```
-
-To bring the live database back, the app needs the data in `(default)`. That means deleting the live database, so everything written since the backup is lost and the site fails until it finishes. Only do it when the live data is already useless:
-
-```sh
 gcloud firestore databases update --database='(default)' --no-delete-protection
 gcloud firestore databases delete --database='(default)'
 # Google blocks the name for about 5 minutes after a delete

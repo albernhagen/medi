@@ -222,6 +222,18 @@ run "only_the_right_github_jobs_sign_in" {
     condition     = google_storage_bucket_iam_member.planner_reads_state.role == "roles/storage.objectViewer" && toset(keys(google_project_iam_member.planner)) == toset(["roles/browser", "roles/serviceusage.serviceUsageConsumer"])
     error_message = "The planner may only read the state and the project's name and number."
   }
+  assert {
+    condition     = endswith(google_service_account_iam_member.restorer_wif.member, "/attribute.restores/yes") && google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.restores"] == "assertion.sub == 'repo:albernhagen/medi:environment:apply' && assertion.workflow_ref == 'albernhagen/medi/.github/workflows/restore-practice.yml@refs/heads/main' ? 'yes' : 'no'"
+    error_message = "Only restore-practice.yml on main, in the environment that waits for approval, may practice a restore."
+  }
+  assert {
+    condition = (
+      google_service_account.restorer.account_id == "medi-restore" &&
+      google_project_iam_member.restorer_restores.role == "roles/datastore.restoreAdmin" &&
+      google_project_iam_member.restorer_owns_copy.condition[0].expression == "resource.name == \"projects/medi-prod-4821/databases/restore-practice\""
+    )
+    error_message = "The practice restore may only read and delete its own copy, never the live database."
+  }
 }
 
 # Editing a comment mustn't ask for an apply, and every rule must still be sent.
