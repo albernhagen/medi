@@ -85,14 +85,6 @@ func TestForecastClient_GetForecast_Integration(t *testing.T) {
 	t.Log("✓ API call successful, response structure valid")
 }
 
-// truncate limits a string to maxLen characters
-func truncate(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen] + "\n... (truncated)"
-}
-
 // orNull returns the value p points to, or "null" for a value Open-Meteo did not send.
 func orNull[T any](p *T) any {
 	if p == nil {
