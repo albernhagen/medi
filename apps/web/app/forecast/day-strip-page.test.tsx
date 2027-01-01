@@ -41,7 +41,7 @@ describe("the 14-day strip on the forecast page", () => {
     expect(html.indexOf('class="next-storm"')).toBeLessThan(html.indexOf('class="day-strip"'));
     // What explains it is closed, above the days; the sun's times stay in view.
     expect(strip(html)).toMatch(
-      /<h2 [^>]*>[^<]*<\/h2><details class="how-to-read"><summary>How to read this<\/summary><div class="how-to-read-body"><p>Later days have fewer models, so their range narrows because models drop out, not because they agree\.<\/p><\/div><\/details><p class="note quiet sun-times">Today the sun rises at 7:02 AM and sets at 5:48 PM\.<\/p><ol/,
+      /<h2 [^>]*>[^<]*<\/h2><details class="how-to-read"><summary>How to read this<\/summary><div class="how-to-read-body"><p>Later days have fewer models, so their range narrows because models drop out, not because they agree\.<\/p><p>The bar is that day’s snow: solid to the lowest model, lighter to the highest\. Every day is on the same scale, 0 to 10″\.<\/p><\/div><\/details><p class="note quiet sun-times">Today the sun rises at 7:02 AM and sets at 5:48 PM\.<\/p><ol/,
     );
   });
 
@@ -53,7 +53,12 @@ describe("the 14-day strip on the forecast page", () => {
     expect(text).toContain("Feb 20");
     expect(text).toContain(card.snowText);
     expect(friday).toContain('class="day-card-bar"');
-    expect(friday).toMatch(/style="left:[\d.]+%;width:[\d.]+%"/);
+    // From zero: the lighter part to the high end, with the solid part to the low end over it.
+    const { low, high } = card.bar!;
+    expect(friday).toContain(
+      `<span class="day-card-bar-high" style="width:${high}%"></span>` +
+        `<span class="day-card-bar-low" style="width:${low}%"></span>`,
+    );
     expect(text).toContain("Snow.");
     expect(text).toContain(`High ${Math.round(card.highF!)}°F, low ${Math.round(card.lowF!)}°F.`);
     expect(text).toContain(`Gusts ${Math.round(card.gustMph!)} mph`);
@@ -76,6 +81,20 @@ describe("the 14-day strip on the forecast page", () => {
     const friday = cards(html).find((c) => c.includes("Friday, February 20"))!;
     const id = /aria-describedby="([^"]+)"/.exec(friday)![1];
     expect(friday).toContain(`<span id="${id}" class="day-card-rest">`);
+  });
+
+  it("GivenABigDay_WhenShown_ThenTheSentenceNamesTheScalesNewTop", () => {
+    const big = {
+      ...forecast,
+      daily: {
+        ...forecast.daily,
+        models: forecast.daily.models.map((m) => ({
+          ...m,
+          snowfall: m.snowfall.map((v, d) => (d === 1 ? 16 : v)),
+        })),
+      },
+    };
+    expect(plain(strip(page(big)))).toContain("Every day is on the same scale, 0 to 20″.");
   });
 
   it("GivenAModelsPartialDay_WhenShown_ThenThatCardCountsOneModelFewer", () => {
@@ -177,6 +196,36 @@ describe("the strip's layout", () => {
     expect(rule("", ".day-card")).toContain("border: 1px solid var(--rule)");
     // The link covers the whole card.
     expect(rule("", ".day-card-press::after")).toContain("inset: 0");
+  });
+
+  it("GivenABar_WhenLaidOut_ThenBothPartsStartAtZeroAndTheRangeIsTheLighterOne", () => {
+    expect(rule("", ".day-card-bar > span")).toContain("left: 0;");
+    expect(rule("", ".day-card-bar > span")).toContain("background: var(--link);");
+    expect(rule("", ".day-card-bar > .day-card-bar-high")).toContain(
+      "background: color-mix(in srgb, var(--link) 70%, var(--rule));",
+    );
+  });
+
+  // WCAG 1.4.11: the lighter part has to stand out from its track in both themes.
+  it("GivenEachTheme_WhenTheLighterPartIsMixed_ThenItIsAtLeast3To1AgainstTheTrack", () => {
+    const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const luminance = (rgb: number[]) => {
+      const [r, g, b] = rgb.map((c) => {
+        const v = c / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    // The light values, and the dark ones (tokens.test.ts holds both dark blocks to the same).
+    for (const theme of [":root", ':root[data-theme="dark"]']) {
+      const block = rule("", theme);
+      const token = (name: string) =>
+        channels(new RegExp(`--${name}: (#\\w{6});`).exec(block)![1]!);
+      const track = token("rule");
+      const mixed = token("link").map((c, i) => 0.7 * c + 0.3 * track[i]!);
+      const [under, over] = [luminance(track), luminance(mixed)].sort((a, b) => a - b);
+      expect((over! + 0.05) / (under! + 0.05), theme).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it("GivenTheSnowTypeLine_WhenOpen_ThenItIsAsWideAsItsCardSoNothingScrollsSideways", () => {

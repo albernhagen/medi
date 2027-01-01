@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  barNote,
+  barTop,
   clockTime,
   daySky,
   localDate,
@@ -215,10 +217,36 @@ describe("snow range and bar", () => {
     expect(snowRangeText({ low: 0, middle: 0.1, high: 0.3 })).toBe("0–0.3″");
   });
 
-  it("GivenARange_WhenDrawn_ThenItSitsOnAFixed0To10InchScale", () => {
-    expect(snowBar({ low: 2, middle: 3, high: 5 })).toEqual({ from: 20, to: 50 });
-    expect(snowBar({ low: 8, middle: 12, high: 18 })).toEqual({ from: 80, to: 100 });
-    expect(snowBar({ low: 0, middle: 0, high: 0.2 })).toBeNull();
+  const upTo = (high: number) => ({ low: 0, middle: high / 2, high });
+
+  it("GivenARange_WhenDrawn_ThenItGrowsFromZeroToItsLowAndHighEnds", () => {
+    expect(snowBar({ low: 2, middle: 3, high: 5 }, 10)).toEqual({ low: 20, high: 50 });
+    expect(snowBar({ low: 16, middle: 20, high: 40 }, 40)).toEqual({ low: 40, high: 100 });
+    expect(snowBar({ low: 0, middle: 0, high: 0.2 }, 10)).toBeNull();
+  });
+
+  it("GivenTheDaysShown_WhenScaled_ThenTheTopIsTheLargestHighRoundedUpTo5AndAtLeast10", () => {
+    expect(barTop([])).toBe(10);
+    expect(barTop([upTo(0), upTo(3)])).toBe(10);
+    expect(barTop([upTo(3), upTo(10)])).toBe(10);
+    expect(barTop([upTo(10.2), upTo(3)])).toBe(15);
+    expect(barTop([upTo(5), upTo(16), upTo(12)])).toBe(20);
+    expect(barTop([upTo(40)])).toBe(40);
+  });
+
+  it("GivenABigDay_WhenTheCardsAreBuilt_ThenEveryBarSharesItsScaleAndNoneIsCutOff", () => {
+    const f = twoModels();
+    f.daily.models[0]!.snowfall = [2, 0, 16];
+    f.daily.models[1]!.snowfall = [6, 0.1, 16];
+    const cards = toDayCards(f);
+    // The top is 20″: 16″ fills 80% of it, and 2–6″ is in proportion.
+    expect(cards.map((c) => c.bar)).toEqual([{ low: 10, high: 30 }, null, { low: 80, high: 80 }]);
+  });
+
+  it("GivenAScalesTop_WhenExplained_ThenOneSentenceNamesIt", () => {
+    expect(barNote(20)).toBe(
+      "The bar is that day’s snow: solid to the lowest model, lighter to the highest. Every day is on the same scale, 0 to 20″.",
+    );
   });
 });
 
