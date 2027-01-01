@@ -3,11 +3,15 @@ import type { ApiArea } from "./areas";
 import {
   checkElevations,
   chosenElevation,
+  editorRow,
+  editorRows,
   ELEVATION_MESSAGES,
   elevationInput,
+  elevationName,
   elevationNote,
   elevationOptions,
   namedElevation,
+  rowsInFeet,
   saveDefault,
   saveElevations,
   type ElevationRequest,
@@ -208,6 +212,72 @@ describe("checkElevations", () => {
   });
 });
 
+describe("the editor in metric (MEDI-899)", () => {
+  const METRES =
+    "Enter each elevation in metres, from 0 to 6,248 and within 1,828 m of the place's own.";
+  const typed = (height: string) => [
+    editorRow("Pass", "11018", "metric"),
+    { ...editorRow("Up", "12500", "metric"), height },
+  ];
+  const check = (height: string, ownFeet = 11018) =>
+    checkElevations(rowsInFeet(typed(height), "metric"), ownFeet, "metric");
+
+  it("GivenAnyStoredElevation_WhenNothingIsEdited_ThenTheSameFeetGoBack", () => {
+    for (let feet = 0; feet <= 20_500; feet++) {
+      const [row] = rowsInFeet(
+        editorRows({ ...pass, elevations: [{ label: "", feet }] }, "metric"),
+        "metric",
+      );
+      if (row?.feet !== String(feet)) throw new Error(`${feet} ft went back as ${row?.feet}`);
+    }
+  });
+
+  it("GivenAHeightTypedAgainAsItWas_ThenTheSameFeet_AndAnotherInWholeFeet", () => {
+    expect(editorRows(pass, "metric").map((r) => r.height)).toEqual(["3358", "3810"]);
+    for (const same of ["3810", " 3,810 "]) {
+      expect(rowsInFeet(typed(same), "metric")[1]!.feet).toBe("12500");
+    }
+    expect(rowsInFeet(typed("3811"), "metric")[1]!.feet).toBe("12503");
+  });
+
+  it("GivenInches_ThenTheRowsGoOnAsTyped", () => {
+    const [own, up] = editorRows(pass);
+    expect(rowsInFeet([own!, { ...up!, height: "12,600" }], "imperial")).toEqual([
+      { label: "Pass", feet: "11018" },
+      { label: "Ski line", feet: "12,600" },
+    ]);
+  });
+
+  it("GivenAHeightOutOfRangeOrNotANumber_ThenTheLimitsInMetres", () => {
+    for (const height of ["", "abc", "-5", "3500.5", "5200", "6249", "99999", "123456"]) {
+      expect(check(height)).toEqual({ ok: false, message: METRES });
+    }
+    expect(check("6249", 20_000)).toEqual({ ok: false, message: METRES });
+  });
+
+  it("GivenTheLimitsItNames_ThenEachIsAllowedFromAnyPlace", () => {
+    expect(check("6248", 20_000).ok).toBe(true);
+    expect(check("0", 3_000).ok).toBe(true);
+    for (let own = 6_100; own <= 14_400; own++) {
+      const shown = Number(editorRow("", String(own), "metric").height);
+      for (const height of [shown - 1828, shown + 1828]) {
+        if (!check(String(height), own).ok) throw new Error(`${height} m refused from ${own} ft`);
+      }
+    }
+  });
+
+  it("GivenALabelThatOnlyRepeatsTheHeight_ThenNoName", () => {
+    for (const label of ["12,500 ft", "3,810 m", "3810", "Place"]) {
+      expect(elevationName({ label, feet: 12500 }, "metric")).toBe("");
+    }
+    expect(elevationName({ label: "3,810 m", feet: 12500 })).toBe("3,810 m");
+    expect(elevationName({ label: "3,810 ft", feet: 12500 }, "metric")).toBe("3,810 ft");
+    const elevations = [{ label: "12,500 ft", feet: 12500 }];
+    expect(editorRows({ ...pass, elevations }, "metric")[0]!.label).toBe("");
+    expect(editorRows({ ...pass, elevations })[0]!.label).toBe("12,500 ft");
+  });
+});
+
 describe("saveElevations", () => {
   function source(result: SetElevationsResult) {
     const set = vi.fn<(id: string, e: ElevationRequest[]) => Promise<SetElevationsResult>>(() =>
@@ -239,6 +309,16 @@ describe("saveElevations", () => {
     );
     expect((await saveElevations("red1", rows, "11018", s)).status).toBe("failed");
     expect(set).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["metric", "in metres, from 0 to 6,248"],
+    ["imperial", "in feet, from 0 to 20,500"],
+    ["furlongs", "in feet, from 0 to 20,500"],
+  ])("GivenTheApiRefusesTheHeight_WhenTheAccountReads %s_ThenItsLimits", async (units, words) => {
+    const refused = source({ ok: false, failure: "invalid_elevation" }).source;
+    const outcome = await saveElevations("red1", rows, 11018, refused, units);
+    expect(outcome.status === "failed" && outcome.message).toContain(words);
   });
 
   it("GivenTheApiRefuses_WhenSaved_ThenItsSentence", async () => {

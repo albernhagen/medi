@@ -47,10 +47,11 @@ const view = buildForecastView(
   withEight(withRunEnding(sampleForecast(), "EcmwfAifs025Single", 77)),
   NOW,
 );
-const field = (props: { hidden?: string[]; hour?: number; phone?: boolean } = {}) =>
+const field = (props: { hidden?: string[]; hour?: number; phone?: boolean; width?: number } = {}) =>
   renderToStaticMarkup(
     <SnowField
       startClosed={[]}
+      startWidth={props.width}
       hourly={view.hourly}
       days={view.fieldDays}
       start={props.hour ?? 47}
@@ -79,11 +80,11 @@ describe("model key", () => {
   it("GivenTheForecast_WhenItLoads_ThenTheKeyHasOneCheckedBoxPerModelInOneRow", () => {
     const html = key(field());
     const names = [...html.matchAll(/class="key-name"[^>]*>([^<]+)</g)].map((m) => m[1]);
-    expect(names).toEqual(["NBM", "ECMWF", "GEM", "GFS", "ICON", "RRFS", "AIFS", "AIGFS"]);
+    expect(names).toEqual(["AIFS", "AIGFS", "ECMWF", "GEM", "GFS", "ICON", "NBM", "RRFS"]);
     const boxes = [...html.matchAll(/<input type="checkbox"[^>]*>/g)].map((m) => m[0]);
     expect(boxes).toHaveLength(8);
     for (const box of boxes) expect(box).toContain('checked=""');
-    expect(boxes[0]).toContain('aria-label="NBM line"');
+    expect(boxes[0]).toContain('aria-label="AIFS line"');
     // Each box carries the line sample, drawn as on the charts.
     expect(html).toMatch(
       /<label class="key-check"><input [^>]*aria-label="ECMWF line"[^>]*\/><svg class="line-sample"[^>]*><line class="line model-ecmwf"/,
@@ -139,6 +140,17 @@ describe("model key", () => {
     const html = key(field({ hidden: others }));
     expect(html).toContain('aria-label="ECMWF: show all models"');
     expect(html).toContain('aria-label="Show only NBM"');
+  });
+
+  it("GivenAModelSwitchedOff_WhenTheChartsAreDrawn_ThenReadingsAndCardsListTheRestAlphabetically", () => {
+    const html = field({ phone: false, width: 936, hidden: ["EcmwIfs"] });
+    const heading = row(html, "Snow total");
+    const card = heading.slice(heading.indexOf('class="stake-card"'));
+    const names = (part: string) =>
+      [...part.matchAll(/class="model-name">([^<]+)</g)].map((m) => m[1]);
+    const rest = ["AIFS", "AIGFS", "GEM", "GFS", "ICON", "NBM", "RRFS"];
+    expect(names(heading.slice(0, heading.indexOf('<div class="plot')))).toEqual(rest);
+    expect(names(card)).toEqual(rest);
   });
 
   it("GivenEachChartWithModelLines_WhenDrawn_ThenEachLineIsNamedAtItsRightEndInItsColour", () => {

@@ -49,9 +49,11 @@ export const BASE_MAP_UNAVAILABLE = "The background map couldn't load, so the pl
 export const TERRAIN_SOURCE = "medi-terrain";
 export const ZONES_SOURCE = "medi-zones";
 export const PINS_SOURCE = "medi-pins";
+export const SNOW_SOURCE = "medi-snow";
 export const PICKED_SOURCE = "medi-picked";
 export const LAYER = {
   hillshade: "medi-hillshade",
+  snow: "medi-snow",
   zoneFill: "medi-zone-fill",
   zoneOutline: "medi-zone-outline",
   pins: "medi-pins",
@@ -149,6 +151,56 @@ export interface ZoneMapPin extends StylePin {
   listed?: boolean;
   /** The place's facts: pressing the pin opens its card with them, and no lookup is made. */
   facts?: PlaceFacts;
+}
+
+/** NOAA's snow as map tiles (MEDI-811): an address with {z}, {x} and {y} in it. */
+export interface SnowPictures {
+  tiles: string;
+}
+
+/** The zooms the API has snow pictures for (docs/features/snow-map.md). */
+export const SNOW_ZOOMS = { min: 4, max: 7 } as const;
+
+/** A snow picture's side, in pixels. */
+const SNOW_TILE_PX = 1024;
+
+/**
+ * The farthest out a map with snow on it goes. MapLibre counts zoom in 512 px tiles, so the 1024 px
+ * pictures of zoom 4 are the ones it asks for at 5. Any farther out it would draw none, and a map with no
+ * snow on it would look like bare ground.
+ */
+export const SNOW_MAP_MIN_ZOOM = SNOW_ZOOMS.min + 1;
+
+/** How strongly the snow covers the map: the key's colours have to be told apart on it. */
+export const SNOW_OPACITY = 0.72;
+
+export const SNOW_ATTRIBUTION =
+  '<a href="https://www.nohrsc.noaa.gov/nsa/">Snow analysis: NOAA NOHRSC</a>';
+
+/** The snow's source. Past the last zoom the map enlarges that zoom's pictures and asks for nothing more. */
+export function snowSource({ tiles }: SnowPictures) {
+  return {
+    type: "raster" as const,
+    tiles: [tiles],
+    tileSize: SNOW_TILE_PX,
+    minzoom: SNOW_ZOOMS.min,
+    maxzoom: SNOW_ZOOMS.max,
+    attribution: SNOW_ATTRIBUTION,
+  };
+}
+
+/** The snow's layer. Each 1 km square keeps its one colour: nothing is smoothed between two. */
+export function snowLayer() {
+  return {
+    id: LAYER.snow,
+    type: "raster" as const,
+    source: SNOW_SOURCE,
+    paint: {
+      "raster-opacity": SNOW_OPACITY,
+      "raster-resampling": "nearest" as const,
+      "raster-fade-duration": 0,
+    },
+  };
 }
 
 type Ring = LonLat[];
@@ -255,9 +307,10 @@ const isMark = (mark: PinMark) => ["==", ["get", "mark"], mark];
 /** The station square's side and its light edge, in pixels, drawn at twice the size for sharp screens. */
 const SQUARE = { side: 14, edge: 2, scale: 2 } as const;
 
-/** "#0a0a0a" as red, green, blue and full opacity. */
+/** "#0a0a0a", or "#fff" as the built styles shorten it, as red, green, blue and full opacity. */
 function rgba(hex: string): number[] {
-  return [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) || 0).concat(255);
+  const full = hex.length === 4 ? hex.replace(/[0-9a-f]/gi, "$&$&") : hex;
+  return [1, 3, 5].map((i) => Number.parseInt(full.slice(i, i + 2), 16) || 0).concat(255);
 }
 
 /** The station's picture: a square in the pin colour with an edge in the halo colour. */

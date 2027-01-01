@@ -4,6 +4,7 @@
 // The API's shapes are in docs/features/avalanche-zones.md and docs/features/location-lookup.md.
 import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
+import { elevation, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import { dateWords } from "../forecast/avalanche-forecast";
 import { DANGER_WORDS } from "./glance";
 
@@ -187,18 +188,13 @@ export function initialView(points: readonly Coordinates[]): MapView {
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, width: clampWidth(width) };
 }
 
-/** The narrowest a view round one point opens, in degrees of longitude: about 16 miles at 38° north. */
-const AROUND_DEGREES = 0.3;
+/** Miles in a degree of longitude at the equator. */
+const MILES_PER_DEGREE = 69.17;
 
-/** The first view round one point (MEDI-306): the point in the middle, and every other in view. */
-export function viewAround(point: Coordinates, others: readonly Coordinates[]): MapView {
-  const centre = project(point);
-  const reach = others
-    .map(project)
-    .map((p) => Math.max(...[p.x - centre.x, p.y - centre.y].map(Math.abs)));
-  // Room past the farthest one for its label.
-  const width = Math.max(...reach.map((r) => r * 2 * 1.3), (WORLD / 360) * AROUND_DEGREES);
-  return { ...centre, width: clampWidth(width) };
+/** The view with a point in the middle whose square is `miles` across on the ground (MEDI-811). */
+export function viewAcross(point: Coordinates, miles: number): MapView {
+  const perDegree = MILES_PER_DEGREE * Math.cos((point.latitude * Math.PI) / 180);
+  return { ...project(point), width: clampWidth((WORLD / 360) * (miles / perDegree)) };
 }
 
 /** A view's square as a `[[west, south], [east, north]]` box, for the base map. */
@@ -355,9 +351,7 @@ export function lookupFailureText(result: Exclude<PlaceLookupResult, { ok: true 
   return "Medi couldn't look up this place. Try again in a few minutes.";
 }
 
-const feet = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-
-/** "10,318 ft", or null without an elevation. */
-export function elevationText(place: PlaceFacts): string | null {
-  return place.elevationFeet === null ? null : `${feet.format(place.elevationFeet)} ft`;
+/** "10,318 ft" or "3,145 m", or null without an elevation. */
+export function elevationText(place: PlaceFacts, units: UnitSystem = UNIT_SYSTEM): string | null {
+  return place.elevationFeet === null ? null : elevation(place.elevationFeet, units);
 }

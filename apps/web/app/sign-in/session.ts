@@ -1,5 +1,6 @@
 // Sign-in rules for the web server (ADR-0059): the session cookie, what the page shows and the
 // emulator's test account. No Next.js or network code here, so the rules are unit tested.
+import type { UnitSystem } from "../../lib/units";
 import { MAX_RETURN_PATH_LENGTH } from "./return-section";
 
 export { MAX_RETURN_PATH_LENGTH };
@@ -15,8 +16,9 @@ export const MAX_EMAIL_LENGTH = 254;
 
 /** What GET /me said about the session's token. */
 export type MeAnswer =
-  // `owner` is there only for the account that manages the invite list (MEDI-362).
-  | { kind: "signed-in"; email: string; owner?: true }
+  // `owner` is there only for the account that manages the invite list (MEDI-362). `units` is what the
+  // account reads Medi in (MEDI-899), missing when the answer had none Medi knows.
+  | { kind: "signed-in"; email: string; owner?: true; units?: UnitSystem }
   | { kind: "not-invited" }
   | { kind: "signed-out" }
   | { kind: "unavailable" };

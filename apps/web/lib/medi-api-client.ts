@@ -98,6 +98,17 @@ import type {
   NearbyStationsResult,
   SnowStationsSource,
 } from "../app/forecast/nearby";
+import type {
+  MapStation,
+  MapStations,
+  MapStationsResult,
+  MapStationsSource,
+  SnowMapSource,
+  SnowPoint,
+  SnowPointResult,
+  SnowTile,
+  SnowTileResult,
+} from "../app/forecast/maps";
 import {
   ACCURACY_PERIOD_DAYS,
   BC_ATTRIBUTION,
@@ -173,6 +184,7 @@ import type {
 import {
   AVALANCHE_STATUSES,
   SKY_WORDS,
+  WEEKDAYS,
   type ApiDayGust,
   type ApiGlance,
   type ApiGlanceDay,
@@ -327,6 +339,12 @@ export const SNOW_STATIONS_TIMEOUT_MS = 15_000;
 export const SNOW_DEPTH_MAX_INCHES = 1_000;
 /** The API sends at most 3 stations, and at most 3 that didn't answer from each of 2 networks. */
 export const NEARBY_STATIONS_MAX = 6;
+/** The most stations GET /snow/stations/map sends. */
+export const MAP_STATIONS_MAX = 60;
+/** The API gives NOAA 12 seconds in all for one answer. */
+export const SNOW_MAP_TIMEOUT_MS = 15_000;
+/** The API's own cap on a picture. */
+export const SNOW_TILE_MAX_BYTES = 4 * 1024 * 1024;
 /** Farther from 0 than any air temperature in the US or Canada, in degrees F. */
 export const AIR_TEMP_MAX_F = 150;
 /** The API waits up to 3 s for Photon, then 8 s for the places' elevations. */
@@ -464,7 +482,9 @@ export type MediApiClient = WeatherForecastSource &
   BenchmarkScoresSource &
   AvalancheZonesSource &
   AvalancheMapSource &
-  PlaceLookupSource;
+  PlaceLookupSource &
+  SnowMapSource &
+  MapStationsSource;
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
@@ -535,11 +555,18 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     url: URL | undefined,
     name: string,
     wait: number,
-    init: { method?: string; body?: string; signal?: AbortSignal | undefined } = {},
+    init: {
+      method?: string;
+      body?: string;
+      signal?: AbortSignal | undefined;
+      /** For an answer that isn't JSON: its type, and how to read it. */
+      picture?: { type: string; read: (response: Response) => Promise<unknown> };
+    } = {},
   ): Promise<Answer> {
     if (!url) return { kind: "none" };
     const callHeaders: Record<string, string> =
       init.body === undefined ? { ...headers } : { ...headers, "content-type": "application/json" };
+    if (init.picture) callHeaders.accept = init.picture.type;
     if (audience) {
       // No identity token, no call: the private API would refuse it anyway.
       const identity = await getIdentityToken(audience, { fetch, log });
@@ -584,9 +611,11 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     // DELETE answers 204 with no body.
     if (response.status === 204) return { kind: "body", body: null };
     try {
-      return { kind: "body", body: await response.json() };
+      const body: unknown = await (init.picture ? init.picture.read(response) : response.json());
+      return { kind: "body", body };
     } catch {
-      log(`${name} returned a body that is not JSON`);
+      if (init.signal?.aborted) return { kind: "none" };
+      log(`${name} returned a body that is not ${init.picture?.type ?? "JSON"}`);
       return { kind: "none" };
     }
   }
@@ -705,6 +734,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     name: string,
     wait: number,
     elevationFeet: number | null = null,
+    signal?: AbortSignal,
   ) {
     const url = apiUrl(path);
     url?.searchParams.set("latitude", String(coordinates.latitude));
@@ -712,7 +742,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     if (elevationFeet !== null && Number.isFinite(elevationFeet)) {
       url?.searchParams.set("elevationFeet", String(Math.round(elevationFeet)));
     }
-    return send(url, name, wait);
+    return send(url, name, wait, { signal });
   }
 
   return {
@@ -996,6 +1026,66 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return { ok: false };
       }
       return { ok: true, ...stations };
+    },
+
+    async getMapStations(
+      coordinates: Coordinates,
+      signal?: AbortSignal,
+    ): Promise<MapStationsResult> {
+      const name = "snow stations for the map";
+      const answer = await get(
+        "/snow/stations/map",
+        coordinates,
+        name,
+        snowStationsTimeoutMs,
+        null,
+        signal,
+      );
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const stations = toMapStations(answer.body);
+      if (!stations) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, ...stations };
+    },
+
+    async getSnowPoint(coordinates: Coordinates, signal?: AbortSignal): Promise<SnowPointResult> {
+      const name = "snow map point";
+      const wait = SNOW_MAP_TIMEOUT_MS;
+      const answer = await get("/snow/map/point", coordinates, name, wait, null, signal);
+      if (answer.kind === "none") return { ok: false };
+      // 502 {"code":"source_failed"}: NOAA didn't answer.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const point = toSnowPoint(answer.body);
+      if (!point) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, point };
+    },
+
+    async getSnowTile({ layer, z, x, y }: SnowTile, signal?: AbortSignal): Promise<SnowTileResult> {
+      const name = "snow map tile";
+      const answer = await send(
+        apiUrl(`/snow/map/${layer}/${z}/${x}/${y}`),
+        name,
+        SNOW_MAP_TIMEOUT_MS,
+        { signal, picture: { type: "image/png", read: readPng } },
+      );
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      return { ok: true, png: answer.body as Uint8Array<ArrayBuffer> };
     },
 
     async getNearbyPlaces(coordinates: Coordinates): Promise<NearbyPlacesResult> {
@@ -1741,7 +1831,6 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
   if (!elevations) return undefined;
   // The parts the table can do without: a malformed one is dropped, never the row.
   const snowpack = nullable(body.snowpack, glanceSnowpackOf) ?? null;
-  const reason = isRecord(body.goodSnow) ? shortText(body.goodSnow.reason)?.trim() : undefined;
   const thaw = isRecord(body.thawNote) ? shortText(body.thawNote.text)?.trim() : undefined;
   return {
     elevationFeet,
@@ -1751,10 +1840,18 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
     elevations,
     snowpack,
     snowpackStatus: snowpackStatusOf(body, snowpack),
-    goodSnow: reason ? { reason } : null,
+    goodSnow: nullable(body.goodSnow, glanceGoodSnowOf) ?? null,
     thawNote: thaw ? { text: thaw } : null,
     rowDanger: dangerLevelOf(body.rowDanger) ?? null,
   };
+}
+
+/** The good snow's inches and day (MEDI-899). Medi writes the sentence, so the API's own isn't read. */
+function glanceGoodSnowOf(value: unknown): ApiGlance["goodSnow"] | undefined {
+  if (!isRecord(value)) return undefined;
+  const averageInches = amount(value.averageInches);
+  const lastDay = WEEKDAYS.find((day) => day === value.lastDay);
+  return averageInches === undefined || !lastDay ? undefined : { averageInches, lastDay };
 }
 
 /**
@@ -3430,23 +3527,118 @@ export function toNearbyStations(body: unknown): NearbyStations | undefined {
   const unavailable = listOf(body.unavailable ?? [], (station) =>
     isRecord(station) ? shortText(station.name)?.trim() || undefined : undefined,
   );
-  const sources = listOf(body.sources ?? [], (source) => {
-    if (!isRecord(source)) return undefined;
-    const attribution = shortText(source.attribution ?? "", 400);
-    if (attribution === undefined) return undefined;
-    return { network: text(source.network), attribution, failed: source.status === "failed" };
-  });
+  const sources = stationSourcesOf(body.sources);
   if (!stations || !unavailable || !sources) return undefined;
   if (unavailable.length > NEARBY_STATIONS_MAX) return undefined;
   return {
     stations,
     unavailable,
     sourceFailed: sources.some((s) => s.failed),
-    // A licence's statement goes with its stations, so only when one of them shows.
-    attributions: sources
-      .filter((s) => s.attribution && stations.some((station) => station.network === s.network))
-      .map((s) => s.attribution),
+    attributions: attributionsOf(sources, stations),
   };
+}
+
+interface StationSource {
+  network: string;
+  attribution: string;
+  failed: boolean;
+}
+
+/** The sources a station answer names, or undefined when one is odd. */
+function stationSourcesOf(value: unknown): StationSource[] | undefined {
+  return listOf(value ?? [], (source) => {
+    if (!isRecord(source)) return undefined;
+    const attribution = shortText(source.attribution ?? "", 400);
+    if (attribution === undefined) return undefined;
+    return { network: text(source.network), attribution, failed: source.status === "failed" };
+  });
+}
+
+/** A licence's statement goes with its stations, so only when one of them shows. */
+function attributionsOf(
+  sources: readonly StationSource[],
+  stations: readonly { network: string }[],
+): string[] {
+  return sources
+    .filter((s) => s.attribution && stations.some((station) => station.network === s.network))
+    .map((s) => s.attribution);
+}
+
+function mapStationOf(value: unknown): MapStation | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = shortText(value.id, 40);
+  const name = shortText(value.name)?.trim();
+  const { network } = value;
+  if (network !== "SNOTEL" && network !== "BC snow station") return undefined;
+  const url = httpsUrl(value.url);
+  const point = pointOf(value);
+  const date = text(value.date);
+  if (!id || !name || !url || !onNetworkSite(url, network) || !point || !isDay(date)) {
+    return undefined;
+  }
+  const elevationFeet = value.elevationFeet == null ? null : finite(value.elevationFeet);
+  const distanceMiles = amount(value.distanceMiles);
+  const depthInches = snowOrNull(value.depthInches);
+  const newSnow24hInches = snowOrNull(value.newSnow24hInches);
+  const water = value.waterInches == null ? null : waterInches(value.waterInches);
+  if (elevationFeet === undefined || distanceMiles === undefined) return undefined;
+  if (depthInches === undefined || newSnow24hInches === undefined || water === undefined) {
+    return undefined;
+  }
+  return {
+    ...{ id, network, name, url, date, elevationFeet, distanceMiles, ...point },
+    ...{ depthInches, newSnow24hInches, waterInches: water },
+  };
+}
+
+/**
+ * GET /snow/stations/map, which is untrusted input. A station with an odd name, link, place or reading is
+ * left out and the answer says one may be missing, so one bad reading doesn't empty the map.
+ */
+export function toMapStations(body: unknown): MapStations | undefined {
+  if (!isRecord(body) || !Array.isArray(body.stations)) return undefined;
+  if (body.stations.length > MAP_STATIONS_MAX) return undefined;
+  const stations = body.stations.map(mapStationOf).filter((station) => station !== undefined);
+  const sources = stationSourcesOf(body.sources);
+  if (!sources) return undefined;
+  return {
+    stations,
+    sourceFailed: stations.length < body.stations.length || sources.some((s) => s.failed),
+    attributions: attributionsOf(sources, stations),
+  };
+}
+
+/** A valid time, which the page writes and the pictures' address holds. */
+function validTime(value: unknown): string | undefined {
+  const time = typeof value === "string" && value.length <= 40 ? Date.parse(value) : NaN;
+  return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
+}
+
+/** GET /snow/map/point, untrusted. A missing value is null, never 0. */
+export function toSnowPoint(body: unknown): SnowPoint | undefined {
+  if (!isRecord(body) || !isRecord(body.source)) return undefined;
+  // A field that isn't there is an odd answer, not a place NOAA has no data for.
+  if (body.depthInches === undefined || body.waterInches === undefined) return undefined;
+  const depthInches = snowOrNull(body.depthInches);
+  const water = body.waterInches == null ? null : waterInches(body.waterInches);
+  const depthValidAt = validTime(body.depthValidAt);
+  const waterValidAt = validTime(body.waterValidAt);
+  const name = shortText(body.source.name)?.trim();
+  const url = httpsUrl(body.source.url);
+  if (depthInches === undefined || water === undefined) return undefined;
+  if (!depthValidAt || !waterValidAt || !name || !url) return undefined;
+  return { depthInches, waterInches: water, depthValidAt, waterValidAt, source: { name, url } };
+}
+
+const PNG_START = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** A picture's bytes; it throws for anything that doesn't start as a PNG or is far too long. */
+async function readPng(response: Response): Promise<Uint8Array<ArrayBuffer>> {
+  const png = new Uint8Array(await response.arrayBuffer());
+  if (png.length > SNOW_TILE_MAX_BYTES || PNG_START.some((byte, i) => png[i] !== byte)) {
+    throw new Error("not a PNG");
+  }
+  return png;
 }
 
 function nearbyPlaceOf(value: unknown): NearbyPlace | undefined {

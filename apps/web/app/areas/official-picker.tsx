@@ -4,6 +4,8 @@
 // other one. The places come with the page, so typing in the filter asks for nothing. The rules and
 // sentences are in official-places.ts.
 import { memo, Suspense, use, useId, useLayoutEffect, useMemo, useState } from "react";
+import { useUnits } from "../../components/account-units";
+import { Measure } from "../../components/measure";
 import { AddPlaceSheet } from "./add-place-sheet";
 import type { ZonesResult } from "./areas-map";
 import { AreasMapLoading } from "./areas-map-slot";
@@ -30,6 +32,7 @@ const statesOf = (places: readonly OfficialPlace[]) => new Set(places.map(({ sta
 
 /** The filter, then the places by state or province and range. Only the states are collapsed. */
 function OfficialList({ places, onPick }: PickProps) {
+  const units = useUnits();
   const id = useId();
   const [typed, setTyped] = useState("");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -83,7 +86,9 @@ function OfficialList({ places, onPick }: PickProps) {
                     <li key={place.id}>
                       <button type="button" onClick={() => onPick(place)}>
                         <span className="official-name">{place.name}</span>{" "}
-                        <span className="official-about">{officialAbout(place)}</span>
+                        <span className="official-about">
+                          <Measure text={officialAbout(place, units)} />
+                        </span>
                       </button>
                     </li>
                   ))}
@@ -103,6 +108,7 @@ const OfficialMap = memo(function OfficialMap({
   zones,
   onPick,
 }: PickProps & { zones: Promise<ZonesResult> }) {
+  const units = useUnits();
   const pins = useMemo<ZoneMapPin[]>(
     () =>
       places.map((place) => ({
@@ -111,11 +117,11 @@ const OfficialMap = memo(function OfficialMap({
         latitude: place.latitude,
         longitude: place.longitude,
         mark: "place",
-        about: `${place.name}, ${officialAbout(place)}`,
+        about: `${place.name}, ${officialAbout(place, units)}`,
         does: "save this place",
         listed: true,
       })),
-    [places],
+    [places, units],
   );
   return (
     <ZoneMap

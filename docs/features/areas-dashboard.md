@@ -38,6 +38,29 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
   - **Wind** (MEDI-641): the same three days. Each has the average peak gust with where it comes from and its hour on the area's clock ("gusts 32 mph W, 2 PM"), its likely range ("likely 26–38"), and the average daytime wind ("wind 12 mph").
   - A missing weather or wind value is a dash, with words for screen readers saying what is missing; the rest of the cell and row still show. Neither group uses a danger colour.
   - On another elevation's row, wind and the freezing level say "same". Its weather is a dash: the API works out temperature and sky at the default elevation only.
+
+### Inches or metric
+
+The page is in the account's [units](unit-choice.md) (MEDI-899). The rest of this page gives the words in inches, which an account on inches sees unchanged. In metric:
+
+| What                                   | Metric                                                                |
+| -------------------------------------- | --------------------------------------------------------------------- |
+| Snow: cells, lead, good snow, map pins | "15 cm", "likely 10–20 cm", "23 cm of dry snow by Friday, light wind" |
+| Snow water                             | Millimetres: "300 mm water"                                           |
+| Temperature                            | °C: "-6° / -13°", "high likely -7 to -5°"                             |
+| Wind                                   | "gusts 51 km/h NW, 2 PM", "likely 42–61", "wind 19 km/h"              |
+| Elevations                             | "Pass, 3,358 m, CAIC"                                                 |
+| Freezing level                         | To the nearest 50 m: "2,850 m", "likely 2,750–3,000"                  |
+| Distances                              | "Red Mountain Pass, 0.8 km", "No station within 80 km"                |
+
+- A screen reader hears the unit in words: "gusts 51 kilometres an hour from the northwest".
+- When the units can't be read, the page is in inches.
+- The sort uses the API's own numbers, so the order is the same in both.
+- "likely 24–41 cm" is wider than "likely 10–16″": the range may go under "likely", and on a phone "cm" under its numbers. Two temperatures below zero may take two lines on a phone.
+- A name the user gave an elevation stays as saved, also "1,500 ft above".
+
+### Sorting, layout and states
+
 - **Sorting:** every header is a button, and the sorted one carries `aria-sort` (`ascending` or `descending`). Pressing a new header sorts names A to Z and numbers most first (the forecast snow columns by the average, Snowpack by percent of normal, a Weather day by its average high, a Wind day by its average peak gust, Freezing level by its average); pressing it again turns the order round.
   - Rows with no value in the column (loading, failed, no data, and for Snowpack any cell without a percent) go last either way; ties keep the saved order.
   - With no choice saved the table is sorted by name, A to Z. A choice saved for a column the table no longer has is ignored; one saved before the Snowpack column still works.

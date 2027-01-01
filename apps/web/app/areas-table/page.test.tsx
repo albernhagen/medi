@@ -79,9 +79,13 @@ describe("/areas-table, the Areas page without JavaScript (MEDI-322)", () => {
         elevation("Hut", 9500, 11),
       ],
     };
-    vi.stubGlobal("fetch", (url: string) =>
-      new URL(url).pathname === "/areas" ? reply({ areas: [area(1)] }) : reply(glance),
-    );
+    const answering = (units: string) =>
+      vi.stubGlobal("fetch", (url: string) => {
+        const { pathname } = new URL(url);
+        if (pathname === "/me") return reply({ email: "friend@example.com", units });
+        return pathname === "/areas" ? reply({ areas: [area(1)] }) : reply(glance);
+      });
+    answering("imperial");
     const page = await html();
     expect(page.split('class="area-elevation"')).toHaveLength(3);
     expect(page).toContain("Ski line, 12,500 ft");
@@ -92,11 +96,16 @@ describe("/areas-table, the Areas page without JavaScript (MEDI-322)", () => {
     expect(page).toContain("11″");
     expect(page).not.toContain("aria-expanded");
     expect(page).not.toContain("more elevation");
+    answering("metric");
+    const metric = (await html()).split(/<[^>]*>/).join("");
+    expect(metric).toContain("Ski line, 3,810 m");
+    expect(metric).toContain("43 cm43 centimetres");
+    expect(metric).not.toMatch(/\d(″| ft\b)/);
   });
 
-  it("GivenThePage_WhenOpened_ThenItAsksForTheListAndOneGlanceEachAndNoZones", async () => {
+  it("GivenThePage_WhenOpened_ThenItAsksForTheUnitsTheListAndOneGlanceEachAndNoZones", async () => {
     await html();
-    expect(calls).toEqual(["/areas", ...areas.map((a) => `/areas/${a.id}/glance`)]);
+    expect(calls).toEqual(["/me", "/areas", ...areas.map((a) => `/areas/${a.id}/glance`)]);
   });
 
   it("GivenASignedOutVisitor_WhenOpened_ThenGoesToSignInAndCallsNoApi", async () => {

@@ -92,6 +92,10 @@
     "avalanche.ca": { "tools": ["get_avalanche_forecast", "list_nearby_avalanches"] },
     "avalanche.state.co.us": { "tools": ["get_regional_discussion", "list_nearby_avalanches"] },
 
+    "www.nohrsc.noaa.gov": { "tools": ["get_estimated_snow"] },
+    "nwcc-apps.sc.egov.usda.gov": { "tools": ["list_snow_stations"] },
+    "aqrt.nrs.gov.bc.ca": { "tools": ["list_snow_stations"] },
+
     "accounts.google.com": { "reason": "signing in to the site" },
     "oauth2.googleapis.com": { "reason": "signing in to the site" },
     "identitytoolkit.googleapis.com": { "reason": "signing in to the site" },

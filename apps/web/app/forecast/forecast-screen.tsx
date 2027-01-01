@@ -236,7 +236,7 @@ function Foot({ children, credit }: { children: ReactNode; credit?: ReactNode })
 /**
  * The page frame for everything that isn't a forecast, in the forecast's order: a heading, the sub
  * nav when the point has views, warnings, avalanche danger, the message, the forecasters' words, the
- * measured snow and the sources. The page passes only the parts of the view shown.
+ * measured snow, the map and the sources. The page passes only the parts of the view shown.
  */
 function Ask({
   children: message,
@@ -376,6 +376,7 @@ interface Parts {
   aiSummary?: ReactNode;
   snowpackLine?: ReactNode;
   nearby?: ReactNode;
+  maps?: ReactNode;
   seasonSnowpack?: ReactNode;
   accuracy?: ReactNode;
   alerts?: ReactNode;
@@ -408,6 +409,7 @@ export function LiveForecast({
   aiSummary,
   snowpackLine,
   nearby,
+  maps,
   seasonSnowpack,
   accuracy,
   alerts,
@@ -629,11 +631,12 @@ export function LiveForecast({
           </StakeLinkProvider>
         ) : null}
 
-        {modelTable || seasonSnowpack || nearby || accuracy ? (
+        {modelTable || seasonSnowpack || nearby || maps || accuracy ? (
           <div className="forecast-wrap forecast-lower">
             {modelTable}
             {seasonSnowpack}
             {nearby}
+            {maps}
             {accuracy}
           </div>
         ) : null}
@@ -728,6 +731,8 @@ export function LiveForecast({
  * - `probabilities` (Charts): the ensemble answer the snow field waits for on its own, and
  *   `retryProbabilities`, which asks for it again.
  * - `nearby` and `seasonSnowpack` (Snowpack): the stations and places (MEDI-306), and the season.
+ * - `maps` (Maps): NOAA's snow, the stations and the avalanche zones on a map (MEDI-811), also while
+ *   there is no weather forecast.
  * - `accuracy` (History): the forecast accuracy table (MEDI-346).
  * Every view has `sources`, the streamed lines in Sources for what it asked for (MEDI-425), and the
  * header: `givenName` is the saved area's name or the link's (see headingName), `manage` a saved
@@ -774,7 +779,7 @@ export function ForecastScreen({
       );
     case "failed":
       return (
-        <Ask {...streamed}>
+        <Ask {...streamed} lower={parts.maps}>
           {state.failure === "rate_limited" ? (
             <FailureMessage failure="rate_limited" retryAfterSeconds={state.retryAfterSeconds} />
           ) : (
@@ -785,12 +790,13 @@ export function ForecastScreen({
     case "ready": {
       const view = buildForecastView(state.forecast, now, givenName);
       if (!view.hasData) {
-        const { nearby, seasonSnowpack, accuracy } = parts;
+        const { nearby, seasonSnowpack, maps, accuracy } = parts;
         const lower =
-          nearby || seasonSnowpack || accuracy ? (
+          nearby || seasonSnowpack || maps || accuracy ? (
             <>
               {seasonSnowpack}
               {nearby}
+              {maps}
               {accuracy}
             </>
           ) : null;

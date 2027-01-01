@@ -358,14 +358,16 @@ describe("SaveAreaFormView", () => {
 describe("SaveArea", () => {
   const point = { latitude: 39.2, longitude: -107.6 };
   it("GivenAPointThatIsntSaved_WhenRendered_ThenOffersToSaveItUnderThePlaceName", () => {
-    const html = renderToStaticMarkup(<SaveArea point={point} place="Grand Mesa" />);
+    const html = renderToStaticMarkup(
+      <SaveArea point={point} place="Grand Mesa" units="imperial" />,
+    );
     expect(html).toContain('<input type="hidden" name="name" value="Grand Mesa"/>');
     expect(html).toContain('<input type="hidden" name="latitude" value="39.2"/>');
     expect(html).toContain('<button type="submit">Save this area</button>');
   });
 
   it("GivenASavedArea_WhenManaged_ThenShowsAlertsRenameAndDeleteNamingTheAreaAndNoFieldYet", () => {
-    const html = renderToStaticMarkup(<ManageArea area={mesa} />);
+    const html = renderToStaticMarkup(<ManageArea area={mesa} units="imperial" />);
     expect(html).toContain('<div class="area-controls">');
     expect(plain(html)).toContain("Rename Mesa Lakes");
     expect(plain(html)).toContain("Delete Mesa Lakes");

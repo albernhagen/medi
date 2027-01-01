@@ -38,6 +38,17 @@ export interface ApiGlanceStation {
   depthInches: number | null;
 }
 
+export const WEEKDAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
 /** A day's sky words, the forecast page's day cards' own. */
 export const SKY_WORDS = ["Snow", "Rain", "Cloudy", "Partly cloudy", "Sunny"] as const;
 export type SkyWord = (typeof SKY_WORDS)[number];
@@ -161,8 +172,11 @@ export interface ApiGlance {
    * "failed" when it didn't load; "ok" with one. Null or missing from an API that doesn't say.
    */
   snowpackStatus?: "ok" | "no_station" | "failed" | null;
-  /** Why the next 3 days are good snow (MEDI-636); null or missing when they aren't. */
-  goodSnow?: { reason: string } | null;
+  /**
+   * The next 3 days' snow when they are good snow (MEDI-636): the models' average, before rounding, and
+   * its last day. compare.ts writes the sentence. Null or missing when they aren't.
+   */
+  goodSnow?: { averageInches: number; lastDay: Weekday } | null;
   /** The first rain or thaw at the area in the next 3 days, in a few words; null or missing for none. */
   thawNote?: { text: string } | null;
   /** The higher of today's and tomorrow's avalanche danger, 1 to 5; null or missing when neither is known. */

@@ -6,6 +6,7 @@
 // each action's Origin header against the host.
 import { revalidatePath } from "next/cache";
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
+import type { UnitSystem } from "../../lib/units";
 import { DASHBOARD_PATH, forecastPath } from "../sign-in/session";
 import {
   addNearby,
@@ -74,16 +75,18 @@ export async function deleteAreaAction(id: string): Promise<RowOutcome> {
 }
 
 /**
- * "Edit elevations" on a saved area's forecast page (MEDI-350). The rows come from the browser and
- * are checked before the API is called; the API checks them again. The Areas page and the forecast
+ * "Edit elevations" on a saved area's forecast page (MEDI-350). The rows come from the browser, in
+ * feet whatever the account's units, which only decide how a refusal is worded (MEDI-899). They are
+ * checked before the API is called; the API checks them again. The Areas page and the forecast
  * page are read again after any answer from the API, so the switch and the table show what is saved.
  */
 export async function setElevationsAction(
   id: string,
   rows: ElevationRow[],
   ownFeet: number,
+  units: UnitSystem,
 ): Promise<ElevationsOutcome> {
-  const outcome = await withAreas((api) => saveElevations(id, rows, ownFeet, api));
+  const outcome = await withAreas((api) => saveElevations(id, rows, ownFeet, api, units));
   if (outcome.status !== "failed" || outcome.message === ELEVATION_MESSAGES.unavailable) {
     revalidatePath(DASHBOARD_PATH);
     revalidatePath("/forecast");

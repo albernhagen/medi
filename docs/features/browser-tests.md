@@ -18,7 +18,7 @@ One in, one out: adds no screen, setting, store or endpoint. It replaces opening
 
 Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`), and its screenshot is named `<screen>-<size>.png`.
 
-The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light and dark at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`. A run saves 52 in all.
+The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light, dark and metric (MEDI-899) at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`. A run saves 62 in all.
 
 On the phone, Areas shows its list or its map ([List and Map switch](areas-dashboard.md)). The test presses Map, checks that the map loads, then goes back to List for the screenshot.
 
@@ -35,9 +35,11 @@ The check fails when a screen:
 - has a map that is hidden or doesn't load (the plain map in its place doesn't count);
 - asks for anything from an outside service.
 
-`touch-targets.spec.ts` opens the forecast's views at 390 px wide on a touch screen (MEDI-650). The snow type word, the stand-alone links and the "Compare a season" label must each answer 44 px both ways. A press anywhere on a weather alert's title must reach its button, not the link above it. A tap 20 px beside each marker on the nearby map must select it, on the base map and on the plain map. `/areas-table` must have no hidden "Show on map" button to focus.
+`touch-targets.spec.ts` opens the forecast's views at 390 px wide on a touch screen (MEDI-650). The snow type word, the stand-alone links and the "Compare a season" label must each answer 44 px both ways. A press anywhere on a weather alert's title must reach its button, not the link above it. A tap 20 px beside each marker on the Maps view's map must select it, on the base map and on the plain map. `/areas-table` must have no hidden "Show on map" button to focus.
 
 `by-elevation.spec.ts` opens Charts for an area with two and with three elevations (MEDI-653), at both sizes: the elevations are side by side, nothing scrolls sideways, and the buttons are 44 px. It presses the switch and the table, makes another elevation the default and reloads, and checks the page when neither the save nor the other forecast works. Each test has a made-up session of its own, because the stand-in API keeps a session's default. It saves `by-elevation` and `by-elevation-dark` screenshots.
+
+`maps.spec.ts` opens an area's [Maps view](area-maps.md) in light and dark at both sizes (MEDI-811), on made-up snow pictures. It counts the requests, checks that other views load no map code, follows an old `#nearby-map` link, keeps the choices over a reload, and scrolls the page past the map with one finger at 360 and 390 px. The made-up session `no-snow-data` has no NOAA data. It saves `maps` screenshots in `test-results/`.
 
 `stake-overlay.spec.ts` opens Charts with a mouse at 1280 px and a finger at 390 px (MEDI-819). The [snow stake's](pin-chart-time.md) line, dots and cards must show and hide as the pointer, a pin, the keyboard, the slider and a day in the address say, and fade unless the reader prefers reduced motion. It also checks the season chart's marker. It saves `stake-shown` and `stake-hidden` screenshots, of the screen and not the whole page.
 
@@ -62,6 +64,8 @@ The check fails when a screen:
 `official-places.spec.ts` opens Areas as a user with no areas (MEDI-845), in light and dark at both sizes: the [official places](official-places-picker.md) from the API's own file, the filter, which must send no request, and the Save sheet from a row and from a pin. The sheet must say "Official Medi place" there, and "Custom place" for a spot pressed on the map. Nothing may scroll sideways and every control must be 44 px tall. It also follows "Somewhere else?" and back, opens the page when the list doesn't load, and uses the list with no WebGL. The made-up sessions `no-areas` and `no-areas-no-list` have no areas. It saves `first-area` screenshots.
 
 `place-search.spec.ts` types in the header's [search box](place-search.md) and opens `/search` (MEDI-844), in light and dark at both sizes: "Medi places" and "Other map results" each label their own places, the arrow keys cross from one to the other with the highlighted place in sight, and Enter opens the official place's own point. For the made-up session `no-map-search` the map can't be searched, and the page must say so. It saves `place-search` screenshots.
+
+`daily-email.spec.ts` draws the [daily email](daily-digest.md#layout) the Go tests save, in inches and metric, with and without its style sheet (MEDI-767). Under 480 px each area must be a stacked block, and from there the table must have columns. Nothing may reach past the screen or be under 14 px. It opens no page of the web app. It saves `daily-email` screenshots in `test-results/`.
 
 How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.
 
