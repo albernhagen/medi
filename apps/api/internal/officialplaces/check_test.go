@@ -2,6 +2,8 @@ package officialplaces
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 )
@@ -61,6 +63,26 @@ func TestCheck(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Check lets an elevation be off by MaxElevationDifferenceFeet, so the texts that say elevationFeet is the
+// ground height must say how exact that is.
+func TestElevationRule_SaysHowFarAnEntryMayBeFromTheGround(t *testing.T) {
+	want := fmt.Sprintf("within %g ft of the looked-up height", MaxElevationDifferenceFeet)
+	texts := map[string]string{"places.yaml": string(file)}
+	for _, path := range []string{"docs/features/official-places.md", "docs/runbooks/official-places.md"} {
+		raw, err := os.ReadFile("../../../../" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts[path] = string(raw)
+	}
+	for name, text := range texts {
+		// A YAML comment wraps onto lines that start with "#".
+		if joined := strings.Join(strings.Fields(strings.ReplaceAll(text, "\n#", " ")), " "); !strings.Contains(joined, want) {
+			t.Errorf("%s doesn't say %q", name, want)
+		}
 	}
 }
 
