@@ -19,6 +19,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -473,6 +474,90 @@ func (c *Client) RunInTransaction(ctx context.Context, fn func(tx Tx) ([]Write, 
 		return err
 	}
 	return ErrAborted
+}
+
+// readIn makes a read whose JSON body names its transaction, and returns the answer. Contention is
+// ErrContention, so RunInTransaction tries again.
+func (c *Client) readIn(ctx context.Context, tx Tx, target string, request map[string]any) ([]byte, error) {
+	request["transaction"] = tx.ID
+	status, body, err := c.Do(ctx, http.MethodPost, target, request)
+	switch {
+	case err != nil:
+		return nil, err
+	case status == http.StatusOK:
+		return body, nil
+	case Contention(status):
+		return nil, ErrContention
+	default:
+		return nil, &StatusError{Status: status}
+	}
+}
+
+// ExistsIn reports whether the document at these path segments exists, read in the transaction, so the commit
+// meets contention when something else writes or deletes it first.
+func (c *Client) ExistsIn(ctx context.Context, tx Tx, segments ...string) (bool, error) {
+	body, err := c.readIn(ctx, tx, c.ActionURL("batchGet"), map[string]any{"documents": []string{c.Name(segments...)}})
+	if err != nil {
+		return false, err
+	}
+	var answers []struct {
+		Found   json.RawMessage `json:"found"`
+		Missing string          `json:"missing"`
+	}
+	if err := json.Unmarshal(body, &answers); err != nil {
+		return false, errors.New("firestore batchGet answer could not be read")
+	}
+	for _, a := range answers {
+		if a.Found != nil {
+			return true, nil
+		}
+		if a.Missing != "" {
+			return false, nil
+		}
+	}
+	return false, errors.New("firestore batchGet answered for no document")
+}
+
+// IDsIn returns the IDs of the documents in the subcollection collection of the document at these path
+// segments, at most limit of them, read in the transaction. It reads no fields.
+func (c *Client) IDsIn(ctx context.Context, tx Tx, limit int, collection string, parent ...string) ([]string, error) {
+	body, err := c.readIn(ctx, tx, c.URL(parent...)+":runQuery", map[string]any{"structuredQuery": map[string]any{
+		"from":   []map[string]any{{"collectionId": collection}},
+		"select": map[string]any{"fields": []map[string]any{{"fieldPath": "__name__"}}},
+		"limit":  limit,
+	}})
+	if err != nil {
+		return nil, err
+	}
+	// One entry per document, and at least one without a document that only carries the read time.
+	var entries []struct {
+		Document *struct {
+			Name string `json:"name"`
+		} `json:"document"`
+		Error json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, errors.New("firestore query answer could not be read")
+	}
+	if len(entries) == 0 {
+		return nil, errors.New("firestore query answer is empty")
+	}
+	prefix := c.Name(append(slices.Clone(parent), collection)...) + "/"
+	var ids []string
+	for _, e := range entries {
+		if e.Error != nil {
+			return nil, errors.New("firestore query answer holds an error")
+		}
+		if e.Document == nil {
+			continue
+		}
+		id, ok := strings.CutPrefix(e.Document.Name, prefix)
+		if !ok || !ValidDocumentID(id) {
+			return nil, errors.New("firestore query answer holds a document of another collection")
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 // pause waits before a retry: nothing before the first attempt, then a random time up to

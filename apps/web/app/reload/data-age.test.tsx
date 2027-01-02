@@ -341,6 +341,20 @@ describe("with no connection", () => {
     expect(text()).not.toContain("Medi can't be reached");
   });
 
+  it("GivenDeleteIsPressedOnAnArea_ThenTheQuestionSaysItsNotesGoToo (MEDI-429)", async () => {
+    await open(
+      OLD,
+      <AreaControls
+        area={area}
+        actions={{ rename: async () => "done", remove: async () => "done" }}
+      />,
+    );
+    await page.press(button("Delete"));
+    expect(text()).toContain(
+      `Delete ${area.name}? Your notes on the models there go too. This can't be undone.`,
+    );
+  });
+
   it("GivenThePageIsHiddenWhileTheServerIsAsked_ThenNoReloadUntilItReturns", async () => {
     const reached = holdReach();
     await open(OLD);

@@ -80,6 +80,13 @@ describe("the views a point has", () => {
     expect(named(areaTabs(at("US"), NONE))).toEqual(AREA_VIEWS.filter((view) => view !== "tomer"));
   });
 
+  it("GivenNoForecast_ThenOnlyASavedAreaKeepsItsHistoryTab (MEDI-429)", () => {
+    const failed = { status: "failed", input, failure: "unavailable" } as const;
+    const tab = { view: "history", has: true };
+    expect(areaTabs(failed, { discussion: null, savedArea: true })).toContainEqual(tab);
+    expect(areaTabs(failed, NONE)).not.toContainEqual(tab);
+  });
+
   it("GivenAUsPoint_ThenItsDiscussionTabWaitsForNothing_AndACanadianOnesForTheAnswer", async () => {
     const discussion = (state: ForecastState, slow: Forecasters) =>
       areaTabs(state, slow).find((tab) => tab.view === "discussion")?.has;
@@ -112,6 +119,7 @@ describe("the views a point has", () => {
       "discussion",
       "tomer",
       "maps",
+      "history",
     ]);
     expect(failing("not_covered", { discussion: null, savedArea: true })).toEqual(["overview"]);
     expect(areaTabs({ status: "form", input, errors: {} }, NONE)).toEqual([]);
@@ -180,6 +188,7 @@ describe("old links to a section", () => {
     ["#maps", "maps"],
     ["#season-snowpack", "snowpack"],
     ["#forecast-accuracy", "history"],
+    ["#model-notes", "history"],
   ])("GivenAnAddressEndingIn%s_WhenItNamesNoView_ThenItOpens_%s", (hash, view) => {
     expect(viewForSection(hash, null, "overview", AREA_VIEWS)).toBe(view);
     // Once there, the page stays.

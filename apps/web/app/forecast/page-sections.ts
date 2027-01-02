@@ -64,6 +64,8 @@ export const PAGE_SECTIONS = [
   // The danger and the problems of past days (MEDI-701).
   { id: "history", view: "history" },
   { id: "forecast-accuracy", view: "history" },
+  // Only for a saved area (MEDI-429).
+  { id: "model-notes", view: "history" },
 ] as const satisfies readonly PageSection[];
 
 export type SectionId = (typeof PAGE_SECTIONS)[number]["id"];

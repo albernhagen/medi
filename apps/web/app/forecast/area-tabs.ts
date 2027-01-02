@@ -14,7 +14,10 @@ export interface AreaTab {
 export interface Forecasters {
   /** The answer that says so for the Discussion view; null when it can't have one. */
   discussion: Promise<boolean> | null;
-  /** Whether the point is a saved area. Its Tomer tab never waits for an answer or goes away (MEDI-907). */
+  /**
+   * Whether the point is a saved area. Its Tomer tab (MEDI-907) and its History tab, which has the notes on
+   * the models (MEDI-429), never wait for an answer or go away.
+   */
   savedArea: boolean;
 }
 
@@ -40,12 +43,14 @@ export function areaTabs(
   if (showsAvalanche(state)) tabs.push({ view: "avalanche", has: true });
   if (discussion) tabs.push({ view: "discussion", has: discussion });
   // A point that can't show an avalanche forecast is one Medi doesn't cover.
-  if (savedArea && showsAvalanche(state)) tabs.push({ view: "tomer", has: true });
+  const savedHere = savedArea && showsAvalanche(state);
+  if (savedHere) tabs.push({ view: "tomer", has: true });
   if (ready) tabs.push({ view: "snowpack", has: true });
   // It needs only the point, so it shows while the weather forecast is failing too (MEDI-811).
   if (showsAvalanche(state)) tabs.push({ view: "maps", has: true });
-  // Its days are on the point's own calendar, and the forecast says the time zone (MEDI-701).
-  if (ready) tabs.push({ view: "history", has: true });
+  // Its days are on the point's own calendar, and the forecast says the time zone (MEDI-701). A saved
+  // area's notes on the models need no forecast (MEDI-429).
+  if (ready || savedHere) tabs.push({ view: "history", has: true });
   return tabs;
 }
 

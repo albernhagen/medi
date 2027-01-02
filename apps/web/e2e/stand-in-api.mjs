@@ -18,6 +18,23 @@ const saved = new Map();
 /** Default elevations saved through PATCH, by token and then area id. */
 const defaults = new Map();
 
+/** Notes on the models, by token and area id, newest date first. Every place starts with two. */
+const modelNotes = new Map();
+const NOTE_MODELS = [
+  ["NcepNbmConus", "NBM"],
+  ["EcmwIfs", "ECMWF"],
+  ["EcmwfAifs025Single", "AIFS"],
+  ["GfsSeamless", "GFS"],
+].map(([id, name]) => ({ id, name }));
+const noteOf = (id, model, date, text) => {
+  const modelName = NOTE_MODELS.find((one) => one.id === model)?.name ?? model;
+  return { id, model, modelName, date, text, createdAt: new Date().toISOString() };
+};
+
+/** A token that starts with this has no notes, and one with "notes-fail-" can't save any. */
+const NO_NOTES = "no-notes-";
+const NOTES_FAIL = "notes-fail-";
+
 /** A token that starts with this has a third elevation in each area, the most an area follows. */
 const THREE_ELEVATIONS = "three-";
 
@@ -89,6 +106,37 @@ function withSaved({ status, body }, token) {
   return { status, body: { areas } };
 }
 
+async function answerModelNotes(request, token, area, id) {
+  const key = `${token} ${area}`;
+  const made = token.startsWith(NO_NOTES)
+    ? []
+    : [
+        noteOf("n2", "EcmwIfs", "2026-02-10", "Ran low here in northwest flow.\nSaw 9, got 14."),
+        noteOf("n1", "GfsSeamless", "2026-01-03", "Too warm below 10,000 ft."),
+      ];
+  const notes = modelNotes.get(key) ?? made;
+  if (request.method === "GET") {
+    return { status: 200, body: { notes, models: NOTE_MODELS, timeZone: "America/Denver" } };
+  }
+  if (token.startsWith(NOTES_FAIL)) {
+    return { status: 503, body: { error: "try again", code: "notes_unavailable" } };
+  }
+  if (request.method === "DELETE") {
+    modelNotes.set(
+      key,
+      notes.filter((note) => note.id !== id),
+    );
+    return { status: 204 };
+  }
+  const { model, date, text } = await readJson(request);
+  const note = noteOf(`n${notes.length + 1}-${Date.now()}`, model, date, text.trim());
+  modelNotes.set(
+    key,
+    [note, ...notes].sort((a, b) => b.date.localeCompare(a.date)),
+  );
+  return { status: 201, body: note };
+}
+
 /** PATCH /areas/{id} with a default elevation. The tests rename nothing. */
 async function saveDefault(request, token, id) {
   if (token === NO_ELEVATIONS) {
@@ -133,6 +181,8 @@ async function answer(request, path, query, token) {
   if (request.method === "PATCH" && area && token) return saveDefault(request, token, area);
   const [, id] = /^\/areas\/([^/]+)\/alert-choices$/.exec(path) ?? [];
   if (request.method === "PUT" && id && token) return saveAlerts(request, token, id);
+  const [, noted, note] = /^\/areas\/([^/]+)\/model-notes(?:\/([^/]+))?$/.exec(path) ?? [];
+  if (noted && token) return answerModelNotes(request, token, noted, note);
   if (path.startsWith("/push/devices") && token) return answerDevices(request, path, token);
   if (request.method !== "GET") {
     return { status: 405, body: { error: "GET only", code: "get_only" } };

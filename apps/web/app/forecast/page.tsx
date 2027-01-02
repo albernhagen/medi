@@ -49,6 +49,7 @@ import {
   loadElevationForecasts,
   loadForecast,
   loadHistory,
+  loadModelNotes,
   loadNearbyPlaces,
   loadNearbyStations,
   loadProbabilities,
@@ -64,6 +65,7 @@ import {
 } from "./load";
 import { MapsSection } from "./maps-section";
 import { asksSnowDepth } from "./measured-depth";
+import { ModelNotesSlot } from "./model-notes-section";
 import { NearbySection } from "./nearby-section";
 import { RecentAvalanchesSlot } from "./recent-avalanches-slot";
 import { RememberForecast } from "./remember-forecast";
@@ -158,6 +160,8 @@ export async function generateMetadata({
 //   names (MEDI-701). A press on another range makes one more call, for that section alone.
 // - How each model's water forecast compared with that station over the last 60 days, under the
 //   history, also only for a US point (MEDI-346).
+// - A saved area's notes on the models, under that table or in its place (MEDI-429). Only the History
+//   view asks.
 // - The heading: a saved area's own name, when the point is one of the user's areas (MEDI-280); else
 //   the name in the link, which search adds (MEDI-488); else the place. The link's area id only
 //   picks between two areas at one point.
@@ -258,6 +262,7 @@ export default async function ForecastPage({
     shows("forecast-accuracy") && asksAccuracy(state) && accuracyEnabled(process.env)
       ? loadAccuracy(input, state)
       : null;
+  const modelNotes = area && shows("model-notes") ? loadModelNotes(input, area.id) : null;
   const zone = ready ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
     ready && shows("hourly")
@@ -331,6 +336,7 @@ export default async function ForecastPage({
             season,
             history,
             accuracy,
+            modelNotes,
           ],
           ...[probabilities, elevations, nearby?.places],
           summarised && loadSummary(summarised.id),
@@ -476,6 +482,11 @@ export default async function ForecastPage({
       accuracy={
         accuracy ? (
           <AccuracySlot result={accuracy} pointElevationFeet={ownElevation} units={units} />
+        ) : null
+      }
+      modelNotes={
+        area && modelNotes ? (
+          <ModelNotesSlot areaId={area.id} result={modelNotes} now={now} />
         ) : null
       }
       alerts={

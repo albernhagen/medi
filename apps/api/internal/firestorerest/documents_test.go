@@ -3,6 +3,7 @@ package firestorerest_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -151,5 +152,76 @@ func TestRangeFails(t *testing.T) {
 		if _, err := client.Range(context.Background(), "things", "a/b", "z", 2); err == nil {
 			t.Error("a bad ID: no error")
 		}
+	}
+}
+
+// ExistsIn and IDsIn decide whether something may be written or deleted, so an answer that says neither yes nor
+// no must be an error.
+func TestExistsInAndIDsIn_GivenAnswers_ThenOnlyAClearOneCounts(t *testing.T) {
+	const doc = "projects/medi/databases/(default)/documents/users/u1/areas/a1"
+	var status int
+	var body, path string
+	var asked map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, asked = r.URL.Path, nil
+		_ = json.NewDecoder(r.Body).Decode(&asked)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+	c, err := firestorerest.New(firestorerest.Options{ProjectID: "medi", BaseURL: server.URL + "/v1/", Tokens: firestorerest.StaticToken("t")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, tx := context.Background(), firestorerest.Tx{ID: "tx1"}
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   bool
+		fails  bool
+	}{
+		{200, `[{"found":{"name":"` + doc + `"}}]`, true, false},
+		{200, `[{"missing":"` + doc + `"}]`, false, false},
+		{200, `[]`, false, true},
+		{200, `{}`, false, true},
+		{500, ``, false, true},
+	} {
+		status, body = tc.status, tc.body
+		got, err := c.ExistsIn(ctx, tx, "users", "u1", "areas", "a1")
+		if got != tc.want || (err != nil) != tc.fails {
+			t.Errorf("ExistsIn %d %s = %v, %v", tc.status, tc.body, got, err)
+		}
+		if asked["transaction"] != "tx1" {
+			t.Errorf("asked %v without the transaction", asked)
+		}
+	}
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   string
+		fails  bool
+	}{
+		{200, `[{"document":{"name":"` + doc + `/notes/n1"}},{"document":{"name":"` + doc + `/notes/n2"}},{"readTime":"x"}]`, "n1,n2", false},
+		{200, `[{"readTime":"x"}]`, "", false},
+		{200, `[]`, "", true},
+		{200, `{}`, "", true},
+		{200, `[{"error":{"code":13}}]`, "", true},
+		{200, `[{"document":{"name":"` + doc + `/other/n1"}}]`, "", true},
+		{500, ``, "", true},
+	} {
+		status, body = tc.status, tc.body
+		got, err := c.IDsIn(ctx, tx, 5, "notes", "users", "u1", "areas", "a1")
+		if strings.Join(got, ",") != tc.want || (err != nil) != tc.fails {
+			t.Errorf("IDsIn %d %s = %v, %v", tc.status, tc.body, got, err)
+		}
+		if asked["transaction"] != "tx1" || path != "/v1/"+doc+":runQuery" {
+			t.Errorf("asked %s with %v", path, asked)
+		}
+	}
+	status, body = http.StatusConflict, ``
+	_, existsErr := c.ExistsIn(ctx, tx, "users", "u1")
+	_, idsErr := c.IDsIn(ctx, tx, 5, "areas", "users", "u1")
+	if !errors.Is(existsErr, firestorerest.ErrContention) || !errors.Is(idsErr, firestorerest.ErrContention) {
+		t.Errorf("409: %v, %v; want ErrContention", existsErr, idsErr)
 	}
 }

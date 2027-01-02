@@ -8,6 +8,7 @@ import { historyAction, mapPlacesAction, retryProbabilitiesAction } from "../for
 import { GET as snowPointRoute } from "../forecast/maps/point/route";
 import { GET as snowTileRoute } from "../forecast/maps/snow/[layer]/[z]/[x]/[y]/route";
 import { GET as mapStationsRoute } from "../forecast/maps/stations/route";
+import { addModelNoteAction, deleteModelNoteAction } from "../forecast/model-notes-actions";
 import ForecastPage from "../forecast/page";
 import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
 import RootLayout from "../layout";
@@ -210,7 +211,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     ["snowpack", ["GET /places/around", "GET /snow/season", "GET /snow/stations"]],
     // The browser asks for the rest of the map: the next test.
     ["maps", ["GET /avalanche/zones"]],
-    ["history", ["GET /history", "GET /weather/accuracy"]],
+    ["history", ["GET /areas/a1/model-notes", "GET /history", "GET /weather/accuracy"]],
   ])(
     "GivenASavedUsCaicArea_WhenIts_%s_ViewOpens_ThenAsksOnlyForWhatItShowsEachOnce",
     async (view, own) => {
@@ -220,6 +221,20 @@ describe("API requests per page and action (MEDI-487)", () => {
       if (view === "overview") expect(calls).toHaveLength(FORECAST_PAGE_REQUESTS);
     },
   );
+
+  it("GivenAForecastPage_WhenANoteIsSavedOrDeleted_ThenOneRequestAndThePageIsNotLoadedAgain (MEDI-429)", async () => {
+    const draft = { model: "EcmwIfs", date: "2026-02-19", text: "Ran low" };
+    const note = { ...draft, id: "n1", modelName: "ECMWF" };
+    api = countingApi({
+      "/areas/a1/model-notes": () => reply(note, 201),
+      "/areas/a1/model-notes/n1": () => Promise.resolve(new Response(null, { status: 204 })),
+    });
+    vi.stubGlobal("fetch", api.fetch);
+    expect((await addModelNoteAction("a1", draft)).status).toBe("saved");
+    expect((await deleteModelNoteAction("a1", "n1")).status).toBe("deleted");
+    expect(api.calls).toEqual(["POST /areas/a1/model-notes", "DELETE /areas/a1/model-notes/n1"]);
+    expect(revalidated).toEqual([]);
+  });
 
   it("GivenTheMapsView_WhenTheBrowserDrawsIt_ThenOneRequestEachForThePointTheStationsAndAPicture (MEDI-811)", async () => {
     const ask = (path: string) =>
@@ -248,7 +263,7 @@ describe("API requests per page and action (MEDI-487)", () => {
       await ForecastPage({ searchParams: Promise.resolve({ ...point, view: "history" }) }),
     );
     expect(api.calls.sort()).toEqual(
-      [...EVERY_VIEW, "GET /history", "GET /weather/accuracy"].sort(),
+      [...EVERY_VIEW, "GET /areas/a1/model-notes", "GET /history", "GET /weather/accuracy"].sort(),
     );
   });
 

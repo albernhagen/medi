@@ -12,6 +12,9 @@
 // once for one user always conflict: Firestore refuses one commit (409 ABORTED), and its retry
 // sees the other's area. That holds whether or not a list read in a transaction locks the
 // collection.
+//
+// An area's notes on the weather models are the subcollection modelNotes under its document (MEDI-429,
+// ADR-0960). Firestore keeps a deleted document's subcollections, so Delete removes the notes itself.
 package firestoreareas
 
 import (
@@ -38,6 +41,12 @@ const (
 	UsersCollection = "users"
 	// AreasCollection is the subcollection under a user's document.
 	AreasCollection = "areas"
+	// NotesCollection is the subcollection under an area's document with the user's notes on the weather models
+	// (MEDI-429, ADR-0960), which internal/modelnotes/firestoremodelnotes reads and writes.
+	NotesCollection = "modelNotes"
+	// notesDeleteMax caps the notes Delete removes with an area. modelnotes.MaxNotes is 100, so more means
+	// something wrote around the limit.
+	notesDeleteMax = 200
 	// listPageSize caps List at one page. areas.MaxAreas is 25, so a full page means something
 	// wrote around the limit.
 	listPageSize = 100
@@ -738,23 +747,34 @@ func (s *Store) patch(ctx context.Context, userID, areaID string, set map[string
 	return toArea(d)
 }
 
-// Delete removes the area. The area must exist, so a missing one is ErrNotFound.
+// Delete removes the area and its model notes in one transaction, so both go or neither does. A note added
+// meanwhile writes the area's document too, so one of the two is tried again. The area must exist, so a missing
+// one is ErrNotFound.
 func (s *Store) Delete(ctx context.Context, userID, areaID string) error {
 	if err := checkIDs(userID, areaID); err != nil {
 		return err
 	}
-	query := url.Values{"currentDocument.exists": {"true"}}
-	status, _, err := s.client.Do(ctx, http.MethodDelete,
-		s.client.URL(UsersCollection, userID, AreasCollection, areaID)+"?"+query.Encode(), nil)
-	if err != nil {
-		return err
-	}
-	switch status {
-	case http.StatusOK:
-		return nil
-	case http.StatusNotFound:
-		return areas.ErrNotFound
-	default:
-		return &firestorerest.StatusError{Status: status}
-	}
+	area := []string{UsersCollection, userID, AreasCollection, areaID}
+	return s.client.RunInTransaction(ctx, func(tx firestorerest.Tx) ([]firestorerest.Write, error) {
+		exists, err := s.client.ExistsIn(ctx, tx, area...)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, areas.ErrNotFound
+		}
+		notes, err := s.client.IDsIn(ctx, tx, notesDeleteMax+1, NotesCollection, area...)
+		if err != nil {
+			return nil, err
+		}
+		if len(notes) > notesDeleteMax {
+			return nil, fmt.Errorf("more than %d model notes: refusing to delete the area", notesDeleteMax)
+		}
+		name := s.client.Name(area...)
+		writes := []firestorerest.Write{{"delete": name}}
+		for _, id := range notes {
+			writes = append(writes, firestorerest.Write{"delete": name + "/" + NotesCollection + "/" + id})
+		}
+		return writes, nil
+	})
 }

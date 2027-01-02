@@ -90,7 +90,7 @@ The page is in the account's [units](unit-choice.md) (MEDI-899). The rest of thi
   - It never shows when the list didn't load or was rate limited.
 - **The list didn't load** (API or database down): "Your areas didn't load", announced as an alert. The first-area screen never shows then.
 - **Rename and Delete** are on each saved area's forecast page, not on the Areas page (MEDI-318, MEDI-317): open the area from the table. The Areas page keeps one status line, which announces a delete made on a forecast page, such as "Deleted Mesa Lakes.", also when the last area goes.
-- **Rename and Delete on the forecast page (MEDI-317):** a saved area's forecast page shows Rename and Delete inside the Manage button beside its heading, for the area the heading names, with a name field (Save and Cancel; a refused name stays in the field with the reason), a confirm step ("Delete Mesa Lakes? This can't be undone."), Escape to cancel, and focus that returns to the button that opened it.
+- **Rename and Delete on the forecast page (MEDI-317):** a saved area's forecast page shows Rename and Delete inside the Manage button beside its heading, for the area the heading names, with a name field (Save and Cancel; a refused name stays in the field with the reason), a confirm step ("Delete Mesa Lakes? Your notes on the models there go too. This can't be undone."), Escape to cancel, and focus that returns to the button that opened it.
   - It doesn't use the browser's confirm window, and there is no undo.
   - Each button's name includes the area's, such as "Rename Mesa Lakes"; they are at least 44 px high and need JavaScript.
   - A point that isn't saved shows "Save this area" instead, and no Rename or Delete.

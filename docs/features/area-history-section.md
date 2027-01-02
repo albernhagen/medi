@@ -6,7 +6,7 @@ One in, one out: adds a section and an address parameter. Nothing can go: no oth
 
 ## Product
 
-- **Who has it:** every US and Canadian point with a weather forecast. Without one the History tab is gone, because the forecast gives the time zone that says which day is today.
+- **Who has it:** every US and Canadian point with a weather forecast. Without one the section is gone, because the forecast gives the time zone that says which day is today. Only a saved area then keeps the History tab, for its [notes on the models](model-notes.md).
 - **The heading** gives the area's name and own elevation. Switching the forecast to another elevation doesn't change it, because the history is the zone's.
 - **The switch:** 7 days (opens first), 30 days, Season. Each range ends today, on the area's own calendar. The season starts on October 1 of the current winter. In summer it is the winter that ended, up to June 7, because the API gives at most 250 days.
 - **The address keeps the range:** `history=30` or `history=season`; without it, 7 days. A link, a reload, another view and Back all keep it. A press changes the address without a new entry for Back.

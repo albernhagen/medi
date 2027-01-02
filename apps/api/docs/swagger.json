@@ -755,6 +755,191 @@
                 }
             }
         },
+        "/areas/{id}/model-notes": {
+            "get": {
+                "description": "Returns the signed-in user's own notes on how each model has done at one of their areas (MEDI-429), newest date first, at most 100, with the models a note can be about and the area's time zone. Another user's area answers 404, like a missing one.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "List the caller's notes on the weather models at a saved area",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.ModelNotesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the notes can't be read (code notes_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Saves a dated note on one of the forecast's models at one of the signed-in user's areas (MEDI-429). Only that user sees it, and it changes no forecast. The text is trimmed and must be 1 to 500 characters. The date can't be after today where the area is. An area holds at most 100 notes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Add a note on a weather model at a saved area",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The note",
+                        "name": "note",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.AddModelNoteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/main.ModelNoteResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "bad body (invalid_request), text (invalid_text), model (invalid_model) or date (invalid_date, or future_date for one after today)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "the area has 100 notes already (code note_limit)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the note can't be saved (code notes_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/areas/{id}/model-notes/{noteId}": {
+            "delete": {
+                "description": "Deletes one of the signed-in user's notes at one of their areas. Another user's area or note answers 404, like a missing one.",
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Delete a note on a weather model",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Note ID",
+                        "name": "noteId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area or note for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the note can't be deleted (code notes_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/areas/{id}/summary": {
             "get": {
                 "description": "For one of the signed-in user's areas: a short summary of the conditions, the aspects and elevations to ride and to avoid, when it was made and the avalanche center's forecast link. It is its own call, apart from the forecast and the glance, because Claude can take several seconds. One summary is shared by every area with the same point, time zone and avalanche zone, and kept for hours. Status is ready, limit_reached (the day's Claude calls are used up; the last summary comes back when its avalanche forecast is still current), unavailable or not_configured (no Claude key). Another user's area answers 404, like a missing one.",
@@ -3764,6 +3949,24 @@
                 }
             }
         },
+        "main.AddModelNoteRequest": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string",
+                    "example": "2026-12-29"
+                },
+                "model": {
+                    "type": "string",
+                    "example": "EcmwIfs"
+                },
+                "text": {
+                    "description": "Text is trimmed, then 1 to 500 characters.",
+                    "type": "string",
+                    "example": "Ran low here in northwest flow"
+                }
+            }
+        },
         "main.AdminStatusPageResponse": {
             "type": "object",
             "properties": {
@@ -5467,7 +5670,8 @@
                             "items": {
                                 "type": "array",
                                 "items": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "format": "float64"
                                 }
                             }
                         }
@@ -6904,6 +7108,62 @@
                 }
             }
         },
+        "main.ModelNoteResponse": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-12-29T18:00:00Z"
+                },
+                "date": {
+                    "description": "Date is the day the note is about, where the area is.",
+                    "type": "string",
+                    "example": "2026-12-29"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "K7Q2M5XNRB3TYWZC4DHJ6FPLSA"
+                },
+                "model": {
+                    "type": "string",
+                    "example": "EcmwIfs"
+                },
+                "modelName": {
+                    "description": "ModelName is the model's short name, or its ID once the forecast has dropped the model.",
+                    "type": "string",
+                    "example": "ECMWF"
+                },
+                "text": {
+                    "description": "Text is plain text, as the person typed it.",
+                    "type": "string",
+                    "example": "Ran low here in northwest flow"
+                }
+            }
+        },
+        "main.ModelNotesResponse": {
+            "type": "object",
+            "properties": {
+                "models": {
+                    "description": "Models are the ones a new note can be about, in the forecast's order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.NoteModel"
+                    }
+                },
+                "notes": {
+                    "description": "Notes are newest date first, at most 100.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ModelNoteResponse"
+                    }
+                },
+                "timeZone": {
+                    "description": "TimeZone is the area's: a note's date can't be after today there.",
+                    "type": "string",
+                    "example": "America/Denver"
+                }
+            }
+        },
         "main.MountainWeatherForecast": {
             "type": "object",
             "properties": {
@@ -6960,6 +7220,19 @@
                     "items": {
                         "$ref": "#/definitions/main.NearbyPlace"
                     }
+                }
+            }
+        },
+        "main.NoteModel": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "example": "EcmwIfs"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "ECMWF"
                 }
             }
         },
