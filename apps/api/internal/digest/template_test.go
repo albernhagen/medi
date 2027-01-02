@@ -577,11 +577,13 @@ func twentyFiveAtTheirLimits(canada bool) []AreaForecast {
 // and one line names the areas past it. Both parts stay under the mailers' 192 KB
 // (smtpmail.MaxBodyBytes, resendmail.MaxBodyBytes).
 func TestComposeKeepsTwentyFiveAreasAtTheirLimitsUnder100KB(t *testing.T) {
-	t.Run("inches", func(t *testing.T) { keepsUnder100KB(t, compose) })
-	t.Run("metric", func(t *testing.T) { keepsUnder100KB(t, composeMetric) })
+	t.Run("inches", func(t *testing.T) { keepsUnder100KB(t, compose, 7) })
+	// Canadian areas' longer metric text, with the reported avalanches' line, leaves room for one block fewer.
+	t.Run("metric", func(t *testing.T) { keepsUnder100KB(t, composeMetric, 6) })
 }
 
-func keepsUnder100KB(t *testing.T, compose func(*testing.T, ...AreaForecast) Message) {
+// canadaBlocks is the fewest blocks the email of 25 Canadian areas may hold; US areas always keep 7.
+func keepsUnder100KB(t *testing.T, compose func(*testing.T, ...AreaForecast) Message, canadaBlocks int) {
 	for _, canada := range []bool{false, true} {
 		msg := compose(t, twentyFiveAtTheirLimits(canada)...)
 		blocks := strings.Count(msg.HTML, `<div id="area-`)
@@ -601,8 +603,12 @@ func keepsUnder100KB(t *testing.T, compose func(*testing.T, ...AreaForecast) Mes
 				t.Errorf("canada %v: row %d is %q, want %s with its notes", canada, i, row[0], limitName(i))
 			}
 		}
-		if blocks < 6 || strings.Count(msg.Body, cutLine) != blocks {
-			t.Errorf("canada %v: %d blocks, want at least 6, each with a cut bottom line", canada, blocks)
+		least := 7
+		if canada {
+			least = canadaBlocks
+		}
+		if blocks < least || strings.Count(msg.Body, cutLine) != blocks {
+			t.Errorf("canada %v: %d blocks, want at least %d, each with a cut bottom line", canada, blocks, least)
 		}
 		// The areas with no block are named, in the table's order, in both parts.
 		var rest []string

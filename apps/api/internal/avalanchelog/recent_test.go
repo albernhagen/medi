@@ -1,6 +1,7 @@
 package avalanchelog_test
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -63,20 +64,37 @@ func TestRecent_GivenCAICsRecords_ThenTheyAreNeitherCountedNorCredited(t *testin
 	}
 }
 
-func TestRecent_GivenNoCollectionInThoseDays_ThenNobodyCanSay(t *testing.T) {
+// A store nobody could fill for days holds none of the newest reports, so its count, 0 or not, isn't the week's.
+func TestRecent_GivenASourceFailingForDays_ThenNobodyCanSay(t *testing.T) {
+	source := &fakeSource{reports: []avalanchelog.Report{slid("avcan", "a", "2026-12-25", 2)}}
+	service, _, c, _ := setup(source, false)
+	near(t, service, 7)
+	source.err = errors.New("avalanche canada answered 503")
+	for range 6 {
+		c.add(24 * time.Hour)
+		near(t, service, 7)
+	}
+	for name, at := range map[string]float64{"near a report": lat, "with none near": lat + 5} {
+		if got, err := service.Recent(t.Context(), at, lon); got != nil || err != nil {
+			t.Errorf("%s: %+v, %v; want nil", name, got, err)
+		}
+	}
+}
+
+func TestRecent_GivenNoCollectionInTheLastDay_ThenNobodyCanSay(t *testing.T) {
 	source := &fakeSource{}
 	service, _, c, _ := setup(source, false)
 	if got, err := service.Recent(t.Context(), lat, lon); got != nil || err != nil {
 		t.Errorf("never read: %+v, %v; want nil", got, err)
 	}
 	near(t, service, 7)
-	c.add(7 * 24 * time.Hour)
-	if got, err := service.Recent(t.Context(), lat, lon); got == nil || err != nil {
-		t.Errorf("read 7 days ago: %+v, %v; want a count", got, err)
-	}
 	c.add(24 * time.Hour)
+	if got, err := service.Recent(t.Context(), lat, lon); got == nil || err != nil {
+		t.Errorf("read 24 hours ago: %+v, %v; want a count", got, err)
+	}
+	c.add(time.Second)
 	if got, err := service.Recent(t.Context(), lat, lon); got != nil || err != nil {
-		t.Errorf("read 8 days ago: %+v, %v; want nil", got, err)
+		t.Errorf("read more than 24 hours ago: %+v, %v; want nil", got, err)
 	}
 	_, _, _, opts := setup(source, false)
 	broken := avalanchelog.NewService(brokenStore{memorylog.New()}, []avalanchelog.Source{source}, opts)
