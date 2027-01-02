@@ -3,15 +3,21 @@
 // Firestore's REST API through internal/firestorerest.
 //
 // Claim creates the document with firestorerest's CreateOnce, the atomic claim: when two runs claim at
-// once, exactly one create succeeds. Release deletes the document. The document holds only the date and the claim
-// time; the ID carries a hash of the email, not the email. Old documents stay; each is a few bytes.
+// once, exactly one create succeeds. Release deletes the document. The document holds the date, the claim
+// time and, once the email was sent, areas: for each area ID whether the email carried that day's avalanche
+// forecast and the danger it gave (MEDI-783). The ID carries a hash of the email, not the email. Old documents
+// stay; each is small.
 package firestoresent
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"strconv"
 	"time"
 
 	"medi/internal/digest"
@@ -76,4 +82,71 @@ func (l *Log) Release(ctx context.Context, email, day string) error {
 		return err
 	}
 	return l.client.Delete(ctx, Collection, DocumentID(email, day))
+}
+
+// Record adds what the sent email carried to the record. A record that is gone stays gone.
+func (l *Log) Record(ctx context.Context, email, day string, areas map[string]digest.SentArea) error {
+	if err := checkDay(day); err != nil {
+		return err
+	}
+	byID := make(map[string]any, len(areas))
+	for id, a := range areas {
+		byID[id] = map[string]any{"mapValue": map[string]any{"fields": map[string]any{
+			"forecast": map[string]any{"booleanValue": a.Forecast},
+			"danger":   map[string]any{"integerValue": strconv.Itoa(a.Danger)},
+		}}}
+	}
+	target := l.client.URL(Collection, DocumentID(email, day)) + "?updateMask.fieldPaths=areas&currentDocument.exists=true"
+	status, _, err := l.client.Do(ctx, http.MethodPatch, target, map[string]any{
+		"fields": map[string]any{"areas": map[string]any{"mapValue": map[string]any{"fields": byID}}},
+	})
+	if err == nil && status != http.StatusOK {
+		err = &firestorerest.StatusError{Status: status}
+	}
+	return err
+}
+
+// Areas returns what the day's email carried for each area, by ID: nothing while it was not sent, or when that
+// was not recorded.
+func (l *Log) Areas(ctx context.Context, email, day string) (map[string]digest.SentArea, error) {
+	if err := checkDay(day); err != nil {
+		return nil, err
+	}
+	status, body, err := l.client.Do(ctx, http.MethodGet, l.client.URL(Collection, DocumentID(email, day)), nil)
+	switch {
+	case err != nil:
+		return nil, err
+	case status == http.StatusNotFound:
+		return nil, nil
+	case status != http.StatusOK:
+		return nil, &firestorerest.StatusError{Status: status}
+	}
+	var doc struct {
+		Fields struct {
+			Areas struct {
+				MapValue struct {
+					Fields map[string]struct {
+						MapValue struct {
+							Fields struct {
+								Forecast struct {
+									BooleanValue bool `json:"booleanValue"`
+								} `json:"forecast"`
+								Danger struct {
+									IntegerValue int `json:"integerValue,string"`
+								} `json:"danger"`
+							} `json:"fields"`
+						} `json:"mapValue"`
+					} `json:"fields"`
+				} `json:"mapValue"`
+			} `json:"areas"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, errors.New("firestoresent: a sent record could not be read")
+	}
+	out := make(map[string]digest.SentArea, len(doc.Fields.Areas.MapValue.Fields))
+	for id, a := range doc.Fields.Areas.MapValue.Fields {
+		out[id] = digest.SentArea{Forecast: a.MapValue.Fields.Forecast.BooleanValue, Danger: a.MapValue.Fields.Danger.IntegerValue}
+	}
+	return out, nil
 }

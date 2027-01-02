@@ -1,7 +1,8 @@
 // Package alertcheck decides who to tell about avalanche danger, a new avalanche forecast, an avalanche
 // warning, snow on the way or a weather warning, and sends it by email and phone, with the phone's morning
-// summary (MEDI-587, ADR-0323; MEDI-589, ADR-0344). The rules are pure functions (rules.go) over what an area's
-// sources say, the person's choices and the clock.
+// summary (MEDI-587, ADR-0323; MEDI-589, ADR-0344). Two more follow the morning email: an avalanche forecast
+// that came out after it, and Chris Tomer's new video (followups.go; MEDI-783, ADR-0972). The rules are pure
+// functions (rules.go) over what an area's sources say, the person's choices and the clock.
 //
 // Run is one check. It walks the invite list, so someone no longer invited is never visited, and asks the
 // list again before every send. Each thing told has a claim, made before the send and given back when the
@@ -9,7 +10,7 @@
 // 06:00 in an area's time zone nothing is claimed or sent about it; what still holds at 06:00 goes then.
 //
 // The package owns its ports. It never asks Open-Meteo or Claude: snow comes from the Snow port, which reads
-// saved forecasts only.
+// saved forecasts only, and what he says from the Videos port, which reads what is stored.
 package alertcheck
 
 import (
@@ -33,6 +34,9 @@ const (
 	// MaxEmailsPerDay is how many alert emails go out in a UTC day, of the 50 Medi may send. The rest are left
 	// for the daily email.
 	MaxEmailsPerDay = 20
+	// MaxFollowUpEmailsPerDay is how many of those may hold only follow-ups to the daily email. The rest are
+	// left for danger, forecasts, warnings and snow.
+	MaxFollowUpEmailsPerDay = 12
 	// sendTimeout bounds one email or one person's devices, also when the run ends meanwhile.
 	sendTimeout = 20 * time.Second
 	// alertTTL is how long a push server keeps an alert for a phone that is offline; summaryTTL is the
@@ -102,7 +106,8 @@ const (
 	ByPhone Route = "phone"
 )
 
-// Key names one claim. Area is empty for the morning summary, which covers all of an account's areas.
+// Key names one claim. Area is empty for the morning summary, which covers all of an account's areas, and for
+// a new video. Its email covers all of the person's accounts, so there UserID is empty too.
 type Key struct {
 	// Person is the email address. A store must keep only a hash of it.
 	Person string
@@ -125,7 +130,7 @@ type SentLog interface {
 	Release(ctx context.Context, key Key) error
 }
 
-// Options configures a Service. Every field is required but Phone and Snow.
+// Options configures a Service. Every field is required but FollowUpMailer, Phone and Snow.
 type Options struct {
 	Invites  Invites
 	Accounts digest.Accounts
@@ -136,8 +141,14 @@ type Options struct {
 	Weather func(latitude, longitude float64) ([]weather.WeatherAlert, error)
 	Zones   Zones
 	Sent    SentLog
+	// Emailed is what the daily email carried; Videos is what is stored of Chris Tomer's.
+	Emailed Emailed
+	Videos  Videos
 	// Mailer sends the alert emails. It returns digest.ErrDailyLimit once the day's are used up.
 	Mailer digest.Mailer
+	// FollowUpMailer sends the emails that hold only follow-ups, under their own lower daily cap
+	// (MaxFollowUpEmailsPerDay). nil is Mailer, where there is no cap.
+	FollowUpMailer digest.Mailer
 	// Phone is nil when notifications are off: email alerts still go.
 	Phone Phone
 	// Snow is nil to leave the snow out of the morning summary and send no snow alert.
@@ -171,6 +182,9 @@ func NewService(opts Options) *Service {
 	if opts.Cutoff <= 0 {
 		opts.Cutoff = digest.DefaultCutoff
 	}
+	if opts.FollowUpMailer == nil {
+		opts.FollowUpMailer = opts.Mailer
+	}
 	return &Service{opts: opts}
 }
 
@@ -184,7 +198,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 	if len(emails) > digest.MaxRecipients {
 		return Report{}, digest.ErrTooManyRecipients
 	}
-	r := &run{Options: s.opts, looks: map[[2]float64]look{}}
+	r := &run{Options: s.opts, looks: map[[2]float64]look{}, videoTexts: map[[2]float64]storedText{}}
 	seen := map[string]bool{}
 	for _, email := range emails {
 		if email == "" || seen[email] {
@@ -196,6 +210,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		r.person(ctx, email)
 	}
+	r.laterVideos(ctx)
 	return r.report, ctx.Err()
 }
 
@@ -204,6 +219,18 @@ type run struct {
 	Options
 	report Report
 	looks  map[[2]float64]look
+	// sentAreas is what the day's email to sentTo carried.
+	sentTo    string
+	sentAreas map[string]digest.SentArea
+	// video is the newest one, once asked for, and videoTexts what it says for each point.
+	video                  Video
+	videoAsked, videoFound bool
+	videoTexts             map[[2]float64]storedText
+	// deferred are the video follow-ups for the second pass. lookups bounds their county lookups; it is nil
+	// until that pass.
+	deferred   []videoLater
+	lookups    context.Context
+	waitLogged bool
 }
 
 // look is what one point gave, kept for the check so that a failing source is asked once.
@@ -232,7 +259,9 @@ func (r *run) person(ctx context.Context, email string) {
 		r.fail("could not look up an account; skipping the person", who, "error", err)
 		return
 	}
-	var mail []message // one part an area, sent as one email
+	var mail []message   // one part an area, sent as one email
+	var videoMail []Area // the areas whose video follow-up goes in that email too
+	later := videoLater{email: email, who: who}
 	for _, id := range ids {
 		list, err := r.Areas.List(ctx, id)
 		if err != nil {
@@ -249,8 +278,19 @@ func (r *run) person(ctx context.Context, email string) {
 			}
 		}
 		r.morning(ctx, acc, who)
+		videoMail = append(videoMail, wanting(list, func(c alerts.Choice) bool { return c.Email })...)
+		if r.videoPhone(ctx, acc, who) {
+			later.phones = append(later.phones, acc)
+		}
 	}
-	r.email(ctx, email, mail, who)
+	video, wait := r.newVideo(ctx, Key{Person: email, Route: ByEmail}, videoMail, who)
+	if wait {
+		later.byEmail = videoMail
+	}
+	r.email(ctx, email, mail, video, who)
+	if wait || len(later.phones) > 0 {
+		r.deferred = append(r.deferred, later)
+	}
 }
 
 // message is what there is to tell about one area by one route.
@@ -267,8 +307,13 @@ func (a Area) wants(types ...alerts.Type) bool {
 	return slices.ContainsFunc(types, func(t alerts.Type) bool { return a.Choices[t].Email || a.Choices[t].Phone })
 }
 
+// wanting are the areas with the new video alert on by a route.
+func wanting(list []Area, on func(alerts.Choice) bool) []Area {
+	return slices.DeleteFunc(slices.Clone(list), func(a Area) bool { return !on(a.Choices[alerts.NewVideo]) })
+}
+
 // avalancheTypes are the alerts that come from the area's avalanche forecast.
-var avalancheTypes = []alerts.Type{alerts.Danger, alerts.AvalancheWarning, alerts.NewForecast}
+var avalancheTypes = []alerts.Type{alerts.Danger, alerts.AvalancheWarning, alerts.NewForecast, alerts.ForecastAfterEmail}
 
 // area sends the area's notification and returns what the person's email has to say of the area.
 func (r *run) area(ctx context.Context, acc *account, a Area, who slog.Attr) (message, bool) {
@@ -284,7 +329,7 @@ func (r *run) area(ctx context.Context, acc *account, a Area, who slog.Attr) (me
 	if Quiet(now, zone) {
 		return message{}, false
 	}
-	events, center := r.due(ctx, a, now, zone, who)
+	events, center := r.due(ctx, acc.user.Email, a, now, zone, who)
 	byRoute := func(route Route, on func(alerts.Choice) bool) message {
 		m := message{area: a, center: center}
 		for _, e := range events {
@@ -307,11 +352,16 @@ func (r *run) area(ctx context.Context, acc *account, a Area, who slog.Attr) (me
 
 // due reads the sources that the area's alerts need and returns what each gives, and the avalanche center's
 // name. A source that can't be read gives nothing and doesn't stop the others.
-func (r *run) due(ctx context.Context, a Area, now time.Time, zone *time.Location, who slog.Attr) (events []Event, center string) {
+func (r *run) due(ctx context.Context, email string, a Area, now time.Time, zone *time.Location, who slog.Attr) (events []Event, center string) {
 	if a.wants(avalancheTypes...) {
 		switch l := r.look(a); {
 		case l.err == nil:
 			events, center = Due(a.Choices, l.forecast, now, zone), l.forecast.Center.Name
+			if a.wants(alerts.ForecastAfterEmail) {
+				if e, ok := r.lateForecast(ctx, email, a, l.forecast, now, zone, who); ok {
+					events = append(events, e)
+				}
+			}
 		case !errors.Is(l.err, avalanche.ErrNoZone) && !errors.Is(l.err, avalanche.ErrNoForecast):
 			r.fail("could not read an avalanche forecast; no avalanche alert for the area", who, "error", l.err)
 		}
@@ -459,8 +509,28 @@ func (r *run) notify(ctx context.Context, acc *account, m push.Message, keys []K
 	r.settle(ctx, err, keys, who)
 }
 
-// email sends one email about every area in list, with what this check won of it.
-func (r *run) email(ctx context.Context, to string, list []message, who slog.Attr) {
+// videoPhone sends the account's video follow-up: one notification for every area with it on by phone. later is
+// true when a county has to be looked up first.
+func (r *run) videoPhone(ctx context.Context, acc *account, who slog.Attr) (later bool) {
+	list := wanting(acc.areas, func(c alerts.Choice) bool { return c.Phone })
+	if len(list) == 0 || !r.devices(ctx, acc, who) {
+		return false
+	}
+	m, later := r.newVideo(ctx, Key{Person: acc.user.Email, UserID: acc.user.UID, Route: ByPhone}, list, who)
+	if m == nil || !r.claimVideo(ctx, m, who) {
+		return later
+	}
+	r.notify(ctx, acc, push.Message{Title: videoTitle, Body: m.phoneText(), Navigate: m.link(r.Portal), TTL: alertTTL, Urgency: push.UrgencyNormal}, []Key{m.key}, who)
+	return false
+}
+
+// followUpsOnly reports whether every claim is a follow-up to the daily email.
+func followUpsOnly(keys []Key) bool {
+	return !slices.ContainsFunc(keys, func(k Key) bool { return k.Alert != alerts.NewVideo && k.Alert != alerts.ForecastAfterEmail })
+}
+
+// email sends one email about every area in list and the new video, if any, with what this check won of it.
+func (r *run) email(ctx context.Context, to string, list []message, video *videoMessage, who slog.Attr) {
 	var parts []areaAlerts
 	var keys []Key
 	for _, m := range list {
@@ -471,21 +541,32 @@ func (r *run) email(ctx context.Context, to string, list []message, who slog.Att
 			parts, keys = append(parts, r.alertsOf(m)), append(keys, m.keys...)
 		}
 	}
-	if len(parts) == 0 {
+	if video != nil {
+		if ctx.Err() == nil && r.claimVideo(ctx, video, who) {
+			keys = append(keys, video.key)
+		} else {
+			video = nil
+		}
+	}
+	if len(keys) == 0 {
 		return
 	}
 	// A stopped check finishes the send it has claimed, so its result is known.
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
 	defer cancel()
-	if err := r.mail(sctx, to, parts); err != nil {
+	mailer := r.Mailer
+	if followUpsOnly(keys) {
+		mailer = r.FollowUpMailer
+	}
+	if err := r.mail(sctx, mailer, to, parts, video); err != nil {
 		r.settle(ctx, err, keys, who)
 		return
 	}
 	r.report.Emails++
-	r.Logger.Info("alerts: sent an email", who, "areas", len(parts), "claims", len(keys))
+	r.Logger.Info("alerts: sent an email", who, "areas", len(parts), "video", video != nil, "claims", len(keys))
 }
 
-func (r *run) mail(ctx context.Context, to string, parts []areaAlerts) error {
+func (r *run) mail(ctx context.Context, mailer digest.Mailer, to string, parts []areaAlerts, video *videoMessage) error {
 	_, invited, err := r.Invites.Find(ctx, to)
 	switch {
 	case err != nil:
@@ -493,11 +574,11 @@ func (r *run) mail(ctx context.Context, to string, parts []areaAlerts) error {
 	case !invited:
 		return push.ErrNotInvited
 	}
-	msg, err := writeEmail(to, parts, r.Portal)
+	msg, err := writeEmail(to, parts, video, r.Portal)
 	if err != nil {
 		return err
 	}
-	if err := r.Mailer.Send(ctx, msg); !errors.Is(err, digest.ErrAlreadySent) {
+	if err := mailer.Send(ctx, msg); !errors.Is(err, digest.ErrAlreadySent) {
 		return err
 	}
 	return nil // the provider has this very email already

@@ -18,6 +18,9 @@ import (
 // morningTitle is the title of the phone's morning summary.
 const morningTitle = "Morning summary: danger and 24-hour snow"
 
+// videoTitle is the heading of the follow-up about his new video.
+const videoTitle = "Chris Tomer's new video"
+
 const (
 	// maxNameRunes cuts a center's name, which comes from outside. An area's own is at most 60 characters.
 	maxNameRunes = 100
@@ -40,6 +43,8 @@ type areaAlerts struct {
 	// without any.
 	Lines  []string
 	Center string
+	// Detail is the bottom line of the forecast follow-up, in the center's words.
+	Detail string
 	// Weather are the snow and weather warning sentences. Each warning names its own source.
 	Weather []string
 	Credits []Credit
@@ -57,6 +62,9 @@ func newAreaAlerts(name, center, url string, events []Event) areaAlerts {
 		if e.Credit != (Credit{}) {
 			out.Credits = append(out.Credits, e.Credit)
 		}
+		if e.Detail != "" {
+			out.Detail = e.Detail
+		}
 		if !slices.Contains(*lines, e.Text) {
 			*lines = append(*lines, e.Text)
 		}
@@ -67,10 +75,44 @@ func newAreaAlerts(name, center, url string, events []Event) areaAlerts {
 // phoneText is the body of the area's notification; its title is the area's name.
 func (a areaAlerts) phoneText() string {
 	lines := slices.Clone(a.Lines)
+	if a.Detail != "" {
+		lines = append(lines, cut(a.Detail, maxPhoneBottomLine))
+	}
 	if a.Center != "" {
 		lines = append(lines, "From "+a.Center+".")
 	}
 	return fitted(append(lines, a.Weather...))
+}
+
+// phoneText is the body of the video's notification, a sentence or more for each text.
+func (m *videoMessage) phoneText() string {
+	lines := make([]string, len(m.Texts))
+	for i, t := range m.Texts {
+		lines[i] = t.Names() + ":"
+		if words := t.Words(); words != "" {
+			lines[i] += " " + words
+		}
+		if t.Changed != "" {
+			lines[i] += " What changed: " + t.Changed
+		}
+	}
+	return fitted(lines)
+}
+
+// Words is his takeaway, or that there is none when only his other lines are stored.
+func (t videoTexts) Words() string {
+	if t.Takeaway == "" && t.Changed == "" {
+		return "No takeaway for here. The rest of what he says is in Medi."
+	}
+	return t.Takeaway
+}
+
+// link is the page of the only area, or else the list of areas.
+func (m *videoMessage) link(portal string) string {
+	if len(m.Texts) == 1 && len(m.Texts[0].Areas) == 1 {
+		return m.Texts[0].Areas[0].URL
+	}
+	return portal + "/areas"
 }
 
 // fitted joins the sentences for a notification. When they do not all fit it says how many are left.
@@ -86,10 +128,14 @@ func fitted(sentences []string) string {
 	return text
 }
 
-// writeEmail is one email about every area in list.
-func writeEmail(to string, list []areaAlerts, portal string) (digest.Message, error) {
-	subject := "Medi alert: " + list[0].Name
-	if len(list) > 1 {
+// writeEmail is one email about every area in list and the new video. Either may be missing, never both.
+func writeEmail(to string, list []areaAlerts, video *videoMessage, portal string) (digest.Message, error) {
+	subject := "Medi: " + videoTitle
+	switch len(list) {
+	case 0:
+	case 1:
+		subject = "Medi alert: " + list[0].Name
+	default:
 		subject = fmt.Sprintf("Medi alerts: %d areas", len(list))
 	}
 	choose := ""
@@ -102,6 +148,9 @@ func writeEmail(to string, list []areaAlerts, portal string) (digest.Message, er
 		for _, line := range a.Lines {
 			text.WriteString(line + "\n")
 		}
+		if a.Detail != "" {
+			text.WriteString(a.Detail + "\n")
+		}
 		if a.Center != "" {
 			text.WriteString("From " + a.Center + ".\n")
 		}
@@ -112,6 +161,24 @@ func writeEmail(to string, list []areaAlerts, portal string) (digest.Message, er
 			text.WriteString("Forecast in Medi\n" + a.URL + "\n")
 		}
 		text.WriteString("\n")
+	}
+	if video != nil {
+		text.WriteString(videoTitle + "\nPublished " + video.Published + ". Summarized by AI from his video.\nWatch it on YouTube\n" + video.URL + "\n\n")
+		for _, t := range video.Texts {
+			text.WriteString(t.Names() + "\n")
+			if words := t.Words(); words != "" {
+				text.WriteString(words + "\n")
+			}
+			if t.Changed != "" {
+				text.WriteString("What changed: " + t.Changed + "\n")
+			}
+			for _, a := range t.Areas {
+				if a.URL != "" {
+					text.WriteString(a.Name + " in Medi\n" + a.URL + "\n")
+				}
+			}
+			text.WriteString("\n")
+		}
 	}
 	if choose != "" {
 		text.WriteString("Choose what Medi sends you\n" + choose + "\n")
@@ -126,7 +193,7 @@ func writeEmail(to string, list []areaAlerts, portal string) (digest.Message, er
 		}
 	}
 	var html strings.Builder
-	if err := emailHTML.Execute(&html, map[string]any{"Title": subject, "Areas": list, "Choose": choose, "Credits": credits}); err != nil {
+	if err := emailHTML.Execute(&html, map[string]any{"Title": subject, "Areas": list, "Video": video, "VideoTitle": videoTitle, "Choose": choose, "Credits": credits}); err != nil {
 		return digest.Message{}, fmt.Errorf("write the alert email: %w", err)
 	}
 	return digest.Message{To: to, Subject: subject, Body: text.String(), HTML: html.String()}, nil
@@ -149,6 +216,9 @@ var emailHTML = template.Must(template.New("alert").Parse(`<!DOCTYPE html>
 {{- range .Lines}}
 <p style="margin:0">{{.}}</p>
 {{- end}}
+{{- if .Detail}}
+<p style="margin:4px 0 0">{{.Detail}}</p>
+{{- end}}
 {{- if .Center}}
 <p style="margin:4px 0 0;font-size:14px;color:#55575C">From {{.Center}}.</p>
 {{- end}}
@@ -157,6 +227,25 @@ var emailHTML = template.Must(template.New("alert").Parse(`<!DOCTYPE html>
 {{- end}}
 {{- if .URL}}
 <p style="margin:4px 0 0"><a href="{{.URL}}" style="color:#1747B5;font-weight:700">Forecast in Medi</a></p>
+{{- end}}
+<hr style="border:0;border-top:1px solid #D5D6DA;margin:16px 0">
+{{- end}}
+{{- with .Video}}
+<h2 style="margin:0 0 4px;font-size:20px;font-weight:750;line-height:1.25">{{$.VideoTitle}}</h2>
+<p style="margin:0;font-size:14px;color:#55575C">Published {{.Published}}. Summarized by AI from his video. <a href="{{.URL}}" style="color:#1747B5">Watch it on YouTube</a></p>
+{{- range .Texts}}
+<h3 style="margin:16px 0 4px;font-size:18px">{{.Names}}</h3>
+{{- with .Words}}
+<p style="margin:0;font-weight:600">{{.}}</p>
+{{- end}}
+{{- if .Changed}}
+<p style="margin:8px 0 0"><strong style="font-weight:700">What changed</strong><br>{{.Changed}}</p>
+{{- end}}
+{{- range .Areas}}
+{{- if .URL}}
+<p style="margin:4px 0 0"><a href="{{.URL}}" style="color:#1747B5;font-weight:700">{{.Name}} in Medi</a></p>
+{{- end}}
+{{- end}}
 {{- end}}
 <hr style="border:0;border-top:1px solid #D5D6DA;margin:16px 0">
 {{- end}}

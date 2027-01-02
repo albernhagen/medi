@@ -100,3 +100,33 @@ func TestReadCoverage(t *testing.T) {
 		t.Errorf("with no video: %+v, %v", got, err)
 	}
 }
+
+// MEDI-783: the alert about a new video shows that video's text or nothing.
+func TestForVideo_GivesTheCountysTextOrItsRegionsAndNeverAnotherVideos(t *testing.T) {
+	ctx := context.Background()
+	_, _, m, tr, _ := setup("")
+	video, made := tr.t.Video, published.Add(time.Hour)
+	older := videoforecast.Video{ID: "aaaaaaaaaa0", PublishedAt: published.AddDate(0, 0, -1)}
+	_ = m.Put(ctx, Summary{VideoID: older.ID, Place: ouray, Format: CurrentFormat, Content: Content{Takeaway: "Old."}})
+	if got, found, err := ForVideo(ctx, m, video, ouray); err != nil || found {
+		t.Errorf("only an older video's: %+v, %v, %v", got, found, err)
+	}
+	// Ouray's answer is refused and its neighbor's is written.
+	_ = m.Put(ctx, Summary{VideoID: video.ID, Place: ouray, Format: CurrentFormat, Failures: 1})
+	_ = m.Put(ctx, Summary{VideoID: video.ID, Place: mineral, Format: CurrentFormat, MadeAt: made,
+		Content: Content{Takeaway: "Snow for the San Juans.", Changed: "More for Mineral County."}})
+	got, found, err := ForVideo(ctx, m, video, ouray)
+	page, perr := NewReader(tr, m).Get(ctx, ouray)
+	if err != nil || perr != nil || !found || !got.MadeAt.Equal(made) || !reflect.DeepEqual(got.Content, page.Content) ||
+		!reflect.DeepEqual(got.Content, Content{Takeaway: "Snow for the San Juans."}) {
+		t.Errorf("borrowed: %+v, %v, %v; the page has %+v", got, found, err, page.Content)
+	}
+	_ = m.Put(ctx, Summary{VideoID: video.ID, Place: ouray, Format: CurrentFormat, Failures: 1, Earlier: Content{Takeaway: "Kept."}})
+	if got, found, err := ForVideo(ctx, m, video, ouray); err != nil || !found || got.Takeaway != "Kept." {
+		t.Errorf("its own in an earlier format: %+v, %v, %v", got, found, err)
+	}
+	m.fail = errors.New("down")
+	if _, found, err := ForVideo(ctx, m, video, ouray); err == nil || found {
+		t.Errorf("a failed read: %v, %v", found, err)
+	}
+}

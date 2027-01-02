@@ -1,6 +1,6 @@
 ---
 title: The digest claims a per-person, per-day sent record in Firestore before each send
-status: proposed
+status: proposed; the record also holds what the sent email carried for each area since ADR-0972
 date: 2026-12-27
 ---
 

@@ -27,6 +27,8 @@ const (
 	Collection = "alertSent"
 	// EmailsCollection counts the alert emails, one document per UTC day (firestoresends).
 	EmailsCollection = "alertSends"
+	// FollowUpEmailsCollection counts those of them that hold only follow-ups to the daily email.
+	FollowUpEmailsCollection = "alertFollowUpSends"
 )
 
 // Log keeps the claims in Firestore.

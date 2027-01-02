@@ -8,7 +8,7 @@ Every weather, avalanche, location and AI call comes from the Go code in `apps/a
 
 - **Open-Meteo** (forecast, ensemble and elevation): weather from several models, ensemble probabilities, a smaller snow and gust request for the dashboard, and elevation when USGS fails. Free non-commercial tier with attribution, under a daily cap of weighted calls (default 8,000 of 10,000).
 - **USGS:** elevation for a point (8-second timeout).
-- **OpenStreetMap Nominatim:** place name and country code, which decides US or Canada coverage.
+- **OpenStreetMap Nominatim:** place name and country code, which decides US or Canada coverage, and the county, which picks the video summary. The API, the digest, the video job and the alert check ask it.
 - **Photon** (`photon.komoot.io`, run by Komoot over OpenStreetMap data): place search by name for `GET /places/search`, and the named peaks, passes and ski areas round a point for `GET /places/around` (ADR-0206). Free, no key. Each normalised query is cached for 24 hours (at most 1,000), requests time out after 3 seconds, and the per-user rate limit applies (ADR-0114).
 - **NWS** (`api.weather.gov`): the forecast discussion, and the warnings and watches in force, for US points. NWS requires a User-Agent. At most 20,000 alert requests a UTC day per process ([ADR-0226](adr/0226-nws-warnings-share-the-canadian-alert-type.md)).
 - **Environment Canada** (`api.weather.gc.ca`): town forecast and alerts for Canadian points.

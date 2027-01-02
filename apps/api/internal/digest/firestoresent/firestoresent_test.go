@@ -7,12 +7,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"medi/internal/digest"
 	"medi/internal/digest/firestoresent"
 	"medi/internal/firestorerest"
 )
@@ -59,8 +61,25 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, collectionPath+"/"):
-		if _, ok := f.docs[strings.TrimPrefix(r.URL.Path, collectionPath+"/")]; !ok {
+		fields, ok := f.docs[strings.TrimPrefix(r.URL.Path, collectionPath+"/")]
+		if !ok {
 			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"fields": fields})
+	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, collectionPath+"/"):
+		fields, ok := f.docs[strings.TrimPrefix(r.URL.Path, collectionPath+"/")]
+		var body struct {
+			Fields map[string]any `json:"fields"`
+		}
+		switch q := r.URL.Query(); {
+		case json.NewDecoder(r.Body).Decode(&body) != nil || q.Get("updateMask.fieldPaths") != "areas" || q.Get("currentDocument.exists") != "true":
+			w.WriteHeader(http.StatusBadRequest)
+		case !ok:
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			fields["areas"] = body.Fields["areas"]
+			_, _ = io.WriteString(w, `{}`)
 		}
 	case r.Method == http.MethodPost && r.URL.Path == collectionPath:
 		id := r.URL.Query().Get("documentId")
@@ -263,5 +282,40 @@ func TestDocumentIDHidesTheEmail(t *testing.T) {
 	}
 	if !firestorerest.ValidDocumentID(id) {
 		t.Fatalf("id %q is not a valid document ID", id)
+	}
+}
+
+func TestRecordAddsWhatTheEmailCarriedAndAreasReadsIt(t *testing.T) {
+	f, log := newFake(t)
+	ctx := context.Background()
+	const email, day = "a@example.com", "2026-12-27"
+	carried := map[string]digest.SentArea{"A1": {Forecast: true, Danger: 3}, "A2": {}}
+	if err := log.Record(ctx, email, day, carried); err == nil || len(f.docs) != 0 {
+		t.Fatalf("with no claim: err %v, %d records; want an error and none", err, len(f.docs))
+	}
+	if got, err := log.Areas(ctx, email, day); err != nil || len(got) != 0 {
+		t.Fatalf("with no claim: %v, %v", got, err)
+	}
+	if _, err := log.Claim(ctx, email, day); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := log.Areas(ctx, email, day); err != nil || len(got) != 0 {
+		t.Fatalf("claimed and not sent yet: %v, %v", got, err)
+	}
+	if err := log.Record(ctx, email, day, carried); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := log.Areas(ctx, email, day); err != nil || !reflect.DeepEqual(got, carried) {
+		t.Fatalf("after the send: %v, %v; want %v", got, err, carried)
+	}
+	if doc := f.docs[firestoresent.DocumentID(email, day)]; doc["claimedAt"] == nil || doc["day"] == nil {
+		t.Errorf("the record lost the claim: %v", doc)
+	}
+	f.status = http.StatusServiceUnavailable
+	if _, err := log.Areas(ctx, email, day); err == nil {
+		t.Error("want an error when Firestore answers 503")
+	}
+	if log.Record(ctx, email, "today", nil) == nil {
+		t.Error("want an error for a bad day")
 	}
 }

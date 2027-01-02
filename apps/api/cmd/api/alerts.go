@@ -30,8 +30,8 @@ type AlertChoice struct {
 // AreaAlertChoices is every alert choice for one saved area, with the defaults filled in.
 type AreaAlertChoices struct {
 	AreaID string `json:"areaId" example:"q3Xk9TzP2mLwR8sVb1Yc"`
-	// Choices has every alert type as a key: daily, danger, avalancheWarning, newForecast, snow and
-	// weatherWarning.
+	// Choices has every alert type as a key: daily, danger, avalancheWarning, newForecast, snow,
+	// weatherWarning, newVideo and forecastAfterEmail.
 	Choices map[string]AlertChoice `json:"choices"`
 }
 
@@ -54,7 +54,8 @@ type AlertChoiceRequest struct {
 // SetAlertChoicesRequest is the body of the two alert choices PUT routes.
 type SetAlertChoicesRequest struct {
 	// Choices is required and replaces every earlier choice. Its keys are alert types: daily, danger,
-	// avalancheWarning, newForecast, snow and weatherWarning. A type left out goes back to its default.
+	// avalancheWarning, newForecast, snow, weatherWarning, newVideo and forecastAfterEmail. A type left out goes
+	// back to its default.
 	Choices map[string]AlertChoiceRequest `json:"choices"`
 }
 
@@ -97,7 +98,7 @@ func bindAlertChoices(c *gin.Context) (alerts.Changes, bool) {
 
 // handleGetAlertChoices godoc
 // @Summary      Read the alert choices of all the caller's areas
-// @Description  Returns, for each of the signed-in user's saved areas, oldest first, which alerts they want and whether by email, phone or both (MEDI-582). Every alert type is present: daily (the daily email), danger (avalanche danger at or above level), avalancheWarning, newForecast (a new avalanche forecast), snow (inches or more forecast over the next 24 hours) and weatherWarning. Whatever the user never changed has its default.
+// @Description  Returns, for each of the signed-in user's saved areas, oldest first, which alerts they want and whether by email, phone or both (MEDI-582). Every alert type is present: daily (the daily email), danger (avalanche danger at or above level), avalancheWarning, newForecast (a new avalanche forecast), snow (inches or more forecast over the next 24 hours), weatherWarning, newVideo (a new Chris Tomer video with a summary for the area) and forecastAfterEmail (today's avalanche forecast, when it came out after the daily email). Whatever the user never changed has its default.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"

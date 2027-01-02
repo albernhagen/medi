@@ -103,6 +103,8 @@ type fakeSentLog struct {
 	claimErr   error
 	releaseErr error
 	releases   int
+	areas      map[string]map[string]SentArea // what Record got, by email
+	recordErr  error
 }
 
 func newSentLog() *fakeSentLog { return &fakeSentLog{records: map[string]bool{}} }
@@ -138,6 +140,22 @@ func (f *fakeSentLog) Release(_ context.Context, email, day string) error {
 		return f.releaseErr
 	}
 	delete(f.records, day+" "+email)
+	return nil
+}
+
+func (f *fakeSentLog) Record(_ context.Context, email, day string, areas map[string]SentArea) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.recordErr != nil {
+		return f.recordErr
+	}
+	if !f.records[day+" "+email] {
+		return errors.New("no record to add to")
+	}
+	if f.areas == nil {
+		f.areas = map[string]map[string]SentArea{}
+	}
+	f.areas[email] = areas
 	return nil
 }
 

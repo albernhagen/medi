@@ -443,6 +443,8 @@ describe("API requests per page and action (MEDI-487)", () => {
       newForecast: off,
       snow: { ...off, inches: 6 },
       weatherWarning: off,
+      newVideo: off,
+      forecastAfterEmail: off,
     };
     api = countingApi({
       "/areas/a1/alert-choices": () => reply({ areaId: "a1", choices }),

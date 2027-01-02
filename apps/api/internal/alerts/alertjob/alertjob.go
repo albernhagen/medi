@@ -3,7 +3,8 @@
 //
 // Nothing here can call Open-Meteo or Claude: the snow in the phone's morning summary and the snow alert is
 // worked out from answers already saved in Firestore, and no client of theirs is built. Weather warnings come
-// from the National Weather Service and Environment Canada (NewWeather, MEDI-589).
+// from the National Weather Service and Environment Canada (NewWeather, MEDI-589). What Chris Tomer says comes
+// from the summaries the video job stored; each area's county comes from OpenStreetMap (NewPlaces, MEDI-783).
 package alertjob
 
 import (
@@ -23,16 +24,24 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoresends"
+	"medi/internal/digest/firestoresent"
 	"medi/internal/digest/resendmail"
 	"medi/internal/firestorerest"
+	"medi/internal/location"
 	"medi/internal/providers/eccc"
 	"medi/internal/providers/nws"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
+	"medi/internal/providers/openstreetmap"
 	"medi/internal/push"
 	"medi/internal/push/firestoredevices"
 	"medi/internal/push/webpush"
 	"medi/internal/timezone"
+	"medi/internal/types"
+	"medi/internal/videoforecast"
+	"medi/internal/videoforecast/firestorevideos"
+	"medi/internal/videosummary"
+	"medi/internal/videosummary/firestorevideosummaries"
 	"medi/internal/weather"
 )
 
@@ -53,8 +62,12 @@ type Options struct {
 	Avalanche func(latitude, longitude float64) (*avalanche.AvalancheForecast, error)
 	// Weather is NewWeather's answer.
 	Weather func(latitude, longitude float64) ([]weather.WeatherAlert, error)
-	Zones   alertcheck.Zones
-	Mailer  digest.Mailer
+	// Places is NewPlaces' answer.
+	Places PlaceLookup
+	Zones  alertcheck.Zones
+	Mailer digest.Mailer
+	// FollowUpMailer is NewMailers' second answer; nil is Mailer.
+	FollowUpMailer digest.Mailer
 	// Phone is NewPhone's answer; nil leaves notifications off.
 	Phone  alertcheck.Phone
 	Portal string
@@ -73,13 +86,17 @@ func New(o Options) *alertcheck.Service {
 		Weather:   o.Weather,
 		Zones:     o.Zones,
 		Sent:      firestorealerts.New(o.Client, o.Now),
-		Mailer:    o.Mailer,
-		Phone:     o.Phone,
-		Snow:      savedSnow{answers: firestoreanswers.New(o.Client), now: o.Now},
-		Portal:    o.Portal,
-		Cutoff:    o.Cutoff,
-		Now:       o.Now,
-		Logger:    o.Logger,
+		Emailed:   firestoresent.New(o.Client, o.Now),
+		Videos: storedVideos{videos: firestorevideos.New(o.Client), summaries: firestorevideosummaries.New(o.Client), place: o.Places,
+			kept: firestorealerts.NewPlaces(o.Client, o.Now), logger: o.Logger},
+		Mailer:         o.Mailer,
+		FollowUpMailer: o.FollowUpMailer,
+		Phone:          o.Phone,
+		Snow:           savedSnow{answers: firestoreanswers.New(o.Client), now: o.Now},
+		Portal:         o.Portal,
+		Cutoff:         o.Cutoff,
+		Now:            o.Now,
+		Logger:         o.Logger,
 	})
 }
 
@@ -143,11 +160,80 @@ func untilItFails[T any](failed *int, request func() (*T, error)) (*T, error) {
 	return answer, err
 }
 
-// NewMailer sends the alert emails through Resend: at most alertcheck.MaxEmailsPerDay a UTC day, inside the
-// 50 that every email shares. url is empty outside tests.
-func NewMailer(client *firestorerest.Client, apiKey, from string, now func() time.Time, logger *slog.Logger, url string) (digest.Mailer, error) {
-	return resendmail.New(resendmail.Options{APIKey: apiKey, From: from, Now: now, Logger: logger, Key: resendmail.AlertKey, URL: url,
-		Counter: digest.CappedCounter(firestoresends.NewIn(client, firestorealerts.EmailsCollection), alertcheck.MaxEmailsPerDay, firestoresends.New(client))})
+// NewMailers sends the alert emails through Resend: at most alertcheck.MaxEmailsPerDay a UTC day, inside the
+// 50 that every email shares. followUps is for the emails that hold only follow-ups: at most
+// alertcheck.MaxFollowUpEmailsPerDay of the alerts' 20, so they can't use up what a warning needs. url is empty
+// outside tests.
+func NewMailers(client *firestorerest.Client, apiKey, from string, now func() time.Time, logger *slog.Logger, url string) (alerts, followUps digest.Mailer, err error) {
+	mailer := func(counter digest.SendCounter) (digest.Mailer, error) {
+		return resendmail.New(resendmail.Options{APIKey: apiKey, From: from, Now: now, Logger: logger, Key: resendmail.AlertKey, URL: url, Counter: counter})
+	}
+	counter := digest.CappedCounter(firestoresends.NewIn(client, firestorealerts.EmailsCollection), alertcheck.MaxEmailsPerDay, firestoresends.New(client))
+	if alerts, err = mailer(counter); err != nil {
+		return nil, nil, err
+	}
+	followUps, err = mailer(digest.CappedCounter(firestoresends.NewIn(client, firestorealerts.FollowUpEmailsCollection), alertcheck.MaxFollowUpEmailsPerDay, counter))
+	if err != nil {
+		return nil, nil, err
+	}
+	return alerts, followUps, nil
+}
+
+// PlaceLookup names the county and state a point is in.
+type PlaceLookup func(ctx context.Context, latitude, longitude float64) (types.LocationInfo, error)
+
+const (
+	// lookupPause keeps to Nominatim's one request a second, as the video job does.
+	lookupPause = time.Second
+	// maxLookups caps the place lookups of one check, which has 4 minutes for everyone's avalanche alerts too.
+	maxLookups = 60
+)
+
+// placeStore keeps each point's county between checks, so the lookups are not spent on the same points again.
+type placeStore interface {
+	// Place is what was kept for the point; found is false when it has to be looked up: it never was, or the
+	// answer had no state or country and is no longer fresh.
+	Place(ctx context.Context, latitude, longitude float64) (p videosummary.Place, found bool, err error)
+	// Keep stores what the lookup gave, also a point with no state or country.
+	Keep(ctx context.Context, latitude, longitude float64, p videosummary.Place) error
+}
+
+// errNoPlace stands in for a failed lookup's own error, which may hold the request's address with the saved point.
+var errNoPlace = errors.New("the place lookup gave no usable answer")
+
+// NewPlaces asks OpenStreetMap's Nominatim, which the daily email and the video job ask for the same points, with a
+// pause between two requests, and no more once maxLookups were made or maxFailedReads have failed. Past
+// maxLookups it answers alertcheck.ErrVideoLater: a later check asks. The check asks only while there is a new
+// video to tell, for a point not looked up before.
+func NewPlaces(userAgent string) PlaceLookup {
+	// The client logs the point of a failed lookup, so it gets no logger.
+	return placesFrom(openstreetmap.NewClient(slog.New(slog.DiscardHandler), userAgent), lookupPause)
+}
+
+func placesFrom(client location.ReverseGeocodeProvider, pause time.Duration) PlaceLookup {
+	asked, failed := 0, 0
+	return func(ctx context.Context, latitude, longitude float64) (types.LocationInfo, error) {
+		if failed >= maxFailedReads {
+			return types.LocationInfo{}, errNoPlace
+		}
+		if asked >= maxLookups {
+			return types.LocationInfo{}, alertcheck.ErrVideoLater
+		}
+		if asked > 0 {
+			select {
+			case <-ctx.Done():
+				return types.LocationInfo{}, ctx.Err()
+			case <-time.After(pause):
+			}
+		}
+		asked++
+		answer, err := client.Lookup(latitude, longitude)
+		if err != nil || answer == nil {
+			failed++
+			return types.LocationInfo{}, errNoPlace
+		}
+		return location.InfoFrom(answer), nil
+	}
 }
 
 // PhoneOptions is what notifications need.
@@ -200,6 +286,61 @@ func (s savedAreas) List(ctx context.Context, userID string) ([]alertcheck.Area,
 			DefaultElevationFeet: a.DefaultElevationFeet, Choices: a.Alerts.Choices()}
 	}
 	return out, nil
+}
+
+// storedVideos adapts the stored transcripts and summaries of Chris Tomer's videos to alertcheck.Videos. It has
+// no Claude client: a summary that is not stored is not made here.
+type storedVideos struct {
+	videos    videosummary.Transcripts
+	summaries videosummary.Store
+	place     PlaceLookup
+	kept      placeStore
+	logger    *slog.Logger
+}
+
+func (s storedVideos) Newest(ctx context.Context) (alertcheck.Video, bool, error) {
+	list, err := s.videos.Recent(ctx, 1)
+	if err != nil || len(list) == 0 {
+		return alertcheck.Video{}, false, err
+	}
+	return alertcheck.Video{ID: list[0].ID, URL: videoforecast.WatchURL(list[0].ID), PublishedAt: list[0].PublishedAt}, true, nil
+}
+
+// Text is the county's own summary of the video, or else its region's, as the area's page picks it (ADR-0952).
+func (s storedVideos) Text(ctx context.Context, v alertcheck.Video, a alertcheck.Area, lookUp bool) (alertcheck.VideoText, bool, error) {
+	place, err := s.placeOf(ctx, a, lookUp)
+	if err != nil {
+		return alertcheck.VideoText{}, false, err
+	}
+	if place.State == "" || place.Country == "" {
+		return alertcheck.VideoText{}, false, nil // no summary can match it (videosummary.PlaceOf)
+	}
+	stored, found, err := videosummary.ForVideo(ctx, s.summaries, videoforecast.Video{ID: v.ID}, place)
+	return alertcheck.VideoText{Takeaway: stored.Takeaway, Changed: stored.Changed, MadeAt: stored.MadeAt}, found, err
+}
+
+// placeOf is the area's county: the one kept from before, or else a lookup, which is then kept.
+func (s storedVideos) placeOf(ctx context.Context, a alertcheck.Area, lookUp bool) (videosummary.Place, error) {
+	place, found, err := s.kept.Place(ctx, a.Latitude, a.Longitude)
+	if err != nil || found {
+		return place, err
+	}
+	if !lookUp {
+		return videosummary.Place{}, alertcheck.ErrVideoLater
+	}
+	info, err := s.place(ctx, a.Latitude, a.Longitude)
+	if err != nil {
+		return videosummary.Place{}, err
+	}
+	place, ok := videosummary.PlaceOf(info)
+	if !ok {
+		s.logger.Warn("alerts: the lookup of an area's county named no state or country; a later check asks again")
+	}
+	// Also when the check's time for lookups ran out during this one: it is not to be asked again.
+	if err := s.kept.Keep(context.WithoutCancel(ctx), a.Latitude, a.Longitude, place); err != nil {
+		s.logger.Warn("alerts: could not keep an area's county; a later check looks it up again", "error", err)
+	}
+	return place, nil
 }
 
 // savedSnow adapts the saved Open-Meteo answers to alertcheck.Snow. The daily email's run saves one for each

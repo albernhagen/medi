@@ -6,11 +6,13 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"medi/internal/digest"
 	"medi/internal/digest/firestoresent"
 	"medi/internal/firestorerest"
 )
@@ -80,5 +82,30 @@ func TestEmulator_GivenARelease_ThenTheNextClaimWins(t *testing.T) {
 	}
 	if ok, err := log.Claim(ctx, email, day); err != nil || !ok {
 		t.Fatalf("claim after release = %v, %v; want true", ok, err)
+	}
+}
+
+func TestEmulator_GivenASentEmail_ThenWhatItCarriedIsAddedToItsRecord(t *testing.T) {
+	log := emulatorLog(t)
+	ctx := context.Background()
+	email, day := testEmail(), "2026-12-27"
+	carried := map[string]digest.SentArea{"1a": {Forecast: true, Danger: 3}, "B2": {}}
+	if err := log.Record(ctx, email, day, carried); err == nil {
+		t.Fatal("a record was made with no claim")
+	}
+	if ok, err := log.Claim(ctx, email, day); err != nil || !ok {
+		t.Fatalf("claim = %v, %v", ok, err)
+	}
+	if got, err := log.Areas(ctx, email, day); err != nil || len(got) != 0 {
+		t.Fatalf("before the send: %v, %v", got, err)
+	}
+	if err := log.Record(ctx, email, day, carried); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := log.Areas(ctx, email, day); err != nil || !reflect.DeepEqual(got, carried) {
+		t.Fatalf("after the send: %v, %v; want %v", got, err, carried)
+	}
+	if ok, err := log.Claim(ctx, email, day); err != nil || ok {
+		t.Fatalf("a second claim = %v, %v; want false", ok, err)
 	}
 }

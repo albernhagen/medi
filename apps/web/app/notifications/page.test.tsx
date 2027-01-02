@@ -26,8 +26,11 @@ const defaults: AlertChoices = {
   newForecast: { email: false, phone: false },
   snow: { email: false, phone: false, inches: 6 },
   weatherWarning: { email: false, phone: false },
+  newVideo: { email: true, phone: false },
+  forecastAfterEmail: { email: true, phone: false },
 };
-const DEFAULT_WORDS = "Email: morning summary. Phone: danger 4 High or above, avalanche warnings";
+const DEFAULT_WORDS =
+  "Email: morning summary, late avalanche forecasts, new Chris Tomer videos. Phone: danger 4 High or above, avalanche warnings";
 
 const reply = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });
@@ -151,8 +154,10 @@ describe("opening the Alerts page", () => {
     const text = plain(html);
     expect(text).toContain(`Mesa Lakes${DEFAULT_WORDS}`);
     // The mark for sighted readers, the word for a screen reader.
-    expect(text).toContain("Email: morning summary, 10″ or more of snow in 24 hours. Phone:");
-    expect(text).toContain("morning summary, 10 inches or more of snow in 24 hours. Phone:");
+    expect(text).toContain(
+      "Email: morning summary, late avalanche forecasts, 10″ or more of snow in 24 hours, new Chris Tomer videos. Phone:",
+    );
+    expect(text).toContain("10 inches or more of snow in 24 hours, new Chris Tomer videos. Phone:");
     expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
     expect(requests.sort()).toEqual(["GET /areas", "GET /areas/alert-choices", "GET /me"]);
   });
@@ -165,7 +170,7 @@ describe("opening the Alerts page", () => {
     expect(text).not.toContain("are coming");
   });
 
-  it("GivenAnAreaInTheAddress_WhenOpened_ThenItIsOpenWithItsSixAlertsAndInView", async () => {
+  it("GivenAnAreaInTheAddress_WhenOpened_ThenItIsOpenWithEveryAlertAndInView", async () => {
     save("Mesa Lakes", "Red Mountain Pass");
     await open({ area: "a2" });
     const expanded = page.container
@@ -181,10 +186,12 @@ describe("opening the Alerts page", () => {
       "Avalanche danger at or above a level",
       "Avalanche warning",
       "New avalanche forecast",
+      "Avalanche forecast after the morning email",
       "Snow in the next 24 hours",
       "Weather warning",
+      "New Chris Tomer video",
     ]);
-    expect(within("alerts-a2").all((n) => n.nodeName === "input")).toHaveLength(12);
+    expect(within("alerts-a2").all((n) => n.nodeName === "input")).toHaveLength(16);
   });
 
   it.each(["nope", "../x", ""])(
@@ -248,7 +255,7 @@ describe("changing an alert", () => {
     await open({ area: "a1" });
     await tick("weatherWarning", "Email");
     expect(said("status")).toBe("Saved.");
-    expect(words("a1")).toContain("Email: morning summary, weather warnings.");
+    expect(words("a1")).toContain("weather warnings, new Chris Tomer videos. Phone:");
     await tick("danger", "Phone");
     expect(stored.get("a1")!.choices).toEqual({
       ...defaults,

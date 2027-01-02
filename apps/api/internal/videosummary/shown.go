@@ -56,18 +56,12 @@ func pick(ctx context.Context, list videoLister, store Store, p Place) (Shown, e
 		return Shown{}, nil
 	}
 	newest := first[0]
-	own, err := read(ctx, store, Key(newest.ID, p))
+	now, found, err := ForVideo(ctx, store, newest, p)
 	if err != nil {
 		return Shown{}, err
 	}
-	text := own.text()
-	if text.empty() {
-		if text, err = borrowed(ctx, store, newest, p); err != nil {
-			return Shown{}, err
-		}
-	}
-	if !text.empty() {
-		return Shown{Video: newest, Content: text, Newest: newest}, nil
+	if found {
+		return Shown{Video: newest, Content: now.Content, Newest: newest}, nil
 	}
 	videos, err := list.Recent(ctx, maxVideos)
 	if err != nil {
@@ -90,29 +84,42 @@ func pick(ctx context.Context, list videoLister, store Store, p Place) (Shown, e
 		}
 	}
 	for _, v := range videos[:min(len(videos), maxRegionVideos)] {
-		text, err := borrowed(ctx, store, v, p)
+		theirs, found, err := borrowed(ctx, store, v, p)
 		if err != nil {
 			return Shown{}, err
 		}
-		if !text.empty() {
-			return Shown{Video: v, Content: text, Newest: newest}, nil
+		if found {
+			return Shown{Video: v, Content: theirs.Content, Newest: newest}, nil
 		}
 	}
 	return Shown{Newest: newest}, nil
+}
+
+// ForVideo returns what this one video has for p and when it was stored: the county's own text, in any format, or
+// else another county's of its region. It never looks at another video. found is false when there is nothing to show.
+func ForVideo(ctx context.Context, store Store, v videoforecast.Video, p Place) (s Summary, found bool, err error) {
+	own, err := read(ctx, store, Key(v.ID, p))
+	if err != nil {
+		return Summary{}, false, err
+	}
+	if own.Content = own.text(); !own.empty() {
+		return own, true, nil
+	}
+	return borrowed(ctx, store, v, p)
 }
 
 // borrowed returns what the video says for p's mountain region, from another county's summary, or nothing. Only
 // text from regionFormat on counts: since then the counties of a region are asked about with the same region,
 // so the text is for all of it, and before that it was for the one county. A summary in CurrentFormat comes
 // first; without one, the older text shows until it is written again (ADR-0975).
-func borrowed(ctx context.Context, store Store, v videoforecast.Video, p Place) (Content, error) {
+func borrowed(ctx context.Context, store Store, v videoforecast.Video, p Place) (s Summary, found bool, err error) {
 	in, _, ok := region.Of(p.County, p.State, p.Country)
 	if !ok {
-		return Content{}, nil
+		return Summary{}, false, nil
 	}
 	all, err := store.OfVideo(ctx, v.ID)
 	if err != nil {
-		return Content{}, fmt.Errorf("read the video's summaries: %w", err)
+		return Summary{}, false, fmt.Errorf("read the video's summaries: %w", err)
 	}
 	// In the same order each time, so the text doesn't change from one page view to the next.
 	slices.SortFunc(all, func(a, b Summary) int {
@@ -126,11 +133,11 @@ func borrowed(ctx context.Context, store Store, v videoforecast.Video, p Place) 
 		if theirs, _, ok := region.Of(s.Place.County, s.Place.State, s.Place.Country); !ok || theirs.Name != in.Name {
 			continue
 		}
-		if text = text.without(s.Place.County); !text.empty() {
-			return text, nil
+		if s.Content = text.without(s.Place.County); !s.empty() {
+			return s, true, nil
 		}
 	}
-	return Content{}, nil
+	return Summary{}, false, nil
 }
 
 // rank puts a summary with text of its own in CurrentFormat before one that only has older text.

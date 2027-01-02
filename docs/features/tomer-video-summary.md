@@ -37,7 +37,7 @@ With nothing stored, the tab says "No summary for this area yet." and links to t
 
 The email leaves the block out when nothing is stored, and when the video is over 7 days old. The page has no age limit. A point that isn't saved has no tab.
 
-The video usually comes out in the morning, after the 5:30 AM email. So the email carries the day before's video, with its date.
+The video usually comes out in the morning, after the 5:30 AM email. So the email carries the day before's video, with its date. When the new one has a summary, a [follow-up](email-follow-ups.md) tells people of it (MEDI-783).
 
 The owner's [Admin page](admin-status.md) says when the newest video came out, in how many counties areas have a summary of it, and which rule refused the others.
 

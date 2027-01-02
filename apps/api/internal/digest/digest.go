@@ -82,6 +82,8 @@ const Subject = "Your Medi areas"
 
 // Area is the part of a saved area the digest shows.
 type Area struct {
+	// ID is the saved area's own, for the record of what the email carried. The email never shows it.
+	ID        string
 	Name      string
 	PlaceName string
 	Latitude  float64
@@ -200,6 +202,17 @@ type SentLog interface {
 	// Release deletes the record, so a later run sends again. Releasing a missing record is not an
 	// error.
 	Release(ctx context.Context, email, day string) error
+	// Record adds to the record what the email carried for each area, by the area's ID, once it was sent. It
+	// never creates a record.
+	Record(ctx context.Context, email, day string, areas map[string]SentArea) error
+}
+
+// SentArea is what a sent email told of one area's avalanche danger (MEDI-783).
+type SentArea struct {
+	// Forecast is true when the email carried the area's avalanche forecast for the email's day.
+	Forecast bool
+	// Danger is the highest danger the email gave for the day, 1 to 5, also from an earlier forecast; 0 for none.
+	Danger int
 }
 
 // AvalancheForecast is what the digest needs to know about the forecast for one point: when it was
@@ -440,7 +453,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		attempts++
 		// After the claim, so a later run asks no forecast source for someone who has today's email.
-		msg, unread, err := s.compose(ctx, email, ids, list, now, leftOut > 0, missing, stopped, pastCutoff, who)
+		msg, carried, unread, err := s.compose(ctx, email, ids, list, now, leftOut > 0, missing, stopped, pastCutoff, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not write the email; releasing the claim so a later run retries", who, "error", err)
@@ -466,6 +479,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			// The provider already has today's email for this person, so the claim stays.
 			report.AlreadySent++
 			s.logger.Info("digest: the provider already has today's email", who)
+			s.record(ctx, email, day, carried, who)
 			continue
 		}
 		if err != nil {
@@ -477,6 +491,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		failedInARow = 0
 		report.Sent++
+		s.record(ctx, email, day, carried, who)
 		if unread > 0 {
 			report.AreasUnread += unread
 			s.logger.Warn("digest: sent past the cutoff with areas that could not be read", who, "areas", len(list), "areas_unread", unread)
@@ -544,7 +559,7 @@ func (s *Service) unready(ctx context.Context, list []Area, who slog.Attr) int {
 // the cutoff, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an
 // error, not an email whose areas all say their forecast could not be read. The units and the summaries come
 // last, once the email is sure to go. A run stopped while it asks for them still writes the email, without the rest.
-func (s *Service) compose(ctx context.Context, email string, ids []string, list []Area, now time.Time, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
+func (s *Service) compose(ctx context.Context, email string, ids []string, list []Area, now time.Time, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, map[string]SentArea, int, error) {
 	reports := s.reports(ctx, list, who)
 	unread := 0
 	for i := range reports {
@@ -555,10 +570,10 @@ func (s *Service) compose(ctx context.Context, email string, ids []string, list 
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return Message{}, unread, err
+		return Message{}, nil, unread, err
 	}
 	if unread > 0 && !pastCutoff {
-		return Message{}, unread, nil // the caller waits; no email is written
+		return Message{}, nil, unread, nil // the caller waits; no email is written
 	}
 	u := s.unitsFor(ctx, ids, list, who)
 	for i := range reports {
@@ -567,7 +582,28 @@ func (s *Service) compose(ctx context.Context, email string, ids []string, list 
 		}
 	}
 	msg, err := writeEmail(email, reports, now, someLeftOut, u)
-	return msg, unread, err
+	return msg, carried(Day(now), reports), unread, err
+}
+
+// carried is what the email holds of each area's avalanche forecast, read from what it shows: an area whose
+// forecast failed, or is an earlier one still in force, does not have day's.
+func carried(day string, reports []AreaForecast) map[string]SentArea {
+	out := make(map[string]SentArea, len(reports))
+	for _, r := range reports {
+		if r.Area.ID != "" {
+			shown := AvalancheForecast{Published: r.Forecast.Avalanche.PublishedAt, Expires: r.Forecast.Avalanche.ExpiresAt}
+			out[r.Area.ID] = SentArea{Forecast: ValidFor(day, shown), Danger: r.Forecast.DangerToday}
+		}
+	}
+	return out
+}
+
+// record keeps what a sent email carried, for the alert check's follow-up. Without it the person gets no
+// follow-up that day, which is better than one telling what the email had.
+func (s *Service) record(ctx context.Context, email, day string, areas map[string]SentArea, who slog.Attr) {
+	if err := s.sent.Record(context.WithoutCancel(ctx), email, day, areas); err != nil {
+		s.logger.Error("digest: could not record what the email carried; no follow-up when a forecast comes out later", who, "day", day, "error", err)
+	}
 }
 
 // unitsFor is the units of one person's email: inches when they can't be read, which it logs.

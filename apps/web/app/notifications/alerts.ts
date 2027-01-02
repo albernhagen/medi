@@ -22,6 +22,10 @@ export interface AlertChoices {
   /** `inches` is the least new snow over the next 24 hours to alert for. */
   snow: Channels & { inches: number };
   weatherWarning: Channels;
+  /** A new video of Chris Tomer's with a summary for the area. */
+  newVideo: Channels;
+  /** Today's avalanche forecast, when it came out after the morning email. */
+  forecastAfterEmail: Channels;
 }
 
 export type AlertType = keyof AlertChoices;
@@ -51,8 +55,8 @@ export interface AlertChoicesSource {
 }
 
 /**
- * Alert choices from outside, the API or the browser, checked field by field: null unless all six
- * alerts are there with both switches and their amount in range. Anything else in it is dropped.
+ * Alert choices from outside, the API or the browser, checked field by field: null unless every
+ * alert is there with both switches and its amount in range. Anything else in it is dropped.
  */
 export function readAlertChoices(value: unknown): AlertChoices | null {
   const record = (item: unknown): Record<string, unknown> =>
@@ -76,6 +80,8 @@ export function readAlertChoices(value: unknown): AlertChoices | null {
     newForecast: channels("newForecast"),
     snow: { ...channels("snow"), inches: amount("snow", "inches", INCHES) },
     weatherWarning: channels("weatherWarning"),
+    newVideo: channels("newVideo"),
+    forecastAfterEmail: channels("forecastAfterEmail"),
   };
   return ok ? choices : null;
 }
@@ -97,11 +103,17 @@ export const ALERTS: readonly {
   { type: "avalancheWarning", name: "Avalanche warning", words: () => "avalanche warnings" },
   { type: "newForecast", name: "New avalanche forecast", words: () => "new avalanche forecasts" },
   {
+    type: "forecastAfterEmail",
+    name: "Avalanche forecast after the morning email",
+    words: () => "late avalanche forecasts",
+  },
+  {
     type: "snow",
     name: "Snow in the next 24 hours",
     words: ({ snow }, system) => `${length(snow.inches, { system })} or more of snow in 24 hours`,
   },
   { type: "weatherWarning", name: "Weather warning", words: () => "weather warnings" },
+  { type: "newVideo", name: "New Chris Tomer video", words: () => "new Chris Tomer videos" },
 ];
 
 /** "Email: morning summary. Phone: danger 4 High or above, avalanche warnings", or "No alerts". */

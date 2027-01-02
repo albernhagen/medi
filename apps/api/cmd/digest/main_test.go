@@ -295,7 +295,7 @@ func withFakeForecasts(e endpoints) func(settings) (runner, error) {
 // nothing.
 func TestRunEndToEnd(t *testing.T) {
 	var mu sync.Mutex
-	claimed := map[string]bool{}
+	claimed, recorded := map[string]bool{}, 0
 	invited := &invitestest.Server{Authorization: "Bearer owner",
 		Invited: func() []string {
 			return []string{"a@example.com", "b@example.com", "noareas@example.com", "off@example.com"}
@@ -320,6 +320,14 @@ func TestRunEndToEnd(t *testing.T) {
 			if !claimed[strings.TrimPrefix(r.URL.Path, docs+"digestSent/")] {
 				w.WriteHeader(http.StatusNotFound)
 			}
+		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, docs+"digestSent/"):
+			carried, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			defer mu.Unlock()
+			if !claimed[strings.TrimPrefix(r.URL.Path, docs+"digestSent/")] || !strings.Contains(string(carried), `"A1":{"mapValue":{"fields":{"danger":{"integerValue":"0"},"forecast":{"booleanValue":false}}}}`) {
+				t.Errorf("what the email carried: %s %s", r.URL.Path, carried)
+			}
+			recorded++
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/accounts:lookup"):
 			var body struct{ Email []string }
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -379,6 +387,9 @@ func TestRunEndToEnd(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "Sent 0 of 4 invited") || !strings.Contains(stdout.String(), "2 already had today's") {
 		t.Fatalf("second run stdout %q", stdout.String())
+	}
+	if recorded != 2 {
+		t.Errorf("%d records of what an email carried, want one for each email sent", recorded)
 	}
 }
 
@@ -564,6 +575,10 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !f.claimed[strings.TrimPrefix(r.URL.Path, docs+"/digestSent/")] {
 			w.WriteHeader(http.StatusNotFound)
 		}
+	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, docs+"/digestSent/"):
+		_, _ = io.WriteString(w, `{}`)
+	case r.Method == http.MethodPost && r.URL.Path == docs+":runQuery": // the alert check's newest video
+		_, _ = io.WriteString(w, `[{"readTime":"2026-12-30T16:00:00Z"}]`)
 	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, docs+"/digestSent/"):
 		delete(f.claimed, strings.TrimPrefix(r.URL.Path, docs+"/digestSent/"))
 		_, _ = io.WriteString(w, `{}`)

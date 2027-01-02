@@ -29,6 +29,7 @@ The last thing a run does is store when it finished and whether it worked, for t
 The job will run every 15 minutes, so it must never email anyone twice, even when two runs overlap (MEDI-172, [ADR-0090](../architecture/adr/0090-digest-sent-record-claimed-in-firestore.md)).
 
 - Before sending, the run claims a sent record in Firestore for the person and the digest's date in America/Denver (`digestSent/{YYYY-MM-DD}_{SHA-256 of the email}`). Firestore creates a document only if none exists, so when two runs claim at once exactly one wins. The other skips that person and counts them as "already had today's".
+- After the send, the run adds to the record which areas' email carried today's avalanche forecast and the danger it gave. The [follow-up](email-follow-ups.md) for a forecast that comes out later needs it (MEDI-783). If that write fails, the run logs it and its exit code stays the same.
 - If the send fails, the run deletes the record, so the next run sends to that person.
 - If the claim itself fails (Firestore down), the run skips that person rather than risk a second email.
 - On a normal stop (SIGTERM or Ctrl-C) the run finishes the send it is in, or releases its claim if that send fails, then stops. A run killed outright in the middle of a send leaves it, so that person gets no digest that day.
