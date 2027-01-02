@@ -5,6 +5,7 @@
 // them as text, never as HTML. No danger colours here (design.md, Colour).
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
+import { Measure } from "../../components/measure";
 import { UntilExpiry } from "../../components/until-expiry";
 import { AspectRose } from "./aspect-rose";
 import { MIN_NAME, MIN_URL, type ReportsShown } from "./avalanche-reports";
@@ -55,7 +56,7 @@ function Avalanche({ avalanche }: { avalanche: ListedAvalanche }) {
     <li className="report">
       <p>{facts}.</p>
       <p className="note quiet">
-        {day}, {away}.{" "}
+        {day}, <Measure text={away} />.{" "}
         <a className="standalone-link" href={url} rel="noreferrer">
           {original ? "Original report" : "Source's reports page"}
           <span className="visually-hidden"> for the avalanche on {day}</span>
@@ -89,7 +90,7 @@ function Report({ report }: { report: FieldReport }) {
   return (
     <li className="report">
       <p className="note quiet">
-        {day}, {away}
+        {day}, <Measure text={away} />
         {report.approximate ? ", location approximate" : ""}.
       </p>
       {title ? <h4>{title}</h4> : null}
@@ -181,7 +182,9 @@ function Found({ shown, forecast }: { shown: Shown; forecast: ForecastProblems |
   const match = forecast ? matchWords(cells, forecast, cells.length < count) : null;
   return (
     <>
-      <p>{pattern}</p>
+      <p>
+        <Measure text={pattern} />
+      </p>
       {rose.length > 0 ? (
         <div className="problem problem-head">
           <AspectRose locations={new Set(rose)} />
@@ -199,7 +202,9 @@ function Found({ shown, forecast }: { shown: Shown; forecast: ForecastProblems |
           </div>
         </div>
       ) : null}
-      <p>{fieldSentence}</p>
+      <p>
+        <Measure text={fieldSentence} />
+      </p>
       <Newest
         all={`Show all ${listed.length}`}
         items={listed.map((avalanche) => (
@@ -272,7 +277,9 @@ function Body({
             No avalanches reported nearby in the last {shown.days} days. Few people report here, so
             this does not mean none happened.
           </p>
-          <p>{shown.fieldSentence}</p>
+          <p>
+            <Measure text={shown.fieldSentence} />
+          </p>
         </>
       ) : (
         <Found shown={shown} forecast={forecast} />

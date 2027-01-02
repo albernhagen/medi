@@ -60,11 +60,19 @@ function start(loaded: MorningEmail): MorningEmailSession {
   };
 }
 
-/** By the settings the server sent: a page loaded again sends new ones, which start afresh. */
+/**
+ * By the settings the server sent: a page loaded again sends new ones, which start afresh. Choosing other
+ * units draws the page again under the open group (MEDI-901): while a save runs or waits then, the
+ * session on screen goes on, because the server's answer may not have that change yet.
+ */
 const sessions = new WeakMap<MorningEmail, MorningEmailSession>();
 
-export function morningEmailSession(loaded: MorningEmail): MorningEmailSession {
-  const session = sessions.get(loaded) ?? start(loaded);
+export function morningEmailSession(
+  loaded: MorningEmail,
+  onScreen?: MorningEmailSession | undefined,
+): MorningEmailSession {
+  const saving = onScreen?.get().note?.kind === "saving" ? onScreen : undefined;
+  const session = sessions.get(loaded) ?? saving ?? start(loaded);
   sessions.set(loaded, session);
   return session;
 }

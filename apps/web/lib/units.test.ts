@@ -2,17 +2,24 @@ import { describe, expect, it } from "vitest";
 import {
   distance,
   elevation,
+  fullTemperature,
   hasLength,
+  hasMetricUnit,
+  hourWater,
   length,
   lengthNumber,
   lengthRange,
+  measureFrom,
+  measureIn,
   speed,
   speedRange,
   spokenLengths,
   spokenTemperature,
   temperature,
   temperatureRange,
+  tenthsRange,
   tickLabel,
+  unitsFrom,
   unitSuffix,
   UNIT_SYSTEM,
 } from "./units";
@@ -210,8 +217,63 @@ describe("chart tick labels", () => {
     expect(tickLabel(1.5, false)).toBe("1.5");
   });
 
-  it("GivenMetric_ThenEveryNumberIsConvertedNotOnlyTheUnit", () => {
-    expect(axis({ system: "metric" })).toEqual(["13", "25 cm"]);
-    expect(axis({ system: "metric", kind: "water" })).toEqual(["127", "254 mm"]);
+  it("GivenMetric_ThenARoundMetricTickReadsAsPicked (MEDI-898)", () => {
+    const picked = (kind: "snow" | "water", values: number[]) =>
+      values.map((v, i) =>
+        tickLabel(measureFrom(kind, v, "metric"), i === values.length - 1, {
+          system: "metric",
+          kind,
+        }),
+      );
+    expect(picked("snow", [10, 20])).toEqual(["10", "20 cm"]);
+    expect(picked("snow", [0.5, 1, 1.5])).toEqual(["0.5", "1", "1.5 cm"]);
+    expect(picked("water", [0, 500, 1000])).toEqual(["0", "500", "1000 mm"]);
+  });
+});
+
+describe("what the forecast page needs in metric (MEDI-898)", () => {
+  it.each([
+    ["snow", 10, 25.4],
+    ["water", 1, 25.4],
+    ["temperature", 23, -5],
+    ["speed", 10, 16.09344],
+    ["elevation", 1000, 304.8],
+  ] as const)("GivenA %s_ThenItGoesToTheReadersUnitAndBack", (kind, api, metric) => {
+    expect(measureIn(kind, api, "metric")).toBeCloseTo(metric, 8);
+    expect(measureFrom(kind, metric, "metric")).toBeCloseTo(api, 8);
+    expect(measureIn(kind, api, "imperial")).toBe(api);
+    expect(measureFrom(kind, api, "imperial")).toBe(api);
+  });
+
+  it("GivenACloseRange_ThenItStaysTwoNumbersToATenth", () => {
+    expect(tenthsRange(4.6, 5.2)).toBe("4.6–5.2″");
+    expect(tenthsRange(4.76, 4.89, "metric")).toBe("12.1–12.4 cm");
+  });
+
+  it("GivenAnHoursWater_ThenHundredthsOfAnInchOrTenthsOfAMillimetre", () => {
+    expect(hourWater(0.05)).toBe("0.05″");
+    expect(hourWater(0.05, "metric")).toBe("1.3 mm");
+  });
+
+  it("GivenATemperatureInASentence_ThenItHasItsLetterAndIsHeardInWords", () => {
+    expect(fullTemperature(28)).toBe("28°F");
+    expect(fullTemperature(28, "metric")).toBe("-2°C");
+    expect(spokenLengths("-5 to -2°C, then 1°C")).toBe(
+      "-5 to -2 degrees Celsius, then 1 degree Celsius",
+    );
+    expect(spokenLengths("-5 to -1°C")).toBe("-5 to -1 degrees Celsius");
+    expect(spokenLengths("28°F")).toBe("28°F");
+  });
+
+  it("GivenText_ThenOnlyAMetricUnitCounts", () => {
+    expect(["13 cm", "-2°C", "3,358 m"].every(hasMetricUnit)).toBe(true);
+    expect(["13″", "28°F", "11,018 ft", "3 models"].some(hasMetricUnit)).toBe(false);
+  });
+
+  it("GivenWhatABrowserSentAsUnits_ThenAnythingButMetricIsInches", () => {
+    expect(unitsFrom("metric")).toBe("metric");
+    for (const odd of ["imperial", "METRIC", null, undefined, 1, {}]) {
+      expect(unitsFrom(odd)).toBe("imperial");
+    }
   });
 });

@@ -18,7 +18,7 @@ Signed in, on a phone browser, the Areas page shows a short note with the steps 
 | Any other phone, or no prompt offered yet | "Open your browser's menu, then press Install app or Add to Home screen." |
 
 - **Dismiss** hides the note on that device for good. The page doesn't jump to the top; the keyboard's focus goes to the "Areas" heading.
-- **Install Medi on this phone**, in the footer by the Light and Dark switch, opens the same steps at any time, dismissed or not. On an iPhone or iPad the [Alerts page](notifications-page.md) has the steps too, because only the installed app gets [notifications](phone-notifications.md) there.
+- **Install Medi on this phone**, in the footer after the two switches, opens the same steps at any time, dismissed or not. On an iPhone or iPad the [Alerts page](notifications-page.md) has the steps too, because only the installed app gets [notifications](phone-notifications.md) there.
 - Say no to the browser's install window and the button gives way to the words until the browser offers again.
 - After an install from the browser, the note and the entry go. A later visit in the browser can show the note again, because a browser doesn't say that Medi is already installed; Dismiss ends that. An iPhone never says it installed anything, so in Safari the note stays until dismissed.
 - An iPad is wider than 700 px in most layouts, so it usually shows neither.

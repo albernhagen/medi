@@ -1,5 +1,6 @@
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountUnits } from "../../components/account-units";
 import { toApiSnowDepth, toNearbyPlaces, toNearbyStations } from "../../lib/medi-api-client";
 import type { SaveAreaState } from "../areas/areas";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
@@ -49,6 +50,24 @@ describe("the station table's rows", () => {
     load.mockReset();
     load.mockResolvedValue(depth());
     await show(<StationTable rows={rows} pointElevationFeet={10_500} loadDepth={load} />);
+  });
+
+  it("GivenMetric_WhenARowIsPressed_ThenTheAnswerFromThePressIsInMetricToo (MEDI-898)", async () => {
+    await show(
+      <AccountUnits units="metric">
+        <StationTable
+          rows={stationRows(stations, "America/Denver", "metric")}
+          pointElevationFeet={10_500}
+          loadDepth={load}
+        />
+      </AccountUnits>,
+    );
+    await page.press(button("Invented Mesa"));
+    const chart = byId("station-1234-depth")!;
+    expect(chart.textContent).toContain("112 cm on Mon, Dec 28");
+    expect(chart.textContent).toContain("Up 8 cm in 7 days");
+    expect(chart.textContent).toContain("3.9 km away at 3,048 m, 152 m below this point");
+    expect(page.container.textContent).not.toMatch(/″|\d (ft|miles)\b|°F/);
   });
 
   it("GivenARowIsPressed_ThenItsOwn30DayChartOpensUnderIt_AndASecondPressClosesIt", async () => {

@@ -19,10 +19,12 @@ import {
   type DefaultOutcome,
   type ElevationOption,
 } from "../areas/elevations";
+import { useUnits } from "../../components/account-units";
+import type { UnitSystem } from "../../lib/units";
 import { forecastHref } from "./area-view";
 
 /** The server action behind "Make default", passed in from the server. */
-export type SaveDefault = (id: string, feet: number) => Promise<DefaultOutcome>;
+export type SaveDefault = (id: string, feet: number, units: UnitSystem) => Promise<DefaultOutcome>;
 
 interface ElevationChoice {
   /** The area's elevations, highest first. */
@@ -63,11 +65,15 @@ export function ElevationProvider({
   children: ReactNode;
 }) {
   const router = useRouter();
+  const units = useUnits();
   const [, startChoosing] = useTransition();
   const [now, setNow] = useOptimistic(shown);
   const [saving, setSaving] = useState<number | null>(null);
-  // The area it is about goes with it, so it never shows on another area's page.
-  const [told, setTold] = useState<{ areaId: string; message: string } | null>(null);
+  // The area it is about goes with it, so it never shows on another area's page, and the units it is
+  // written in, so it goes when the page changes to others (MEDI-901).
+  const [told, setTold] = useState<{ areaId: string; units: UnitSystem; message: string } | null>(
+    null,
+  );
   const [held, setHeld] = useState<{ areaId: string; feet: number } | null>(null);
 
   function choose(feet: number) {
@@ -93,14 +99,14 @@ export function ElevationProvider({
     }
     let outcome: DefaultOutcome;
     try {
-      outcome = await saveDefault(areaId, feet);
+      outcome = await saveDefault(areaId, feet, units);
     } catch (error) {
       // Going to sign in arrives as an error Next.js handles; any other is an answer that never came.
       unstable_rethrow(error);
-      outcome = { saved: false, message: defaultUnconfirmed(feet) };
+      outcome = { saved: false, message: defaultUnconfirmed(feet, units) };
     }
     setSaving(null);
-    setTold({ areaId, message: outcome.message });
+    setTold({ areaId, units, message: outcome.message });
   }
 
   const choice: ElevationChoice = {
@@ -109,7 +115,7 @@ export function ElevationProvider({
     choose,
     makeDefault: (feet) => void makeDefault(feet),
     saving,
-    message: told?.areaId === areaId ? told.message : "",
+    message: told?.areaId === areaId && told.units === units ? told.message : "",
     held: held?.areaId === areaId ? held.feet : null,
   };
   return <Context.Provider value={options.length > 0 ? choice : null}>{children}</Context.Provider>;

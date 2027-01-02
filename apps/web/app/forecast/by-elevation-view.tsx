@@ -4,7 +4,9 @@
 // one table: CSS puts an elevation on each row, or, on a phone, in each column. Styles that change a
 // table's display can drop its meaning for screen readers, so the roles are written out.
 import type { CSSProperties, MouseEvent } from "react";
-import { Cell } from "../../components/measure";
+import { useUnits } from "../../components/account-units";
+import { Cell, Measure } from "../../components/measure";
+import { spokenLengths } from "../../lib/units";
 import { notLoadedText, type ByElevationView, type ElevationCells } from "./by-elevation";
 import "./by-elevation.css";
 import { useElevationChoice } from "./elevation-choice";
@@ -35,9 +37,13 @@ function Wind({ wind, loading }: { wind: ByElevationView["wind"]; loading: boole
   if (!wind) return <Cell text={null} />;
   return (
     <>
-      {wind.speed ? <strong>{wind.speed}</strong> : null}
+      {wind.speed ? (
+        <strong>
+          <Measure text={wind.speed} />
+        </strong>
+      ) : null}
       {wind.speed && wind.gusts ? ", " : null}
-      {wind.gusts}
+      {wind.gusts ? <Measure text={wind.gusts} /> : null}
       <span className="quiet"> (same at all elevations)</span>
     </>
   );
@@ -55,11 +61,12 @@ export function ByElevation({
   note: string;
 }) {
   const choice = useElevationChoice();
+  const units = useUnits();
   if (!choice) return null;
   const { options, shown, saving } = choice;
   const count = options.length;
   const main = options.find((option) => option.isDefault);
-  const missing = loading ? null : notLoadedText(view);
+  const missing = loading ? null : notLoadedText(view, units);
   /** A press anywhere on an elevation's cells is a press on its button, which keyboards use. */
   const pressCell = (feet: number) => (event: MouseEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
@@ -73,7 +80,9 @@ export function ByElevation({
           Press an elevation to move every chart to it. Snow is the models&apos; average from this
           hour on.
         </p>
-        <p>{note}</p>
+        <p>
+          <Measure text={note} />
+        </p>
       </HowToRead>
       <table
         role="table"
@@ -105,7 +114,9 @@ export function ByElevation({
                     aria-pressed={feet === shown}
                     onClick={() => choice.choose(feet)}
                   >
-                    <strong>{text}</strong>
+                    <strong>
+                      <Measure text={text} />
+                    </strong>
                     {name ? <span className="quiet">{name}</span> : null}
                   </button>
                   {isDefault ? (
@@ -121,7 +132,7 @@ export function ByElevation({
                       onClick={() => choice.makeDefault(feet)}
                     >
                       {saving === feet ? "Saving…" : "Make default"}
-                      <span className="visually-hidden"> for {text}</span>
+                      <span className="visually-hidden"> for {spokenLengths(text)}</span>
                     </button>
                   )}
                 </th>
@@ -155,14 +166,18 @@ export function ByElevation({
         </tbody>
       </table>
       <p className="by-elevation-status" role="status">
-        {choice.message}
+        <Measure text={choice.message} />
       </p>
-      {missing ? <p className="note">{missing}</p> : null}
+      {missing ? (
+        <p className="note">
+          <Measure text={missing} />
+        </p>
+      ) : null}
       {main ? (
         <p className="note quiet">
           <span aria-hidden="true">★ </span>
-          {main.text} is this area&apos;s default. The Areas table and the daily email show its
-          snow, and say when rain or thaw reaches it.
+          <Measure text={main.text} /> is this area&apos;s default. The Areas table and the daily
+          email show its snow, and say when rain or thaw reaches it.
         </p>
       ) : null}
     </section>

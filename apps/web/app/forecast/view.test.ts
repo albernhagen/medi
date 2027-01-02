@@ -85,7 +85,7 @@ describe("buildForecastView", () => {
     const fallback = { ...f, point: { ...f.point, elevationSource: "open-meteo" as const } };
     const view = buildForecastView(fallback, new Date(0));
     expect(view.elevationApproximate).toBe(true);
-    expect(view.elevationFeet).toBe("10,536");
+    expect(view.elevationText).toBe("10,536 ft");
   });
 
   it("GivenAnUnknownZone_WhenChecked_ThenFallsBackToUtc", () => {

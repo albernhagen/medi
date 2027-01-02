@@ -2,7 +2,7 @@
 // "Morning email" on the Alerts page (MEDI-780): when the daily email comes, in which time zone, and
 // how long it waits for an avalanche forecast that is not out. Every change saves at once. The rules
 // are in morning-email.ts, and morning-email-session.ts holds the settings and runs the saves.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import {
   SEND_TIMES,
@@ -13,7 +13,7 @@ import {
   type MorningEmailOutcome,
   type MorningEmailResult,
 } from "./morning-email";
-import { morningEmailSession } from "./morning-email-session";
+import { morningEmailSession, type MorningEmailSession } from "./morning-email-session";
 
 export type SaveMorningEmail = (settings: MorningEmail) => Promise<MorningEmailOutcome>;
 
@@ -48,7 +48,9 @@ export function MorningEmailSection({
 }
 
 function Times({ loaded, save }: { loaded: MorningEmail; save: SaveMorningEmail }) {
-  const session = morningEmailSession(loaded);
+  const before = useRef<MorningEmailSession>(undefined);
+  const session = morningEmailSession(loaded, before.current);
+  before.current = session;
   const { settings, note } = useSyncExternalStore(session.subscribe, session.get, session.get);
   const { sendAt, timeZone, waitUntil } = settings;
   const change = (next: MorningEmail) => void session.change(next, () => save(next));

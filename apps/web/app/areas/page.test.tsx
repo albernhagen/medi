@@ -856,7 +856,7 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
     const pickedFor = async (params: Record<string, string>) => {
       const page = await ForecastPage({ searchParams: Promise.resolve(params) });
       // The page is inside the elevation choices (MEDI-653).
-      return page.props.children.props.saveArea.props.picked as boolean;
+      return page.props.children.props.children.props.saveArea.props.picked as boolean;
     };
     expect(await pickedFor(picked)).toBe(true);
     expect(await pickedFor(point)).toBe(false);
@@ -1010,12 +1010,16 @@ describe("the account's units (MEDI-899)", () => {
 
   it("GivenMetric_WhenAForecastOpens_ThenSavingAndEditingAnAreaFollowItToo", async () => {
     const parts = async (searchParams: Record<string, string>) =>
-      (await ForecastPage({ searchParams: Promise.resolve(searchParams) })).props.children.props;
+      // Inside the units (MEDI-898) and the elevation choices (MEDI-653).
+      (await ForecastPage({ searchParams: Promise.resolve(searchParams) })).props.children.props
+        .children.props;
     answering("metric");
     expect((await parts(point)).manage.props.units).toBe("metric");
     expect((await parts({ ...point, latitude: "40" })).saveArea.props.units).toBe("metric");
-    expect((await parts({ ...point, view: "snowpack" })).nearby.props.units).toBe("metric");
-    expect((await parts({ ...point, view: "maps" })).maps.props.units).toBe("metric");
+    expect((await parts({ ...point, view: "snowpack" })).nearby.props.point.units).toBe("metric");
+    // The rest, such as the map and the add-place sheet, reads them from the context round the page.
+    const page = await ForecastPage({ searchParams: Promise.resolve(point) });
+    expect(page.props.units).toBe("metric");
     answering("imperial");
     expect((await parts(point)).manage.props.units).toBe("imperial");
   });

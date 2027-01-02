@@ -5,6 +5,7 @@
 // page at that area. A signed-out visitor goes to sign-in and back. The devices that get
 // notifications (MEDI-588) are read from the browser, which knows which one it is.
 import type { Metadata } from "next";
+import { accountUnits } from "../admin/load";
 import { AREA_ID } from "../areas/areas";
 import { withAreas } from "../areas/load";
 import { alertsPath } from "../sign-in/session";
@@ -27,6 +28,8 @@ export default async function NotificationsPage({
 }) {
   const wanted = (await searchParams).area;
   const area = typeof wanted === "string" && AREA_ID.test(wanted) ? wanted : null;
+  // The same GET /me as the navigation's and the footer's: one request for all three (MEDI-901).
+  const units = accountUnits();
   const [areas, choices, morningEmail] = await withAreas(
     (api) => Promise.all([api.listAreas(), api.getAlertChoices(), api.getMorningEmail()]),
     alertsPath(area),
@@ -40,6 +43,7 @@ export default async function NotificationsPage({
         scheduleNote: scheduleNote(process.env),
         save: saveMorningEmailAction,
       }}
+      units={await units}
       openArea={area}
       actions={{ save: saveAlertsAction, saveForAll: saveAlertsForAllAction }}
       deviceActions={{

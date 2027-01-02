@@ -104,10 +104,11 @@ Rules
 - Use only what he says. Never add a forecast, amount, place or date he doesn't give.
 - Keep every doubt and condition he puts on an amount or a storm. "Double digits if the Front Range low forms, which he isn't sure of" must not become "double digits".
 - Write amounts the way he says them, in digits, with the unit as a word and no conversion: "a foot" stays "a foot", and "a few inches" stays "a few inches".
+- Every amount of snow has its unit right beside it, such as "Kicking Horse: 10 inches". When he says a number without one, add the unit only when the transcript makes clear which he means; otherwise leave that amount out.
 - An amount for one place is never written as if it were for another. Keep the place and the period with it.
 - Never say what a storm means for the area beyond what he says. A Front Range low is not said to favor or miss the San Juans unless he says so.
 - He never says county names, so neither do you. Name the mountain range or the corner of the state, such as "the San Juans" or "southwest Colorado": the region's name, or the one he used.
-- An empty field is better than a line that only says something is missing. Never write "no wind given", "one of the listed dates" or "no detail given". The one exception is the few words in amounts above.
+- An empty field is better than a line that only says something is missing. Never write "no wind given", "no amount given", "one of the listed dates" or "no detail given". The one exception is the few words in amounts above, and only with an amount after them.
 - Say what his in-jokes and side remarks mean, or leave them out. Never repeat one whose meaning the reader can't tell.
 - Say what a map shows in plain words, or leave it out. Never write "highlighting", "in the reds", "bullseye" or "decent colors".
 - Don't repeat a fact in two fields.
@@ -180,8 +181,9 @@ func NewWriter(claude summary.Summarizer, logger *slog.Logger) *Writer {
 // Write returns the summary of t for p, or the zero Content when the video says nothing for it. A line that
 // fails a check is left out. When the takeaway fails, it asks once more; when that gives no takeaway either,
 // it returns the lines that passed, of the second answer or else of the first, and only with none of those an
-// error. failed is each rule an answer broke, fit for the log. The error is the Summarizer's, ErrTooLong or
-// ErrBadAnswer.
+// error. A takeaway that lost a sentence for a snow amount with no unit fails too; what is left of it is one of
+// the lines that passed, and a second answer with no takeaway gives way to a first answer that has that. failed
+// is each rule an answer broke, fit for the log. The error is the Summarizer's, ErrTooLong or ErrBadAnswer.
 func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place) (out Content, failed []string, err error) {
 	req, err := NewRequest(t, p)
 	if err != nil {
@@ -204,6 +206,9 @@ func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place)
 	}
 	failed = append(failed, again...)
 	switch {
+	// Only a cut takeaway is left in a refused answer. Its answer is kept whole, so two are never mixed.
+	case second.Takeaway == "" && first.Takeaway != "":
+		return first, failed, nil
 	case err == nil || !second.empty():
 		return second, failed, nil
 	case !first.empty():
@@ -348,7 +353,8 @@ func (e *refusedError) Unwrap() error { return ErrBadAnswer }
 var errNoRegion = errors.New("without a Region line, what he says for the state goes in the other fields")
 
 // parse checks Claude's answer against the transcript it was given. A bad field is dropped. For a bad
-// takeaway the error is a refusedError, and the Content holds the lines that passed. An answer may have no
+// takeaway the error is a refusedError, and the Content holds the lines that passed. A takeaway that lost a
+// sentence is a bad one, since what is left may not name the storm; the Content holds what is left. An answer may have no
 // takeaway when restOfState is all it holds: he spoke only of other parts of the state. hasRegion is false when the
 // request named no region; restOfState is then a bad field.
 func parse(answer, transcript string, hasRegion bool) (Content, []drop, error) {
@@ -372,43 +378,62 @@ func parse(answer, transcript string, hasRegion bool) (Content, []drop, error) {
 		return Content{}, nil, nil
 	}
 	transcript = timestamp.ReplaceAllString(transcript, " ")
-	read := func(raw json.RawMessage, words int) (string, error) {
+	// trimmed are the fields that kept some of their text. They count as dropped only after the takeaway's rules.
+	var trimmed []drop
+	read := func(field string, raw json.RawMessage, words int) (string, error) {
 		var text string
 		if err := decode(raw, &text); err != nil {
 			return "", err
 		}
-		return check(text, transcript, words)
+		text, err := plain(text)
+		if err != nil {
+			return "", err
+		}
+		kept, cut := withUnits(text, field == "windAndTemperature")
+		if cut && strings.TrimSpace(kept) == "" {
+			return "", errNoUnit
+		}
+		out, err := check(kept, transcript, words)
+		if cut && err == nil {
+			trimmed = append(trimmed, drop{field, errNoUnit})
+		}
+		return out, err
 	}
 	var out Content
 	var dropped []drop
 	var err, refused error
 	noTakeaway := false
-	switch out.Takeaway, err = read(in.Takeaway, maxTakeawayWords); {
+	switch out.Takeaway, err = read("takeaway", in.Takeaway, maxTakeawayWords); {
 	case err != nil:
 		refused = &refusedError{"takeaway", err}
 	case out.Takeaway == "":
 		noTakeaway = true
 		refused = &refusedError{"takeaway", errors.New("no words")}
+	case len(trimmed) > 0:
+		// Only the takeaway has been read, so the note is its own, and the refusal says it.
+		refused, trimmed = &refusedError{"takeaway", errNoUnit}, nil
 	}
-	if out.Storms, err = storms(in.Storms, transcript); err != nil {
+	cut := false
+	if out.Storms, cut, err = storms(in.Storms, transcript); err != nil {
 		dropped = append(dropped, drop{"storms", err})
+	} else if cut {
+		trimmed = append(trimmed, drop{"storms", errNoUnit})
 	}
 	for _, f := range []struct {
 		name  string
 		raw   json.RawMessage
 		words int
 		to    *string
-		// noFiller drops a line that only says something was not given. amounts may open with such words.
-		noFiller bool
 	}{
-		{"amounts", in.Amounts, maxAmountsWords, &out.Amounts, false},
-		{"dependsOn", in.DependsOn, maxDependsOnWords, &out.DependsOn, false},
-		{"changed", in.Changed, maxChangedWords, &out.Changed, true},
-		{"windAndTemperature", in.WindAndTemperature, maxWindWords, &out.WindAndTemperature, true},
-		{"restOfState", in.RestOfState, maxRestWords, &out.RestOfState, true},
+		{"amounts", in.Amounts, maxAmountsWords, &out.Amounts},
+		{"dependsOn", in.DependsOn, maxDependsOnWords, &out.DependsOn},
+		{"changed", in.Changed, maxChangedWords, &out.Changed},
+		{"windAndTemperature", in.WindAndTemperature, maxWindWords, &out.WindAndTemperature},
+		{"restOfState", in.RestOfState, maxRestWords, &out.RestOfState},
 	} {
-		*f.to, err = read(f.raw, f.words)
-		if err == nil && f.noFiller && onlyMissing(*f.to) {
+		*f.to, err = read(f.name, f.raw, f.words)
+		// A line may open by saying he gave nothing, but is not one that says only that.
+		if err == nil && onlyMissing(*f.to) {
 			*f.to, err = "", errors.New("it only says something was not given")
 		}
 		if err != nil {
@@ -433,6 +458,12 @@ func parse(answer, transcript string, hasRegion bool) (Content, []drop, error) {
 			refused, dropped = &refusedError{dropped[0].field, dropped[0].reason}, nil
 		}
 	}
+	// A line that was dropped after all has its reason already.
+	for _, t := range trimmed {
+		if !slices.ContainsFunc(dropped, func(d drop) bool { return d.field == t.field }) {
+			dropped = append(dropped, t)
+		}
+	}
 	return out, dropped, refused
 }
 
@@ -451,7 +482,7 @@ func repeats(rest string, own Content) bool {
 // what, only in the words listed and in names, so a clause that goes on to a fact, such as "for the strong
 // ridge winds", is never taken for filler.
 const (
-	thingWords   = `a|an|any|the|and|or|of|new|other|further|specific|particular|clear|exact|real|wind|winds|temperature|temperatures|temps?|speeds?|details?|numbers?|information|info|words?|comparisons?|forecast`
+	thingWords   = `a|an|any|the|and|or|of|new|other|further|specific|particular|clear|exact|real|wind|winds|temperature|temperatures|temps?|speeds?|details?|numbers?|information|info|words?|comparisons?|forecast|amounts?|figures?|totals?|estimates?|dates?|timing|snow(?:fall)? (?:amounts?|totals?|figures?|numbers?)`
 	missingThing = `(?: (?:` + thingWords + `|changes?))`
 	// unchangedThing has no "changes": one who "offers no changes" says nothing moved.
 	unchangedThing = `(?: (?:` + thingWords + `))`
@@ -460,7 +491,9 @@ const (
 	// properName stands in for a capitalized word, such as each word of "the San Juans".
 	properName  = `§`
 	tailWord    = `(?:` + properName + `|` + thingWords + `|changes?|this|that|these|those|his|its|our|your|for|on|in|at|to|from|with|about|since|area|areas|region|ranges?|mountains?|pass(?:es)?|state|province|county|corner|parts?|side|end|half|zone|interior|nearby|local|north|south|east|west|central|(?:north|south)(?:east|west)(?:ern)?|northern|southern|eastern|western|last|previous|earlier|prior|video|update|one|own|day|days|week|weekend|period|time|before|yesterday|storms?|system)`
-	missingTail = `(?: (?:for|about|on|in|from|at|since|with|to|of)(?: ` + tailWord + `){1,6})?`
+	missingTail = `(?: how (?:sure|confident) he is)?(?: (?:for|about|on|in|from|at|since|with|to|of)(?: ` + tailWord + `){1,10})?`
+	// noAmount is what may be said to have no number: "with no figure".
+	noAmount = ` with no (?:figure|amount|number|total)s?`
 )
 
 // missingClause is a clause that says only that something was not given. It reads clauseWords' text with a
@@ -468,8 +501,11 @@ const (
 var missingClause = regexp.MustCompile(`^(?:` + strings.Join([]string{
 	// "no wind given", "nothing is said about temperatures"
 	` (?:no|nothing)` + missingThing + `*` + missingIs + missingTold,
-	// "no comparison with his last video", "no wind details"
-	` no` + missingThing + `* (?:details?|information|info|comparisons?|mention)(?: made)?`,
+	// "no comparison with his last video", "no wind details", "no snow totals yet"
+	` no` + missingThing + `* (?:snow(?:fall)? )?(?:details?|information|info|comparisons?|mention|amounts?|figures?|totals?|estimates?|numbers?|dates?|timing)(?: made)?(?: yet)?`,
+	// "with no figure", "he mentions Colorado with no figure"; a clause with a number in it says more
+	`(?: and)?` + noAmount,
+	`(?: and)?(?: he)?(?: also)? (?:mentions?|mentioned|names|named)(?: ` + tailWord + `){1,10}` + noAmount,
 	// "temperatures were not mentioned", "not given"
 	missingThing + `*` + missingIs + ` not` + missingTold,
 	// "he gives no wind or temperature", "he makes no comparison", "he says nothing about wind"
@@ -528,35 +564,52 @@ func decode(raw json.RawMessage, to any) error {
 
 // storms checks the list, and keeps the first maxStorms. One bad storm drops them all: a list with a storm
 // missing would read as if it were whole.
-func storms(raw json.RawMessage, transcript string) ([]Storm, error) {
+// cut reports that a storm's words lost a snow amount with no unit and kept the rest.
+func storms(raw json.RawMessage, transcript string) (out []Storm, cut bool, err error) {
 	var in []Storm
 	if err := decode(raw, &in); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var out []Storm
 	for _, s := range in[:min(len(in), maxStorms)] {
 		when, err := check(s.When, transcript, maxWhenWords)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		what, err := check(s.What, transcript, maxStormWords)
+		text, err := plain(s.What)
 		if err != nil {
-			return nil, err
+			return nil, false, err
+		}
+		kept, less := withUnits(text, false)
+		if less && strings.TrimSpace(kept) == "" {
+			return nil, false, errNoUnit
+		}
+		what, err := check(kept, transcript, maxStormWords)
+		if err != nil {
+			return nil, false, err
 		}
 		if when == "" || what == "" {
-			return nil, errors.New("a storm with no date or no words")
+			return nil, false, errors.New("a storm with no date or no words")
 		}
-		out = append(out, Storm{When: when, What: what})
+		out, cut = append(out, Storm{When: when, What: what}), cut || less
 	}
-	return out, nil
+	return out, cut, nil
+}
+
+// plain is text on one line with no invisible characters, and no markup or link.
+func plain(text string) (string, error) {
+	text = strings.Join(strings.Fields(printable(text)), " ")
+	if strings.ContainsAny(text, "<>*#`") || strings.Contains(text, "://") || strings.Contains(strings.ToLower(text), "www.") {
+		return "", errors.New("markup or a link")
+	}
+	return text, nil
 }
 
 // check returns the text as it may be shown, at most words long, or why it can't be. The error is fit for the
 // log and for askAgain: it names the rule and holds none of the text.
 func check(text, transcript string, words int) (string, error) {
-	text = strings.Join(strings.Fields(printable(text)), " ")
-	if strings.ContainsAny(text, "<>*#`") || strings.Contains(text, "://") || strings.Contains(strings.ToLower(text), "www.") {
-		return "", errors.New("markup or a link")
+	text, err := plain(text)
+	if err != nil {
+		return "", err
 	}
 	short := shorten(text, words)
 	if short == "" && text != "" {
@@ -601,19 +654,30 @@ func shorten(text string, words int) string {
 		return text
 	}
 	kept := ""
-	for _, m := range sentenceEnd.FindAllStringSubmatchIndex(text, -1) {
-		if text[m[0]] == '.' && abbreviation.MatchString(text[:m[0]]) {
-			continue
-		}
-		head := text[:m[3]]
-		// A cut inside a quotation would leave it open.
-		open := strings.Count(quoteMarks.Replace(head), `"`)%2 == 1
-		if !open && len(strings.Fields(head)) <= words {
+	for _, end := range sentenceEnds(text) {
+		if head := text[:end]; len(strings.Fields(head)) <= words {
 			kept = head
 		}
 	}
 	return kept
 }
+
+// sentenceEnds returns where each sentence of text but the last one ends. A cut inside a quotation would leave it
+// open, so there is none there.
+func sentenceEnds(text string) (ends []int) {
+	for _, m := range sentenceEnd.FindAllStringSubmatchIndex(text, -1) {
+		if text[m[0]] == '.' && abbreviation.MatchString(text[:m[0]]) {
+			continue
+		}
+		if !quoteOpen(text[:m[3]]) {
+			ends = append(ends, m[3])
+		}
+	}
+	return ends
+}
+
+// quoteOpen reports whether head ends inside a quotation.
+func quoteOpen(head string) bool { return strings.Count(quoteMarks.Replace(head), `"`)%2 == 1 }
 
 // quoteMarks turns every kind of double quotation mark into the straight one.
 var quoteMarks = strings.NewReplacer("“", `"`, "”", `"`, "„", `"`, "«", `"`, "»", `"`, "＂", `"`)

@@ -81,8 +81,13 @@ func Current(v videoforecast.Video, now time.Time) bool { return now.Sub(v.Publi
 // CurrentFormat is the version of Content that new summaries are stored with. A stored summary of any other
 // version is written again, and its text shows until then, so raise it when the fields, their meaning or what
 // SystemPrompt asks for change. 0 is the one paragraph of MEDI-408, which had no version (ADR-0273); 3 cut
-// filler and repeats from what 2 asked for; 4 added the region and RestOfState (ADR-0321).
-const CurrentFormat = 4
+// filler and repeats from what 2 asked for; 4 added the region and RestOfState (ADR-0321); 5 asks for a unit
+// beside every snow amount (MEDI-985).
+const CurrentFormat = 5
+
+// regionFormat is the first format whose text is for a county's whole mountain region, so another county there
+// may show it (ADR-0975).
+const regionFormat = 4
 
 // Content is what one video says for one place, in plain text. Any field may be empty; with all of them empty
 // the video says nothing for the place.
@@ -132,14 +137,22 @@ type Summary struct {
 	FailedBefore int
 	// Earlier is this video's text in an earlier format, kept while Content is empty (ADR-0952).
 	Earlier Content
+	// EarlierFormat is the format Earlier was written in; 0 when Earlier is empty or its format wasn't stored.
+	EarlierFormat int
 }
 
 // text is what can be shown of the summary, in the newest format there is.
 func (s Summary) text() Content {
+	text, _ := s.textAndFormat()
+	return text
+}
+
+// textAndFormat is text and the format it was written in.
+func (s Summary) textAndFormat() (Content, int) {
 	if s.empty() {
-		return s.Earlier
+		return s.Earlier, s.EarlierFormat
 	}
-	return s.Content
+	return s.Content, s.Format
 }
 
 // settled is false while another request may still give a summary. Cover asks again for a settled one that is due.
@@ -454,7 +467,8 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 	if err != nil || done(out) {
 		return out, false, err
 	}
-	failures, earlier := 0, out.text()
+	failures := 0
+	earlier, earlierFormat := out.textAndFormat()
 	if out.Format == CurrentFormat {
 		failures = out.Failures
 	}
@@ -476,7 +490,9 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 		}
 	}
 	if out.empty() {
-		out.Earlier = earlier
+		if !earlier.empty() {
+			out.Earlier, out.EarlierFormat = earlier, earlierFormat
+		}
 	}
 	if err != nil {
 		if ctx.Err() == nil {

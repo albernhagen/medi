@@ -5,14 +5,21 @@
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
-import { length } from "../../lib/units";
+import {
+  distance,
+  elevation,
+  fullTemperature,
+  length,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
 import { placeAreaName, savedAt, type ApiArea } from "../areas/areas";
 import type { ForecastState, Value } from "./forecast";
 import { dated, type Dated } from "./freshness";
 import {
   dayText,
+  depthText,
   distanceText,
-  inchesText,
   stationName,
   type ApiSnowDepth,
   type SnowDepthResult,
@@ -111,9 +118,6 @@ export async function lookUpNearbyPlaces(
 
 // --- The station table ---
 
-const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-const feetText = (feet: number) => `${whole.format(feet)} ft`;
-
 /** "Red Mountain Pass SNOTEL", or a British Columbia station's name with its network. */
 export function nearbyStationName(station: Pick<NearbyStation, "name" | "network">): string {
   return station.network === "SNOTEL"
@@ -150,12 +154,16 @@ export const STATION_COLUMNS = [
 ] as const;
 
 /** The table's rows, in the API's order: nearest first. `zone` is the area's, for the reading times. */
-export function stationRows(stations: readonly NearbyStation[], zone: string): StationRow[] {
-  const inches = (value: Value) => (value === null ? null : inchesText(value));
+export function stationRows(
+  stations: readonly NearbyStation[],
+  zone: string,
+  units: UnitSystem = UNIT_SYSTEM,
+): StationRow[] {
+  const inches = (value: Value) => (value === null ? null : depthText(value, units));
   return stations.map((s) => ({
     id: s.id,
     name: nearbyStationName(s),
-    where: `${feetText(s.elevationFeet)}, ${distanceText(s.distanceMiles)}`,
+    where: `${elevation(s.elevationFeet, units)}, ${distanceText(s.distanceMiles, units)}`,
     distanceMiles: s.distanceMiles,
     latitude: s.latitude,
     longitude: s.longitude,
@@ -170,17 +178,19 @@ export function stationRows(stations: readonly NearbyStation[], zone: string): S
       inches(s.newSnow24hInches),
       inches(s.newSnow3dInches),
       inches(s.newSnow7dInches),
-      s.waterInches === null ? null : length(s.waterInches, { kind: "water", rounding: "tenths" }),
-      s.airTempF === null ? null : `${Math.round(s.airTempF)}°F`,
+      s.waterInches === null
+        ? null
+        : length(s.waterInches, { system: units, kind: "water", rounding: "tenths" }),
+      s.airTempF === null ? null : fullTemperature(s.airTempF, units),
     ],
     chart: s.network === "SNOTEL",
   }));
 }
 
 /** The sentence in the table's place when it has no row. */
-export function noStationsText(result: NearbyStations): string {
+export function noStationsText(result: NearbyStations, units: UnitSystem = UNIT_SYSTEM): string {
   if (result.unavailable.length > 0 || result.sourceFailed) return STATIONS_FAILED;
-  return `No snow station is within ${STATION_MILES} miles of this point, so there are no measurements to show.`;
+  return `No snow station is within ${distance(STATION_MILES, units)} of this point, so there are no measurements to show.`;
 }
 
 export const STATIONS_FAILED =
@@ -234,17 +244,21 @@ export interface PlaceRow extends Coordinates {
 }
 
 /** "1.2 miles northeast". */
-function direction(place: NearbyPlace): string {
-  return `${distanceText(place.distanceMiles).replace(/ away$/, "")} ${compassWord(place.bearingDegrees)}`;
+function direction(place: NearbyPlace, units: UnitSystem): string {
+  return `${distanceText(place.distanceMiles, units).replace(/ away$/, "")} ${compassWord(place.bearingDegrees)}`;
 }
 
-export function placeRows(places: readonly NearbyPlace[], areas: readonly ApiArea[]): PlaceRow[] {
+export function placeRows(
+  places: readonly NearbyPlace[],
+  areas: readonly ApiArea[],
+  units: UnitSystem = UNIT_SYSTEM,
+): PlaceRow[] {
   return places.map((place) => ({
     name: placeAreaName(place.name, place),
     about: [
       place.kind.charAt(0).toUpperCase() + place.kind.slice(1),
-      ...(place.elevationFeet === null ? [] : [feetText(place.elevationFeet)]),
-      direction(place),
+      ...(place.elevationFeet === null ? [] : [elevation(place.elevationFeet, units)]),
+      direction(place, units),
     ].join(", "),
     latitude: place.latitude,
     longitude: place.longitude,
@@ -252,7 +266,8 @@ export function placeRows(places: readonly NearbyPlace[], areas: readonly ApiAre
   }));
 }
 
-export const NO_PLACES = `No named peak, pass or ski area is within ${PLACE_MILES} miles of this point.`;
+export const noPlacesText = (units: UnitSystem = UNIT_SYSTEM) =>
+  `No named peak, pass or ski area is within ${distance(PLACE_MILES, units)} of this point.`;
 export const PLACES_FAILED = "The nearby places didn't load. Reload the page in a few minutes.";
 
 // --- The station table's rows on the page ---

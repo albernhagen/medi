@@ -153,6 +153,15 @@ function alertChoicesAnswer() {
   };
 }
 
+/** A token that starts with this has a list long enough to scroll: each place four times over. */
+const MANY_AREAS = "many-areas";
+const manyAreas = () =>
+  [1, 2, 3, 4].flatMap((n) =>
+    PLACES.map(({ area }) =>
+      n === 1 ? area : { ...area, id: `${area.id}-${n}`, name: `${area.name} ${n}` },
+    ),
+  );
+
 /** A token that starts with this has no areas yet. */
 const NO_AREAS = "no-areas";
 /** The same, and the official places don't load. */
@@ -221,7 +230,9 @@ const COMMON = {
     owner: false,
     units: token.startsWith(METRIC) ? "metric" : "imperial",
   }),
-  "/areas": () => ({ areas: PLACES.map((place) => place.area) }),
+  "/areas": (token) => ({
+    areas: token.startsWith(MANY_AREAS) ? manyAreas() : PLACES.map((place) => place.area),
+  }),
   "/areas/alert-choices": () => alertChoicesAnswer(),
   "/me/morning-email": () => ({
     sendAt: "06:00",
@@ -410,7 +421,9 @@ const FOR_PLACE = {
 /** The place a request is about, by its area id or its point, and the route it asks for. */
 function placeAndRoute(path, query) {
   const [, id, part] = /^\/areas\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
-  if (id) return { place: PLACES.find(({ area }) => area.id === id), route: `/areas/${part}` };
+  // A repeated area of the long list ("…-2") answers as the place it repeats.
+  const named = id?.replace(/-[234]$/, "");
+  if (id) return { place: PLACES.find(({ area }) => area.id === named), route: `/areas/${part}` };
   const place = PLACES.find(
     ({ area }) =>
       String(area.latitude) === query.get("latitude") &&

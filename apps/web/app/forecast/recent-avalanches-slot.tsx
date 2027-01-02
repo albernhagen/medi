@@ -4,6 +4,7 @@
 // public reports. recent-avalanches-view.tsx draws it.
 import { Suspense } from "react";
 import type { Coordinates, LookupInput } from "../../lib/coordinates";
+import type { UnitSystem } from "../../lib/units";
 import { recentAvalanchesAction } from "./actions";
 import { AVALANCHE_ORG_URL, type AvalancheResult } from "./avalanche-forecast";
 import { MIN_URL, reportsShown, type PublicReportsResult } from "./avalanche-reports";
@@ -27,17 +28,19 @@ interface SlotProps {
   canadian: boolean;
   /** The page's address, for "See on the map". */
   query: string;
+  /** What the account reads Medi in. */
+  units?: UnitSystem;
 }
 
 async function LiveRecentAvalanches(props: SlotProps) {
-  const { result, avalanche, reports, point, now, zone, canadian, query } = props;
+  const { result, avalanche, reports, point, now, zone, canadian, query, units } = props;
   const [activity, forecast, published] = await Promise.all([result, avalanche, reports]);
   return (
     <RecentAvalanches
-      first={recentShown(activity, ACTIVITY_DAYS[0], zone)}
+      first={recentShown(activity, ACTIVITY_DAYS[0], zone, units)}
       forecast={forecastProblems(forecast, { now, zone })}
-      published={published ? reportsShown(published) : null}
-      load={recentAvalanchesAction.bind(null, point.input, zone)}
+      published={published ? reportsShown(published, units) : null}
+      load={recentAvalanchesAction.bind(null, point.input, zone, units)}
       failureUrl={canadian ? MIN_URL : AVALANCHE_ORG_URL}
       query={query}
     />

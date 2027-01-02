@@ -3,6 +3,7 @@
 // own after them, and is left out when there is no station or the lookup failed.
 import { Suspense, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
+import type { UnitSystem } from "../../lib/units";
 import { dated, type Dated } from "./freshness";
 import { FreshnessLine } from "./freshness-line";
 import { snowReading, type Reading, type StationReadingResult } from "./right-now";
@@ -30,15 +31,17 @@ interface SnowProps {
   /** The time the page was made and the point's time zone: an old reading is left out. */
   now: Date;
   zone: string;
+  /** What the account reads Medi in. */
+  units?: UnitSystem;
 }
 
 /** The snow reading once the API has answered, or nothing. */
-export async function SnowReading({ station, season, now, zone }: SnowProps) {
+export async function SnowReading({ station, season, now, zone, units }: SnowProps) {
   // Both loaders reject only with the redirect to sign-in, which must reach Next.js.
   const [answer, normal] = await Promise.all([station, season]);
   if (!answer?.ok || answer.station === null) return null;
   const percent = normal?.ok ? normal.season.summary.percentOfNormal : null;
-  const reading = snowReading(answer.station, percent, now, zone);
+  const reading = snowReading(answer.station, percent, now, zone, units);
   return reading ? <ReadingView reading={reading} /> : null;
 }
 

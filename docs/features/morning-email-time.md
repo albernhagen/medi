@@ -39,7 +39,7 @@ The Alerts page has a "Morning email" group:
 - **Routes:** `apps/api/cmd/api/morningemail.go`.
 - **Daily email** (`internal/digest`): `Run` looks up the person's accounts, reads their settings through its `SendTimes` port (the same store) and passes over anyone not due before it reads an area or a forecast. Settings it can't read count as the defaults, and the log says `could not read the send time; using the default` with the hashed recipient. The closing line counts who is `not due now`.
 - **Steps after the emails** (`cmd/digest/water.go`): a run with nobody due skips them all, so it calls no forecast, Open-Meteo or avalanche source. It still records how it ended. From 07:00 to 08:00 in Denver (`digest.CollectionHour`) every run takes the steps, so the water and avalanche history miss no day, whenever people get their email.
-- **Web** (`apps/web/app/notifications`): `morning-email.ts` has the rules and the port, `morning-email-section.tsx` the group, `morning-email-session.ts` its saves. They run one at a time and survive the Back button, as the [alerts'](notifications-page.md#architecture) do.
+- **Web** (`apps/web/app/notifications`): `morning-email.ts` has the rules and the port, `morning-email-section.tsx` the group, `morning-email-session.ts` its saves. They run one at a time and survive the Back button, as the [alerts'](notifications-page.md#architecture) do. A save still running when other units draw the page again (MEDI-901) goes on too.
 - **Tests:** beside each of these files, and `cmd/digest/main_test.go` for a run with the settings in Firestore.
 
 ## Try it on the local stack

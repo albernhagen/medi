@@ -5,8 +5,19 @@
 // React, no fetch, no clock.
 
 import type { Coordinates } from "../../lib/coordinates";
-import { length, lengthNumber } from "../../lib/units";
-import { linearScale, niceDomain } from "./chart-geometry";
+import {
+  distance,
+  elevation,
+  elevationUnit,
+  length,
+  measureIn,
+  tickLabel,
+  UNIT_SYSTEM,
+  unitSuffix,
+  type UnitSystem,
+} from "../../lib/units";
+import { linearScale } from "./chart-geometry";
+import { depthDomain } from "./stake";
 import type { ForecastState } from "./forecast";
 import type { RateLimited } from "../../lib/rate-limit";
 
@@ -108,7 +119,6 @@ export interface MeasuredDepthView {
   rows: SnowDayRow[];
 }
 
-const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const tenths = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
 /** The date as a UTC day, so the server's own zone can't move it; null when it isn't a date. */
@@ -141,18 +151,20 @@ function shortDate(date: string): string {
   }).format(day);
 }
 
-const WHOLE = { rounding: "whole" } as const;
-
-/** "44″": SNOTEL reports whole inches, so the page shows them. */
-export function inchesText(depth: number): string {
-  return length(depth, WHOLE);
+/** "44″": SNOTEL reports whole inches, so the page shows them. In metric, "112 cm". */
+export function depthText(inches: number, system: UnitSystem = UNIT_SYSTEM): string {
+  return length(inches, { system, rounding: "whole" });
 }
 
-/** "Up 3″ in 7 days", "Down 2″ in 7 days" or "No change in 7 days". */
-export function changeText(from: number, to: number): string {
-  const diff = Math.round(to) - Math.round(from);
+/**
+ * "Up 3″ in 7 days", "Down 2″ in 7 days" or "No change in 7 days": the difference of the two whole depths
+ * the page shows, in inches or centimetres.
+ */
+export function changeText(from: number, to: number, system: UnitSystem = UNIT_SYSTEM): string {
+  const shown = (inches: number) => Math.round(measureIn("snow", inches, system));
+  const diff = shown(to) - shown(from);
   if (diff === 0) return `No change in ${CHANGE_DAYS} days`;
-  return `${diff > 0 ? "Up" : "Down"} ${inchesText(Math.abs(diff))} in ${CHANGE_DAYS} days`;
+  return `${diff > 0 ? "Up" : "Down"} ${Math.abs(diff)}${unitSuffix({ system })} in ${CHANGE_DAYS} days`;
 }
 
 /** "Red Mountain Pass SNOTEL": the network's name added unless the station's name has it. */
@@ -160,21 +172,26 @@ export function stationName(name: string): string {
   return /\bSNOTEL\b/i.test(name) ? name : `${name} SNOTEL`;
 }
 
-/** "0.5 miles away", "1 mile away". */
-export function distanceText(distance: number): string {
-  const miles = Number(distance.toFixed(1));
-  return `${tenths.format(miles)} ${miles === 1 ? "mile" : "miles"} away`;
+/** "0.5 miles away", "1 mile away", or "0.8 km away" in metric. */
+export function distanceText(miles: number, units: UnitSystem = UNIT_SYSTEM): string {
+  if (units === "metric") return `${distance(miles, units)} away`;
+  const shown = Number(miles.toFixed(1));
+  return `${tenths.format(shown)} ${shown === 1 ? "mile" : "miles"} away`;
 }
 
-/** "0.5 miles away at 11,060 ft, 62 ft below this point". */
-export function whereText(station: ApiSnowStation, pointElevationFeet: number): string {
-  const elevation = Math.round(station.elevation);
-  const gap = elevation - Math.round(pointElevationFeet);
+/** "0.5 miles away at 11,060 ft, 62 ft below this point". The gap is between the two heights as shown. */
+export function whereText(
+  station: ApiSnowStation,
+  pointElevationFeet: number,
+  units: UnitSystem = UNIT_SYSTEM,
+): string {
+  const shown = (feet: number) => Math.round(measureIn("elevation", feet, units));
+  const gap = shown(station.elevation) - shown(pointElevationFeet);
   const relative =
     gap === 0
       ? "at the same elevation as this point"
-      : `${whole.format(Math.abs(gap))} ft ${gap > 0 ? "above" : "below"} this point`;
-  return `${distanceText(station.distance)} at ${whole.format(elevation)} ft, ${relative}`;
+      : `${Math.abs(gap).toLocaleString("en-US")} ${elevationUnit(units)} ${gap > 0 ? "above" : "below"} this point`;
+  return `${distanceText(station.distance, units)} at ${elevation(station.elevation, units)}, ${relative}`;
 }
 
 /**
@@ -196,10 +213,13 @@ function dateLabels(days: ApiSnowDay[]): DepthChartView["dates"] {
 }
 
 /** The chart: a white bar from 0 up to each day's depth, none for a missing day. Scale from 0. */
-export function depthChart(days: ApiSnowDay[]): DepthChartView | null {
+export function depthChart(
+  days: ApiSnowDay[],
+  system: UnitSystem = UNIT_SYSTEM,
+): DepthChartView | null {
   const depths = days.flatMap((d) => (d.depth === null ? [] : [d.depth]));
   if (depths.length === 0) return null;
-  const { domain, ticks } = niceDomain(0, Math.max(10, ...depths), 3);
+  const { domain, ticks } = depthDomain(depths, system);
   const scale = linearScale(domain, [CHART_BOTTOM, CHART_TOP]);
   const y = (value: number) => Math.round(scale(value) * 10) / 10;
   const top = ticks[ticks.length - 1];
@@ -212,7 +232,7 @@ export function depthChart(days: ApiSnowDay[]): DepthChartView | null {
     ),
     grid: ticks
       .filter((t) => t > 0)
-      .map((t) => ({ y: y(t), label: t === top ? length(t, WHOLE) : lengthNumber(t, WHOLE) })),
+      .map((t) => ({ y: y(t), label: tickLabel(t, t === top, { system }) })),
     dates: dateLabels(days),
   };
 }
@@ -221,6 +241,7 @@ export function depthChart(days: ApiSnowDay[]): DepthChartView | null {
 export function measuredDepthView(
   depth: ApiSnowDepth,
   pointElevationFeet: number,
+  units: UnitSystem = UNIT_SYSTEM,
 ): MeasuredDepthView {
   const { days, station } = depth;
   let newest = -1;
@@ -234,20 +255,20 @@ export function measuredDepthView(
   const earlier = newest >= CHANGE_DAYS ? days[newest - CHANGE_DAYS]! : null;
   return {
     station: stationName(station.name),
-    where: whereText(station, pointElevationFeet),
+    where: whereText(station, pointElevationFeet, units),
     url: station.url,
     latest:
       latestDay && latestDay.depth !== null
-        ? { depth: inchesText(latestDay.depth), day: dayText(latestDay.date) }
+        ? { depth: depthText(latestDay.depth, units), day: dayText(latestDay.date) }
         : null,
     change:
       latestDay?.depth != null && earlier?.depth != null
-        ? changeText(earlier.depth, latestDay.depth)
+        ? changeText(earlier.depth, latestDay.depth, units)
         : null,
-    chart: depthChart(days),
+    chart: depthChart(days, units),
     rows: days.map((d) => ({
       day: dayText(d.date),
-      depth: d.depth === null ? "No reading" : inchesText(d.depth),
+      depth: d.depth === null ? "No reading" : depthText(d.depth, units),
     })),
   };
 }

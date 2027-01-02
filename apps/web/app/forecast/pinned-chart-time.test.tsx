@@ -12,7 +12,7 @@ import { CHART_IDS } from "./hour-by-hour";
 import { sampleForecast } from "./sample";
 import { SnowTypeWord } from "./snow-type-word";
 import { StakeLinkProvider } from "./stake-link";
-import { CARD_WIDTH, EDGE_ROOM, hourWords, xAt } from "./stake";
+import { CARD_WIDTH, edgeRoom, hourWords, xAt } from "./stake";
 import { buildForecastView } from "./view";
 
 vi.mock("../areas/actions", () => ({
@@ -607,7 +607,7 @@ describe.each([
         const card = /class="stake-card"[^>]*style="(left|right):([\d.]+)px/.exec(chart);
         expect(card !== null).toBe(!phone);
         if (!card) return;
-        const room = EDGE_ROOM[CHART_IDS[i]!];
+        const room = edgeRoom()[CHART_IDS[i]!];
         const near = card[1] === "left" ? room.left : room.right;
         const far = card[1] === "left" ? room.right : room.left;
         expect(Number(card[2])).toBeGreaterThanOrEqual(near);

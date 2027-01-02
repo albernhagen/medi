@@ -5,14 +5,16 @@
 import { Suspense } from "react";
 import type { LookupInput } from "../../lib/coordinates";
 import { tooManyRequestsText } from "../../lib/rate-limit";
+import { Measure } from "../../components/measure";
+import type { UnitSystem } from "../../lib/units";
 import { saveAreaAction } from "../areas/actions";
 import type { AreasResult } from "../areas/areas";
 import { stationDepthAction } from "./actions";
 import {
-  NO_PLACES,
   PLACES_FAILED,
   STATIONS_FAILED,
   missingStationsText,
+  noPlacesText,
   noStationsText,
   placeRows,
   stationRows,
@@ -36,6 +38,8 @@ export interface NearbyPoint {
   /** The place's own elevation, whichever elevation the page shows. */
   elevationFeet: number;
   zone: string;
+  /** What the account reads Medi in. */
+  units?: UnitSystem;
 }
 
 /** A part that didn't load: the wait past the rate limit, or its own sentence. */
@@ -56,7 +60,12 @@ function Failed({
 async function StationsPart({ answers, point }: { answers: NearbyAnswers; point: NearbyPoint }) {
   const result = await answers.stations;
   if (!result.ok) return <Failed result={result} text={STATIONS_FAILED} />;
-  if (result.stations.length === 0) return <p>{noStationsText(result)}</p>;
+  if (result.stations.length === 0)
+    return (
+      <p>
+        <Measure text={noStationsText(result, point.units)} />
+      </p>
+    );
   const missing = missingStationsText(result);
   return (
     <>
@@ -67,7 +76,7 @@ async function StationsPart({ answers, point }: { answers: NearbyAnswers; point:
         </p>
       </HowToRead>
       <StationTable
-        rows={stationRows(result.stations, point.zone)}
+        rows={stationRows(result.stations, point.zone, point.units)}
         pointElevationFeet={point.elevationFeet}
         loadDepth={stationDepthAction.bind(null, point.input)}
       />
@@ -81,14 +90,19 @@ async function StationsPart({ answers, point }: { answers: NearbyAnswers; point:
   );
 }
 
-async function PlacesPart({ answers }: { answers: NearbyAnswers }) {
+async function PlacesPart({ answers, point }: { answers: NearbyAnswers; point: NearbyPoint }) {
   const [result, areas] = await Promise.all([answers.places, answers.areas]);
   if (!result.ok) return <Failed result={result} text={PLACES_FAILED} />;
-  if (result.places.length === 0) return <p>{NO_PLACES}</p>;
+  if (result.places.length === 0)
+    return (
+      <p>
+        <Measure text={noPlacesText(point.units)} />
+      </p>
+    );
   return (
     <>
       <PlaceList
-        rows={placeRows(result.places, areas.ok ? areas.areas : [])}
+        rows={placeRows(result.places, areas.ok ? areas.areas : [], point.units)}
         save={saveAreaAction}
       />
       <PlacesCredit />
@@ -131,7 +145,7 @@ export function NearbySection({
       <div className="nearby-part">
         <h3>Places</h3>
         <Suspense fallback={<Loading text="Loading the nearby places." />}>
-          <PlacesPart answers={answers} />
+          <PlacesPart answers={answers} point={point} />
         </Suspense>
       </div>
     </section>

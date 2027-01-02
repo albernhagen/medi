@@ -9,6 +9,7 @@ import {
   chosenElevation,
   elevationNote,
   elevationOptions,
+  elevationsOf,
   namedElevation,
 } from "../areas/elevations";
 import { ManageArea, SaveArea } from "../areas/save-area";
@@ -186,9 +187,9 @@ export default async function ForecastPage({
   // Signed out: go to sign-in, and back to this point after (ADR-0062).
   await requireSession(input);
   const parsed = parseCoordinates(input);
-  // Only for the Maps view (MEDI-811) and for saving and editing an area: the rest of the page is in
-  // inches and feet (MEDI-899). The navigation asks the same, so a page loaded in full makes one request
-  // for both.
+  // Every view is written in them (MEDI-898). The navigation asks the same, so a page loaded in full
+  // makes one request for both; a press on a view or an elevation makes its own, as the navigation isn't
+  // rendered again. It never rejects: a page whose units can't be read is in inches.
   const accountReads = parsed.ok ? accountUnits() : UNIT_SYSTEM;
   const saved = parsed.ok ? loadSavedAreas() : null;
   // First: only they say which elevation is the area's default. When they can't be read, the page
@@ -266,11 +267,11 @@ export default async function ForecastPage({
   const ownElevation = ready
     ? (state.forecast.derived?.fromFeet ?? state.forecast.point.elevation)
     : 0;
-  const units = await accountReads;
   const now = new Date();
   const range = historyRange(asked.get(HISTORY_PARAM));
   const history = ready && shows("history") ? loadHistory(input, range, dateIn(now, zone)) : null;
-  const options = elevationOptions(area);
+  const units = await accountReads;
+  const options = elevationOptions(area, units);
   const ownFeet = options.find((option) => option.own)?.feet ?? 0;
   const shownFeet = elevation ?? ownFeet;
   // A forecast that didn't load may be this elevation's alone, and such a page has no Charts: the
@@ -280,7 +281,12 @@ export default async function ForecastPage({
     options.length > 0 && (shows("by-elevation") || failed)
       ? loadElevationForecasts(input, options, { feet: shownFeet, state })
       : null;
-  const notes = ready ? state.forecast.derived?.notes : undefined;
+  // The place's own elevation as its button is written, so the note gives the same metres.
+  const note = elevationNote(
+    elevationsOf(area)[0]?.feet ?? 0,
+    ready ? state.forecast.derived?.notes : undefined,
+    units,
+  );
   const linkName = linkNameInput(params);
   const givenName = area?.name ?? linkName;
   // Asked for once, by the part that shows it; the kept copy of the page waits for the same answer.
@@ -354,6 +360,7 @@ export default async function ForecastPage({
       shown={shown}
       tabs={tabs}
       query={query}
+      units={units}
       day={asked.get(DAY_PARAM)}
       danger={avalanche ? <DangerChipSlot result={avalanche} now={now} zone={zone} /> : null}
       givenName={givenName}
@@ -390,10 +397,10 @@ export default async function ForecastPage({
           <ElevationSwitch label={shown === "charts" ? "Charts at" : "Forecast at"} />
         ) : null
       }
-      elevationNote={elevation === null ? null : elevationNote(ownFeet, notes)}
+      elevationNote={elevation === null ? null : note}
       byElevation={
         elevations ? (
-          <ByElevationSlot forecasts={elevations} now={now} note={elevationNote(ownFeet, notes)} />
+          <ByElevationSlot forecasts={elevations} now={now} note={note} units={units} />
         ) : null
       }
       otherElevations={elevations?.then(
@@ -408,43 +415,40 @@ export default async function ForecastPage({
       retryProbabilities={retryProbabilitiesAction.bind(null, input, elevation)}
       rightNowStation={station}
       rightNowSnow={
-        station ? <SnowReadingSlot station={station} season={season} now={now} zone={zone} /> : null
+        station ? (
+          <SnowReadingSlot station={station} season={season} now={now} zone={zone} units={units} />
+        ) : null
       }
       nearby={
         nearby && parsed.ok && ready ? (
-          // For the add-place sheet it opens.
-          <AccountUnits units={units}>
-            <NearbySection
-              answers={nearby}
-              point={{ input, elevationFeet: ownElevation, zone }}
-              query={query}
-            />
-          </AccountUnits>
+          <NearbySection
+            answers={nearby}
+            point={{ input, elevationFeet: ownElevation, zone, units }}
+            query={query}
+          />
         ) : null
       }
       maps={
         saved && parsed.ok && shows("maps") ? (
-          <AccountUnits units={units}>
-            <MapsSection
-              answers={{
-                zones: loadZones(input),
-                areas: saved,
-                avalanche: avalanche ?? Promise.resolve(null),
-              }}
-              point={{
-                input,
-                coordinates: parsed.coordinates,
-                name: ready
-                  ? headingName(state.forecast.point, givenName)
-                  : (givenName ?? areaCoordinates(parsed.coordinates)),
-                elevationFeet: ready ? ownElevation : null,
-                zone,
-              }}
-              state={state}
-              query={query}
-              loadedAt={now.toISOString()}
-            />
-          </AccountUnits>
+          <MapsSection
+            answers={{
+              zones: loadZones(input),
+              areas: saved,
+              avalanche: avalanche ?? Promise.resolve(null),
+            }}
+            point={{
+              input,
+              coordinates: parsed.coordinates,
+              name: ready
+                ? headingName(state.forecast.point, givenName)
+                : (givenName ?? areaCoordinates(parsed.coordinates)),
+              elevationFeet: ready ? ownElevation : null,
+              zone,
+            }}
+            state={state}
+            query={query}
+            loadedAt={now.toISOString()}
+          />
         ) : null
       }
       snowpackLine={
@@ -454,7 +458,7 @@ export default async function ForecastPage({
       }
       seasonSnowpack={
         season && shows("season-snowpack") ? (
-          <SeasonSnowpackSlot result={season} pointElevationFeet={ownElevation} />
+          <SeasonSnowpackSlot result={season} pointElevationFeet={ownElevation} units={units} />
         ) : null
       }
       history={
@@ -465,12 +469,14 @@ export default async function ForecastPage({
             input={input}
             zone={zone}
             // The history is the zone's, so a switched forecast elevation doesn't belong here.
-            place={`${headingName(state.forecast.point, givenName)}, ${elevationWords({ ...state.forecast.point, elevation: ownElevation })}`}
+            place={`${headingName(state.forecast.point, givenName)}, ${elevationWords({ ...state.forecast.point, elevation: ownElevation }, units)}`}
           />
         ) : null
       }
       accuracy={
-        accuracy ? <AccuracySlot result={accuracy} pointElevationFeet={ownElevation} /> : null
+        accuracy ? (
+          <AccuracySlot result={accuracy} pointElevationFeet={ownElevation} units={units} />
+        ) : null
       }
       alerts={
         shown === "overview" ? (
@@ -518,6 +524,7 @@ export default async function ForecastPage({
                 zone={zone}
                 canadian={canadian}
                 query={query}
+                units={units}
               />
             ) : null}
           </>
@@ -527,7 +534,9 @@ export default async function ForecastPage({
         shows("discussion") ? (
           <>
             {canadian ? null : <DiscussionSlot state={state} discussion={discussion} />}
-            {town ? <TownForecastSlot result={town} zone={zone} announce={canadian} /> : null}
+            {town ? (
+              <TownForecastSlot result={town} zone={zone} announce={canadian} units={units} />
+            ) : null}
           </>
         ) : null
       }
@@ -574,7 +583,7 @@ export default async function ForecastPage({
   if (state.status !== "form" || Object.keys(state.errors).length > 0) {
     // Around every point's page, so adding a second elevation doesn't start the page afresh and lose
     // what Edit elevations says.
-    return (
+    const view = (
       <ElevationProvider
         areaId={area?.id ?? null}
         options={options}
@@ -584,6 +593,9 @@ export default async function ForecastPage({
         {screen}
       </ElevationProvider>
     );
+    // Not around a bad address: its units weren't read, and the footer's switch would take the inches
+    // for the account's (MEDI-901).
+    return parsed.ok ? <AccountUnits units={units}>{view}</AccountUnits> : view;
   }
   // Not awaited: a page that waits streams in behind loading.tsx, which needs JavaScript to show.
   const startAreas = loadSavedAreas().then((list) =>

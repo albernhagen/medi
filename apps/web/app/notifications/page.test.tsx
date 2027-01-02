@@ -1,6 +1,7 @@
 import { act, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { UnitSystem } from "../../lib/units";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import { SAVE_MESSAGES, type AlertChoices } from "./alerts";
 import { MORNING_EMAIL_MESSAGES, type MorningEmail } from "./morning-email";
@@ -40,6 +41,7 @@ let getFails = false;
 let email: MorningEmail;
 /** Runs instead of a PUT of the email's times when set. */
 let emailAnswer: (() => Promise<Response>) | null = null;
+let units: UnitSystem = "imperial";
 const entry = (id: string) => ({ areaId: id, choices: stored.get(id)!.choices });
 const api = async (url: string, init?: RequestInit): Promise<Response> => {
   const { pathname } = new URL(url);
@@ -47,6 +49,7 @@ const api = async (url: string, init?: RequestInit): Promise<Response> => {
   // The devices are tested in devices-section.test.tsx.
   if (pathname.startsWith("/push/")) return reply({ code: "not_configured" }, 503);
   requests.push(`${method} ${pathname}`);
+  if (pathname === "/me") return reply({ email: "friend@example.com", units });
   if (method === "GET" && pathname === "/areas") {
     const areas = [...stored].map(([id, { name }]) => ({
       id,
@@ -141,6 +144,7 @@ beforeEach(() => {
   getFails = false;
   email = { sendAt: "06:00", timeZone: "America/Denver", waitUntil: "06:00" };
   emailAnswer = null;
+  units = "imperial";
   session.token = "token-1";
   vi.stubEnv("MEDI_API_URL", "http://api:8080");
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -166,6 +170,7 @@ describe("opening the Alerts page", () => {
     expect(requests.sort()).toEqual([
       "GET /areas",
       "GET /areas/alert-choices",
+      "GET /me",
       "GET /me/morning-email",
     ]);
   });
@@ -350,6 +355,98 @@ describe("changing an alert", () => {
     expect(box("newForecast", "Email").checked).toBe(true);
     expect(said("status")).toBe("Saved.");
     expect(said("alert")).toBe("");
+  });
+});
+
+describe("choosing other units in the footer (MEDI-901)", () => {
+  /** The page as Next.js draws it again under the one on screen, once the units are saved. */
+  const loadAgain = async () => {
+    const next = await pageFor({ area: "a1" });
+    await act(async () => page.root.render(next));
+  };
+  const amounts = () =>
+    alertRow("snow")
+      .all((n) => n.nodeName === "option")
+      .map((n) => n.textContent);
+
+  it("GivenAnAccountOnMetric_WhenOpened_ThenTheAmountsReadInCentimetresAndStillSaveInches", async () => {
+    units = "metric";
+    save("Mesa Lakes");
+    await open({ area: "a1" });
+    expect(new Set(amounts()).size).toBe(36);
+    expect(amounts().slice(0, 3)).toEqual(["3 cm", "5 cm", "8 cm"]);
+    const [first] = alertRow("snow").all((n) => n.nodeName === "option");
+    expect(first!.attributes.get("aria-label")).toBe("3 centimetres");
+    await tick("snow", "Email");
+    expect(words("a1")).toContain("15 cm or more of snow in 24 hours");
+    await choose("snow", "12");
+    expect(stored.get("a1")!.choices.snow).toEqual({ email: true, phone: false, inches: 12 });
+  });
+
+  it("GivenASaveStillRunning_WhenThePageIsDrawnInMetric_ThenNoChangeIsLost", async () => {
+    save("Mesa Lakes");
+    await open({ area: "a1" });
+    let finish = () => {};
+    const first = new Promise<void>((resolve) => (finish = resolve));
+    answer = async () => {
+      answer = null;
+      await first;
+      return reply(entry("a1"));
+    };
+    await tick("newForecast", "Email");
+    await tick("weatherWarning", "Email");
+    units = "metric";
+    // The server's answer has neither change yet.
+    await loadAgain();
+    expect(amounts()[5]).toBe("15 cm");
+    expect(box("weatherWarning", "Email").checked).toBe(true);
+    await act(async () => finish());
+    await tick("snow", "Phone");
+    expect(stored.get("a1")!.choices).toEqual({
+      ...defaults,
+      newForecast: { email: true, phone: false },
+      weatherWarning: { email: true, phone: false },
+      snow: { email: false, phone: true, inches: 6 },
+    });
+  });
+
+  it("GivenNoSaveRunning_WhenAnAreaWasChangedElsewhere_ThenTheNextChangeKeepsThatChange", async () => {
+    save("Mesa Lakes");
+    await open({ area: "a1" });
+    await tick("newForecast", "Email");
+    stored.get("a1")!.choices = {
+      ...stored.get("a1")!.choices,
+      avalancheWarning: { email: true, phone: true },
+    };
+    await loadAgain();
+    expect(box("avalancheWarning", "Email").checked).toBe(true);
+    await tick("weatherWarning", "Email");
+    expect(stored.get("a1")!.choices.avalancheWarning).toEqual({ email: true, phone: true });
+  });
+
+  it("GivenASaveRunningOnOneArea_WhenAnotherWasChangedElsewhere_ThenThatOneShowsTheServersChoices", async () => {
+    save("Mesa Lakes", "Skyway");
+    await open({ area: "a1" });
+    let finish = () => {};
+    answer = () =>
+      new Promise((resolve) => {
+        finish = () => resolve(reply(entry("a1")));
+      });
+    await tick("newForecast", "Email");
+    answer = null;
+    stored.get("a2")!.choices = { ...defaults, weatherWarning: { email: true, phone: false } };
+    await loadAgain();
+    expect(words("a2")).toContain("weather warnings");
+    expect(box("newForecast", "Email").checked).toBe(true);
+    await act(async () => finish());
+  });
+
+  it("GivenAnAreaSavedElsewhereMeanwhile_WhenThePageIsDrawnAgain_ThenItStartsFromTheServersAnswer", async () => {
+    save("Mesa Lakes");
+    await open({ area: "a1" });
+    save("Mesa Lakes", "Skyway");
+    await loadAgain();
+    expect(words("a2")).toContain("morning summary");
   });
 });
 
@@ -566,6 +663,29 @@ describe("Morning email", () => {
     await act(async () => finish());
     expect(requests).toEqual(["PUT /me/morning-email"]);
     expect(email).toEqual({ sendAt: "08:00", timeZone: "Europe/Zurich", waitUntil: "08:00" });
+  });
+
+  it("GivenASaveStillRunning_WhenOtherUnitsDrawThePageAgain_ThenTheNextChangeKeepsIt", async () => {
+    await open();
+    let finish = () => {};
+    emailAnswer = () =>
+      new Promise((resolve) => {
+        finish = () => {
+          email = { ...email, sendAt: "07:15", waitUntil: "07:15" };
+          resolve(reply(email));
+        };
+      });
+    await pick(SEND, "07:15");
+    units = "metric";
+    // The server's answer doesn't have the change yet.
+    const next = await pageFor();
+    await act(async () => page.root.render(next));
+    expect(noted("status")).toBe("Saving…");
+    emailAnswer = null;
+    await pick(ZONE, "Europe/Zurich");
+    await act(async () => finish());
+    expect(email).toEqual({ sendAt: "07:15", timeZone: "Europe/Zurich", waitUntil: "07:15" });
+    expect(noted("status")).toBe("Saved.");
   });
 
   it("GivenASavedChange_WhenBackShowsThePageAsItWasSent_ThenItStillShows", async () => {

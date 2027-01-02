@@ -12,6 +12,7 @@ import type { ElevationsSource } from "./elevations";
 import type { AlertChoicesSource } from "../notifications/alerts";
 import type { DevicesSource } from "../notifications/devices";
 import type { MorningEmailSource } from "../notifications/morning-email";
+import type { UnitsSink } from "../shell/units-choice";
 import type { SharedPlacesSource } from "./add-place";
 import type { MapStationsSource, SnowMapSource } from "../forecast/maps";
 import type { GlanceResult, GlanceSource } from "./glance";
@@ -22,7 +23,10 @@ export async function sessionToken(): Promise<string | null> {
   return (await cookies()).get(SESSION_COOKIE)?.value || null;
 }
 
-/** The API routes the Areas and Alerts pages, their actions and the web's own JSON routes call. */
+/**
+ * The API routes the Areas and Alerts pages, their actions, the footer's units switch and the web's own
+ * JSON routes call.
+ */
 export type AreasApi = AreasSource &
   ElevationsSource &
   GlanceSource &
@@ -35,7 +39,8 @@ export type AreasApi = AreasSource &
   MorningEmailSource &
   DevicesSource &
   SnowMapSource &
-  MapStationsSource;
+  MapStationsSource &
+  UnitsSink;
 
 /** The API client for the session's user. `limits` shortens a wait. */
 export function areasApi(token: string, limits: { devicesTimeoutMs?: number } = {}): AreasApi {

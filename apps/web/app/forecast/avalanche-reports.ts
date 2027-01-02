@@ -3,6 +3,7 @@
 // what the page shows from it, in the Field reports list (recent-avalanches.ts, MEDI-764). Pure functions
 // only: no React, no fetch, no clock.
 
+import { milesToKm, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import type { ForecastState } from "./forecast";
 import { isCanadian } from "./town-forecast";
@@ -95,8 +96,12 @@ export function reportDay(date: string): string {
   });
 }
 
-/** "Under a mile away" or "12.4 miles away". */
-export function distanceWords(miles: number): string {
+/** "Under a mile away" or "12.4 miles away"; in metric "Under 1 km away" or "20.0 km away". */
+export function distanceWords(miles: number, units: UnitSystem = UNIT_SYSTEM): string {
+  if (units === "metric") {
+    const km = milesToKm(miles);
+    return km < 1 ? "Under 1 km away" : `${km.toFixed(1)} km away`;
+  }
   if (miles < 1) return "Under a mile away";
   return `${miles.toFixed(1)} miles away`;
 }
@@ -148,7 +153,7 @@ export type ReportsShown =
   | { kind: "none" }
   | { kind: "list"; reports: ReportShown[]; total: number };
 
-function shownReport(r: ApiPublicReport): ReportShown {
+function shownReport(r: ApiPublicReport, units: UnitSystem): ReportShown {
   const activities = r.activities.map((a, i) => (i ? codeWords(a).toLowerCase() : codeWords(a)));
   // "Selkirks. Skiing, ice climbing."
   const context = [r.region, activities.join(", ")]
@@ -158,7 +163,7 @@ function shownReport(r: ApiPublicReport): ReportShown {
   return {
     id: r.id,
     day: reportDay(r.date),
-    distance: distanceWords(r.distanceMiles),
+    distance: distanceWords(r.distanceMiles, units),
     title: r.title || "Untitled report",
     context,
     sawAvalanche: r.sawAvalanche,
@@ -171,7 +176,10 @@ function shownReport(r: ApiPublicReport): ReportShown {
 }
 
 /** What the public reports answer says: a failure, that there are none, or the reports. */
-export function reportsShown(result: PublicReportsResult | null): ReportsShown {
+export function reportsShown(
+  result: PublicReportsResult | null,
+  units: UnitSystem = UNIT_SYSTEM,
+): ReportsShown {
   if (result && !result.ok && "failure" in result) {
     return { kind: "rate_limited", retryAfterSeconds: result.retryAfterSeconds };
   }
@@ -181,7 +189,7 @@ export function reportsShown(result: PublicReportsResult | null): ReportsShown {
   if (reports.length === 0) return { kind: total > 0 ? "failed" : "none" };
   return {
     kind: "list",
-    reports: reports.map(shownReport),
+    reports: reports.map((report) => shownReport(report, units)),
     total: Math.max(total, reports.length),
   };
 }

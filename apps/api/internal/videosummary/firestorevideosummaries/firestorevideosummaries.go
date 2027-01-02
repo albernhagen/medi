@@ -4,8 +4,9 @@
 // windAndTemperature, restOfState (ADR-0321; none counts as empty), format (the version of these fields, ADR-0273), failures (tries with no usable answer),
 // refusal (the rule the last such try broke), failedBefore (those tries from before this answer; none counts as 0),
 // madeAt (a timestamp) and, only while no line has text, earlier: a map with the same lines in an earlier format,
-// shown until there is a new answer (ADR-0952). The takeaway is empty when it failed its check (ADR-0298); with every line empty
-// too, the video says nothing for the place. A document from before ADR-0273 has no format and no line but
+// shown until there is a new answer (ADR-0952), and earlierFormat, that format (none counts as 0, ADR-0975).
+// The takeaway is empty when it failed its check (ADR-0298); with every line empty too, the video says nothing
+// for the place. A document from before ADR-0273 has no format and no line but
 // text, which was the whole summary: it is read as format 0. Put replaces the whole document with one PATCH.
 // videoSummaryRuns/{videoId} holds the fingerprint of the saved areas the video was written for. It calls
 // Firestore's REST API through internal/firestorerest. firestore.rules refuse the collection to every client.
@@ -209,6 +210,11 @@ func (d fields) summary() (videosummary.Summary, error) {
 	if earlier := d.Fields["earlier"].MapValue; earlier != nil {
 		out.Earlier = earlier.content()
 	}
+	if v := d.Fields["earlierFormat"].IntegerValue; v != nil {
+		if out.EarlierFormat, err = strconv.Atoi(*v); err != nil {
+			return videosummary.Summary{}, errors.New("firestore video summary document has a bad earlierFormat")
+		}
+	}
 	return out, nil
 }
 
@@ -259,6 +265,8 @@ func (s *Store) Put(ctx context.Context, v videosummary.Summary) error {
 	})
 	if !reflect.DeepEqual(v.Earlier, videosummary.Content{}) {
 		doc["earlier"] = value{MapValue: &fields{Fields: contentFields(v.Earlier)}}
+		earlierFormat := strconv.Itoa(v.EarlierFormat)
+		doc["earlierFormat"] = value{IntegerValue: &earlierFormat}
 	}
 	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(Collection, videosummary.Key(v.VideoID, v.Place)), map[string]any{
 		"fields": doc,
