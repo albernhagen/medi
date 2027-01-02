@@ -4346,6 +4346,19 @@ main.areas {
     background: var(--ground);
   }
 
+  /* With keyboard focus on "Area", its line shows: scrolling can't bring a pinned button into view. */
+  .areas-table thead:has(.col-area :focus-visible) {
+    top: env(safe-area-inset-top);
+  }
+
+  /* Its focus ring is drawn inside it: outside, the screen's top edge would cut it off. The sides
+     give the ring room and leave the word where it was. */
+  .areas-table thead .col-area .sort-button {
+    margin-inline: calc(-1 * var(--space-1));
+    padding-inline: var(--space-1);
+    outline-offset: -2px;
+  }
+
   /* Room for the first row's chosen outline, which the headings would cover. */
   .areas-table tbody {
     padding-top: var(--space-1);

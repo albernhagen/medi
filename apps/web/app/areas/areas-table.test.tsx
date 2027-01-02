@@ -809,6 +809,10 @@ describe("the column groups by the table's width", () => {
     expect(phone).toMatch(
       /\.areas-table thead \{\s*position: sticky;\s*top: calc\(env\(safe-area-inset-top\) - 44px\);\s*z-index: 2;[^}]*background: var\(--ground\);/,
     );
+    // "Area" pinned above the screen would take keyboard focus unseen.
+    expect(phone).toMatch(
+      /\.areas-table thead:has\(\.col-area :focus-visible\) \{\s*top: env\(safe-area-inset-top\);/,
+    );
     // A wider table keeps its own scroll box and headings that scroll away.
     expect(css).toMatch(/\n\.areas-table-wrap \{[^}]*overflow-x: auto;/);
     expect(css.match(/\.areas-table thead \{\s*position: sticky;/g)).toHaveLength(1);

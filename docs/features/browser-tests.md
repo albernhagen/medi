@@ -20,7 +20,7 @@ Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`), and its screensh
 
 The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light, dark and metric (MEDI-899) at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`.
 
-The phone's [pinned column headings](areas-dashboard.md) (MEDI-990) are checked at 360 and 390 px, and at 390 px with a 47 px top safe area, on a list of 8 areas (the made-up session `many-areas`). Scrolled, the headings stay at the top, line up with the numbers in every group, sort when pressed, let nothing show through, and hide no focused link or button. Each saves what the screen shows, such as `areas-pinned-390-47.png`. A run saves 65 screenshots in all.
+The phone's [pinned column headings](areas-dashboard.md) (MEDI-990) are checked at 360 and 390 px, and at 390 px with a 47 px top safe area, on a list of 8 areas (the made-up session `many-areas`). Scrolled, the headings stay at the top, line up with the numbers in every group, sort when pressed, let nothing show through, and hide no focused link or button, including "Area" reached with Shift+Tab. Each saves what the screen shows, such as `areas-pinned-390-47.png` and `areas-pinned-area-390-47.png`. A run saves 68 screenshots in all.
 
 On the phone, Areas shows its list or its map ([List and Map switch](areas-dashboard.md)). The test presses Map, checks that the map loads, then goes back to List for the screenshot.
 

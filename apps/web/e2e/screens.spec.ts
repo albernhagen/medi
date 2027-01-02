@@ -382,6 +382,24 @@ for (const [width, safeTop] of [
       if (focus.top < focus.head) hidden.push(`${focus.text}: ${focus.top} px`);
     }
     expect.soft(hidden, "focused controls behind the headings").toEqual([]);
+
+    // Shift+Tab from the first pinned heading reaches "Area", whose line had scrolled away.
+    await scrollDownTheList(page);
+    await page.getByRole("columnheader", { name: "Last 24 h" }).getByRole("button").click();
+    await scrollDownTheList(page);
+    await page.keyboard.press("Shift+Tab");
+    const area = page.locator(".areas-table thead .col-area button");
+    await expect(area).toBeFocused();
+    const shown = await area.evaluate((button) => {
+      const { top, bottom, left, width } = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(left + width / 2, (top + bottom) / 2);
+      const ring = getComputedStyle(button);
+      const out = parseFloat(ring.outlineOffset) + parseFloat(ring.outlineWidth);
+      return { top: top - Math.max(0, out), hit: button.contains(hit) };
+    });
+    expect.soft(shown.top, "the focused Area button's ring").toBeGreaterThanOrEqual(safeTop);
+    expect.soft(shown.hit, "the focused Area button shows").toBe(true);
+    await page.screenshot({ path: join(SCREENSHOTS, `areas-pinned-area-${width}-${safeTop}.png`) });
   });
 }
 
