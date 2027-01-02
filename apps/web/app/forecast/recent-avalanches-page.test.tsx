@@ -224,11 +224,19 @@ describe("ForecastPage with recent avalanches", () => {
     expect(plain(own)).toContain("Counts only what was reported to");
   });
 
+  it("GivenASourceReadToday_ThenSaysWhenAndThatNothingIsMissing", async () => {
+    const words = plain(block(await open()));
+    expect(words).toContain(
+      "Avalanche Canada Mountain Information Network reports read Fri, Feb 20, 10:50 AM MST.",
+    );
+    expect(words).not.toContain("may be missing");
+  });
+
   it("GivenAStaleSource_ThenSaysReportsMayBeMissingAndWhenItWasRead", async () => {
     const sources = [sourceBody({ status: "stale" })];
     activity = () => reply(activityBody([reportBody(1, [avalancheBody()])], { sources }));
     expect(plain(block(await open()))).toContain(
-      "Some reports may be missing. Avalanche Canada Mountain Information Network last read Fri, Feb 20, 10:50 AM MST.",
+      "Some reports may be missing. Avalanche Canada Mountain Information Network reports read Fri, Feb 20, 10:50 AM MST.",
     );
   });
 

@@ -64,10 +64,7 @@ const (
 	ReportsDays = 7
 	// MaxReportsShown caps the reports returned; Total still counts them all.
 	MaxReportsShown = 20
-	// maxReportsAge is how old the last collection may be. The answer has no room to say it is stale, and
-	// "no reports" from an old collection would read as a quiet week.
-	maxReportsAge = 24 * time.Hour
-	// reportsTimeout bounds one answer's Firestore calls and its wait for a collection.
+	// reportsTimeout bounds one answer's Firestore calls.
 	reportsTimeout = 30 * time.Second
 )
 
@@ -87,7 +84,8 @@ func NewReportsService(logger *slog.Logger, log ReportLog, tz TimezoneProvider, 
 // GetPublicReports lists Avalanche Canada's reports within avalanchelog.RadiusKm and ReportsDays of a
 // point. A point that isn't known to be in Canada gets an empty list, and nothing is read. Errors:
 // ErrInvalidLatitude or ErrInvalidLongitude for bad input; ErrSourceFailed when the store fails, or when
-// Avalanche Canada could not be read in the last maxReportsAge.
+// Avalanche Canada was not read in the last avalanchelog.FreshFor: the answer has no room to say it is stale, and "no reports" from
+// an old collection would read as a quiet week.
 func (s *reportsService) GetPublicReports(latitude, longitude float64) (*PublicReports, error) {
 	if math.IsNaN(latitude) || latitude < -90 || latitude > 90 {
 		return nil, ErrInvalidLatitude
@@ -103,7 +101,7 @@ func (s *reportsService) GetPublicReports(latitude, longitude float64) (*PublicR
 	defer cancel()
 	found, err := s.log.Near(ctx, latitude, longitude, ReportsDays, avalanchelog.Access{})
 	if err == nil && !s.current(found.Credits) {
-		err = errors.New("no collection in the last 24 hours")
+		err = errors.New("no collection in the last 26 hours")
 	}
 	if err != nil {
 		s.logger.Error("failed to get avalanche canada public reports", "error", err)
@@ -114,7 +112,7 @@ func (s *reportsService) GetPublicReports(latitude, longitude float64) (*PublicR
 
 func (s *reportsService) current(credits []avalanchelog.Credit) bool {
 	return slices.ContainsFunc(credits, func(c avalanchelog.Credit) bool {
-		return c.ID == avalanchelog.AvalancheCanada && c.Status != avalanchelog.StatusFailed && s.now().Sub(c.CollectedAt) <= maxReportsAge
+		return c.ID == avalanchelog.AvalancheCanada && c.Status != avalanchelog.StatusFailed && s.now().Sub(c.CollectedAt) <= avalanchelog.FreshFor
 	})
 }
 

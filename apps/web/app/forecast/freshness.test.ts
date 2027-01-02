@@ -18,6 +18,7 @@ describe("dated", () => {
     ["snotelStation", 30],
     ["bcStation", 6],
     ["aiSummary", 24],
+    ["reports", 26],
     ["video", 36],
   ] as const)("GivenA %s time_ThenItIsOldOnlyPast%iHours", (source, hours) => {
     const time = dated(source, ISO, DENVER);

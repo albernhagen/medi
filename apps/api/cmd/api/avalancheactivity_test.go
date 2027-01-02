@@ -27,10 +27,19 @@ import (
 
 func activityNow() time.Time { return time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC) }
 
-// newTestAvalancheLog is the real avalanche log, in memory, over a stand-in for Avalanche Canada.
-func newTestAvalancheLog(client avcanlog.Client, logger *slog.Logger) *avalanchelog.Service {
-	return avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(client, activityNow)},
-		avalanchelog.Options{Now: activityNow, Logger: logger})
+// newTestAvalancheLog is the real avalanche log, in memory, after one collection from a stand-in for Avalanche
+// Canada. It never heard of CAIC.
+func newTestAvalancheLog(t *testing.T, client avcanlog.Client, logger *slog.Logger) *avalanchelog.Service {
+	t.Helper()
+	store := memorylog.New()
+	collectCanada(t, store, client, logger)
+	return avalanchelog.NewService(store, []avalanchelog.Publisher{avcanlog.Publisher()}, avalanchelog.Options{Now: activityNow, Logger: logger})
+}
+
+func collectCanada(t *testing.T, store avalanchelog.Store, client avcanlog.Client, logger *slog.Logger) {
+	t.Helper()
+	avalanchelog.NewCollector(store, avalanchelog.CollectorOptions{Now: activityNow, Logger: logger,
+		Sources: []avalanchelog.Source{avcanlog.New(client, activityNow)}}).CollectNow(t.Context())
 }
 
 type stubAvalancheLog struct {
@@ -70,7 +79,7 @@ func activityBody(t *testing.T, w *httptest.ResponseRecorder) AvalancheActivityR
 }
 
 func TestHandleGetAvalancheActivity_GivenTheSamples_ThenReportsSummaryAndCredit(t *testing.T) {
-	log := newTestAvalancheLog(avcanlogtest.Samples{Now: activityNow}, slog.New(slog.DiscardHandler))
+	log := newTestAvalancheLog(t, avcanlogtest.Samples{Now: activityNow}, slog.New(slog.DiscardHandler))
 	week := activityBody(t, getActivity(t, log, "?latitude=51.3014&longitude=-117.52&days=7"))
 	if week.Total != 2 || len(week.Reports) != 2 || week.RadiusKm != 50 || week.Days != 7 {
 		t.Fatalf("week = %+v", week)
@@ -120,7 +129,7 @@ func TestHandleGetAvalancheActivity_GivenManyReports_ThenAtMost200AndCountsOfAll
 
 func TestHandleGetAvalancheActivity_NeverAnswersOrLogsThePoster(t *testing.T) {
 	var logs bytes.Buffer
-	log := newTestAvalancheLog(fakeSubmissions{}, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	log := newTestAvalancheLog(t, fakeSubmissions{}, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	w := getActivity(t, log, "?latitude=51.3&longitude=-117.52&days=7")
 	if body := activityBody(t, w); body.Total != 1 {
 		t.Fatalf("body = %+v", body)
@@ -184,7 +193,8 @@ func newCAICTestApp(t *testing.T, people *memoryInvites, setting ...string) (*Ap
 	}
 	app, logs := newInvitesTestApp(t, "owner@example.com", people)
 	app.invitesService = invites.NewService(invites.Options{Store: people, CAICReaders: setting, Logger: app.logger})
-	app.avalancheLog = newAvalancheLog(avalancheFeeds{canada: noCanada{}, colorado: caicfeedtest.New(t).Client()}, caicfeedtest.UserAgent, app.logger, store, activityNow)
+	collectCanada(t, store, noCanada{}, app.logger)
+	app.avalancheLog = newAvalancheLog(app.logger, store, activityNow)
 	return app, logs
 }
 
@@ -257,7 +267,7 @@ func TestHandleGetAvalancheActivity_GivenAnyOtherAccount_ThenNothingShowsThatCAI
 			t.Errorf("%s: %s", name, got.Body)
 		}
 		// The same answer, byte for byte, as from a log that never heard of CAIC.
-		app.avalancheLog = newTestAvalancheLog(noCanada{}, app.logger)
+		app.avalancheLog = newTestAvalancheLog(t, noCanada{}, app.logger)
 		if want := callAs(app, tc.email, http.MethodGet, "/avalanche/activity"+colorado, ""); got.Body.String() != want.Body.String() {
 			t.Errorf("%s: got %s, want %s", name, got.Body, want.Body)
 		}
@@ -278,24 +288,55 @@ func TestHandleGetAvalancheReports_NeverHoldsACAICRecord(t *testing.T) {
 	}
 }
 
-// MEDI_CAIC_COLLECT alone decides whether CAIC is asked. A refusal ends the collection at its first request.
-func TestNewAvalancheLog_AsksCAICOnlyWhenTheSettingIsOn(t *testing.T) {
-	for _, on := range []bool{false, true} {
-		feed, store := caicfeedtest.New(t), memorylog.New()
-		feed.Robots(http.StatusForbidden, "")
-		log := newAvalancheLog(avalancheFeeds{canada: noCanada{}, colorado: feed.Client(), collectColorado: on}, caicfeedtest.UserAgent,
-			slog.New(slog.DiscardHandler), store, activityNow)
-		if _, err := log.Near(t.Context(), 39.8, -105.78, 7, avalanchelog.Access{CAIC: true}); err != nil {
-			t.Fatal(err)
-		}
-		state, _ := store.State(t.Context(), avalanchelog.CAIC)
-		if asked := len(feed.Requests()); on != (asked == 1) || on == state.BlockedAt.IsZero() {
-			t.Errorf("collecting %v: %d requests, state %+v", on, asked, state)
-		}
+// readOnlyStore fails the test when a read changes anything: no collection can start without writing that down.
+type readOnlyStore struct {
+	*memorylog.Store
+	t *testing.T
+}
+
+func (s readOnlyStore) UpdateState(_ context.Context, source string, _ func(avalanchelog.State) (avalanchelog.State, bool)) error {
+	s.t.Errorf("a read changed the state of %s", source)
+	return nil
+}
+
+func (s readOnlyStore) Save(context.Context, []avalanchelog.Report) error {
+	s.t.Error("a read saved reports")
+	return nil
+}
+
+// The routes, Claude's tool and the list the email and the AI summary use, over a store nobody has filled for
+// two days, answer at once from what it has.
+func TestReportedAvalanches_GivenAnOldStore_ThenEveryReadAnswersFromItAndCollectsNothing(t *testing.T) {
+	app, _ := newInvitesTestApp(t, "owner@example.com", &memoryInvites{})
+	app.invitesService = invites.NewService(invites.Options{Store: &memoryInvites{}, CAICReaders: []string{"owner@example.com"}, Logger: app.logger})
+	store := memorylog.New()
+	collectCanada(t, store, avcanlogtest.Samples{Now: activityNow}, app.logger)
+	later := func() time.Time { return activityNow().Add(48 * time.Hour) }
+	app.avalancheLog = newAvalancheLog(app.logger, readOnlyStore{store, t}, later)
+
+	activity := activityBody(t, callAs(app, "owner@example.com", http.MethodGet, "/avalanche/activity?latitude=51.3014&longitude=-117.52&days=7", ""))
+	if activity.Total == 0 || activity.Sources[0].Status != "stale" || !activity.Sources[0].CollectedAt.Equal(activityNow()) {
+		t.Errorf("activity = %+v", activity)
+	}
+	if none := activityBody(t, callAs(app, "owner@example.com", http.MethodGet, "/avalanche/activity"+colorado, "")); len(none.Sources) != 2 || none.Sources[1].Status != "failed" {
+		t.Errorf("in Colorado, where CAIC was never read: %+v", none.Sources)
+	}
+	if answer := mapBody(t, callAs(app, "owner@example.com", http.MethodGet, westernMap, "")); len(answer.Avalanches) == 0 || len(answer.Sources) != 2 {
+		t.Errorf("the map = %+v", answer)
+	}
+	tools := newAvalancheTools(t, "friend@example.com")
+	tools.app.avalancheLog = app.avalancheLog
+	answer, failure := tools.call(t, "list_nearby_avalanches", `{"latitude": 51.3014, "longitude": -117.52}`)
+	if sources := fmt.Sprint(answer["sources"]); answer["total"] == 0.0 || !strings.Contains(sources, "collectedAt:2026-12-26T12:00:00Z") || !strings.Contains(sources, "status:stale") {
+		t.Errorf("Claude's answer = %v %s", answer, failure)
+	}
+	// It can't say that it is old, so it fails.
+	if _, err := avalanche.NewReportsService(app.logger, app.avalancheLog, vancouver{}, later).GetPublicReports(51.3014, -117.52); !errors.Is(err, avalanche.ErrSourceFailed) {
+		t.Errorf("the public reports: %v", err)
 	}
 }
 
-// The whole way with the real client: a non-reader's request fills the store, and only a reader sees it.
+// The whole way with the real client: the collection knows no reader, and only a reader sees what it stored.
 func TestAvalancheActivity_GivenNoReaders_ThenCAICIsCollectedTheSameAndServedToNobody(t *testing.T) {
 	requests := map[bool][]string{}
 	for _, withReader := range []bool{true, false} {
@@ -306,8 +347,9 @@ func TestAvalancheActivity_GivenNoReaders_ThenCAICIsCollectedTheSameAndServedToN
 		}
 		var logs bytes.Buffer
 		logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-		app.avalancheLog = avalanchelog.NewService(store, nil, avalanchelog.Options{Now: activityNow, Logger: logger,
-			Paged: caiclog.New(feed.Client(), caicfeedtest.UserAgent, activityNow), Sleep: func(context.Context, time.Duration) error { return nil }})
+		avalanchelog.NewCollector(store, avalanchelog.CollectorOptions{Now: activityNow, Logger: logger,
+			Paged: caiclog.New(feed.Client(), caicfeedtest.UserAgent, activityNow), Sleep: func(context.Context, time.Duration) error { return nil }}).CollectNow(t.Context())
+		app.avalancheLog = avalanchelog.NewService(store, []avalanchelog.Publisher{caiclog.Publisher()}, avalanchelog.Options{Now: activityNow, Logger: logger})
 		if body := activityBody(t, callAs(app, "friend@example.com", http.MethodGet, "/avalanche/activity"+colorado, "")); body.Total != 0 || len(body.Sources) != 0 {
 			t.Errorf("a non-reader got %+v", body)
 		}

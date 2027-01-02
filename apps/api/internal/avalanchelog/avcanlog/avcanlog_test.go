@@ -202,8 +202,10 @@ func TestCollect_GivenAFailureOrNoTime_ThenAnError(t *testing.T) {
 // The samples must show up near the points the local stack is tried at, whatever the day is.
 func TestSamples_OnAnyDay_ThenBothRangesHaveAvalanches(t *testing.T) {
 	later := func() time.Time { return time.Date(2027, 3, 3, 23, 30, 0, 0, time.UTC) }
-	service := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(avcanlogtest.Samples{Now: later}, later)},
-		avalanchelog.Options{Now: later, Logger: slog.New(slog.DiscardHandler)})
+	store, logger := memorylog.New(), slog.New(slog.DiscardHandler)
+	avalanchelog.NewCollector(store, avalanchelog.CollectorOptions{Now: later, Logger: logger,
+		Sources: []avalanchelog.Source{avcanlog.New(avcanlogtest.Samples{Now: later}, later)}}).CollectNow(t.Context())
+	service := avalanchelog.NewService(store, []avalanchelog.Publisher{avcanlog.Publisher()}, avalanchelog.Options{Now: later, Logger: logger})
 	for days, want := range map[int][2]int{7: {2, 2}, 30: {4, 3}} {
 		found, err := service.Near(context.Background(), 51.3014, -117.52, days, avalanchelog.Access{})
 		if err != nil {
@@ -216,13 +218,12 @@ func TestSamples_OnAnyDay_ThenBothRangesHaveAvalanches(t *testing.T) {
 }
 
 func TestSigns_MapsTheInstabilityCodes(t *testing.T) {
-	source := avcanlog.New(nil, nil)
 	for given, want := range map[string]string{
 		"": "", "whumpfing": "collapsing", "shootingCracks": "cracking", "whumpfing shootingCracks": "cracking collapsing",
 		"none": "none", "windLoading newSnow": "", "none whumpfing": "collapsing", "none windLoading": "",
 	} {
 		var got []string
-		for _, sign := range source.Signs(strings.Fields(given)) {
+		for _, sign := range avcanlog.Signs(strings.Fields(given)) {
 			got = append(got, sign.Code)
 		}
 		if strings.Join(got, " ") != want {

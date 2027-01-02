@@ -21,6 +21,8 @@ export const OLD_AFTER_HOURS = {
   /** NOAA's snow analysis is for 12:00 UTC and comes out some hours later, so the next is out by then. */
   snowAnalysis: 36,
   aiSummary: 24,
+  /** Reported avalanches are read once a day, and the API's own status counts 26 hours too (MEDI-913). */
+  reports: 26,
   video: 36,
 } as const;
 

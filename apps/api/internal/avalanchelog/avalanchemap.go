@@ -39,7 +39,7 @@ const (
 	// in memory for a moment. seasonReaders is how many seasons one of them reads at the same time.
 	mapReaders    = 2
 	seasonReaders = 8
-	// mapTimeout bounds one answer's collection and Firestore calls.
+	// mapTimeout bounds one answer's Firestore calls.
 	mapTimeout = 40 * time.Second
 )
 
@@ -213,10 +213,9 @@ type match struct {
 func (m match) avalanche() Avalanche { return m.entry.Avalanches[m.number-1] }
 
 // Map answers a map request from the seasons' prepared lists, so that its Firestore reads depend on the
-// number of seasons and not of avalanches (ADR-0338). Like Near, it first collects each source whose last
-// collection is too old, and without access to a source the answer is the same as if that didn't exist. The
-// same request gets the same answer for 5 minutes. A QueryError means the request is wrong, and any other
-// error that the store failed.
+// number of seasons and not of avalanches (ADR-0338). Like Near, it asks no source, and without access to a
+// source the answer is the same as if that didn't exist. The same request gets the same answer for 5 minutes. A
+// QueryError means the request is wrong, and any other error that the store failed.
 func (s *Service) Map(ctx context.Context, q MapQuery, access Access) (MapAnswer, error) {
 	if err := q.check(); err != nil {
 		return MapAnswer{}, err
@@ -237,7 +236,7 @@ func (s *Service) Map(ctx context.Context, q MapQuery, access Access) (MapAnswer
 
 func (s *Service) readMap(ctx context.Context, q MapQuery, access Access) (MapAnswer, error) {
 	first := max(SeasonOf(q.From), FirstSeason)
-	credits, access, err := s.current(ctx, q.Box, access, func(state State) string {
+	credits, access, err := s.credits(ctx, q.Box, access, func(state State) string {
 		if status := s.status(state, q.From); status != StatusOK || indexed(state, first) {
 			return status
 		}
@@ -394,23 +393,23 @@ func indexed(state State, season int) bool {
 // back, and writes down how far it got. It is for the reports stored before Medi kept such lists, and for a
 // source whose lists are in doubt after a write that failed or stopped midway. The store keeps the lists up to date itself otherwise.
 // A failure leaves the rest to the next run.
-func (s *Service) indexSeasons(ctx context.Context, id, lease string, state State) {
+func (c *Collector) indexSeasons(ctx context.Context, id, lease string, state State) {
 	// A report may be dated a day ahead.
-	next := SeasonOf(day(s.opts.Now().AddDate(0, 0, 1)))
+	next := SeasonOf(day(c.opts.Now().AddDate(0, 0, 1)))
 	if state.IndexVersion == indexVersion {
 		next = state.IndexedTo - 1
 	}
 	season := next
 	for read := 0; season >= FirstSeason && read < indexReads; season-- {
-		n, err := s.store.IndexSeason(ctx, id, season)
+		n, err := c.store.IndexSeason(ctx, id, season)
 		if err != nil {
-			s.opts.Logger.Error("an avalanche season's list could not be made; a later run tries again", "source", id, "season", season, "error", err)
+			c.opts.Logger.Error("an avalanche season's list could not be made; a later run tries again", "source", id, "season", season, "error", err)
 			break
 		}
 		read += n
 	}
 	if season < next {
-		s.update(id, lease, func(st *State) { st.IndexVersion, st.IndexedTo = indexVersion, season+1 })
+		c.update(id, lease, func(st *State) { st.IndexVersion, st.IndexedTo = indexVersion, season+1 })
 	}
 }
 

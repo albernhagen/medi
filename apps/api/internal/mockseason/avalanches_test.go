@@ -37,10 +37,10 @@ func TestSeedMap_GivesTheMapSinglePointsAndGroups(t *testing.T) {
 			}
 		}
 		if r.ObservedOn > "2026-12-23" {
-			t.Fatalf("%s is in the days that the API reads again", r.SourceID)
+			t.Fatalf("%s is in the days that a collection reads again", r.SourceID)
 		}
 	}
-	if state, _ := store.State(t.Context(), avalanchelog.CAIC); !state.CollectedAt.Before(now.Add(-30 * time.Minute)) {
-		t.Errorf("CAIC's state is %+v; want it due", state)
+	if state, _ := store.State(t.Context(), avalanchelog.CAIC); state.CollectedAt.IsZero() || now.Sub(state.CollectedAt) <= avalanchelog.FreshFor {
+		t.Errorf("CAIC's state is %+v; want it read, but stale", state)
 	}
 }

@@ -108,6 +108,7 @@ func TestFieldReports_AFailureOfOneListLeavesTheOther(t *testing.T) {
 	read := p.clock.now()
 	delete(p.feed.field.fail, 1)
 	p.feed.fail[1] = errors.New("CAIC answered HTTP 500")
+	p.clock.add(26 * time.Hour)
 	p.collectBoth(t)
 	// The avalanches are the older half of the answer.
 	if found := p.read(t, 7, reader); len(found.Reports) != 1 || found.Credits[0].Status != avalanchelog.StatusStale || !found.Credits[0].CollectedAt.Equal(read) {
@@ -233,7 +234,7 @@ func TestNear_GivesASourcesStoredReportsMedisSigns(t *testing.T) {
 	r := report("a", "2026-12-24")
 	r.Instability = []string{"cracking"}
 	service, _, _, _ := setup(&fakeSource{reports: []avalanchelog.Report{r, report("b", "2026-12-24")}}, false)
-	found := near(t, service, 7)
+	found := collected(t, service, 7)
 	if avalanchelog.WithSign(found.Reports, "cracking") != 1 || avalanchelog.WithSign(found.Reports, "collapsing") != 0 {
 		t.Errorf("found %+v", found.Reports)
 	}

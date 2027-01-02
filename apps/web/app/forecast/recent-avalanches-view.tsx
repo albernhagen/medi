@@ -26,6 +26,7 @@ import {
   type ForecastProblems,
   type ListedAvalanche,
   type RecentShown,
+  type SourceRead,
 } from "./recent-avalanches";
 import { ViewLink } from "./view-link";
 
@@ -175,6 +176,22 @@ export function Credits({ credits }: { credits: { name: string; url: string }[] 
   );
 }
 
+/** A line for each source: when it was last read, and whether reports may be missing. */
+export function SourcesRead({ read, className }: { read: SourceRead[]; className: string }) {
+  return read.map(({ name, readAt, late }) => (
+    <p key={name} className={className}>
+      {readAt ? (
+        <>
+          {late ? "Some reports may be missing. " : null}
+          <FreshnessLine what={`${name} reports read`} at={readAt} />.
+        </>
+      ) : (
+        `Medi couldn't read ${name}, so its reports are missing.`
+      )}
+    </p>
+  ));
+}
+
 type Shown = Extract<RecentShown, { kind: "shown" }>;
 
 function Found({ shown, forecast }: { shown: Shown; forecast: ForecastProblems | null }) {
@@ -290,17 +307,7 @@ function Body({
           Medi couldn&apos;t load all of the public reports&apos; details, such as the activities.
         </p>
       ) : null}
-      {shown.late.map(({ name, readAt }) => (
-        <p key={name} className="note">
-          {readAt ? (
-            <>
-              Some reports may be missing. <FreshnessLine what={`${name} last read`} at={readAt} />.
-            </>
-          ) : (
-            `Medi couldn't read ${name}, so its reports are missing.`
-          )}
-        </p>
-      ))}
+      <SourcesRead read={shown.read} className="note" />
       <Credits credits={shown.credits} />
     </>
   );

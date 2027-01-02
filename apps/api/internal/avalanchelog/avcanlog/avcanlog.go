@@ -47,8 +47,13 @@ var _ avalanchelog.Source = (*Source)(nil)
 // New returns the source over a client.
 func New(client Client, now func() time.Time) *Source { return &Source{client: client, now: now} }
 
+// Publisher is what serving the stored reports needs, without a client.
+func Publisher() avalanchelog.Publisher { return avalanchelog.Publisher{Info: info(), Signs: Signs} }
+
 // Info names the source.
-func (s *Source) Info() avalanchelog.Info {
+func (s *Source) Info() avalanchelog.Info { return info() }
+
+func info() avalanchelog.Info {
 	return avalanchelog.Info{ID: avalanchelog.AvalancheCanada, Name: "Avalanche Canada Mountain Information Network", URL: PageURL}
 }
 
@@ -90,7 +95,7 @@ var signs = map[string]string{
 }
 
 // Signs maps the instability codes. Avalanche Canada gives no strength. "none" counts only on its own.
-func (s *Source) Signs(instability []string) []avalanchelog.Sign {
+func Signs(instability []string) []avalanchelog.Sign {
 	var out []avalanchelog.Sign
 	for _, sign := range []string{avalanchelog.SignCracking, avalanchelog.SignCollapsing, avalanchelog.SignNone} {
 		given := slices.ContainsFunc(instability, func(c string) bool { return signs[plain(c)] == sign })

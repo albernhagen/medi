@@ -138,7 +138,7 @@ type ActivitySourceResponse struct {
 	ID   string `json:"id" example:"avcan"`
 	Name string `json:"name" example:"Avalanche Canada Mountain Information Network"`
 	URL  string `json:"url" example:"https://avalanche.ca/min"`
-	// Status is ok when the source was read in the last 30 minutes, stale when its stored reports are older
+	// Status is ok when the source was read in the last 26 hours, stale when its stored reports are older
 	// or some of the days asked for are not read yet, and failed when it was never read, so an empty answer says nothing.
 	Status string `json:"status" enums:"ok,stale,failed"`
 	// CollectedAt is when the source was last read; null when it never was.
@@ -147,7 +147,7 @@ type ActivitySourceResponse struct {
 
 // handleGetAvalancheActivity godoc
 // @Summary Get avalanche activity near a point
-// @Description Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, each with the signs of instability and weak layers the observer reported, and with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches and field reports sent to CAIC. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.
+// @Description Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, each with the signs of instability and weak layers the observer reported, and with counts over all of them and each source's credit and status. It is served from Medi's own store, which a job fills once a day, so a report can be a day old; collectedAt says when each source was last read. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches and field reports sent to CAIC. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.
 // @Tags avalanche
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(51.3014)

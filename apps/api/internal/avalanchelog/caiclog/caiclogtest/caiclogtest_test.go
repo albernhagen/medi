@@ -1,7 +1,10 @@
 package caiclogtest_test
 
 import (
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -20,8 +23,28 @@ func TestNoProductCommandHoldsTheSamples(t *testing.T) {
 	}
 }
 
+// A read never collects (MEDI-913): only the alerts job may build what asks a source for reports.
+func TestOnlyTheAlertsJobCollects(t *testing.T) {
+	found := 0
+	err := filepath.WalkDir("../../../..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		code, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(code), "avalanchelog.NewCollector(") {
+			if found++; filepath.Base(filepath.Dir(path)) != "alerts" {
+				t.Errorf("%s collects avalanche reports", path)
+			}
+		}
+		return err
+	})
+	if err != nil || found != 1 {
+		t.Errorf("%d collectors, %v; want the alerts job's", found, err)
+	}
+}
+
 // Whoever collects from CAIC must know nothing about who may read it (MEDI-691).
-func TestOnlyTheAPICollectsFromCAICAndTheCollectorHasNoReaders(t *testing.T) {
+func TestTheCollectorHasNoReaders(t *testing.T) {
 	out, err := exec.Command("go", "list", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "medi/cmd/...", "medi/internal/avalanchelog/...").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -30,8 +53,8 @@ func TestOnlyTheAPICollectsFromCAICAndTheCollectorHasNoReaders(t *testing.T) {
 		path, deps, _ := strings.Cut(line, " ")
 		deps = " " + deps + " "
 		if strings.HasPrefix(path, "medi/cmd/") {
-			if has := strings.Contains(deps, " medi/internal/avalanchelog/caiclog "); has != (path == "medi/cmd/api") {
-				t.Errorf("%s holds the CAIC collector: %v", path, has)
+			if has := strings.Contains(deps, " medi/internal/avalanchelog/caiclog "); has != (path == "medi/cmd/api" || path == "medi/cmd/alerts") {
+				t.Errorf("%s holds CAIC's adapter: %v", path, has)
 			}
 			continue
 		}

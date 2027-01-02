@@ -7,8 +7,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { avalanchesFromBrowser } from "../../lib/avalanche-map-client";
 import { AspectRose } from "../forecast/aspect-rose";
-import { avalancheFacts, roseOf } from "../forecast/recent-avalanches";
-import { Credits } from "../forecast/recent-avalanches-view";
+import { avalancheFacts, roseOf, sourcesRead } from "../forecast/recent-avalanches";
+import { Credits, SourcesRead } from "../forecast/recent-avalanches-view";
 import { DASHBOARD_PATH, signInPath } from "../sign-in/session";
 import { MAP_ID } from "./areas-map";
 import {
@@ -289,22 +289,26 @@ const AvalancheList = memo(function AvalancheList({
   );
 });
 
-/** The avalanches in view as a list, any source that couldn't be read, and who they were reported to. */
-export function Reported({ map, onOpen }: { map: AvalancheMap; onOpen: (id: string) => void }) {
+/** The browser's time zone: a map has no one zone of its own. Nothing here is drawn on the server. */
+const viewersZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** The avalanches in view as a list, when each source was last read, and who they were reported to. */
+export function Reported({
+  map,
+  zone,
+  onOpen,
+}: {
+  map: AvalancheMap;
+  /** The time zone the sources' read times are in. */
+  zone: string;
+  onOpen: (id: string) => void;
+}) {
   return (
     <>
       {map.avalanches.length > 0 ? (
         <AvalancheList avalanches={map.avalanches} onOpen={onOpen} />
       ) : null}
-      {map.sources
-        .filter((source) => source.status !== "ok")
-        .map(({ id, name, status }) => (
-          <p key={id} className="map-note">
-            {status === "stale"
-              ? `Some reports to ${name} may be missing.`
-              : `Medi couldn't read ${name}, so its reports are missing.`}
-          </p>
-        ))}
+      <SourcesRead read={sourcesRead(map.sources, zone)} className="map-note" />
       <Credits credits={map.sources} />
     </>
   );
@@ -325,7 +329,7 @@ function Found({ map, onOpen }: { map: AvalancheMap; onOpen: (id: string) => voi
           <Pattern map={map} />
         </>
       ) : null}
-      <Reported map={map} onOpen={onOpen} />
+      <Reported map={map} zone={viewersZone()} onOpen={onOpen} />
     </section>
   );
 }

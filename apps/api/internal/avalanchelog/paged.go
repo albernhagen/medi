@@ -18,8 +18,9 @@ const (
 	olderReportPages  = 3
 	// pagePause is the least time between two requests to a PagedSource.
 	pagePause = 2 * time.Second
-	// emptyFor is how long a page must stay empty to count as the end of the history or of a gap.
-	emptyFor = 24 * time.Hour
+	// emptyFor is how long a page must stay empty to count as the end of the history or of a gap: until the next
+	// day's collection, which may start a little less than 24 hours later.
+	emptyFor = 20 * time.Hour
 )
 
 // ErrBlocked means a source refused Medi, or its robots.txt disallows the request. Collecting from it then
@@ -31,9 +32,6 @@ var ErrBlocked = errors.New("the source asked not to be read")
 // and the field reports they came from (MEDI-763, ADR-0357). Report.ReportID ties the two together.
 type PagedSource interface {
 	Info() Info
-	// Covers reports whether any point of a box is so near the source's area that its reports may be within
-	// RadiusKm of it.
-	Covers(box Box) bool
 	// Allowed returns ErrBlocked when the source's robots.txt disallows Page or FieldReports, and another error
 	// when that can't be told. Every collection asks it first.
 	Allowed(ctx context.Context) error
@@ -81,9 +79,9 @@ type place struct {
 }
 
 // collectPaged reads the newest pages of both lists, one list after the other, and then some older pages of
-// each. So a reader who waits gets what is new from both, and two requests are never closer than pagePause. A
-// failure of the field reports is written down in their own state and doesn't count as the source's.
-func (s *Service) collectPaged(ctx context.Context, source PagedSource, lease string, before State, started time.Time) error {
+// each. So what is new comes first from both, and two requests are never closer than pagePause. A failure of one
+// list leaves the other, and fails the collection, so that a later run that day tries both again.
+func (c *Collector) collectPaged(ctx context.Context, source PagedSource, lease string, before State, started time.Time) error {
 	if err := source.Allowed(ctx); err != nil {
 		return err
 	}
@@ -91,43 +89,53 @@ func (s *Service) collectPaged(ctx context.Context, source PagedSource, lease st
 	avalanches := pagedList{source: id, state: id, recent: recentPages, older: olderPages, page: source.Page}
 	reports := pagedList{source: id, state: reportsState(id), recent: recentReportPages, older: olderReportPages, page: source.FieldReports}
 
-	newest, err := s.readNewestPages(ctx, avalanches, lease, before, started)
+	newest, err := c.readNewestPages(ctx, avalanches, lease, before, started)
 	if errors.Is(err, ErrBlocked) || errors.Is(err, errNoPlace) {
 		return err
 	}
 	// The source's own lease keeps this state to one collection too.
-	beforeReports, claimed := s.claim(ctx, reports.state, lease, func(State) bool { return true })
+	beforeReports, claimed := c.claim(ctx, reports.state, lease, func(*State) bool { return true })
 	if !claimed {
 		return errNoPlace
 	}
-	newestReports, reportsErr := s.readNewestPages(ctx, reports, lease, beforeReports, started)
+	newestReports, reportsErr := c.readNewestPages(ctx, reports, lease, beforeReports, started)
 	if errors.Is(reportsErr, ErrBlocked) || errors.Is(reportsErr, errNoPlace) {
 		return reportsErr
 	}
 	if reportsErr != nil {
-		s.opts.Logger.Error("field report collection failed; serving what is stored", "source", id, "error", reportsErr)
-		s.update(reports.state, lease, func(st *State) { st.FailedAt = s.opts.Now() })
+		c.opts.Logger.Error("field report collection failed; serving what is stored", "source", id, "error", reportsErr)
+		c.update(reports.state, lease, func(st *State) { st.FailedAt = c.opts.Now() })
 	}
-	if s.opts.RecentOnly {
-		return err
+	// Both are in. What fails from here on is history, which waits for the next day.
+	if err == nil && reportsErr == nil {
+		c.update(id, lease, func(st *State) { st.FailedAt = time.Time{} })
 	}
 	// The field reports first: they go back months, and the avalanches many years.
 	for _, next := range []struct {
 		pagedList
 		place
 	}{{reports, newestReports}, {avalanches, newest}} {
-		olderErr := s.readOlderPages(ctx, next.pagedList, lease, next.place, started)
+		olderErr := c.readOlderPages(ctx, next.pagedList, lease, next.place, started)
 		if errors.Is(olderErr, ErrBlocked) {
 			return olderErr
 		}
 		if olderErr != nil {
-			s.opts.Logger.Error("avalanche backfill failed; the next collection tries again", "source", next.source, "list", next.pagedList.state, "error", olderErr)
+			c.opts.Logger.Error("avalanche backfill failed; the next collection tries again", "source", next.source, "list", next.pagedList.state, "error", olderErr)
 		}
 		if errors.Is(olderErr, errNoPlace) {
 			break // another collection may have the lease
 		}
 	}
-	return err
+	return errors.Join(err, reportsErr)
+}
+
+// read notes that the newest pages of a list were read by a collection that started then. The source's own
+// FailedAt stays until both lists are in (collectPaged), so a collection that ends in between is tried again.
+func (l pagedList) read(st *State, started time.Time) {
+	st.CollectedAt = started
+	if l.state != l.source {
+		st.FailedAt = time.Time{}
+	}
 }
 
 // readNewestPages reads the first page again, and further ones until it meets a report that was stored before.
@@ -136,10 +144,10 @@ func (s *Service) collectPaged(ctx context.Context, source PagedSource, lease st
 // When list.recent pages are not enough to meet a stored report, or a request fails before that, the pages from
 // there on are a gap. The first collection has no gap: the backfill goes on from where it stopped. An empty
 // page proves nothing about the reports after it, so it ends this collection and leaves the place before it.
-func (s *Service) readNewestPages(ctx context.Context, list pagedList, lease string, before State, started time.Time) (place, error) {
+func (c *Collector) readNewestPages(ctx context.Context, list pagedList, lease string, before State, started time.Time) (place, error) {
 	state, last := before, 0
 	for met := false; !met && last < list.recent; {
-		page, stored, err := s.askPage(ctx, list, last+1)
+		page, stored, err := c.askPage(ctx, list, last+1)
 		if err != nil {
 			return place{}, err
 		}
@@ -148,8 +156,8 @@ func (s *Service) readNewestPages(ctx context.Context, list pagedList, lease str
 			return place{}, fmt.Errorf("none of the %d newest reports could be used", len(page.IDs))
 		}
 		if page.empty() {
-			s.opts.Logger.Warn("an avalanche page is empty; the next collection asks for it again", "source", list.state, "page", last)
-			if !s.update(list.state, lease, func(st *State) { st.CollectedAt, st.FailedAt = started, time.Time{} }) {
+			c.opts.Logger.Warn("an avalanche page is empty; the next collection asks for it again", "source", list.state, "page", last)
+			if !c.update(list.state, lease, func(st *State) { list.read(st, started) }) {
 				return place{}, errNoPlace
 			}
 			return place{}, nil
@@ -157,7 +165,7 @@ func (s *Service) readNewestPages(ctx context.Context, list pagedList, lease str
 		met = len(stored) > 0 || page.BeforeHistory
 		// Before the page is stored: a collection that ends in between would leave stored reports on it, and
 		// the next one would take them for the ones from before the gap.
-		if !met && !s.update(list.state, lease, func(st *State) {
+		if !met && !c.update(list.state, lease, func(st *State) {
 			if before.BackfillPage == 0 {
 				st.BackfillPage, st.BackfilledTo = last, cmp.Or(page.Oldest, st.BackfilledTo)
 				return
@@ -169,15 +177,15 @@ func (s *Service) readNewestPages(ctx context.Context, list pagedList, lease str
 		}) {
 			return place{}, errNoPlace
 		}
-		if err := s.storePage(ctx, list, lease, page, stored, started); err != nil {
+		if err := c.storePage(ctx, list, lease, page, stored, started); err != nil {
 			return place{}, err
 		}
-		if (met || last == list.recent) && !s.update(list.state, lease, func(st *State) {
+		if (met || last == list.recent) && !c.update(list.state, lease, func(st *State) {
 			if met {
 				st.GapPage, st.GapSince, st.GapEmptyAt, st.GapTo = before.GapPage, before.GapSince, before.GapEmptyAt, before.GapTo
 				st.BackfillPage = max(st.BackfillPage, 1)
 			}
-			st.CollectedAt, st.FailedAt = started, time.Time{}
+			list.read(st, started)
 			state = *st
 		}) {
 			return place{}, errNoPlace
@@ -189,7 +197,7 @@ func (s *Service) readNewestPages(ctx context.Context, list pagedList, lease str
 // readOlderPages reads at most list.older pages: the rest of a gap first, then the backfill. Each goes on
 // from the page it stopped at, which it reads again, because a report removed since then moves the ones
 // after it back a page. Every page up to from.last was read by this collection, so it skips those.
-func (s *Service) readOlderPages(ctx context.Context, list pagedList, lease string, from place, started time.Time) error {
+func (c *Collector) readOlderPages(ctx context.Context, list pagedList, lease string, from place, started time.Time) error {
 	state, last := from.state, from.last
 	if last == 0 {
 		return nil
@@ -203,14 +211,14 @@ func (s *Service) readOlderPages(ctx context.Context, list pagedList, lease stri
 			}
 		}
 		last = max(at, last+1)
-		page, stored, err := s.askPage(ctx, list, last)
+		page, stored, err := c.askPage(ctx, list, last)
 		if err == nil {
-			err = s.storePage(ctx, list, lease, page, stored, started)
+			err = c.storePage(ctx, list, lease, page, stored, started)
 		}
 		if err != nil {
 			return fmt.Errorf("page %d: %w", last, err)
 		}
-		if !s.update(list.state, lease, func(st *State) {
+		if !c.update(list.state, lease, func(st *State) {
 			switch {
 			case gap && page.empty() && st.GapEmptyAt.IsZero():
 				st.GapEmptyAt = started
@@ -237,7 +245,7 @@ func (s *Service) readOlderPages(ctx context.Context, list pagedList, lease stri
 		}) {
 			return errNoPlace
 		}
-		s.opts.Logger.Info("avalanche backfill", "source", list.state, "page", last, "gap", gap, "oldest", page.Oldest, "reports", len(page.Reports), "left_out", len(page.IDs)-len(page.Reports)+page.Unreadable)
+		c.opts.Logger.Info("avalanche backfill", "source", list.state, "page", last, "gap", gap, "oldest", page.Oldest, "reports", len(page.Reports), "left_out", len(page.IDs)-len(page.Reports)+page.Unreadable)
 		if page.empty() {
 			return nil
 		}
@@ -255,8 +263,8 @@ func storedBefore(stored map[string]Mark, at time.Time) bool {
 }
 
 // askPage asks for one page, and returns with it the marks of its reports that are stored already.
-func (s *Service) askPage(ctx context.Context, list pagedList, number int) (Page, map[string]Mark, error) {
-	if err := s.opts.Sleep(ctx, pagePause); err != nil {
+func (c *Collector) askPage(ctx context.Context, list pagedList, number int) (Page, map[string]Mark, error) {
+	if err := c.opts.Sleep(ctx, pagePause); err != nil {
 		return Page{}, nil, err
 	}
 	page, err := list.page(ctx, number)
@@ -266,14 +274,14 @@ func (s *Service) askPage(ctx context.Context, list pagedList, number int) (Page
 	if page.Unreadable > 0 && len(page.IDs) == 0 && !page.BeforeHistory {
 		return Page{}, nil, fmt.Errorf("none of the %d reports could be read", page.Unreadable)
 	}
-	stored, err := s.store.MarksOf(ctx, list.source, page.IDs)
+	stored, err := c.store.MarksOf(ctx, list.source, page.IDs)
 	return page, stored, err
 }
 
 // storePage stores what is new or changed on a page. A stored report that the source now gives in a form
 // Medi leaves out, such as one no longer approved, is hidden.
-func (s *Service) storePage(ctx context.Context, list pagedList, lease string, page Page, stored map[string]Mark, now time.Time) error {
-	if err := s.save(ctx, list.state, lease, changed(page.Reports, stored, now)); err != nil {
+func (c *Collector) storePage(ctx context.Context, list pagedList, lease string, page Page, stored map[string]Mark, now time.Time) error {
+	if err := c.save(ctx, list.state, lease, changed(page.Reports, stored, now)); err != nil {
 		return err
 	}
 	usable := make(map[string]bool, len(page.Reports))
@@ -286,20 +294,20 @@ func (s *Service) storePage(ctx context.Context, list pagedList, lease string, p
 			gone = append(gone, sourceID)
 		}
 	}
-	return s.markRemoved(ctx, list.source, list.state, lease, gone, now)
+	return c.markRemoved(ctx, list.source, list.state, lease, gone, now)
 }
 
 // block writes down that the source refused Medi, whoever has the lease by now.
-func (s *Service) block(id string, reason error) {
-	s.opts.Logger.Error("the avalanche source refused Medi; nothing is collected from it until blockedAt is cleared", "source", id, "reason", reason)
+func (c *Collector) block(id string, reason error) {
+	c.opts.Logger.Error("the avalanche source refused Medi; nothing is collected from it until blockedAt is cleared", "source", id, "reason", reason)
 	ctx, cancel := context.WithTimeout(context.Background(), stateTimeout)
 	defer cancel()
-	err := s.store.UpdateState(ctx, id, func(state State) (State, bool) {
-		state.BlockedAt, state.LeaseUntil = s.opts.Now(), time.Time{}
+	err := c.store.UpdateState(ctx, id, func(state State) (State, bool) {
+		state.BlockedAt, state.LeaseUntil = c.opts.Now(), time.Time{}
 		return state, true
 	})
 	if err != nil {
-		s.opts.Logger.Error("the avalanche source's block could not be saved", "source", id, "error", err)
+		c.opts.Logger.Error("the avalanche source's block could not be saved", "source", id, "error", err)
 	}
 }
 

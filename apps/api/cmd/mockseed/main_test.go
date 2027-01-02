@@ -21,7 +21,6 @@ import (
 	"medi/internal/avalanchelog/avcanlog"
 	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/mockseason"
-	"medi/internal/providers/avcan"
 )
 
 type invited struct{ emails []string }
@@ -120,26 +119,17 @@ func TestGivenTwoRuns_ThenThePeopleAreThereOnce(t *testing.T) {
 	}
 }
 
-// noNetwork is Avalanche Canada's site out of reach. asked counts the requests.
-type noNetwork struct{ asked int }
-
-func (n *noNetwork) GetSubmissions(string, string) (avcan.SubmissionList, error) {
-	n.asked++
-	return avcan.SubmissionList{}, errors.New("no network")
-}
-
-func TestGivenAvalancheReportsAreAsked_ThenTheStoreServesThemWithoutTheSite(t *testing.T) {
+func TestGivenAvalancheReportsAreAsked_ThenTheStoreServesThem(t *testing.T) {
 	log := memorylog.New()
 	open := func(target) (stores, error) {
 		return stores{invites: &invited{}, areas: areastest.NewStore(), avalanches: log, signIn: func(_ context.Context, email string) (string, error) {
 			return "uid-" + strings.Split(email, "@")[0], nil
 		}, history: func(context.Context, time.Time) error { return nil }}, nil
 	}
-	site := &noNetwork{}
 	near := func(days int, after time.Duration) avalanchelog.Found {
 		t.Helper()
 		now := func() time.Time { return time.Now().Add(after) }
-		found, err := avalanchelog.NewService(log, []avalanchelog.Source{avcanlog.New(site, now)},
+		found, err := avalanchelog.NewService(log, []avalanchelog.Publisher{avcanlog.Publisher()},
 			avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler)}).Near(t.Context(), 51.3014, -117.52, days, avalanchelog.Access{})
 		if err != nil {
 			t.Fatal(err)
@@ -161,13 +151,13 @@ func TestGivenAvalancheReportsAreAsked_ThenTheStoreServesThemWithoutTheSite(t *t
 	for range 2 {
 		seedWith("-avalanche-reports")
 		for days, want := range map[int]int{7: 2, 30: 4} {
-			if found := near(days, 0); len(found.Reports) != want || found.Credits[0].Status != avalanchelog.StatusOK || site.asked != 0 {
-				t.Errorf("%d days: %d reports, credit %+v, %d requests; want %d, ok and none", days, len(found.Reports), found.Credits[0], site.asked, want)
+			if found := near(days, 0); len(found.Reports) != want || found.Credits[0].Status != avalanchelog.StatusOK {
+				t.Errorf("%d days: %d reports, credit %+v; want %d and ok", days, len(found.Reports), found.Credits[0], want)
 			}
 		}
 	}
-	if found := near(30, 31*time.Minute); len(found.Reports) != 4 || found.Credits[0].Status != avalanchelog.StatusStale || site.asked != 1 {
-		t.Errorf("31 minutes later: %d reports, credit %+v, %d requests; want 4, stale and one", len(found.Reports), found.Credits[0], site.asked)
+	if found := near(7, 27*time.Hour); found.Credits[0].Status != avalanchelog.StatusStale {
+		t.Errorf("a day later the credit is %+v, want stale", found.Credits[0])
 	}
 }
 

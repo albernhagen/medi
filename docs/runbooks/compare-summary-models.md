@@ -1,6 +1,6 @@
 # Compare AI summary models by hand
 
-Use `cmd/summarize` to judge the AI conditions summary on real days before users see it (MEDI-182). Each run sends one Claude request, two on a retry; a run allows no more than two. Runs need no Firestore and are not in the API's daily count.
+Use `cmd/summarize` to judge the AI conditions summary on real days before users see it (MEDI-182). Each run sends one Claude request, two on a retry; a run allows no more than two. Runs need no Firestore and are not in the API's daily count. Without Firestore they have no public avalanche reports, so a Canadian point's summary has no "observations" here.
 
 1. Set the environment (the key comes from your password manager; never paste it in a file in the repo):
 

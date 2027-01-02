@@ -399,6 +399,8 @@ describe("the reported avalanches (MEDI-812)", () => {
       "Other or not reported",
       "Size 3",
       "List of these avalanches",
+      // In the area's time zone, as the rest of the page.
+      "Colorado Avalanche Information Center reports read Thu, Dec 31, 10:45 AM MST",
       "Counts only what was reported to",
       "Medi may not have every report.",
     ]) {

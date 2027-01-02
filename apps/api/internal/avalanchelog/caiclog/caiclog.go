@@ -70,13 +70,17 @@ func New(client Client, userAgent string, now func() time.Time) *Source {
 	return &Source{client: client, userAgent: userAgent, now: now}
 }
 
-// Info names the source.
-func (s *Source) Info() avalanchelog.Info {
-	return avalanchelog.Info{ID: avalanchelog.CAIC, Name: "Colorado Avalanche Information Center", URL: PageURL}
+// Publisher is what serving the stored reports needs, without a client.
+func Publisher() avalanchelog.Publisher {
+	return avalanchelog.Publisher{Info: info(), Covers: Covers, TwoLists: true}
 }
 
-// Covers reports whether some of a box is in or near Colorado.
-func (s *Source) Covers(box avalanchelog.Box) bool { return Covers(box) }
+// Info names the source.
+func (s *Source) Info() avalanchelog.Info { return info() }
+
+func info() avalanchelog.Info {
+	return avalanchelog.Info{ID: avalanchelog.CAIC, Name: "Colorado Avalanche Information Center", URL: PageURL}
+}
 
 // Covers reports whether some of a box is in or near Colorado, where an answer may leave out CAIC's reports.
 func Covers(box avalanchelog.Box) bool {

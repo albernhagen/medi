@@ -311,7 +311,7 @@ export function MapsView({
   /** The name the page is headed with. */
   name: string;
   elevationFeet: number | null;
-  /** The area's time zone, for the analysis's time. */
+  /** The area's time zone, for the analysis's time and when the reports were read. */
   zone: string;
   zones: ZonesResult;
   areas: readonly ApiArea[];
@@ -527,7 +527,9 @@ export function MapsView({
         {shown.avalanches ? (
           <section className="avalanche-panel" aria-label="Reported avalanches">
             {avalanches.summary}
-            {avalanches.shown ? <Reported map={avalanches.shown} onOpen={openAvalanche} /> : null}
+            {avalanches.shown ? (
+              <Reported map={avalanches.shown} zone={zone} onOpen={openAvalanche} />
+            ) : null}
             <p className="map-note">
               Medi may not have every report. The center&apos;s own list:{" "}
               <a href={reports.url} rel="noreferrer">

@@ -182,7 +182,7 @@ type listNearbyAvalanchesResult struct {
 	To       string                   `json:"to"`
 	Total    int                      `json:"total" jsonschema:"how many reports were found, also those left out"`
 	Reports  []avalancheToolReport    `json:"reports" jsonschema:"newest first. Empty doesn't mean that nothing slid: see sources"`
-	Sources  []ActivitySourceResponse `json:"sources" jsonschema:"every source this answer could have reports from. stale means some reports may be missing, failed means it was never read"`
+	Sources  []ActivitySourceResponse `json:"sources" jsonschema:"every source this answer could have reports from. stale means some reports may be missing, failed means it was never read. Medi reads each source once a day: say when it was last read, from collectedAt (UTC)"`
 }
 
 type avalancheToolReport struct {

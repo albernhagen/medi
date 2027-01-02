@@ -1,7 +1,7 @@
 // Package avalanchelog keeps the avalanches people reported, from every source, in one form (MEDI-690,
 // ADR-0287). A Source reads one publisher's reports and turns its codes into the codes below; a Store
-// keeps them; Service answers what happened near a point, and collects again when a read finds a source's
-// last collection too old.
+// keeps them; Collector asks the sources once a day, in the alerts job (MEDI-913, ADR-0939); Service answers
+// what happened near a point from the store alone.
 //
 // A report never holds the poster's name or user ID, or a photo.
 package avalanchelog

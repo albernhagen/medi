@@ -19,7 +19,7 @@ Every report is written by a stranger. Its title and comments can hold HTML, scr
 - The poster's `userID` and `username` have no field in the Go struct, so they are dropped while the answer is decoded: they are never stored, logged or returned. Photos are left out the same way. The `caught` count is stored but not in this answer. A test checks the answer and the logs for them.
 - Log lines about the reports never hold a report's text: a skipped item is logged as a count only.
 - The point never goes to Avalanche Canada: Medi asks for the whole country by date. On this route only a Canadian point (by its offline time zone) causes a call.
-- At most one collection every 30 minutes, so callers can't multiply outbound calls (a failure is retried after 1 minute).
+- One collection a day, by the alerts job, with at most 3 tries. Callers start none, so they can't multiply outbound calls.
 - A non-200 is a failure, logged with at most 512 bytes of its body, answered with the fixed `source_failed` code.
 - The web server checks each report's types and lengths (title up to 1,000 characters, comments up to 20,000, at most 20 reports) and leaves out a report that fails. React renders titles and comments as text, never as HTML; a test puts script and image tags in them and checks they come out escaped.
 

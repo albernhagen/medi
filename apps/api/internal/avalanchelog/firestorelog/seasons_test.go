@@ -72,8 +72,8 @@ func TestMap_ReadsAFixedNumberOfDocumentsHoweverManyAvalanches(t *testing.T) {
 			return avalanchelog.State{CollectedAt: now(), IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
 		})
 	}
-	service := avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(submissions{}, now)},
-		avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler), Paged: caiclog.New(noCAIC{}, "medi", now), PagedOff: true})
+	service := avalanchelog.NewService(store, []avalanchelog.Publisher{avcanlog.Publisher(), caiclog.Publisher()},
+		avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler)})
 	colorado := avalanchelog.Box{MinLatitude: 36, MaxLatitude: 42, MinLongitude: -110, MaxLongitude: -101}
 	from, to := recent[1_000].ObservedOn, recent[1_099].ObservedOn
 	for _, tc := range []struct {
@@ -82,9 +82,9 @@ func TestMap_ReadsAFixedNumberOfDocumentsHoweverManyAvalanches(t *testing.T) {
 		grouped        bool
 		reads          int
 	}{
-		// Two sources' states are read each time, also for an account that gets no CAIC record.
+		// The state of each source the account may see is read too.
 		{"every season, a reader", "2010-10-01", "2026-12-26", avalanchelog.Access{CAIC: true}, true, 2 + 2*17},
-		{"every season", "2010-10-01", "2026-12-26", avalanchelog.Access{}, true, 2 + 17},
+		{"every season", "2010-10-01", "2026-12-26", avalanchelog.Access{}, true, 1 + 17},
 		{"one season, a reader", "2025-10-01", "2026-09-30", avalanchelog.Access{CAIC: true}, true, 2 + 2},
 		{"a week, a reader", from, to, avalanchelog.Access{CAIC: true}, false, -1},
 	} {
@@ -199,8 +199,9 @@ func TestMap_GivenCAICIsNotAsked_ThenTheListsOfItsStoredReportsAreStillMade(t *t
 		}
 		deleteLists(fake)
 		_ = store.UpdateState(ctx, avalanchelog.CAIC, func(avalanchelog.State) (avalanchelog.State, bool) { return tc.state, true })
-		service := avalanchelog.NewService(store, nil,
-			avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler), Paged: caiclog.New(noCAIC{}, "medi", now), PagedOff: tc.off})
+		logger := slog.New(slog.DiscardHandler)
+		avalanchelog.NewCollector(store, avalanchelog.CollectorOptions{Now: now, Logger: logger, Paged: caiclog.New(noCAIC{}, "medi", now), PagedOff: tc.off}).Collect(ctx)
+		service := avalanchelog.NewService(store, []avalanchelog.Publisher{caiclog.Publisher()}, avalanchelog.Options{Now: now, Logger: logger})
 		got, err := service.Map(ctx, avalanchelog.MapQuery{Box: avalanchelog.Box{MinLatitude: 36, MaxLatitude: 42, MinLongitude: -110, MaxLongitude: -101},
 			From: "2026-10-01", To: "2027-09-30"}, avalanchelog.Access{CAIC: true})
 		if err != nil || got.Summary.Avalanches != 3 {
@@ -228,8 +229,6 @@ type answers struct{ reports []avalanchelog.Report }
 
 func (a *answers) Info() avalanchelog.Info { return avalanchelog.Info{ID: "avcan"} }
 
-func (a *answers) Signs([]string) []avalanchelog.Sign { return nil }
-
 func (a *answers) Collect(context.Context, string, string) (avalanchelog.Batch, error) {
 	batch := avalanchelog.Batch{Reports: a.reports}
 	for _, r := range a.reports {
@@ -250,12 +249,10 @@ func TestCollect_GivenAReportWriteFailedAndTheSourceDroppedTheReport_ThenItLeave
 		reports[i].ObservedOn = at.Format(time.DateOnly)
 	}
 	source := &answers{reports: reports[:1]}
-	service := avalanchelog.NewService(store, []avalanchelog.Source{source}, avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler)})
+	collector := avalanchelog.NewCollector(store, avalanchelog.CollectorOptions{Now: now, Logger: slog.New(slog.DiscardHandler), Sources: []avalanchelog.Source{source}})
 	read := func() []string {
 		t.Helper()
-		if _, err := service.Near(ctx, 39, -106, 7, avalanchelog.Access{}); err != nil {
-			t.Fatal(err)
-		}
+		collector.CollectNow(ctx)
 		entries, _, err := store.Season(ctx, "avcan", 2026, avalanchelog.Access{})
 		if err != nil {
 			t.Fatal(err)

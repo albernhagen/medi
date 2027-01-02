@@ -30,6 +30,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(block(page)).toContainText("match today's persistent slab problem.");
     await expect(block(page)).toContainText("1 noted cracking and 1 noted collapsing.");
     await expect(block(page)).toContainText("location approximate");
+    await expect(block(page)).toContainText(
+      /Colorado Avalanche Information Center reports read \w{3}, \w{3} \d+, \d+:\d\d [AP]M/,
+    );
     // A long report's first lines, and all of it after "Show more".
     const end = block(page).getByText("before the afternoon wind picked up.");
     await expect(end).toBeHidden();

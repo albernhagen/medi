@@ -59,7 +59,7 @@ func (vancouver) GetTimezone(_, _ float64) (string, error) { return "America/Van
 func TestHandleGetAvalancheReports_ReturnsTheReportsWithoutTheUser(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	svc := avalanche.NewReportsService(logger, newTestAvalancheLog(fakeSubmissions{}, logger), vancouver{}, activityNow)
+	svc := avalanche.NewReportsService(logger, newTestAvalancheLog(t, fakeSubmissions{}, logger), vancouver{}, activityNow)
 	w := getReports(newReportsTestApp(svc, &logs), "?latitude=51.3&longitude=-117.52")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)

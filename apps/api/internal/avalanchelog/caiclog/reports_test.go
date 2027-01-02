@@ -177,10 +177,13 @@ func TestFieldReports_GivenANewSeason_ThenLastSeasonsReportsStay(t *testing.T) {
 	clock := func() time.Time { return now }
 	report := fmt.Sprintf(field, "")
 	feed.AnswerReports(http.StatusOK, "["+strings.Replace(report, "2026-12-25", "2026-09-28", 1)+"]")
-	service := avalanchelog.NewService(memorylog.New(), nil, avalanchelog.Options{Now: clock, Logger: slog.New(slog.DiscardHandler),
+	store, logger := memorylog.New(), slog.New(slog.DiscardHandler)
+	service := avalanchelog.NewService(store, []avalanchelog.Publisher{caiclog.Publisher()}, avalanchelog.Options{Now: clock, Logger: logger})
+	collector := avalanchelog.NewCollector(store, avalanchelog.CollectorOptions{Now: clock, Logger: logger,
 		Paged: caiclog.New(feed.Client(), caicfeedtest.UserAgent, clock), Sleep: func(context.Context, time.Duration) error { return nil }})
 	for _, day := range []int{0, 3} {
 		now = now.AddDate(0, 0, day)
+		collector.CollectNow(t.Context())
 		found, err := service.Near(t.Context(), 39.5, -106, 7, avalanchelog.Access{CAIC: true})
 		if err != nil || len(found.Reports) != 1 {
 			t.Errorf("on %s: %d reports, %v", now.Format(time.DateOnly), len(found.Reports), err)

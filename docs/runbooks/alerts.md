@@ -45,7 +45,7 @@ For failed runs, [Cloud Run jobs](https://console.cloud.google.com/run/jobs), `m
 
 Nothing needs to be sent again: the next run, at 10 or 40 past the hour, tells what still holds. **Execute** runs it now, and nobody hears of the same thing twice.
 
-To stop all alerts, pause `medi-alerts` in [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler). The "No run has succeeded" email follows about 2 hours later.
+To stop all alerts, pause `medi-alerts` in [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler). The "No run has succeeded" email follows about 2 hours later. The same job collects the reported avalanches and field reports from CAIC and Avalanche Canada, so that stops too until you resume it. After 26 hours they show as out of date, and the older Canadian list (`GET /avalanche/reports`) and the AI summary's public reports go missing.
 
 ## Chris Tomer's video
 
@@ -64,7 +64,7 @@ The rest of Medi works without it.
 
 ## The spending stop
 
-At $20 in a month, `medi-web` goes offline and the job schedules pause. About 2 hours later the [avalanche alerts](#avalanche-alerts) email also comes, which is expected. Find what cost the money first: [Billing](https://console.cloud.google.com/billing), **Reports**, grouped by service.
+At $20 in a month, `medi-web` goes offline and the job schedules pause. About 2 hours later the [avalanche alerts](#avalanche-alerts) email also comes, which is expected. While `medi-alerts` is paused, no reported avalanches or field reports are collected ([what that shows](#avalanche-alerts)). Find what cost the money first: [Billing](https://console.cloud.google.com/billing), **Reports**, grouped by service.
 
 If the month is still above the limit, raise the default of `spending_stop_usd` in `infra/prod/variables.tf` in a PR, merge it and approve the apply. Otherwise the next budget message stops the site again. Then turn it back on:
 

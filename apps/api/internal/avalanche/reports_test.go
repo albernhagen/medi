@@ -1,6 +1,7 @@
 package avalanche
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -9,7 +10,6 @@ import (
 	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/providers/avcan"
 	"os"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,25 +35,22 @@ type fakeReports struct {
 	list  []avcan.Submission
 	err   error
 	calls atomic.Int32
-	from  string
-	// gate, when set, holds each call until it is closed.
-	gate chan struct{}
+	from  string // the first call's
 }
 
 func (f *fakeReports) GetSubmissions(from, _ string) (avcan.SubmissionList, error) {
-	f.calls.Add(1)
-	f.from = from
-	if f.gate != nil {
-		<-f.gate
+	if f.calls.Add(1) == 1 {
+		f.from = from
 	}
 	return avcan.SubmissionList{Items: f.list}, f.err
 }
 
-// newReportsTestService is the reports service over the real avalanche log, in memory and with no backfill.
+// newReportsTestService is the reports service over the real avalanche log, in memory, after one collection.
 func newReportsTestService(p avcanlog.Client, tz TimezoneProvider, clock *fakeClock) ReportsService {
-	logger := slog.New(slog.DiscardHandler)
-	log := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(p, clock.now)},
-		avalanchelog.Options{Now: clock.now, Logger: logger, RecentOnly: true})
+	logger, store := slog.New(slog.DiscardHandler), memorylog.New()
+	avalanchelog.NewCollector(store, avalanchelog.CollectorOptions{Now: clock.now, Logger: logger,
+		Sources: []avalanchelog.Source{avcanlog.New(p, clock.now)}}).CollectNow(context.Background())
+	log := avalanchelog.NewService(store, []avalanchelog.Publisher{avcanlog.Publisher()}, avalanchelog.Options{Now: clock.now, Logger: logger})
 	return NewReportsService(logger, log, tz, clock.now)
 }
 
@@ -107,7 +104,7 @@ func TestGetPublicReports_GivenNoReportsNearby_ThenAnEmptyList(t *testing.T) {
 	}
 }
 
-func TestGetPublicReports_GivenAPointOutsideCanada_ThenNoCall(t *testing.T) {
+func TestGetPublicReports_GivenAPointOutsideCanada_ThenAnEmptyList(t *testing.T) {
 	for name, tz := range map[string]TimezoneProvider{
 		"US point":        fakeTimezone("America/Denver"),
 		"unknown zone":    brokenTimezone{},
@@ -119,61 +116,9 @@ func TestGetPublicReports_GivenAPointOutsideCanada_ThenNoCall(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got.Total != 0 || len(got.Reports) != 0 || p.calls.Load() != 0 {
-			t.Errorf("%s: got %+v after %d calls, want an empty list and no call", name, got, p.calls.Load())
+		if got.Total != 0 || len(got.Reports) != 0 {
+			t.Errorf("%s: got %+v, want an empty list", name, got)
 		}
-	}
-}
-
-func TestGetPublicReports_GivenTwoPointsWithin30Minutes_ThenOneFetch(t *testing.T) {
-	p := &fakeReports{list: loadSubmissions(t)}
-	clock := &fakeClock{t: reportsNow}
-	svc := newReportsTestService(p, fakeTimezone("America/Vancouver"), clock)
-	if _, err := svc.GetPublicReports(rogersLat, rogersLon); err != nil {
-		t.Fatal(err)
-	}
-	clock.t = reportsNow.Add(29 * time.Minute)
-	if _, err := svc.GetPublicReports(50.12, -122.95); err != nil {
-		t.Fatal(err)
-	}
-	if n := p.calls.Load(); n != 1 {
-		t.Fatalf("calls = %d, want 1", n)
-	}
-	clock.t = reportsNow.Add(31 * time.Minute)
-	if _, err := svc.GetPublicReports(rogersLat, rogersLon); err != nil {
-		t.Fatal(err)
-	}
-	if n := p.calls.Load(); n != 2 {
-		t.Errorf("calls after 31 minutes = %d, want 2", n)
-	}
-}
-
-func TestGetPublicReports_GivenSimultaneousRequests_ThenOneFetch(t *testing.T) {
-	p := &fakeReports{list: loadSubmissions(t), gate: make(chan struct{})}
-	svc := newReportsTestService(p, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow})
-	var wg sync.WaitGroup
-	errs := make(chan error, 5)
-	for range 5 {
-		wg.Go(func() {
-			_, err := svc.GetPublicReports(rogersLat, rogersLon)
-			errs <- err
-		})
-	}
-	// Let the first call start, then wait so the others queue behind it, before it finishes.
-	for p.calls.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(20 * time.Millisecond)
-	close(p.gate)
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if n := p.calls.Load(); n != 1 {
-		t.Errorf("calls = %d, want 1", n)
 	}
 }
 
@@ -217,22 +162,22 @@ func TestGetPublicReports_KeepsTheNewest20AndCountsThemAll(t *testing.T) {
 	}
 }
 
-func TestGetPublicReports_GivenTheSourceFailsLater_ThenTheStoredReportsForADay(t *testing.T) {
+func TestGetPublicReports_AnswersFromTheStoreFor26HoursAndNeverAsksTheSource(t *testing.T) {
 	p := &fakeReports{list: loadSubmissions(t)}
 	clock := &fakeClock{t: reportsNow}
 	svc := newReportsTestService(p, fakeTimezone("America/Vancouver"), clock)
-	if _, err := svc.GetPublicReports(rogersLat, rogersLon); err != nil {
-		t.Fatal(err)
-	}
-	p.err = errors.New("down")
-	clock.t = reportsNow.Add(24 * time.Hour)
+	calls := p.calls.Load()
+	clock.t = reportsNow.Add(26 * time.Hour)
 	if got, err := svc.GetPublicReports(rogersLat, rogersLon); err != nil || got.Total != 2 {
 		t.Errorf("a day later: %+v, %v; want the 2 stored reports", got, err)
 	}
 	// After that an empty or thin list would read as a quiet week.
-	clock.t = reportsNow.Add(25 * time.Hour)
+	clock.t = clock.t.Add(time.Second)
 	if _, err := svc.GetPublicReports(rogersLat, rogersLon); !errors.Is(err, ErrSourceFailed) {
 		t.Errorf("err = %v, want ErrSourceFailed", err)
+	}
+	if n := p.calls.Load(); n != calls {
+		t.Errorf("reads asked Avalanche Canada %d times", n-calls)
 	}
 }
 
