@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
 	"medi/internal/digest"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/summary"
@@ -385,5 +386,44 @@ func TestForecastFromGivenANoticeWithNoTextThenTheEmailStillNamesIt(t *testing.T
 				t.Errorf("%s forecast, %s: notices %q, warning %v, url %q, want %q", state, kind, fc.Avalanche.Notices, fc.Warning, fc.Avalanche.URL, want)
 			}
 		}
+	}
+}
+
+func TestForecastsForGivenReportedAvalanchesThenTheirCountReadAfterTheBundle(t *testing.T) {
+	size := 2.5
+	source := avalanchelog.Info{ID: "avcan", Name: "Invented Network", URL: "https://example.invalid/min"}
+	for name, c := range map[string]struct {
+		recent *avalanchelog.Recent
+		err    error
+		want   *digest.Reported
+	}{
+		"some": {&avalanchelog.Recent{Avalanches: 6, LargestSize: &size, Sources: []avalanchelog.Info{source}}, nil,
+			&digest.Reported{Avalanches: 6, LargestSize: &size, Sources: []digest.ReportSource{{Name: source.Name, URL: source.URL}}}},
+		"none":             {&avalanchelog.Recent{Sources: []avalanchelog.Info{source}}, nil, nil},
+		"nobody can say":   {nil, nil, nil},
+		"the store failed": {nil, errors.New("firestore answered 503"), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The bundle collects a Canadian point's reports, so the count comes after it.
+			var order []string
+			f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) {
+				order = append(order, "build")
+				return redMountainBundle(), nil
+			}, nil)
+			f.recent = func(_ context.Context, lat, lon float64) (*avalanchelog.Recent, error) {
+				order = append(order, "recent")
+				if lat != redMountainArea.Latitude || lon != redMountainArea.Longitude {
+					t.Errorf("reports near %v, %v, want the area's point", lat, lon)
+				}
+				return c.recent, c.err
+			}
+			fc, err := f.For(context.Background(), redMountainArea)
+			if err != nil || !reflect.DeepEqual(fc.Reported, c.want) {
+				t.Errorf("reported %+v, %v; want %+v", fc.Reported, err, c.want)
+			}
+			if !slices.Equal(order, []string{"build", "recent"}) {
+				t.Errorf("calls %v, want build, recent", order)
+			}
+		})
 	}
 }

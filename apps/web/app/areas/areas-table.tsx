@@ -42,6 +42,9 @@ import {
   nextSort,
   readOpenAreas,
   readSort,
+  recentSlidesHelp,
+  recentSlidesLines,
+  recentSlidesSources,
   ROW_FAILED_MESSAGE,
   SAME,
   snowpackCell,
@@ -87,8 +90,12 @@ function tabStore(): Storage | null {
   }
 }
 
+/** Recent slides shows only with Safety chosen; the danger stays beside every group in a wide table. */
+const SLIDES_CLASS = "col-safety col-slides";
+
 /** The class that ties a cell to its column group, which a narrow table shows one at a time. */
-const groupClass = (column: Column): string => `col-${column.group}`;
+const groupClass = (column: Column): string =>
+  column.key === "recentSlides" ? SLIDES_CLASS : `col-${column.group}`;
 
 /** The weather and wind columns: the last ones, each cell worded by `dayCell`. */
 const DAY_COLUMNS = COLUMNS.filter((c) => c.day !== undefined);
@@ -557,6 +564,11 @@ function GlanceRow({ area, result, scale, elevations }: RowProps & { result: Gla
             <DangerLines avalanche={glance.avalanche} />
           </Lines>
         </td>
+        <td role="cell" className={SLIDES_CLASS}>
+          <Lines>
+            <DayLines lines={recentSlidesLines(glance)} />
+          </Lines>
+        </td>
         <td role="cell" className="col-snow">
           <Lines>
             <Measure text={measuredSnowText(glance, units)} />
@@ -636,6 +648,28 @@ export function SnowpackCredit({ rows }: { rows: readonly CompareRow[] }) {
 }
 
 /**
+ * Under the table: what Recent slides counts, for a reader with no pointer to rest on its heading, and each
+ * source of the reports, linked. Nothing until a row with an answer loads.
+ */
+export function RecentSlidesNote({ rows }: { rows: readonly CompareRow[] }) {
+  const units = useUnits();
+  const sources = recentSlidesSources(rows);
+  if (sources.length === 0) return null;
+  return (
+    <p className="areas-credit muted">
+      Recent slides: <Measure text={recentSlidesHelp(units)} /> Reports from{" "}
+      {sources.map((s, i) => (
+        <Fragment key={s.name}>
+          {i > 0 ? " and " : null}
+          <a href={s.url}>{s.name}</a>
+        </Fragment>
+      ))}
+      .
+    </p>
+  );
+}
+
+/**
  * The lead, the column buttons and the table. `glances` holds each area's glance by
  * area id, still streaming in or already here; `notice` is the page's daily-limit sentence;
  * `allOpen` shows every sub-row with no button, for a page that runs without JavaScript.
@@ -675,7 +709,8 @@ export function AreasTable({
     result: loaded[area.id] ?? (glances[area.id] ? null : ({ ok: false } as const)),
   }));
   const sorted = sortRows(rows, sort);
-  const sentence = leadSentence(rows, useUnits());
+  const units = useUnits();
+  const sentence = leadSentence(rows, units);
   const loading = rows.some((row) => row.result === null);
   const scale = weekScale(rows);
 
@@ -733,7 +768,12 @@ export function AreasTable({
                     className={groupClass(c)}
                     aria-sort={active ? sort.direction : undefined}
                   >
-                    <button type="button" className="sort-button" onClick={() => choose(c.key)}>
+                    <button
+                      type="button"
+                      className="sort-button"
+                      title={c.key === "recentSlides" ? recentSlidesHelp(units) : undefined}
+                      onClick={() => choose(c.key)}
+                    >
                       {headingGroup(c) ? (
                         <span className="visually-hidden heading-group">{headingGroup(c)} </span>
                       ) : null}
@@ -772,6 +812,7 @@ export function AreasTable({
         </table>
       </div>
       <SnowpackCredit rows={rows} />
+      <RecentSlidesNote rows={rows} />
     </>
   );
 }

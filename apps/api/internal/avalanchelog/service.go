@@ -259,16 +259,8 @@ func (s *Service) NearWithin(ctx context.Context, latitude, longitude float64, d
 	if found.Credits, err = s.withFieldReports(ctx, found.Credits, from); err != nil {
 		return Found{}, err
 	}
-	stored, err := s.store.Near(ctx, boxAround(latitude, longitude, RadiusKm), from, day(s.opts.Now()), access)
-	if err != nil {
-		return Found{}, fmt.Errorf("avalanche log reports: %w", err)
-	}
-	for _, r := range stored {
-		km := DistanceKm(latitude, longitude, r.Latitude, r.Longitude)
-		near := Nearby{Report: r, DistanceKm: km}
-		if r.RemovedAt.IsZero() && km <= RadiusKm && (keep == nil || keep(near)) {
-			found.Reports = append(found.Reports, near)
-		}
+	if found.Reports, err = s.within(ctx, latitude, longitude, from, access, keep); err != nil {
+		return Found{}, err
 	}
 	slices.SortFunc(found.Reports, newestFirst)
 	pages := map[string]string{}
@@ -284,6 +276,23 @@ func (s *Service) NearWithin(ctx context.Context, latitude, longitude float64, d
 		}
 	}
 	return found, nil
+}
+
+// within reads the stored records within RadiusKm of a point, from a day to today, that access allows, that
+// weren't removed and that keep accepts; nil accepts all. They are in no order.
+func (s *Service) within(ctx context.Context, latitude, longitude float64, from string, access Access, keep func(Nearby) bool) ([]Nearby, error) {
+	stored, err := s.store.Near(ctx, boxAround(latitude, longitude, RadiusKm), from, day(s.opts.Now()), access)
+	if err != nil {
+		return nil, fmt.Errorf("avalanche log reports: %w", err)
+	}
+	out := []Nearby{}
+	for _, r := range stored {
+		near := Nearby{Report: r, DistanceKm: DistanceKm(latitude, longitude, r.Latitude, r.Longitude)}
+		if r.RemovedAt.IsZero() && near.DistanceKm <= RadiusKm && (keep == nil || keep(near)) {
+			out = append(out, near)
+		}
+	}
+	return out, nil
 }
 
 // withFieldReports has the credit of a PagedSource speak for both of its lists: it is ok only when both are, and

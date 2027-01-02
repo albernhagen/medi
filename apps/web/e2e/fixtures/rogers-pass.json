@@ -225,7 +225,17 @@
       ],
       "snowpack": null,
       "snowpackStatus": "no_station",
-      "rowDanger": 3
+      "rowDanger": 3,
+      "recentAvalanches": {
+        "count": 6,
+        "largestSize": 2.5,
+        "sources": [
+          {
+            "name": "Avalanche Canada Mountain Information Network",
+            "url": "https://avalanche.ca/min"
+          }
+        ]
+      }
     },
     "/areas/summary": {
       "status": "ready",

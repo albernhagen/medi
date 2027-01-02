@@ -17,6 +17,7 @@ const maxActivityReports = 200
 type AvalancheLog interface {
 	Near(ctx context.Context, latitude, longitude float64, days int, access avalanchelog.Access) (avalanchelog.Found, error)
 	NearWithin(ctx context.Context, latitude, longitude float64, days int, access avalanchelog.Access, keep func(avalanchelog.Nearby) bool) (avalanchelog.Found, error)
+	Recent(ctx context.Context, latitude, longitude float64) (*avalanchelog.Recent, error)
 	Map(ctx context.Context, q avalanchelog.MapQuery, access avalanchelog.Access) (avalanchelog.MapAnswer, error)
 }
 

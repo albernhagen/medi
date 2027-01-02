@@ -3994,10 +3994,11 @@ main.areas {
   min-width: 1em;
 }
 
-/* A wide table has room for Snowpack beside the Snow group. */
+/* A wide table has room for Snowpack beside the Snow group, and for the danger beside every group. */
 .areas-table:not([data-group="snow"]) .col-snow,
 .areas-table:not([data-group="weather"]) .col-weather,
 .areas-table:not([data-group="wind"]) .col-wind,
+.areas-table:not([data-group="safety"]) .col-slides,
 .areas-table:not([data-group="snow"], [data-group="snowpack"]) .col-snowpack {
   display: none;
 }
@@ -4277,8 +4278,13 @@ main.areas {
     border-bottom: 1px solid var(--rule);
   }
 
-  .areas-table:is([data-group="safety"], [data-group="snowpack"]) tr {
+  .areas-table[data-group="snowpack"] tr {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The danger's lines never wrap, so their column is the wider one. */
+  .areas-table[data-group="safety"] tr {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   }
 
   /* The last is wider, for "9,000–10,200". */
@@ -4344,7 +4350,7 @@ main.areas {
     display: none !important;
   }
 
-  .areas-table :is(.col-snowpack, .col-snow, .col-weather, .col-wind) {
+  .areas-table :is(.col-slides, .col-snowpack, .col-snow, .col-weather, .col-wind) {
     display: table-cell !important;
   }
 

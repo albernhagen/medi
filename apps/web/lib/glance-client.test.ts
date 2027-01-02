@@ -80,6 +80,32 @@ const snowpack = {
   source: { name: "USDA NRCS SNOTEL", url: "https://wcc.sc.egov.usda.gov/", attribution: "" },
 };
 
+describe("the avalanches reported nearby (MEDI-694)", () => {
+  const source = { name: "Invented Network", url: "https://example.invalid/min" };
+  const recent = { count: 6, largestSize: 2.5, sources: [source] };
+
+  it.each([
+    ["Some", recent],
+    ["SomeWithoutASize", { ...recent, largestSize: null }],
+    ["None", { ...recent, count: 0, largestSize: null }],
+  ])("Given%s_WhenRead_ThenTheCountTheSizeAndTheSources", (_, recentAvalanches) => {
+    const glance = toApiGlance({ ...answer, recentAvalanches });
+    expect(glance?.recentAvalanches).toEqual(recentAvalanches);
+  });
+
+  it.each([
+    ["Null", null],
+    ["ABadCount", { ...recent, count: 2.5 }],
+    ["ASizeOffTheScale", { ...recent, largestSize: 6 }],
+    ["NoSource", { ...recent, sources: [] }],
+    ["ASourceWithABadLink", { ...recent, sources: [{ ...source, url: "javascript:alert(1)" }] }],
+  ])("Given%s_WhenRead_ThenNoCountAndTheRowStillLoads", (_, recentAvalanches) => {
+    const glance = toApiGlance({ ...answer, recentAvalanches });
+    expect(glance?.recentAvalanches).toBeNull();
+    expect(glance?.avalanche.level).toBe(3);
+  });
+});
+
 describe("the glance's snowpack (MEDI-475)", () => {
   it("GivenTheApiSendsASnowpack_WhenRead_ThenEveryField", () => {
     expect(toApiGlance({ ...answer, snowpack })?.snowpack).toEqual(snowpack);
@@ -183,6 +209,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
         goodSnow: null,
         thawNote: null,
         rowDanger: null,
+        recentAvalanches: null,
       },
     });
     const [url, init] = fetch.mock.calls[0]!;

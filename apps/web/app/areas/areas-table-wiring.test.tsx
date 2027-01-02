@@ -213,6 +213,7 @@ describe("an area's more elevations button (MEDI-637)", () => {
       ["highDayAfter", "weather", "Weather"],
       ["freezingToday", "weather", "Weather"],
       ["danger", "safety", "Safety"],
+      ["recentSlides", "safety", "Safety"],
       ["snowpack", "snowpack", "Snowpack"],
       ["next7d", "snow", "Snow"],
       ["area", "snow", "Snow"],
@@ -226,7 +227,7 @@ describe("an area's more elevations button (MEDI-637)", () => {
       const pressed = page.container.all((n) => n.attributes.get("aria-pressed") === "true");
       expect(pressed.map((n) => n.textContent)).toEqual([name]);
       const [sorted] = page.container.all((n) => n.attributes.has("aria-sort"));
-      expect(className(sorted!)).toBe(key === "area" ? "col-area" : `col-${group}`);
+      expect(className(sorted!)?.split(" ")[0]).toBe(key === "area" ? "col-area" : `col-${group}`);
     }
   });
 
