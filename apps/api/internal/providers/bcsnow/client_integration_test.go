@@ -10,7 +10,10 @@ import (
 	"time"
 
 	"medi/internal/benchmark"
+	"medi/internal/livetest"
 )
+
+func TestMain(m *testing.M) { livetest.Main(m) }
 
 // TestClient_Integration asks the real British Columbia source and logs what came back, to check the
 // samples in testdata still match the live shape.

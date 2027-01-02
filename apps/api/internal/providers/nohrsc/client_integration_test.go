@@ -9,8 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/livetest"
 	"medi/internal/snowmap"
 )
+
+func TestMain(m *testing.M) { livetest.Main(m) }
 
 // TestClient_Integration makes 6 real calls: a tile, a value and the valid time of each layer.
 func TestClient_Integration(t *testing.T) {

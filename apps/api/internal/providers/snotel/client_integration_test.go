@@ -7,7 +7,11 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"medi/internal/livetest"
 )
+
+func TestMain(m *testing.M) { livetest.Main(m) }
 
 // TestClient_Integration makes real calls to the AWDB REST API: the station list, then Red Mountain Pass's
 // last 14 days of snow depth.

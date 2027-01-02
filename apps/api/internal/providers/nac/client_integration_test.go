@@ -7,7 +7,11 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+
+	"medi/internal/livetest"
 )
+
+func TestMain(m *testing.M) { livetest.Main(m) }
 
 func TestClient_GetMapLayer_Integration(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
@@ -97,6 +101,15 @@ func TestClient_GetForecast_Integration(t *testing.T) {
 	t.Logf("  Avalanche Problems: %d", len(resp.ForecastAvalancheProblems))
 
 	if resp.Id == 0 {
+		mapLayer, err := client.GetMapLayer()
+		if err != nil {
+			t.Fatalf("The forecast is empty, and the map that says why failed: %v", err)
+		}
+		for _, zone := range mapLayer.Features {
+			if zone.Id == zoneId && zone.Properties.OffSeason {
+				t.Skip("The zone is off-season, so there is no forecast to check")
+			}
+		}
 		t.Error("Forecast ID is 0")
 	}
 
@@ -153,6 +166,9 @@ func TestClient_FindZoneByCoordinates_Integration(t *testing.T) {
 	t.Logf("  Published: %s", forecast.PublishedTime)
 	t.Logf("  Danger Ratings: %d", len(forecast.Danger))
 
+	if forecast.Id == 0 && zone.Properties.OffSeason {
+		t.Skip("The zone is off-season, so there is no forecast to check")
+	}
 	if forecast.Id == 0 {
 		t.Error("Forecast ID is 0")
 	}

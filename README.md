@@ -132,7 +132,7 @@ API tests:
 cd apps/api
 make test                                  # unit tests, no network
 make lint                                  # gofmt, go vet, staticcheck; CI runs this
-go test -tags integration ./internal/...   # calls real provider APIs; run by hand
+go test -tags integration ./internal/...   # calls real provider APIs; GitHub runs these weekly (docs/runbooks/live-source-checks.md)
 # Firestore adapter tests; CI runs them. Start the emulator first: docker compose up -d --wait firebase-emulators
 make test-emulator
 ```

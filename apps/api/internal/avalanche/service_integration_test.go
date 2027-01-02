@@ -3,10 +3,15 @@
 package avalanche
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"testing"
+
+	"medi/internal/livetest"
 )
+
+func TestMain(m *testing.M) { livetest.Main(m) }
 
 func TestAvalancheService_GetForecast_Integration(t *testing.T) {
 	// Aspen, CO coordinates
@@ -22,6 +27,9 @@ func TestAvalancheService_GetForecast_Integration(t *testing.T) {
 	t.Logf("Fetching avalanche forecast for coordinates: lat=%f, lon=%f", lat, lon)
 
 	forecast, err := svc.GetForecast(lat, lon)
+	if errors.Is(err, ErrOffSeason) {
+		t.Skip("the center is off-season, so there is no forecast to check")
+	}
 	if err != nil {
 		t.Fatalf("Failed to get avalanche forecast: %v", err)
 	}

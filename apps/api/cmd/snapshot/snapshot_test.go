@@ -8,18 +8,24 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"testing"
 	"time"
 
+	"medi/internal/livetest"
+	"medi/internal/providers/httpclient"
 	"medi/internal/providers/nac"
 	"medi/internal/providers/nws"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openstreetmap"
 	"medi/internal/providers/usgs"
 )
+
+func TestMain(m *testing.M) { livetest.Main(m) }
 
 const (
 	aspenLat = 39.11539
@@ -54,7 +60,7 @@ func saveJSON(t *testing.T, path string, v any) {
 // round-trip issues (e.g., for types with custom UnmarshalJSON).
 func saveRawJSON(t *testing.T, path string, url string) []byte {
 	t.Helper()
-	resp, err := http.Get(url)
+	resp, err := httpclient.New("medi-integration-test").Get(url)
 	if err != nil {
 		t.Fatalf("GET %s: %v", url, err)
 	}
@@ -71,17 +77,16 @@ func saveRawJSON(t *testing.T, path string, url string) []byte {
 }
 
 // writeRawJSON re-indents a raw JSON body for readability and writes it to path. Values, including nulls,
-// are kept as the API sent them.
+// are kept as the API sent them. A body that isn't JSON, such as an error page sent with status 200, fails
+// and leaves the sample as it was.
 func writeRawJSON(t *testing.T, path string, data []byte) []byte {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
 	}
-	var raw json.RawMessage
-	if err := json.Unmarshal(data, &raw); err == nil {
-		if indented, err := json.MarshalIndent(raw, "", "  "); err == nil {
-			data = indented
-		}
+	data, err := json.MarshalIndent(json.RawMessage(data), "", "  ")
+	if err != nil {
+		t.Fatalf("the answer for %s is not JSON: %v", filepath.Base(path), err)
 	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
@@ -155,17 +160,17 @@ func TestCaptureSnapshots(t *testing.T) {
 	})
 
 	// --- NAC map layer (save raw to preserve geometry coordinates) ---
+	var nacMap nac.MapLayerResponse
 	var nacZone *nac.MapLayerFeature
 	t.Run("nac_map_layer", func(t *testing.T) {
 		path := filepath.Join(root, "internal/avalanche/testdata/nac_map_layer_response.json")
 		rawData := saveRawJSON(t, path, "https://api.avalanche.org/v2/public/products/map-layer")
 
 		// Parse it to find the zone for subsequent steps
-		var mapLayer nac.MapLayerResponse
-		if err := json.Unmarshal(rawData, &mapLayer); err != nil {
+		if err := json.Unmarshal(rawData, &nacMap); err != nil {
 			t.Fatalf("unmarshal map layer: %v", err)
 		}
-		nacZone = nac.FindZone(aspenLat, aspenLon, &mapLayer)
+		nacZone = nac.FindZone(aspenLat, aspenLon, &nacMap)
 		if nacZone == nil {
 			t.Fatal("no NAC zone found for Aspen coordinates")
 		}
@@ -180,6 +185,23 @@ func TestCaptureSnapshots(t *testing.T) {
 		url := fmt.Sprintf("https://api.avalanche.org/v2/public/product?type=forecast&center_id=%s&zone_id=%d",
 			nacZone.Properties.CenterId, nacZone.Id)
 		saveRawJSON(t, filepath.Join(root, "internal/avalanche/testdata/nac_forecast_response.json"), url)
+	})
+
+	// --- NAC avalanche warning, watch or bulletin of the first zone that has one. Most days none has, and the
+	// sample is left as it is.
+	t.Run("nac_warning", func(t *testing.T) {
+		for _, zone := range nacMap.Features {
+			product := zone.Properties.Warning.Product
+			if product == "" {
+				continue
+			}
+			t.Logf("%s has a %q in effect", zone.Properties.Name, product)
+			q := url.Values{"type": {product}, "center_id": {zone.Properties.CenterId}, "zone_id": {strconv.Itoa(zone.Id)}}
+			saveRawJSON(t, filepath.Join(root, "internal/avalanche/testdata/nac_warning_response.json"),
+				"https://api.avalanche.org/v2/public/product?"+q.Encode())
+			return
+		}
+		t.Skip("no zone has a warning in effect")
 	})
 
 	// --- NAC product list and one product by its ID, Colorado's of the last week, for the avalanche history
@@ -214,6 +236,13 @@ func TestCaptureSnapshots(t *testing.T) {
 	t.Run("avcan_products", func(t *testing.T) {
 		saveRawJSON(t, filepath.Join(root, "internal/avalanche/testdata/avcan_products_response.json"),
 			"https://api.avalanche.ca/forecasts/en/products")
+	})
+
+	// --- Photon place search, the request in search_red_mountain_pass_request.json ---
+	t.Run("photon_search", func(t *testing.T) {
+		q := url.Values{"q": {"red mountain pass"}, "limit": {"20"}, "lang": {"en"}, "bbox": {"-180,14,-50,84"}}
+		saveRawJSON(t, filepath.Join(root, "internal/providers/photon/testdata/search_red_mountain_pass.json"),
+			"https://photon.komoot.io/api/?"+q.Encode())
 	})
 
 	// --- USGS elevation ---
