@@ -71,10 +71,10 @@ Every entry of Avalanche Canada's does. A CAIC entry does only when it comes fro
 
 Each row of the [Areas table](areas-dashboard.md) and each block of the [daily email](daily-digest.md) says how many avalanches were reported near the area in the last 7 days, and the largest size (MEDI-694). Both get it from `Service.Recent` in `recent.go` ([ADR-0694](../architecture/adr/0694-recent-avalanche-counts-read-the-store-alone.md)), which counts as `GET /avalanche/activity` does: the same 50 km, days and removed reports. It differs in two ways:
 
-- **It reads only the store.** It never starts a collection or waits for one. What starts one is a read of the routes here, a forecast page, or the daily email's AI summary of a Canadian area, which comes before the email's count. Until then the count is behind.
+- **It reads only the store.** It never starts a collection or waits for one. What starts one is a forecast page's Avalanche view, the avalanches on a map, Claude's `list_nearby_avalanches`, or the AI summary of a Canadian point, on its Overview or in the daily email (there it comes before the count). A US point's Overview starts none. Until one starts, the count is behind.
 - **It leaves CAIC out for everyone,** since an area's glance and the email are the same for all accounts. It takes no `Access`, so no caller can ask for CAIC's records.
 
-It gives no count at all when no source was read in the last 24 hours: an older collection misses the newest days, and its 0 would read as a quiet week. The table then says "Didn't load" and the email has no line.
+It gives no count at all when no source was read in the last 24 hours: an older collection misses the newest days, and its 0 would read as a quiet week. The table then says "Didn't load" and the email has no line. An account with only US areas can see that routinely, when nobody's read has started a collection for a day.
 
 ## On a map
 

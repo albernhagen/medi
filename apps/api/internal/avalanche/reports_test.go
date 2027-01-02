@@ -51,10 +51,12 @@ func (f *fakeReports) GetSubmissions(from, _ string) (avcan.SubmissionList, erro
 
 // newReportsTestService is the reports service over the real avalanche log, in memory and with no backfill.
 func newReportsTestService(p avcanlog.Client, tz TimezoneProvider, clock *fakeClock) ReportsService {
-	logger := slog.New(slog.DiscardHandler)
-	log := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(p, clock.now)},
-		avalanchelog.Options{Now: clock.now, Logger: logger, RecentOnly: true})
-	return NewReportsService(logger, log, tz, clock.now)
+	return NewReportsService(slog.New(slog.DiscardHandler), newTestLog(p, clock), tz, clock.now)
+}
+
+func newTestLog(p avcanlog.Client, clock *fakeClock) *avalanchelog.Service {
+	return avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(p, clock.now)},
+		avalanchelog.Options{Now: clock.now, Logger: slog.New(slog.DiscardHandler), RecentOnly: true})
 }
 
 func TestGetPublicReports_GivenACanadianPoint_ThenListsNearbyReportsNewestFirst(t *testing.T) {
@@ -121,6 +123,39 @@ func TestGetPublicReports_GivenAPointOutsideCanada_ThenNoCall(t *testing.T) {
 		}
 		if got.Total != 0 || len(got.Reports) != 0 || p.calls.Load() != 0 {
 			t.Errorf("%s: got %+v after %d calls, want an empty list and no call", name, got, p.calls.Load())
+		}
+	}
+}
+
+// ADR-0694 lists the reads that fill the store for the Areas page's count, which asks no source itself. The AI
+// summary reads the public reports, so a US area's Overview leaves the count unknown. Its Avalanche view reads the
+// log itself, and fills it.
+func TestRecentCount_GivenAnEmptyStore_ThenAUSSummaryLeavesItUnknownAndTheOtherReadsFillIt(t *testing.T) {
+	const usLat, usLon = 39.6, -106.0
+	clock := &fakeClock{t: reportsNow}
+	summaryRead := func(zone string, lat, lon float64) func(*avalanchelog.Service) error {
+		return func(log *avalanchelog.Service) error {
+			_, err := NewReportsService(slog.New(slog.DiscardHandler), log, fakeTimezone(zone), clock.now).GetPublicReports(lat, lon)
+			return err
+		}
+	}
+	for name, tc := range map[string]struct {
+		read  func(*avalanchelog.Service) error
+		known bool
+	}{
+		"US summary":       {summaryRead("America/Denver", usLat, usLon), false},
+		"Canadian summary": {summaryRead("America/Vancouver", rogersLat, rogersLon), true},
+		"US Avalanche view": {func(log *avalanchelog.Service) error {
+			_, err := log.Near(t.Context(), usLat, usLon, ReportsDays, avalanchelog.Access{})
+			return err
+		}, true},
+	} {
+		log := newTestLog(&fakeReports{list: loadSubmissions(t)}, clock)
+		if err := tc.read(log); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, err := log.Recent(t.Context(), usLat, usLon); err != nil || (got != nil) != tc.known {
+			t.Errorf("%s: recent = %+v, %v; want a count: %t", name, got, err, tc.known)
 		}
 	}
 }

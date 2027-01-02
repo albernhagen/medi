@@ -21,7 +21,8 @@ The Areas table and the daily email say how many avalanches were reported near e
 ## Consequences
 
 - A count can be up to 24 hours behind.
-- Only a read of the avalanche routes, a forecast page or the daily email's AI summary of a Canadian area collects. After a day with none of these, the table shows no count until one happens.
+- The count depends on other reads to collect Avalanche Canada's reports. These do, from any account: the Avalanche view of any point's forecast page, the avalanches on a map, Claude's `list_nearby_avalanches`, and the AI summary of a Canadian point, on its Overview or in the daily email. A US point's Overview does not: its summary reads no public reports.
+- After a day with none of these, the table says "Didn't load" until one happens. An account with only US areas can see that routinely, even when it opens every Overview each day. We accept that: an old 0 would read as a quiet week, and opening any area's Avalanche view brings the count back.
 
 ## Options not taken
 
