@@ -1,7 +1,7 @@
 // The Alerts page's rules (MEDI-585), apart from React, Next.js and the network: the alert choices as
 // the API sends them, the port its client implements, how the choices read in words, and what a save
 // came to. The API's routes, defaults and limits are in docs/features/alert-choices.md.
-import { length } from "../../lib/units";
+import { length, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
 import { AREA_ID } from "../areas/areas";
 import { dangerLabel, type DangerLevel } from "../areas/areas-map";
@@ -84,7 +84,7 @@ export function readAlertChoices(value: unknown): AlertChoices | null {
 export const ALERTS: readonly {
   type: AlertType;
   name: string;
-  words: (choices: AlertChoices) => string;
+  words: (choices: AlertChoices, units: UnitSystem) => string;
 }[] = [
   { type: "daily", name: "Morning summary", words: () => "morning summary" },
   {
@@ -99,16 +99,18 @@ export const ALERTS: readonly {
   {
     type: "snow",
     name: "Snow in the next 24 hours",
-    words: ({ snow }) => `${length(snow.inches)} or more of snow in 24 hours`,
+    words: ({ snow }, system) => `${length(snow.inches, { system })} or more of snow in 24 hours`,
   },
   { type: "weatherWarning", name: "Weather warning", words: () => "weather warnings" },
 ];
 
 /** "Email: morning summary. Phone: danger 4 High or above, avalanche warnings", or "No alerts". */
-export function choicesInWords(choices: AlertChoices): string {
+export function choicesInWords(choices: AlertChoices, units: UnitSystem = UNIT_SYSTEM): string {
   const by = (channel: keyof Channels, name: string) => {
     const on = ALERTS.filter(({ type }) => choices[type][channel]);
-    return on.length === 0 ? [] : [`${name}: ${on.map(({ words }) => words(choices)).join(", ")}`];
+    return on.length === 0
+      ? []
+      : [`${name}: ${on.map(({ words }) => words(choices, units)).join(", ")}`];
   };
   return [...by("email", "Email"), ...by("phone", "Phone")].join(". ") || "No alerts";
 }

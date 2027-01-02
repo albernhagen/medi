@@ -51,6 +51,7 @@ describe("RootLayout", () => {
     expect(html).not.toContain("shell-nav");
     // Signed out, there is no Light and Dark switch and no footer bar (MEDI-483).
     expect(html).not.toContain("theme-switch");
+    expect(html).not.toContain("Metric");
     expect(html).not.toContain("shell-foot");
     expect(html).not.toContain("install-entry");
     expect(html).toMatch(
@@ -90,8 +91,14 @@ describe("RootLayout", () => {
     expect(html).toMatch(
       /<div id="content" class="shell-content"><p>child<\/p><\/div><footer class="shell-foot"><div class="shell-foot-inner"><div class="theme-switch" role="group" aria-label="Theme">[^]*<\/footer><\/body><\/html>$/,
     );
-    // The install entry follows the switch, and the head script may stop Chrome's banner.
-    expect(html).toContain('<i>install-entry</i><a class="foot-link" href="/connect-claude">');
+    // The units switch is beside it (MEDI-901). The install entry follows, and the head script may stop
+    // Chrome's banner.
+    expect(html).toContain(
+      'Dark</button></div><div class="theme-switch" role="group" aria-label="Units">',
+    );
+    expect(html).toContain(
+      'Metric</button></div><i>install-entry</i><a class="foot-link" href="/connect-claude">',
+    );
     expect(html).toContain(`<script>${installScript(true)}</script></head>`);
   });
 });

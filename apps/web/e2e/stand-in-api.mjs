@@ -21,6 +21,12 @@ const chartModels = new Map();
 /** A token that starts with this can't save its choice of models (MEDI-428). */
 const MODELS_FAIL = "models-fail-";
 
+/** The units chosen through PUT /me/units, by token. */
+const units = new Map();
+
+/** A token that starts with this can't save its units. */
+const NO_UNITS = "no-units-";
+
 /** Default elevations saved through PATCH, by token and then area id. */
 const defaults = new Map();
 
@@ -131,6 +137,16 @@ function withDefaults({ status, body }, token) {
   return { status, body: { areas } };
 }
 
+/** PUT /me/units, and GET /me with what it saved. */
+async function saveUnits(request, token) {
+  const asked = await readJson(request);
+  if (token.startsWith(NO_UNITS)) {
+    return { status: 503, body: { error: "try again", code: "units_unavailable" } };
+  }
+  units.set(token, asked.units);
+  return { status: 200, body: { units: asked.units } };
+}
+
 async function answer(request, path, query, token) {
   if (path === "/test/delays" && request.method === "PUT") {
     delays.set(token, await readJson(request));
@@ -152,6 +168,7 @@ async function answer(request, path, query, token) {
     return saveChartModels(request, token);
   }
   if (path.startsWith("/push/devices") && token) return answerDevices(request, path, token);
+  if (request.method === "PUT" && path === "/me/units" && token) return saveUnits(request, token);
   if (request.method !== "GET") {
     return { status: 405, body: { error: "GET only", code: "get_only" } };
   }
@@ -174,6 +191,7 @@ async function answer(request, path, query, token) {
     return { status: 200, body: chartModels.get(token) };
   }
   const found = answerFor({ path, query, token });
+  if (path === "/me" && units.has(token)) found.body.units = units.get(token);
   if (path === "/areas" && found.status === 200) return withDefaults(found, token);
   return path === "/areas/alert-choices" ? withSaved(found, token) : found;
 }

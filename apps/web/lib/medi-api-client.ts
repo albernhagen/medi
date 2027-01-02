@@ -257,6 +257,7 @@ import {
   type BenchmarkSite,
   type BenchmarkStation,
 } from "../app/benchmark/benchmark";
+import type { SetUnitsResult, UnitsSink } from "../app/shell/units-choice";
 import { MAX_EMAIL_LENGTH } from "../app/sign-in/session";
 import {
   PLACE_KINDS,
@@ -267,6 +268,7 @@ import {
 import type { Coordinates } from "./coordinates";
 import { getIdentityToken } from "./identity-token";
 import { parseRetryAfter, type RateLimited } from "./rate-limit";
+import type { UnitSystem } from "./units";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
 // API looks the point up, then asks Open-Meteo for five models.
@@ -502,7 +504,8 @@ export type MediApiClient = WeatherForecastSource &
   AvalancheMapSource &
   PlaceLookupSource &
   SnowMapSource &
-  MapStationsSource;
+  MapStationsSource &
+  UnitsSink;
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
@@ -1428,6 +1431,24 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       // 400 invalid_models, 429 rate_limited and 503 chart_models_unavailable all mean "not saved".
       if (answer.kind === "error") log(`${name} returned HTTP ${answer.status}`);
       return { ok: answer.kind === "body" };
+    },
+
+    async setUnits(units: UnitSystem): Promise<SetUnitsResult> {
+      const name = "units";
+      const answer = await send(apiUrl("/me/units"), name, areasTimeoutMs, {
+        method: "PUT",
+        body: JSON.stringify({ units }),
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unconfirmed" };
+      // 429 rate_limited is said as such. 503 units_unavailable, a 400 for a word the page never sends,
+      // and anything else: "unavailable".
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false, failure: "unavailable" };
+      }
+      if (isRecord(answer.body) && answer.body.units === units) return { ok: true };
+      log(`${name} returned an unexpected shape`);
+      return { ok: false, failure: "unconfirmed" };
     },
 
     async getPushKey() {

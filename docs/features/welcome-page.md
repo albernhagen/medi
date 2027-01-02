@@ -25,7 +25,7 @@ Anyone who changes this page keeps to these:
 - Never name or quote CAIC, its Regional Discussion, or Chris Tomer. Never quote a real avalanche center's text. No provider or agency logos.
 - No real person, email address, saved area or invited account. Use the invented places: Larkspur Pass, Cinder Bowl, North Fork and Teller Creek.
 - Mark every part that shows sample data as a sample.
-- Describe only what is live. Today that leaves out a phone app, push notifications, metric units and forecast accuracy scores.
+- Describe only what is live. Today that leaves out a phone app, push notifications and forecast accuracy scores. Metric units are live (MEDI-901), but the page says nothing of them yet, and its own sample numbers are in inches.
 - No prices, ads, sign-up form or testimonials. Medi uses Open-Meteo's non-commercial tier.
 - Follow `design.md`: Sofia Sans, colour tokens only, no cards or shadows, danger colours only on ratings and always with the number and word, 14 px minimum, works from 360 px.
 - Load nothing: no call to the Medi API, a weather or avalanche provider, or a map tile host.

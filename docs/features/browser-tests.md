@@ -18,7 +18,9 @@ One in, one out: adds no screen, setting, store or endpoint. It replaces opening
 
 Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`), and its screenshot is named `<screen>-<size>.png`.
 
-The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light, dark and metric (MEDI-899) at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`. A run saves 62 in all.
+The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light, dark and metric (MEDI-899) at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`.
+
+The phone's [pinned column headings](areas-dashboard.md) (MEDI-990) are checked at 360 and 390 px, and at 390 px with a 47 px top safe area, on a list of 8 areas (the made-up session `many-areas`). Scrolled, the headings stay at the top, line up with the numbers in every group, sort when pressed, let nothing show through, and hide no focused link or button, including "Area" reached with Shift+Tab. Each saves what the screen shows, such as `areas-pinned-390-47.png` and `areas-pinned-area-390-47.png`. A run saves 68 screenshots in all.
 
 On the phone, Areas shows its list or its map ([List and Map switch](areas-dashboard.md)). The test presses Map, checks that the map loads, then goes back to List for the screenshot.
 
@@ -73,6 +75,8 @@ The check fails when a screen:
 
 `forecast-metric.spec.ts` opens a forecast's views at both sizes as an account on metric, in light and dark, and as one on inches (MEDI-898): no text may pass its box, and no chart label may sit over another, also with the widest amounts of a big storm. It then switches view and elevation, makes an elevation the default and reloads, and the page must stay in metric.
 
+`units-switch.spec.ts` uses the footer's [Inches and Metric switch](length-units.md#product) at both sizes (MEDI-901): by keyboard on a forecast, which must change in place; in a second browser on the same account; before pressing Back; while an alert saves; and with no connection. For the made-up session `no-units-` the save fails, and the footer with its message must fit in light and dark with 44 px targets. Signed out there is no switch. It saves `units-switch` screenshots.
+
 `daily-email.spec.ts` draws the [daily email](daily-digest.md#layout) the Go tests save, in inches and metric, with and without its style sheet (MEDI-767). Under 480 px each area must be a stacked block, and from there the table must have columns. Nothing may reach past the screen or be under 14 px. It opens no page of the web app. It saves `daily-email` screenshots in `test-results/`.
 
 How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.
@@ -99,7 +103,7 @@ The repo is public: fixtures hold no real account, email or secret.
 ## How it works
 
 - `apps/web/playwright.config.ts` starts two servers: the stand-in API, and `next build` then `next start` with `MEDI_API_URL` pointing at it. `next start` warns that it doesn't work with `output: standalone`; it serves these pages all the same.
-- **Session:** the web server only looks for the `medi_session` cookie and leaves the token to the API ([signed-in-api.md](signed-in-api.md)). The spec sets a made-up cookie and the stand-in accepts any token, so no Firebase emulator runs. It keeps the alert choices a test saves under that test's token, so a test that saves sets its own, new for each repeat and retry. Devices signed up for notifications are kept the same way.
+- **Session:** the web server only looks for the `medi_session` cookie and leaves the token to the API ([signed-in-api.md](signed-in-api.md)). The spec sets a made-up cookie and the stand-in accepts any token, so no Firebase emulator runs. It keeps the alert choices a test saves under that test's token, so a test that saves sets its own, new for each repeat and retry. Devices signed up for notifications and the units are kept the same way.
 - **Stand-in API** (`stand-in-api.mjs`, with its answers in `answers.mjs` and `recorded-weather.mjs`): two places with a fixture file each. The weather, the avalanche zones and the weather office's discussion come from the recorded answers in `apps/api/internal/**/testdata`. The weather was recorded at Grand Mesa and serves for both places. The chances and the sky are made up from its hours, and the season's snowpack is the unit tests' made-up one. The numbers are for looking at, not for checking a forecast.
 - **Outside services** (`outside-hosts.ts`): the browser's calls to the map's two tile hosts get a blank map style and flat terrain, and any other outside address is refused. The map still draws the zones and pins itself.
 - Vitest runs the `*.test.*` files in `apps/web/e2e/`, and Playwright runs the `*.spec.ts` ones.

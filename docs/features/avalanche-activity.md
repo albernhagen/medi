@@ -21,7 +21,7 @@ Medi stores the avalanches and field reports people post, in one form for every 
 - **See on the map** opens the area's [Maps tab](area-maps.md#reported-avalanches) with its Avalanches switch on (MEDI-812). That map and the [Areas map](areas-map.md) read `GET /avalanche/map` (MEDI-695).
 - **Credits** link each source. A `stale` source adds "Some reports may be missing" and when it was last read.
 - **Nothing reported:** "No avalanches reported nearby in the last 7 days. Few people report here, so this does not mean none happened." and "No field reports nearby in the last 7 days." A failure, and the rate limit, show the [standard states](loading-empty-error-states.md). So does an empty answer when no source was ever read.
-- Titles, zones and texts are strangers' words: plain text, never HTML. Weak layers don't show: the API has them, and no page shows them yet. Distances are in miles, or kilometres once Medi has a units setting ([units](length-units.md)).
+- Titles, zones and texts are strangers' words: plain text, never HTML. Weak layers don't show: the API has them, and no page shows them yet. Distances are in miles, or kilometres for an account on metric ([units](length-units.md)).
 - Which sources appear is the API's choice, never the page's. An account that can't read CAIC's records sees only Avalanche Canada's, which are few in the US. The credit line names what was counted.
 
 One in, one out: the "Public reports nearby" section goes; its reports are in this list (MEDI-764). The US link to the center's field reports stays, because it leads to reports Medi may not show.
