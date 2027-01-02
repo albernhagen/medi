@@ -436,8 +436,12 @@ func (s summaryStore) OfVideo(_ context.Context, videoID string) ([]videosummary
 	}
 	return out, nil
 }
-func (summaryStore) Covered(context.Context, string) (string, error)   { return "", nil }
-func (summaryStore) MarkCovered(context.Context, string, string) error { return nil }
+
+// The job has been through the saved areas, so an opened page may ask.
+func (summaryStore) Progress(context.Context, string) (videosummary.Progress, error) {
+	return videosummary.Progress{Asks: 1}, nil
+}
+func (summaryStore) PutProgress(context.Context, string, videosummary.Progress) error { return nil }
 
 // runVideoJob does what the video job does, then what the page and the email read: the block for an area, or
 // only the newest video when there is no text for it.
@@ -453,7 +457,7 @@ func runVideoJob(t *testing.T) (videoforecast.Result, videosummary.Shown, error)
 	if err != nil {
 		t.Fatal(err)
 	}
-	summaries := videosummary.NewService(store, summaryStore{store}, videosummary.NewWriter(claude(), quiet), time.Now)
+	summaries := videosummary.NewService(store, summaryStore{store}, videosummary.NewWriter(func(int) summary.Summarizer { return claude() }, quiet), time.Now)
 	shown, err := summaries.Get(t.Context(), videosummary.Place{County: "San Juan County", State: "Colorado", Country: "US"})
 	return result, shown, err
 }

@@ -1,6 +1,6 @@
 ---
 title: The digest makes a missing AI summary before it sends
-status: proposed
+status: proposed; "at most 20 of the day's 40" amended by ADR-0982 (fewer while Chris Tomer's new video still needs requests)
 date: 2026-12-31
 ---
 

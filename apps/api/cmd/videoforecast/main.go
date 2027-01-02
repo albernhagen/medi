@@ -1,9 +1,10 @@
 // Command videoforecast stores a transcript of Chris Tomer's newest "Mountain Weather Update" video
 // (MEDI-420, ADR-0146). It finds the video with the YouTube Data API, asks Gemini for the transcript
 // and stores it in Firestore (videoTranscripts/{videoId}). Then it has Claude summarize the newest video
-// for each county with a saved area (videoSummaries/, MEDI-408, ADR-0189), for the forecast page and the
-// daily email. Without MEDI_ANTHROPIC_APIKEY it skips the summaries. It ends by recording when it finished
-// and whether it worked (jobRuns, MEDI-609), for the owner's Admin page.
+// for each county with a saved area, with one request for the counties of a mountain region (videoSummaries/,
+// MEDI-408, ADR-0189, ADR-0982), for the forecast page and the daily email. Without MEDI_ANTHROPIC_APIKEY it
+// skips the summaries. It ends by recording when it finished and whether it worked (jobRuns, MEDI-609), for the
+// owner's Admin page.
 //
 // It is safe to run many times a day: it stops before any Gemini request when the newest video is
 // already stored, and it sends at most 3 Gemini requests a UTC day in all, counted in Firestore
@@ -272,25 +273,20 @@ func build(s settings, cfg *config.Config, e endpoints) (tasks, error) {
 				adminstatus.Run{FinishedAt: time.Now(), Worked: worked}, s.logger)
 		},
 	}
-	claudeWith := func(maxCalls int) *anthropic.Client {
+	claude := func(maxCalls int) summary.Summarizer {
 		return anthropic.NewClient(s.logger, anthropic.Options{
 			APIKey: cfg.Anthropic.APIKey, Model: cfg.Anthropic.Model, DailyCap: cfg.Anthropic.DailyCap,
-			Counter: summary.CallShare{
-				Own:    firestorecalls.NewIn(client, firestorevideosummaries.CallCollection),
-				Shared: firestorecalls.New(client),
-				Max:    maxCalls,
-			},
+			Counter: videosummary.Share(firestorecalls.NewIn(client, firestorevideosummaries.CallCollection),
+				firestorecalls.New(client), maxCalls),
 			UserAgent: cfg.App.UserAgent, BaseURL: e.claude,
 		})
 	}
-	if claude := claudeWith(videosummary.MaxDailyCalls); claude.Configured() {
+	if strings.TrimSpace(cfg.Anthropic.APIKey) != "" {
 		// The client logs the point of a failed lookup, so it gets no logger: savedPlaces logs the reason.
 		places := openstreetmap.NewClient(slog.New(slog.DiscardHandler), cfg.App.UserAgent)
 		saved := &savedPlaces{areas: firestoreareas.New(client), lookup: places.Lookup,
 			pause: lookupPause, logger: s.logger}
 		service := videosummary.NewService(videos, firestorevideosummaries.New(client), videosummary.NewWriter(claude, s.logger), time.Now)
-		// Both count in the same daily count; this one stops at a lower number.
-		service.RetryLateWith(videosummary.NewWriter(claudeWith(videosummary.MaxLateRetryCalls), s.logger))
 		work.summaries = func(ctx context.Context) (videosummary.Report, error) {
 			return service.Cover(ctx, saved)
 		}

@@ -154,7 +154,7 @@ func TestOfVideo(t *testing.T) {
 	}
 }
 
-func TestMarkCoveredThenCovered(t *testing.T) {
+func TestPutProgressThenProgress(t *testing.T) {
 	doc := ""
 	store := newStore(t, func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/videoSummaryRuns/aaaaaaaaaa1") {
@@ -171,24 +171,32 @@ func TestMarkCoveredThenCovered(t *testing.T) {
 		_, _ = io.WriteString(w, doc)
 	})
 	ctx := context.Background()
-	if got, err := store.Covered(ctx, "aaaaaaaaaa1"); got != "" || err != nil {
-		t.Fatalf("Covered before = %q, %v", got, err)
+	if got, err := store.Progress(ctx, "aaaaaaaaaa1"); got != (videosummary.Progress{}) || err != nil {
+		t.Fatalf("Progress before = %+v, %v", got, err)
 	}
-	if err := store.MarkCovered(ctx, "aaaaaaaaaa1", "print"); err != nil {
-		t.Fatal(err)
+	for _, want := range []videosummary.Progress{{Asks: 7, Waiting: 7}, {Areas: "print", Asks: 7}} {
+		if err := store.PutProgress(ctx, "aaaaaaaaaa1", want); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := store.Progress(ctx, "aaaaaaaaaa1"); got != want || err != nil {
+			t.Errorf("Progress = %+v, %v; want %+v", got, err, want)
+		}
 	}
-	if got, err := store.Covered(ctx, "aaaaaaaaaa1"); got != "print" || err != nil {
-		t.Errorf("Covered = %q, %v", got, err)
+	// From before ADR-0982.
+	doc = `{"fields":{"areas":{"stringValue":"print"}}}`
+	if got, err := store.Progress(ctx, "aaaaaaaaaa1"); got != (videosummary.Progress{Areas: "print"}) || err != nil {
+		t.Errorf("Progress with no numbers = %+v, %v", got, err)
 	}
-	doc = "{}"
-	if _, err := store.Covered(ctx, "aaaaaaaaaa1"); err == nil {
-		t.Error("a document with no areas is no error")
+	for _, doc = range []string{"{}", `{"fields":{"areas":{"stringValue":"a"},"asks":{"integerValue":"x"}}}`, `{"fields":{"areas":{"stringValue":"a"},"waiting":{"integerValue":"-1"}}}`} {
+		if _, err := store.Progress(ctx, "aaaaaaaaaa1"); err == nil {
+			t.Errorf("%s is no error", doc)
+		}
 	}
-	if _, err := store.Covered(ctx, "../x"); err != firestorevideosummaries.ErrBadKey {
-		t.Errorf("Covered(../x) = %v", err)
+	if _, err := store.Progress(ctx, "../x"); err != firestorevideosummaries.ErrBadKey {
+		t.Errorf("Progress(../x) = %v", err)
 	}
-	if err := store.MarkCovered(ctx, "../x", ""); err != firestorevideosummaries.ErrBadKey {
-		t.Errorf("MarkCovered(../x) = %v", err)
+	if err := store.PutProgress(ctx, "../x", videosummary.Progress{}); err != firestorevideosummaries.ErrBadKey {
+		t.Errorf("PutProgress(../x) = %v", err)
 	}
 }
 

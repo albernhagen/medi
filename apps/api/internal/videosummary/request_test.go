@@ -1,74 +1,12 @@
 package videosummary
 
 import (
-	"context"
 	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
-	"time"
-
-	"medi/internal/summary"
-	"medi/internal/summary/summarytest"
 )
-
-// limited counts each request like the real client, in a count that all its copies share.
-type limited struct {
-	*claude
-	counter summary.CallCounter
-	now     *time.Time
-}
-
-func (l limited) Summarize(ctx context.Context, r summary.Request) (summary.Result, error) {
-	if _, err := l.counter.Take(ctx, l.now.UTC().Format(time.DateOnly), 40); err != nil {
-		return summary.Result{}, err
-	}
-	return l.claude.Summarize(ctx, r)
-}
-
-// The day's requests are shared, and his next video comes out a few hours after the day's first run. Retries for
-// the last video must leave enough for it.
-func TestCover_RetriesOnALaterDayLeaveRequestsForTheNextVideo(t *testing.T) {
-	ctx := context.Background()
-	c, m, tr := &claude{text: "Zebra."}, &memory{m: map[string]Summary{}}, &fakeTranscripts{t: transcript(), found: true}
-	now := published.Add(time.Hour)
-	own, shared := &summarytest.Counter{}, &summarytest.Counter{}
-	with := func(limit int) *Writer {
-		return NewWriter(limited{c, summary.CallShare{Own: own, Shared: shared, Max: limit}, &now}, quiet())
-	}
-	saved := &savedAreas{print: "a"}
-	for i := range MaxPerRun {
-		saved.places = append(saved.places, Place{County: strings.Repeat("a", i+1), State: "Idaho", Country: "US"})
-	}
-	cover := func() Report {
-		t.Helper()
-		svc := NewService(tr, m, with(MaxDailyCalls), func() time.Time { return now })
-		svc.RetryLateWith(with(MaxLateRetryCalls))
-		r, err := svc.Cover(ctx, saved)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return r
-	}
-	// On the video's own day the whole share is open to second tries.
-	if first, second := cover(), cover(); first != (Report{Failed: MaxPerRun}) || second != (Report{Failed: 5, Skipped: 5}) {
-		t.Errorf("the video's day = %+v, then %+v", first, second)
-	}
-	now = published.Add(20 * time.Hour)
-	if r := cover(); r != (Report{Failed: MaxLateRetryCalls, Skipped: MaxPerRun - MaxLateRetryCalls}) {
-		t.Errorf("the next day, before the next video = %+v", r)
-	}
-	now = published.Add(23 * time.Hour)
-	if r := cover(); r.Failed != 0 {
-		t.Errorf("3 hours later = %+v, want no more retries that day", r)
-	}
-	c.text, tr.t.Video.ID, tr.t.Video.PublishedAt = good, "aaaaaaaaaa2", published.Add(24*time.Hour)
-	now = published.Add(25 * time.Hour)
-	if r := cover(); r != (Report{Written: MaxPerRun}) {
-		t.Errorf("the next video = %+v, want every county written", r)
-	}
-}
 
 // The schema, the names used for a cut-off answer and the fields parse reads are written apart, and must agree.
 func TestAnswerSchema_HoldsTheFieldsThatAreRead(t *testing.T) {

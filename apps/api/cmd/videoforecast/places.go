@@ -76,11 +76,10 @@ func (s *savedPlaces) Fingerprint(ctx context.Context) (string, error) {
 }
 
 // Places looks up each distinct point. A point that can't be looked up, or whose answer names no state, is
-// left out and logged without its coordinates, and the answer is not complete. When every lookup fails, it is
-// an error.
-func (s *savedPlaces) Places(ctx context.Context) (places []videosummary.Place, complete bool, err error) {
+// left out, counted in missing and logged without its coordinates. When every lookup fails, it is an error.
+func (s *savedPlaces) Places(ctx context.Context) (places []videosummary.Place, missing int, err error) {
 	if err := s.read(ctx); err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	points := s.points
 	if len(points) > maxLookups {
@@ -93,7 +92,7 @@ func (s *savedPlaces) Places(ctx context.Context) (places []videosummary.Place, 
 		if i > 0 {
 			select {
 			case <-ctx.Done():
-				return nil, false, ctx.Err()
+				return nil, 0, ctx.Err()
 			case <-time.After(s.pause):
 			}
 		}
@@ -114,10 +113,10 @@ func (s *savedPlaces) Places(ctx context.Context) (places []videosummary.Place, 
 	if failed > 0 {
 		s.logger.Warn("video summaries: some saved points could not be looked up", "failed", failed, "looked_up", len(points), "last_reason", lookupReason(last))
 		if failed == len(points) {
-			return nil, false, fmt.Errorf("look up the saved areas' places: %s", lookupReason(last))
+			return nil, 0, fmt.Errorf("look up the saved areas' places: %s", lookupReason(last))
 		}
 	}
-	return places, failed+unnamed == 0, nil
+	return places, failed + unnamed, nil
 }
 
 // lookupStatus is the part of a lookup's error that is fit for the log.

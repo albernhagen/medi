@@ -61,28 +61,28 @@ type memory struct {
 	mu   sync.Mutex
 	m    map[string]Summary
 	fail error
-	runs map[string]string
+	runs map[string]Progress
 }
 
-func (s *memory) Covered(_ context.Context, id string) (string, error) { return s.runs[id], s.fail }
+func (s *memory) Progress(_ context.Context, id string) (Progress, error) { return s.runs[id], s.fail }
 
-func (s *memory) MarkCovered(_ context.Context, id, areas string) error {
-	s.runs = map[string]string{id: areas}
+func (s *memory) PutProgress(_ context.Context, id string, p Progress) error {
+	s.runs = map[string]Progress{id: p}
 	return nil
 }
 
 type savedAreas struct {
-	print      string
-	places     []Place
-	incomplete bool
-	lookups    int
+	print   string
+	places  []Place
+	missing int
+	lookups int
 }
 
 func (s *savedAreas) Fingerprint(context.Context) (string, error) { return s.print, nil }
 
-func (s *savedAreas) Places(context.Context) ([]Place, bool, error) {
+func (s *savedAreas) Places(context.Context) ([]Place, int, error) {
 	s.lookups++
-	return s.places, !s.incomplete, nil
+	return s.places, s.missing, nil
 }
 
 func (s *memory) Get(_ context.Context, key string) (Summary, bool, error) {
@@ -159,10 +159,15 @@ func wanted() Content {
 
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
+// always is a Claude with no limit on the day's requests.
+func always(c summary.Summarizer) Claude { return func(int) summary.Summarizer { return c } }
+
+// setup's job has been through the saved areas, so an opened page may ask.
 func setup(answer string) (*Service, *claude, *memory, *fakeTranscripts, *time.Time) {
 	now := published.Add(time.Hour)
 	c, m, tr := &claude{text: answer}, &memory{m: map[string]Summary{}}, &fakeTranscripts{t: transcript(), found: true}
-	return NewService(tr, m, NewWriter(c, quiet()), func() time.Time { return now }), c, m, tr, &now
+	m.runs = map[string]Progress{"aaaaaaaaaa1": {Asks: 1}, "aaaaaaaaaa2": {Asks: 1}}
+	return NewService(tr, m, NewWriter(always(c), quiet()), func() time.Time { return now }), c, m, tr, &now
 }
 
 func TestGet_WritesOnceThenReusesForTheSameVideoAndCounty(t *testing.T) {
@@ -280,25 +285,12 @@ func TestCover(t *testing.T) {
 	})
 	t.Run("a failed lookup is tried again next run", func(t *testing.T) {
 		svc, _, _, _, _ := setup(good)
-		saved := &savedAreas{print: "a", places: []Place{sanJuan}, incomplete: true}
+		saved := &savedAreas{print: "a", places: []Place{sanJuan}, missing: 1}
 		for range 2 {
 			_, _ = svc.Cover(ctx, saved)
 		}
 		if saved.lookups != 2 {
 			t.Errorf("lookups = %d, want 2", saved.lookups)
-		}
-	})
-	t.Run("at most MaxPerRun, the rest next run", func(t *testing.T) {
-		svc, c, _, _, _ := setup(good)
-		saved := &savedAreas{print: "a"}
-		for i := range MaxPerRun + 3 {
-			saved.places = append(saved.places, Place{County: strings.Repeat("a", i+1), State: "Colorado", Country: "US"})
-		}
-		if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Written: MaxPerRun, Skipped: 3}) || c.calls != MaxPerRun {
-			t.Errorf("Cover = %+v, %v, %d calls", r, err, c.calls)
-		}
-		if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Written: 3, Stored: MaxPerRun}) {
-			t.Errorf("next = %+v, %v", r, err)
 		}
 	})
 	t.Run("an outage stops it at the first call", func(t *testing.T) {
@@ -374,7 +366,7 @@ func TestOldFormatIsWrittenAgainOnce(t *testing.T) {
 		t.Run("Cover, "+name, func(t *testing.T) {
 			svc, c, m, _, _ := setup(good)
 			_ = m.Put(ctx, o)
-			m.runs = map[string]string{"aaaaaaaaaa1": "a"}
+			m.runs = map[string]Progress{"aaaaaaaaaa1": {Areas: "a", Asks: 1}}
 			saved := &savedAreas{print: "a", places: []Place{sanJuan}}
 			if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Written: 1}) {
 				t.Errorf("first = %+v, %v", r, err)

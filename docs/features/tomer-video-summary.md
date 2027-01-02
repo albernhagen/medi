@@ -1,6 +1,6 @@
 # What Chris Tomer says for an area
 
-MEDI-408, MEDI-667, MEDI-772, MEDI-775, MEDI-907, MEDI-980 and MEDI-985, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md), [ADR-0321](../architecture/adr/0321-mountain-regions-and-the-rest-of-the-state.md), [ADR-0952](../architecture/adr/0952-always-show-the-newest-stored-video-summary.md), [ADR-0971](../architecture/adr/0971-video-summaries-as-structured-output-and-retries.md) and [ADR-0975](../architecture/adr/0975-video-summary-snow-units-and-borrowing-across-formats.md). Security: [tomer-video-summary.md](../security/tomer-video-summary.md). The transcript it starts from: [video-forecast-transcript.md](video-forecast-transcript.md).
+MEDI-408, MEDI-667, MEDI-772, MEDI-775, MEDI-907, MEDI-980, MEDI-985 and MEDI-989, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [ADR-0273](../architecture/adr/0273-video-summary-as-labelled-lines.md), [ADR-0298](../architecture/adr/0298-recover-from-a-refused-video-takeaway.md), [ADR-0321](../architecture/adr/0321-mountain-regions-and-the-rest-of-the-state.md), [ADR-0952](../architecture/adr/0952-always-show-the-newest-stored-video-summary.md), [ADR-0971](../architecture/adr/0971-video-summaries-as-structured-output-and-retries.md), [ADR-0975](../architecture/adr/0975-video-summary-snow-units-and-borrowing-across-formats.md) and [ADR-0982](../architecture/adr/0982-keep-claude-requests-for-the-new-video.md). Security: [tomer-video-summary.md](../security/tomer-video-summary.md). The transcript it starts from: [video-forecast-transcript.md](video-forecast-transcript.md).
 
 ## Product
 
@@ -33,6 +33,8 @@ The county's own summary counts also when it is in an earlier format. One from a
 
 The video's date always shows. When the video is older than yesterday's, in the area's time zone, the block opens with "From his video of Mon, Dec 28. Medi has no newer summary for this area yet." When there is a newer video without a summary for the area, a link names it: "Watch his newest video, Thu, Dec 31". Dates in an old summary can be in the past; they stay as written.
 
+Counties in one region share one answer of Claude's (MEDI-989), so their blocks read the same. Only a line that names one of the counties is left out for the others.
+
 With nothing stored, the tab says "No summary for this area yet." and links to the newest video. When the call fails, it says that the summary couldn't be loaded. When Claude's answers for a county can't be used, the job keeps trying, every 3 hours or so, until there is a newer video. The page and the email never say that he said nothing about an area: Medi can't tell that from a refused answer, a used-up limit or a summary that isn't written yet.
 
 The email leaves the block out when nothing is stored, and when the video is over 7 days old. The page has no age limit. A point that isn't saved has no tab.
@@ -43,8 +45,8 @@ The owner's [Admin page](admin-status.md) says when the newest video came out, i
 
 ## How it works
 
-1. The hourly `videoforecast` job stores a new transcript, then reads the points of every saved area, looks up each point's county and state, and writes the summaries the newest video lacks, one per county, at most 10 a run. Counties never refused for this video go first, then the others, the longest waiting first. It does this also when the transcript step failed, for the last stored video. Once a run has written them all, later runs do nothing until there is a new video, the saved areas change or a refused county is due again.
-2. `GET /areas/{id}/video-summary` returns `{ areaId, video: { title, url, publishedAt }, newestVideo, summary, storms: [{ when, what }], amounts, dependsOn, changed, windAndTemperature, restOfState, state }`. `video` is the one the text is from, and `null` when nothing is stored for the area. `newestVideo` has the same three fields and comes only when the text isn't from the newest video, or there is no text. `summary` is the takeaway, and an empty line is left out. `state` is the name for the "Rest of" label and comes only with `restOfState`. The page shows `summary` alone when an older API sends nothing else, and no "Rest of" line when it doesn't send that one. When anything can be shown it answers from the store at once. Only when nothing is stored for the county or its region does it ask Claude, for the newest video, so an area saved later gets a summary when its Tomer tab is opened. The API gives that request 110 seconds, enough for a 50-second try and its one retry. After a failed request it waits 15 minutes before it asks again for that county. It answers 503 `video_summary_unavailable` when the area's point or the stored summaries can't be read.
+1. The hourly `videoforecast` job stores a new transcript, then reads the points of every saved area, looks up each point's county and state, and writes the summaries the newest video lacks. It makes one request for all the counties of a mountain region, and one for each county with no region in Medi's table, and stores a summary for each county. Every region and county gets its first request before any gets a second: first those never refused for this video, then the others, the longest waiting first. With more than 24 of them, those left out of the video before go first. A county saved later takes its region's stored answer, with no request. It does this also when the transcript step failed, for the last stored video. Once a run has written them all, later runs do nothing until there is a new video, the saved areas change or a refused county is due again.
+2. `GET /areas/{id}/video-summary` returns `{ areaId, video: { title, url, publishedAt }, newestVideo, summary, storms: [{ when, what }], amounts, dependsOn, changed, windAndTemperature, restOfState, state }`. `video` is the one the text is from, and `null` when nothing is stored for the area. `newestVideo` has the same three fields and comes only when the text isn't from the newest video, or there is no text. `summary` is the takeaway, and an empty line is left out. `state` is the name for the "Rest of" label and comes only with `restOfState`. The page shows `summary` alone when an older API sends nothing else, and no "Rest of" line when it doesn't send that one. When anything can be shown it answers from the store at once. Only when nothing is stored for the county or its region does it ask Claude, for the newest video, so an area saved later gets a summary when its Tomer tab is opened, unless the job still [needs the day's requests](#how-the-days-requests-are-shared). The API gives that request 110 seconds, enough for a 50-second try and its one retry. After a failed request it waits 15 minutes before it asks again for that county. It answers 503 `video_summary_unavailable` when the area's point or the stored summaries can't be read.
 3. The digest and Claude's `get_area_summary` tool pick the same way and never ask Claude for a summary.
 
 No new summary is made of a video over 7 days old (`MaxAge`).
@@ -89,36 +91,55 @@ A line that fails is left out. One bad storm drops the whole Storms line, becaus
 
 Two steps keep one bad sentence from costing a county its block:
 
-- **A takeaway that fails is asked for once more, in the same run.** The second request adds one sentence of Medi's own to the instructions, with the rule that was broken, such as "an amount that is not in the transcript". It never holds the refused words. If that takeaway fails too, or the request does, the lines that passed are stored without a takeaway: the second answer's, or else the first's. An answer with only a Rest of the state line needs no takeaway; when that line fails its check, or the county has no region in Medi's table, it is asked for once more in the same way.
+- **A takeaway that fails is asked for once more, in the same run,** after every other region and county had its first request. The second request adds one sentence of Medi's own to the instructions, with the rule that was broken, such as "an amount that is not in the transcript". It never holds the refused words. If that takeaway fails too, or the request does, the lines that passed are stored without a takeaway: the second answer's, or else the first's. An answer with only a Rest of the state line needs no takeaway; when that line fails its check, or the county has no region in Medi's table, it is asked for once more in the same way.
 - **"Not covered" is doubted when the same video has a summary for another county in the state.** That answer counts as a failed try, also when the other county got its summary later in the same run, and the next run asks again.
 
 A full answer is about 600 tokens, and about 1,000 with every field at its limit. A video summary may use 5,120 output tokens, because Claude's thinking counts too. When an answer is cut off there, the fields written to their end are kept, after the same checks. An unfinished field is left out, and so is a list of storms that wasn't finished. An answer cut off in its takeaway is asked for once more, like a refused one.
 
 ### When a county is refused
 
-A try is one or two requests. After a refused try the next hourly run tries again. After two refused tries the job waits at least 3 hours after each, then tries again, until there is a newer video. The runs are at 5 past the hour, so this is often 4 hours. A run that stops because Claude can't be reached is not a try. An opened page doesn't ask about a county refused twice.
+Counties that share a request share its refusal and its tries. A try is one or two requests. After a refused try the next hourly run tries again. After two refused tries the job waits at least 3 hours after each, then tries again, until there is a newer video. The runs are at 5 past the hour, so this is often 4 hours. A run that stops because Claude can't be reached is not a try. A run that is out of time (9.5 minutes) still stores the lines of a refused first answer, or else its refused try. An opened page doesn't ask about a county refused twice.
 
-All of it stays inside the day's 15 requests. His next video comes out a few hours after a day's first run, so on any UTC day after the video's own, tries for refused counties stop once 5 requests are used that day. That leaves 10 for the next video, one for each county a run can write.
+When every line of an answer names the county Claude was asked about, the region's other counties count as refused, and the next run asks about one of them.
+
+### How the day's requests are shared
+
+Video summaries may use 24 of the 40 Claude requests a UTC day (`MaxDailyCalls`). The rest, at least 16, is for Medi's own area summaries. His new video comes out hours after a day's first run, so `budget.go` keeps one pass for it: one request for each saved region, and for each saved county with no region. A saved point whose county could not be looked up counts as one too. With areas in 8 counties of 7 regions, 7 are kept.
+
+| Who asks                                                                     | May use                                                      |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| The job, for a video published this UTC day                                  | All 24                                                       |
+| The job, for an earlier video: first tries, retries and rewrites             | 24 less one pass                                             |
+| An opened page, when the newest video is an earlier one                      | 24 less one pass                                             |
+| An opened page, for a video published this UTC day                           | 24 less what is still to come of its first pass; then all 24 |
+| An opened page, when the job has not got to the newest video                 | None                                                         |
+| Any of them from 15:00 in Denver, when the job's last run of the day is over | All 24                                                       |
+
+The same number is kept in the shared 40: work for an earlier video, the daily email and the area pages stop at 40 less what is kept, so they can't spend the new video's pass. For the email and the area pages, a video the job has not counted yet takes what the one before it did. With no video in the last 7 days nothing is kept.
+
+With more than 24 regions and counties, one pass does not fit in a day. Those left out go first for the next video.
+
+The job stores what a pass takes and how much of it is still to come in `videoSummaryRuns/{videoId}` (`asks` and `waiting`), since a page can't look up every saved point. A run that stops at a limit counts as worked.
 
 ## Changing the fields
 
 Each stored summary has a format number (`CurrentFormat` in `apps/api/internal/videosummary/videosummary.go`, now 5). A summary with another number, or none, is written again by the next job run, once, inside the daily limits. Until then the page and the email show it as it is. When the new answer can't be used, the old text stays, in the document's `earlier` field, with its format in `earlierFormat`. Raise the number when the fields, their meaning or what the prompt asks for change. The mark that a video is covered holds the number too, so it can't hide old summaries.
 
-A video summary counts in the shared 40 Claude requests a day and in its own limit of 15.
+A video summary counts in the shared 40 Claude requests a day and in its own limit of 24. A change of format costs one request a region again.
 
 ## Why a county has no new summary
 
 The job logs one line, "video summary: a county is done", for each county it gets to, with `video`, `county`, `state`, `outcome` and, in `failed`, each rule an answer broke. It holds no transcript or summary text and no saved point. The API logs the same line when an opened page writes a summary.
 
-| `outcome`                                                   | Meaning                                                                                                                     |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `written`                                                   | Stored whole. A rule after "first answer:" was broken only by the answer that was asked again.                              |
-| `written, fields dropped`                                   | Stored without the fields, or the sentences, that `failed` names; without a takeaway when that is the one lost.             |
-| `refused`                                                   | Nothing could be used, or "not covered" was doubted. The next run asks again; after two tries, a run 3 hours or more later. |
-| `not covered`                                               | Claude says the video doesn't cover the area's state or region, and no other county in the state has a summary.             |
-| `written before`, `not covered before` and `refused before` | Nothing was asked: this is what an earlier run or an opened page stored.                                                    |
+| `outcome`                                                   | Meaning                                                                                                                                                    |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `written`                                                   | Stored whole, or taken from another county of the region with no request. A rule after "first answer:" was broken only by the answer that was asked again. |
+| `written, fields dropped`                                   | Stored without the fields, or the sentences, that `failed` names; without a takeaway when that is the one lost.                                            |
+| `refused`                                                   | Nothing could be used, or "not covered" was doubted. The next run asks again; after two tries, a run 3 hours or more later.                                |
+| `not covered`                                               | Claude says the video doesn't cover the area's state or region, and no other county in the state has a summary.                                            |
+| `written before`, `not covered before` and `refused before` | Nothing was asked: this is what an earlier run or an opened page stored.                                                                                   |
 
-A county with no line was not reached. Its point could not be looked up, or its lookup named no state: the log gives the number of those and the reason, and the next run looks them up again. Or the run stopped first, which the last line of the run says, or had no request left for a refused county, which that line counts in `left`. A warning "Claude's answer was cut off at its output limit" comes before the county's line when that happened, and `failed` names the fields that were lost. When the video and the saved areas haven't changed since every county was done and no refused county is due, the run ends with `unchanged=true` and no county lines: look at the earlier runs.
+A county with no line was not reached. Its point could not be looked up, or its lookup named no state: the log gives the number of those and the reason, and the next run looks them up again. Or the run stopped first, at a limit or an outage, which the last line of the run says; it counts those counties in `left`. A warning "Claude's answer was cut off at its output limit" comes before the county's line when that happened, and `failed` names the fields that were lost. When the video and the saved areas haven't changed since every county was done and no refused county is due, the run ends with `unchanged=true` and no county lines: look at the earlier runs.
 
 ## Settings
 

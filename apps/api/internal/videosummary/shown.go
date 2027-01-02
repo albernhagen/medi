@@ -106,31 +106,33 @@ func pick(ctx context.Context, list videoLister, store Store, p Place) (Shown, e
 // so the text is for all of it, and before that it was for the one county. A summary in CurrentFormat comes
 // first; without one, the older text shows until it is written again (ADR-0975).
 func borrowed(ctx context.Context, store Store, v videoforecast.Video, p Place) (Content, error) {
-	in, _, ok := region.Of(p.County, p.State, p.Country)
-	if !ok {
+	if _, _, ok := region.Of(p.County, p.State, p.Country); !ok {
 		return Content{}, nil
 	}
 	all, err := store.OfVideo(ctx, v.ID)
 	if err != nil {
 		return Content{}, fmt.Errorf("read the video's summaries: %w", err)
 	}
+	return regionText(all, p, regionFormat), nil
+}
+
+// regionText returns the text another county of p's region has among one video's summaries, in format from or a
+// later one and without the lines that name that county, or nothing.
+func regionText(all []Summary, p Place, from int) Content {
 	// In the same order each time, so the text doesn't change from one page view to the next.
-	slices.SortFunc(all, func(a, b Summary) int {
+	all = slices.SortedFunc(slices.Values(all), func(a, b Summary) int {
 		return cmp.Or(cmp.Compare(a.rank(), b.rank()), cmp.Compare(a.Place.County, b.Place.County))
 	})
 	for _, s := range all {
 		text, format := s.textAndFormat()
-		if format < regionFormat || !strings.EqualFold(s.Place.State, p.State) || !strings.EqualFold(s.Place.Country, p.Country) {
-			continue
-		}
-		if theirs, _, ok := region.Of(s.Place.County, s.Place.State, s.Place.Country); !ok || theirs.Name != in.Name {
+		if format < from || groupOf(s.Place) != groupOf(p) {
 			continue
 		}
 		if text = text.without(s.Place.County); !text.empty() {
-			return text, nil
+			return text
 		}
 	}
-	return Content{}, nil
+	return Content{}
 }
 
 // rank puts a summary with text of its own in CurrentFormat before one that only has older text.

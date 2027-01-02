@@ -117,8 +117,8 @@ type AnthropicConfig struct {
 	DailyCap int
 }
 
-// anthropicMaxDailyCap is the highest MEDI_ANTHROPIC_DAILYCAP: at most about $4.70 a month on
-// claude-haiku-5-5 at the largest prompt, under the brief's $5 (ADR-0079).
+// anthropicMaxDailyCap is the highest MEDI_ANTHROPIC_DAILYCAP: at most about $4.98 for a 30-day month on
+// claude-haiku-5-5 at the largest prompt, where the brief allows about $5 (ADR-0079, ADR-0982).
 const anthropicMaxDailyCap = 40
 
 // CAICConfig sets who sees CAIC's full Regional Discussion and reported avalanches (MEDI-84, ADR-0068), and

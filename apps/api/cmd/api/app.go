@@ -507,7 +507,9 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 
 	// The summary: Claude's client counts its calls in Firestore, and one stored summary is kept per
 	// share key. Without a key the route answers not_configured.
-	claude := newSummaryClient(cfg, logger, firestorecalls.New(fsClient))
+	// It leaves the requests Chris Tomer's new video still needs (ADR-0982).
+	claude := newSummaryClient(cfg, logger, videosummary.ForOthers(firestorecalls.New(fsClient),
+		firestorevideos.New(fsClient), firestorevideosummaries.New(fsClient), time.Now, logger))
 	if claude.Configured() {
 		app.summaryBundles = summary.NewBuilder(summary.Sources{
 			Forecast:     weatherSvc,
@@ -524,11 +526,10 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		logger.Warn("MEDI_ANTHROPIC_APIKEY is not set: area summaries answer not_configured")
 	}
 	// Video summaries count in their own daily cap as well as the shared one.
-	videoClaude := newSummaryClient(cfg, logger, summary.CallShare{
-		Own:    firestorecalls.NewIn(fsClient, firestorevideosummaries.CallCollection),
-		Shared: firestorecalls.New(fsClient),
-		Max:    videosummary.MaxDailyCalls,
-	})
+	videoClaude := func(maxCalls int) summary.Summarizer {
+		return newSummaryClient(cfg, logger, videosummary.Share(
+			firestorecalls.NewIn(fsClient, firestorevideosummaries.CallCollection), firestorecalls.New(fsClient), maxCalls))
+	}
 	app.videoSummaries = videosummary.NewService(firestorevideos.New(fsClient), firestorevideosummaries.New(fsClient),
 		videosummary.NewWriter(videoClaude, logger), time.Now)
 

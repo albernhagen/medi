@@ -26,9 +26,9 @@ func counties(c *claude, answers map[string]string) *[]string {
 func TestCover_ARefusedCountyIsAskedAgainEvery3HoursUntilANewerVideo(t *testing.T) {
 	ctx := context.Background()
 	svc, c, m, tr, now := setup("")
-	answers := map[string]string{"Ouray County": "Zebra.", "Mineral County": good}
+	answers := map[string]string{"Ouray County": "Zebra.", "Summit County": good}
 	asked := counties(c, answers)
-	saved := &savedAreas{print: "a", places: []Place{ouray, mineral}}
+	saved := &savedAreas{print: "a", places: []Place{ouray, summit}}
 	// run is one hourly run: a new process, with no memory of the last.
 	run := func(after time.Duration) (Report, int) {
 		t.Helper()
@@ -91,33 +91,18 @@ func TestCover_ANewerVideoEndsTheRetriesOfTheLastOne(t *testing.T) {
 
 func TestCover_AsksForUntriedCountiesFirstThenTheLongestWaiting(t *testing.T) {
 	ctx := context.Background()
+	boulder := Place{County: "Boulder County", State: "Colorado", Country: "US"}
 	svc, c, m, _, now := setup("")
 	_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: ouray, Format: CurrentFormat, Failures: 2, MadeAt: now.Add(-4 * time.Hour)})
-	_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: mineral, Format: CurrentFormat, Failures: 1, MadeAt: now.Add(-time.Hour)})
+	_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: pitkin, Format: CurrentFormat, Failures: 1, MadeAt: now.Add(-time.Hour)})
 	_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: idaho, Format: CurrentFormat, Failures: 3, MadeAt: now.Add(-5 * time.Hour)})
-	asked := counties(c, map[string]string{"Ouray County": good, "Mineral County": good, "Blaine County": good, "San Juan County": good, "Summit County": good})
-	saved := &savedAreas{print: "a", places: []Place{mineral, ouray, idaho, sanJuan, summit}}
+	asked := counties(c, map[string]string{"Ouray County": good, "Pitkin County": good, "Blaine County": good, "Boulder County": good, "Summit County": good})
+	saved := &savedAreas{print: "a", places: []Place{pitkin, ouray, idaho, boulder, summit}}
 	if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Written: 5}) {
 		t.Fatalf("Cover = %+v, %v", r, err)
 	}
-	if want := []string{"San Juan County", "Summit County", "Blaine County", "Ouray County", "Mineral County"}; !slices.Equal(*asked, want) {
+	if want := []string{"Boulder County", "Summit County", "Blaine County", "Ouray County", "Pitkin County"}; !slices.Equal(*asked, want) {
 		t.Errorf("asked in the order %v, want %v", *asked, want)
-	}
-}
-
-func TestCover_PastTheRunsLimitOnlyRefusedCountiesWait(t *testing.T) {
-	ctx := context.Background()
-	svc, _, m, _, now := setup(good)
-	_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: ouray, Format: CurrentFormat, Failures: 2, MadeAt: now.Add(-4 * time.Hour)})
-	saved := &savedAreas{print: "a", places: []Place{ouray}}
-	for i := range MaxPerRun {
-		saved.places = append(saved.places, Place{County: strings.Repeat("a", i+1), State: "Idaho", Country: "US"})
-	}
-	if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Written: MaxPerRun, Skipped: 1}) {
-		t.Errorf("Cover = %+v, %v", r, err)
-	}
-	if s := m.m[Key("aaaaaaaaaa1", ouray)]; s.Failures != 2 {
-		t.Errorf("the refused county took an untried one's place: %+v", s)
 	}
 }
 
