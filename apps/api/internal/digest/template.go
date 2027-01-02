@@ -98,10 +98,25 @@ type Forecast struct {
 	// DangerToday and DangerTomorrow are each day's highest danger for the overview table, 1 to 5; 0
 	// when the day has no current rating (MEDI-638).
 	DangerToday, DangerTomorrow int
+	// Reported is the avalanches reported near the area in the last 7 days; nil when none was, or Medi can't say.
+	Reported *Reported
 	// Warning is true when a warning is in effect, such as an avalanche center's warning notice. A
 	// weather alert of type warning counts too, whatever this says.
 	Warning bool
 }
+
+// Reported counts the avalanches reported within reportedKm of an area in the last 7 days (MEDI-694). The email
+// is the same for everyone who saved the area, so only sources every account may see are counted.
+type Reported struct {
+	Avalanches int
+	// LargestSize is the largest destructive size; nil when no report has one.
+	LargestSize *float64
+	// Sources are credited at the foot of the email.
+	Sources []ReportSource
+}
+
+// ReportSource is a source of avalanche reports and its page.
+type ReportSource struct{ Name, URL string }
 
 // Video is the newest stored summary of a Chris Tomer "Mountain Weather Update" video for one area. An
 // empty field is not shown, and neither is the section when all are empty.
@@ -322,6 +337,7 @@ const (
 	creditLine   = "Avalanche danger and bottom lines are quoted from each avalanche center."
 	ecccCredit   = "Data Source: Environment and Climate Change Canada"
 	ecccURL      = "https://eccc-msc.github.io/open-data/licence/readme_en/"
+	reportCredit = "Avalanche reports from "
 	summaryNote  = "Written by AI from the forecasts. Read the avalanche center's forecast before you go."
 	// notificationsLink is the words of the footer's link to the Notifications page.
 	notificationsLink = "Choose what Medi sends you"
@@ -346,6 +362,8 @@ type view struct {
 	// ECCC is true when any row or block draws on Environment Canada's alerts, whose licence asks for the
 	// credit.
 	ECCC bool
+	// ReportSources are the sources of the avalanche reports counted in any block, each once.
+	ReportSources []ReportSource
 	// Rows is the overview table, one row per area, in order.
 	Rows []rowView
 	// Areas are the short blocks, in the table's order, quiet areas left out.
@@ -475,14 +493,16 @@ type areaView struct {
 	// Quiet is true for an area that gets no block (the quiet-area rule).
 	Quiet bool
 	// Problems are one line each, such as "Wind Slab: likely, small to large (size 1 to 2)".
-	Problems    []string
-	Place       string
-	Failed      string
-	Notices     []string // "Avalanche watch in effect. Read it on the center's page, linked below."
-	Fresh       string   // "Avalanche forecast for today, issued yesterday 4:30 PM."; empty when not known
-	NewerDue    bool     // Fresh says "for today", but that forecast ends this morning and a newer one is due
-	Note        string
-	Bands       []bandView
+	Problems []string
+	Place    string
+	Failed   string
+	Notices  []string // "Avalanche watch in effect. Read it on the center's page, linked below."
+	Fresh    string   // "Avalanche forecast for today, issued yesterday 4:30 PM."; empty when not known
+	NewerDue bool     // Fresh says "for today", but that forecast ends this morning and a newer one is due
+	Note     string
+	Bands    []bandView
+	// Reported is "6 avalanches reported within 31 miles in the last 7 days. Largest size 2.5."; empty for none.
+	Reported    string
 	Quote       []string
 	Cut         string
 	Source      string
@@ -580,6 +600,9 @@ func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, some
 			more = append(more, area.Name)
 		default:
 			v.Areas = append(v.Areas, area)
+			if area.Reported != "" {
+				v.ReportSources = withSources(v.ReportSources, ar.Forecast.Reported.Sources)
+			}
 		}
 	}
 	onceAState(v.Areas)
@@ -604,9 +627,10 @@ func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, some
 
 // isQuiet is the quiet-area rule (MEDI-472): the forecast was read and is out, no warning or alert
 // (an avalanche watch or special bulletin counts as one, and so does an alert read that failed), danger at most quietDanger in every band or no rating, and under
-// quietSnowIn of snow at the top of the model range for the next 3 days. Missing snow is not quiet.
+// quietSnowIn of snow at the top of the model range for the next 3 days. Missing snow is not quiet, and neither
+// is an area with an avalanche reported nearby, whose block says so (MEDI-694).
 func isQuiet(r Forecast) bool {
-	if r.Failed || r.NotOut || r.Stopped || r.Warning || len(r.Avalanche.Notices) > 0 || len(r.Alerts) > 0 || clean(r.AlertsNote) != "" {
+	if r.Failed || r.Reported != nil || r.NotOut || r.Stopped || r.Warning || len(r.Avalanche.Notices) > 0 || len(r.Alerts) > 0 || clean(r.AlertsNote) != "" {
 		return false
 	}
 	if clean(r.Avalanche.Note) == "" {
@@ -652,6 +676,7 @@ func areaOf(ar AreaForecast, now time.Time, u units) areaView {
 			v.Note = "No avalanche danger rating for today."
 		}
 	}
+	v.Reported = reportedLine(r.Reported, u)
 	v.Quote, v.Cut = paragraphs(av.KeyMessages, MaxKeyMessageRunes)
 	v.Source = sourceLine(av)
 	if u := httpURL(av.URL); u != "" {
@@ -878,6 +903,14 @@ func (u units) speedMark() string {
 	return " mph"
 }
 
+// distance is a whole distance, given in kilometres, in the reader's unit: "31 miles" or "50 km".
+func (u units) distance(km float64) string {
+	if u.metric {
+		return fmt.Sprintf("%.0f km", km)
+	}
+	return fmt.Sprintf("%.0f miles", km/kmPerMile)
+}
+
 // wind is today's wind in one line: "14 mph, gusts 32 W at 2 PM". A missing part is left out, and the unit
 // then stands by the gust: "gusts 32 mph W at 2 PM". With neither speed it is a dash, never 0.
 func (u units) wind(w Wind) string {
@@ -960,6 +993,37 @@ func rounded(v float64) string {
 	return fmt.Sprintf("%.0f", math.Round(v))
 }
 
+// reportedKm is avalanchelog.RadiusKm, how near to the area a reported avalanche is.
+const reportedKm = 50
+
+// reportedLine is the area page's sentence for the avalanches reported nearby (patternText in
+// apps/web/app/forecast/recent-avalanches.ts), without where they were and who set them off; "" for none.
+func reportedLine(r *Reported, u units) string {
+	if r == nil || r.Avalanches < 1 {
+		return ""
+	}
+	noun, size := "avalanches", "Largest size"
+	if r.Avalanches == 1 {
+		noun, size = "avalanche", "Size"
+	}
+	line := fmt.Sprintf("%d %s reported within %s in the last 7 days.", r.Avalanches, noun, u.distance(reportedKm))
+	if r.LargestSize != nil {
+		line += " " + size + " " + sizeNumber(*r.LargestSize) + "."
+	}
+	return line
+}
+
+// withSources adds the sources that aren't in the list yet, leaving out one with no name or usable address.
+func withSources(list, more []ReportSource) []ReportSource {
+	for _, s := range more {
+		s = ReportSource{Name: clean(s.Name), URL: httpURL(s.URL)}
+		if s.Name != "" && s.URL != "" && !slices.Contains(list, s) {
+			list = append(list, s)
+		}
+	}
+	return list
+}
+
 // problemLine is one avalanche problem with its likelihood and size in words, such as
 // "Wind Slab: likely, small to large (size 1 to 2)".
 func problemLine(p Problem) string {
@@ -992,16 +1056,18 @@ func sizeWords(low, high *float64) string {
 	if high == nil {
 		high = low
 	}
-	num := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
-	words, size := sizeWord(*low), num(*low)
+	words, size := sizeWord(*low), sizeNumber(*low)
 	if *high != *low {
-		size += " to " + num(*high)
+		size += " to " + sizeNumber(*high)
 		if w := sizeWord(*high); w != words {
 			words += " to " + w
 		}
 	}
 	return words + " (size " + size + ")"
 }
+
+// sizeNumber is a destructive size as a number: "2" or "2.5".
+func sizeNumber(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
 // sizeWord is the size scale's word: 1 small, 2 large, 3 very large, 4 and 5 historic. A half size
 // takes the word of the size above it, such as 1.5 large.
@@ -1223,6 +1289,9 @@ Avalanche danger today
 {{- range .Bands}}
 {{.Rating}}, {{.Name}}
 {{- end}}
+{{- if .Reported}}
+{{.Reported}}
+{{- end}}
 {{- if .Quote}}
 
 Bottom line
@@ -1340,6 +1409,8 @@ Weather data by Open-Meteo.com, CC BY 4.0
 ` + ccByURL + `
 {{end}}{{if .ECCC}}` + ecccCredit + `
 ` + ecccURL + `
+{{end}}{{range .ReportSources}}` + reportCredit + `{{.Name}}
+{{.URL}}
 {{end}}` + creditLine + `
 `))
 
@@ -1446,6 +1517,9 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 {{- if .Bands}}
 <p style="margin:0">{{range $i, $b := .Bands}}{{if $i}}<br>{{end}}{{with $b}}{{if .Colour}}<span aria-hidden="true" style="display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;background:{{.Colour}};{{if .Outline}}border:1px solid #B6B8BE;{{end}}"></span><strong style="font-weight:800">{{.Rating}}</strong>{{else}}<span style="color:#55575C">{{.Rating}}</span>{{end}}, {{.Name}}{{end}}{{end}}</p>
 {{- end}}
+{{- if .Reported}}
+<p style="margin:8px 0 0">{{.Reported}}</p>
+{{- end}}
 {{- if .Quote}}
 <h3 style="margin:16px 0 8px;font-size:18px">Bottom line</h3>
 {{- range .Quote}}
@@ -1540,6 +1614,9 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 {{- end}}
 {{- if .ECCC}}
 <p style="margin:0 0 4px"><a href="` + ecccURL + `" style="color:#1747B5">` + ecccCredit + `</a></p>
+{{- end}}
+{{- range .ReportSources}}
+<p style="margin:0 0 4px"><a href="{{.URL}}" style="color:#1747B5">` + reportCredit + `{{.Name}}</a></p>
 {{- end}}
 <p style="margin:0">` + creditLine + `</p>
 </div>

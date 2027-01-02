@@ -31,8 +31,8 @@ import { formatTime } from "./time-text";
 export const ACTIVITY_DAYS = [7, 30] as const;
 export type ActivityDays = (typeof ACTIVITY_DAYS)[number];
 
-/** The route's fixed 50 km, in miles. */
-const RADIUS_MILES = 50 / 1.609344;
+/** The API's fixed 50 km, in miles. The Areas table counts within it too (app/areas/compare.ts). */
+export const RADIUS_MILES = 50 / 1.609344;
 /** How many avalanches, and how many field reports, show before "Show all". */
 export const SHOWN_FIRST = 5;
 /** The most the block lists. Its counts cover the rest. */

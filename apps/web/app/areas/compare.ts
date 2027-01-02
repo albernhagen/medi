@@ -23,6 +23,7 @@ import {
 } from "../../lib/units";
 import { compassWord } from "../forecast/chart-geometry";
 import { dayName } from "../forecast/forecast";
+import { RADIUS_MILES } from "../forecast/recent-avalanches";
 import { clockWords } from "../forecast/stake";
 import type { ApiArea } from "./areas";
 import { elevationName, elevationsOf, feetText, savedDefaultIndex } from "./elevations";
@@ -39,6 +40,7 @@ import type {
 export const SORT_KEYS = [
   "area",
   "danger",
+  "recentSlides",
   "last24h",
   "snowpack",
   "next24h",
@@ -88,6 +90,7 @@ const DAY_AFTER = "In 2 days";
 export const COLUMNS: readonly Column[] = [
   { key: "area", label: "Area", group: "area", first: "ascending" },
   { key: "danger", label: "Danger today, tomorrow", group: "safety", first: "descending" },
+  { key: "recentSlides", label: "Recent slides", group: "safety", first: "descending" },
   { key: "last24h", label: "Last 24 h", group: "snow", first: "descending" },
   // Its own group on a phone, so the Snow group doesn't get a sixth column (MEDI-475).
   { key: "snowpack", label: "Snowpack", group: "snowpack", first: "descending" },
@@ -187,6 +190,8 @@ export function sortValue(row: CompareRow, key: SortKey): number | string | null
       const first = today ?? tomorrow;
       return first === null ? null : first + (tomorrow ?? 0) / 10;
     }
+    case "recentSlides":
+      return glance.recentAvalanches?.count ?? null;
     case "last24h":
       return glance.station?.newSnow24hInches ?? null;
     case "snowpack":
@@ -525,6 +530,36 @@ export function dayCell(
   const day = dayOf(glance, column);
   if (column.key === "freezingToday") return freezingLines(day?.freezingFt ?? null, units);
   return column.group === "wind" ? windLines(day, units) : weatherLines(day, units);
+}
+
+/** What the Recent slides column counts: its heading's help, and the note under the table. */
+export const recentSlidesHelp = (units: UnitSystem = UNIT_SYSTEM): string =>
+  `Avalanches reported within ${distance(RADIUS_MILES, units)} in the last 7 days. No reports does not mean none happened.`;
+
+/**
+ * The Recent slides cell: "6, up to 2.5", or a dash when none were reported. It never says 0, which would
+ * read as none happened.
+ */
+export function recentSlidesLines({ recentAvalanches: recent }: ApiGlance): CellLine[] {
+  if (!recent) return [line("quiet", [ROW_FAILED_MESSAGE])];
+  const { count, largestSize } = recent;
+  if (count === 0) return [missing("none reported")];
+  const spoken = `${count} reported`;
+  return largestSize === null
+    ? [line("plain", [`${count}`], spoken)]
+    : [
+        line(
+          "plain",
+          [`${count},`, `up to ${largestSize}`],
+          `${spoken}, up to size ${largestSize}`,
+        ),
+      ];
+}
+
+/** One credit per source of the loaded rows' avalanche reports, in the order they first appear. */
+export function recentSlidesSources(rows: readonly CompareRow[]): { name: string; url: string }[] {
+  const all = rows.flatMap((row) => glanceOf(row)?.recentAvalanches?.sources ?? []);
+  return [...new Map(all.map((source) => [source.name, source])).values()];
 }
 
 /** A pin's 7-day snow, the same number as the table's 7-day cell, or "" while there is none to show. */

@@ -435,7 +435,7 @@ func phoneAreas() []AreaForecast {
 			Snow24h: snowSpan(16.1, 10.3, 22.4, 30), Snow3d: snowSpan(54, 40.2, 68.6, 90), Snow7d: snowSpan(102, 100.2, 104, 140), Snow14dIn: f(154),
 			Wind:     Wind{AverageMph: f(64), GustMph: f(112), GustFrom: "WNW", GustAt: gustAt.Add(-2 * time.Hour)},
 			ThawNote: "Rain possible Wednesday afternoon", GoodSnow: "102″ of dry snow by Wednesday, light wind", GoodSnowIn: 102, GoodSnowDay: "Wednesday"},
-			DangerToday: 3, DangerTomorrow: 3, Warning: true}},
+			DangerToday: 3, DangerTomorrow: 3, Warning: true, Reported: reported(6, f(2.5))}},
 		AreaForecast{Area{Name: strings.Repeat("Longname", 8)[:60]}, quietForecast()},
 		AreaForecast{Area{Name: "Écrins"}, Forecast{Failed: true}})
 }

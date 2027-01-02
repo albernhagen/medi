@@ -3,6 +3,7 @@ package digest
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -172,6 +173,59 @@ func TestComposePutsDangerAndBottomLineBeforeSummaryAndWeather(t *testing.T) {
 	for name, part := range map[string]string{"text": msg.Body, "html": html} {
 		inOrder(t, name, part, overviewTitle, "Red Mountain Pass", "Red Mountain Pass", "Avalanche danger today", "3 Considerable", "Bottom line",
 			"Wind-drifted snow", "Problems", "Wind Slab: likely, small to large (size 1 to 2)", "Summary", "Snow arrives tonight", "Weather", "Today:")
+	}
+}
+
+// reported is n avalanches from a made-up source.
+func reported(n int, largest *float64) *Reported {
+	return &Reported{Avalanches: n, LargestSize: largest, Sources: []ReportSource{{Name: "Invented Network", URL: "https://example.invalid/min"}}}
+}
+
+func TestComposeGivenReportedAvalanchesThenOneLineUnderTheDangerRatingAndTheirCredit(t *testing.T) {
+	const credit = "Avalanche reports from Invented Network"
+	two := func(r *Reported) []AreaForecast {
+		fc := redMountainForecast()
+		fc.Reported = r
+		return []AreaForecast{{redMountain, fc}, {berthoud, fc}}
+	}
+	for name, c := range map[string]struct {
+		reported             *Reported
+		inches, inKilometres string
+	}{
+		"several": {reported(6, f(2.5)), "6 avalanches reported within 31 miles in the last 7 days. Largest size 2.5.",
+			"6 avalanches reported within 50 km in the last 7 days. Largest size 2.5."},
+		"one": {reported(1, f(2)), "1 avalanche reported within 31 miles in the last 7 days. Size 2.",
+			"1 avalanche reported within 50 km in the last 7 days. Size 2."},
+		"no size": {reported(3, nil), "3 avalanches reported within 31 miles in the last 7 days.",
+			"3 avalanches reported within 50 km in the last 7 days."},
+	} {
+		for line, msg := range map[string]Message{c.inches: compose(t, two(c.reported)...), c.inKilometres: composeMetric(t, two(c.reported)...)} {
+			html, hrefs := visibleText(t, msg.HTML)
+			for part, text := range map[string]string{"text": strings.Join(strings.Fields(msg.Body), " "), "html": html} {
+				inOrder(t, name+" "+part, text, "2 Moderate, below treeline "+line+" Bottom line", "2 Moderate, below treeline "+line+" Bottom line", credit)
+				if n := strings.Count(text, credit); n != 1 {
+					t.Errorf("%s, %s: the source is credited %d times, want once", name, part, n)
+				}
+			}
+			if !slices.Contains(hrefs, "https://example.invalid/min") {
+				t.Errorf("%s: the credit has no link: %v", name, hrefs)
+			}
+		}
+	}
+	for name, r := range map[string]*Reported{"none": nil, "a count of 0": reported(0, nil)} {
+		if msg := compose(t, two(r)...); strings.Contains(msg.Body+msg.HTML, " reported within ") || strings.Contains(msg.Body+msg.HTML, credit) {
+			t.Errorf("%s: the email has a line or a credit:\n%s", name, msg.Body)
+		}
+	}
+	// With no rating to show, the line is under the sentence that says so.
+	fc := redMountainForecast()
+	fc.Avalanche.Note, fc.Reported = "The avalanche center is off-season.", reported(1, f(2))
+	inOrder(t, "text", compose(t, AreaForecast{redMountain, fc}).Body, "The avalanche center is off-season.\n1 avalanche reported within")
+	// A source's address is a link only when it is one.
+	bad := reported(1, nil)
+	bad.Sources[0].URL = "javascript:alert(1)"
+	if msg := compose(t, two(bad)...); strings.Contains(msg.HTML+msg.Body, "javascript") {
+		t.Error("the email links to an address that isn't http")
 	}
 }
 
@@ -498,7 +552,7 @@ func twentyFiveAtTheirLimits(canada bool) []AreaForecast {
 		fc.Outlook.ThawNote, fc.Outlook.GoodSnow = "Rain possible Thu afternoon", "100″ of dry snow by Wednesday, light wind"
 		fc.Outlook.GoodSnowIn, fc.Outlook.GoodSnowDay = 100, "Wednesday"
 		fc.DangerToday, fc.DangerTomorrow = 3, 3
-		fc.Warning = true
+		fc.Warning, fc.Reported = true, reported(1000, f(4.5))
 		fc.Avalanche.Notices = []string{"Avalanche warning", "Avalanche watch", "Special avalanche bulletin"}
 		fc.WeatherSource, fc.WeatherURL = "NWS forecast", "https://forecast.weather.gov/MapClick.php?lat=37.8989&lon=-107.7128"
 		for range 6 {
@@ -523,11 +577,13 @@ func twentyFiveAtTheirLimits(canada bool) []AreaForecast {
 // and one line names the areas past it. Both parts stay under the mailers' 192 KB
 // (smtpmail.MaxBodyBytes, resendmail.MaxBodyBytes).
 func TestComposeKeepsTwentyFiveAreasAtTheirLimitsUnder100KB(t *testing.T) {
-	t.Run("inches", func(t *testing.T) { keepsUnder100KB(t, compose) })
-	t.Run("metric", func(t *testing.T) { keepsUnder100KB(t, composeMetric) })
+	t.Run("inches", func(t *testing.T) { keepsUnder100KB(t, compose, 7) })
+	// Canadian areas' longer metric text, with the reported avalanches' line, leaves room for one block fewer.
+	t.Run("metric", func(t *testing.T) { keepsUnder100KB(t, composeMetric, 6) })
 }
 
-func keepsUnder100KB(t *testing.T, compose func(*testing.T, ...AreaForecast) Message) {
+// canadaBlocks is the fewest blocks the email of 25 Canadian areas may hold; US areas always keep 7.
+func keepsUnder100KB(t *testing.T, compose func(*testing.T, ...AreaForecast) Message, canadaBlocks int) {
 	for _, canada := range []bool{false, true} {
 		msg := compose(t, twentyFiveAtTheirLimits(canada)...)
 		blocks := strings.Count(msg.HTML, `<div id="area-`)
@@ -547,8 +603,12 @@ func keepsUnder100KB(t *testing.T, compose func(*testing.T, ...AreaForecast) Mes
 				t.Errorf("canada %v: row %d is %q, want %s with its notes", canada, i, row[0], limitName(i))
 			}
 		}
-		if blocks < 7 || strings.Count(msg.Body, cutLine) != blocks {
-			t.Errorf("canada %v: %d blocks, want at least 7, each with a cut bottom line", canada, blocks)
+		least := 7
+		if canada {
+			least = canadaBlocks
+		}
+		if blocks < least || strings.Count(msg.Body, cutLine) != blocks {
+			t.Errorf("canada %v: %d blocks, want at least %d, each with a cut bottom line", canada, blocks, least)
 		}
 		// The areas with no block are named, in the table's order, in both parts.
 		var rest []string

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"math"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 
 	"medi/internal/areas"
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
 	"medi/internal/location"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/snowpack"
@@ -66,8 +68,28 @@ type AreaGlanceResponse struct {
 	ThawNote *AreaGlanceThawNote `json:"thawNote,omitempty"`
 	// RowDanger is the higher of today's and tomorrow's avalanche danger, 1 (Low) to 5 (Extreme); left out
 	// when neither is known.
-	RowDanger *int          `json:"rowDanger,omitempty" example:"3"`
-	Source    WeatherSource `json:"source"`
+	RowDanger *int `json:"rowDanger,omitempty" example:"3"`
+	// RecentAvalanches is what was reported near the area in the last 7 days (MEDI-694), the same for every account:
+	// CAIC's records are never in it. It is read from Medi's store alone, with no new collection (ADR-0694). Null
+	// when the store can't be read, or its sources weren't read in the last 24 hours.
+	RecentAvalanches *AreaGlanceAvalanches `json:"recentAvalanches"`
+	Source           WeatherSource         `json:"source"`
+}
+
+// AreaGlanceAvalanches counts the avalanches reported within 50 km of the area in the last 7 days.
+type AreaGlanceAvalanches struct {
+	// Count is 0 when none was reported, which doesn't mean that none happened.
+	Count int `json:"count" example:"6"`
+	// LargestSize is the largest destructive size, 1 to 5; null when no report has one.
+	LargestSize *float64 `json:"largestSize" example:"2.5"`
+	// Sources are the ones that were counted, each to be credited with its link.
+	Sources []AreaGlanceReportSource `json:"sources"`
+}
+
+// AreaGlanceReportSource credits one source of avalanche reports.
+type AreaGlanceReportSource struct {
+	Name string `json:"name" example:"Avalanche Canada Mountain Information Network"`
+	URL  string `json:"url" example:"https://avalanche.ca/min"`
 }
 
 // AreaGlanceGoodSnow says why the area's next 3 days are good snow.
@@ -113,6 +135,9 @@ type AreaGlanceSnowpack struct {
 // the other parts are done. After it the point's saved summary is used; the slower answer still fills the
 // summary's cache and is saved.
 const glanceSnowpackWait = 4 * time.Second
+
+// glanceAvalanchesWait is the longest the glance waits for the store of avalanche reports.
+const glanceAvalanchesWait = 4 * time.Second
 
 // AreaGlanceElevation is one followed elevation's snow ranges over the next 24 hours, 3, 7 and 14 days.
 type AreaGlanceElevation struct {
@@ -323,7 +348,7 @@ type AreaGlanceEndedToday struct {
 
 // handleGetAreaGlance godoc
 // @Summary      Snow, wind, freezing level, avalanche danger and the nearest station for a saved area
-// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the same from the current hour to the end of the saved forecast's 14th day, left out with fewer than 2 models that reach it; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only, or the last one saved for the point, at most 3 days old, when the source failed or took over 4 seconds (null when there is none, with snowpackStatus saying why). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. Today, tomorrow and the day after each have, at the default elevation, the high and low temperature, the strongest gust with its hour and direction, the daytime wind and the daytime high freezing level, each as the models' average and likely range, and the most common daytime sky word with how many models agree. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null, or left out of a day. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
+// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the same from the current hour to the end of the saved forecast's 14th day, left out with fewer than 2 models that reach it; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only, or the last one saved for the point, at most 3 days old, when the source failed or took over 4 seconds (null when there is none, with snowpackStatus saying why). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. Today, tomorrow and the day after each have, at the default elevation, the high and low temperature, the strongest gust with its hour and direction, the daytime wind and the daytime high freezing level, each as the models' average and likely range, and the most common daytime sky word with how many models agree. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. recentAvalanches is the number of avalanches reported within 50 km in the last 7 days and the largest size, from Medi's stored reports alone, with no call to their sources and without CAIC's records; null when those sources weren't read in the last 24 hours. Each part has its own status, and a value that can't be worked out is null, or left out of a day. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -344,7 +369,37 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, app.areaGlance(area, glanceSources{locations: app.locationService, today: app.todayService}))
+	// Beside the glance's other parts. Claude's compare_areas doesn't give this one, so it isn't in areaGlance.
+	recent := make(chan *AreaGlanceAvalanches, 1)
+	go func() { recent <- app.glanceAvalanches(c.Request.Context(), area) }()
+	resp := app.areaGlance(area, glanceSources{locations: app.locationService, today: app.todayService})
+	resp.RecentAvalanches = <-recent
+	c.JSON(http.StatusOK, resp)
+}
+
+// glanceAvalanches is what was reported near the area in the last 7 days, or nil when nobody can say.
+func (app *App) glanceAvalanches(ctx context.Context, area areas.Area) *AreaGlanceAvalanches {
+	if app.avalancheLog == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, glanceAvalanchesWait)
+	defer cancel()
+	recent, err := app.avalancheLog.Recent(ctx, area.Latitude, area.Longitude)
+	if err != nil {
+		app.logger.Warn("failed to read the recent avalanches near a saved area", "error", err)
+	}
+	return newAreaGlanceAvalanches(recent)
+}
+
+func newAreaGlanceAvalanches(recent *avalanchelog.Recent) *AreaGlanceAvalanches {
+	if recent == nil {
+		return nil
+	}
+	out := &AreaGlanceAvalanches{Count: recent.Avalanches, LargestSize: recent.LargestSize, Sources: []AreaGlanceReportSource{}}
+	for _, source := range recent.Sources {
+		out.Sources = append(out.Sources, AreaGlanceReportSource{Name: source.Name, URL: source.URL})
+	}
+	return out
 }
 
 // glanceSources are the parts of a glance that can call Open-Meteo: the site's, or the ones that spend from

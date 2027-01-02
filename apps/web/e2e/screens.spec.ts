@@ -196,7 +196,7 @@ for (const screen of SCREENS) {
 
 // The Areas table's column buttons (MEDI-641): the first headings each one shows after Area.
 const COLUMN_BUTTONS = [
-  ["Safety", ["Danger today, tomorrow"]],
+  ["Safety", ["Danger today, tomorrow", "Recent slides"]],
   ["Weather", ["Weather Today", "Weather Tomorrow", /^Weather \w{3}$/, "Freezing level"]],
   ["Wind", ["Wind Today", "Wind Tomorrow", /^Wind \w{3}$/]],
   ["Snowpack", ["Snowpack"]],

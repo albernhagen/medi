@@ -1,6 +1,6 @@
 ---
 title: Avalanche reports are stored in Firestore in one form for every source, and collected when a read finds them old
-status: proposed; extended by ADR-0327, which adds CAIC as a source read by page, for its readers only, and by ADR-0338, which adds a list of each season for the map
+status: proposed; extended by ADR-0327, which adds CAIC as a source read by page, for its readers only, and by ADR-0338, which adds a list of each season for the map, and by ADR-0694, which adds a count read from the store alone
 date: 2026-12-31
 ---
 

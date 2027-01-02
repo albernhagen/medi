@@ -6,7 +6,7 @@ import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
 import { AreaChoiceProvider } from "./area-choice";
 import type { ApiArea } from "./areas";
-import { AreasTable, SnowpackCredit } from "./areas-table";
+import { AreasTable, RecentSlidesNote, SnowpackCredit } from "./areas-table";
 import { AreasView, SavedAreas } from "./areas-view";
 import type { ApiGlance, ApiGlanceDay, ApiSnowRange, GlanceResult } from "./glance";
 
@@ -95,6 +95,11 @@ const glance: ApiGlance = {
     source: { name: "USDA NRCS SNOTEL", url: "https://wcc.sc.egov.usda.gov/", attribution: "" },
   },
   rowDanger: 3,
+  recentAvalanches: {
+    count: 6,
+    largestSize: 2.5,
+    sources: [{ name: "Invented Network", url: "https://example.invalid/min" }],
+  },
 };
 
 /** The glance of an area that follows two other elevations, the second with no 7-day window. */
@@ -136,6 +141,7 @@ describe("AreasTable", () => {
     expect(headers).toEqual([
       "Area",
       "Danger today, tomorrow",
+      "Recent slides",
       "Last 24 h",
       "Snowpack",
       "Next 24 h",
@@ -156,7 +162,7 @@ describe("AreasTable", () => {
     const html = await streamed(
       <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} />,
     );
-    expect(html.split('<button type="button" class="sort-button">').length - 1).toBe(15);
+    expect(html.split('<button type="button" class="sort-button"').length - 1).toBe(16);
     expect(html.match(/aria-sort="[^"]*"/g)).toEqual(['aria-sort="ascending"']);
     expect(html).toMatch(
       /<th scope="col" role="columnheader" class="col-area" aria-sort="ascending"><button[^>]*>Area/,
@@ -201,11 +207,48 @@ describe("AreasTable", () => {
       "124% of normal",
       "11.8″ water",
       "Red Mountain Pass, 0.5 mi",
+      "6, up to 2.5",
     ]) {
       expect(text).toContain(part);
     }
     expect(text.split("Models split")).toHaveLength(2);
     expect(text).not.toMatch(/same|more elevation|Good snow/);
+  });
+
+  it("GivenReportedAvalanches_WhenRendered_ThenTheSafetyTabsCellItsHeadingsHelpAndTheNote", async () => {
+    const help =
+      "Avalanches reported within 31 miles in the last 7 days. No reports does not mean none happened.";
+    const slidesOf = (html: string) =>
+      plain(/<td role="cell" class="col-safety col-slides">(.*?)<\/td>/.exec(html)?.[1] ?? "");
+    const html = await streamed(
+      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} />,
+    );
+    expect(slidesOf(html)).toContain("6, up to 2.5");
+    expect(html).toMatch(
+      new RegExp(
+        `class="col-safety col-slides"><button type="button" class="sort-button" title="${help}">Recent slides`,
+      ),
+    );
+    const none = { ...glance.recentAvalanches!, count: 0, largestSize: null };
+    const quiet = await streamed(
+      <AreasTable
+        areas={[area("a1", "Mesa Lakes")]}
+        glances={{ a1: ok({ ...glance, recentAvalanches: none }) }}
+      />,
+    );
+    expect(slidesOf(quiet)).toBe("–none reported");
+
+    const note = (g: ApiGlance) =>
+      renderToStaticMarkup(
+        <RecentSlidesNote
+          rows={[{ area: area("a1", "Mesa Lakes"), result: { ok: true, glance: g } }]}
+        />,
+      );
+    expect(plain(note({ ...glance, recentAvalanches: none }))).toBe(
+      `Recent slides: ${help} Reports from Invented Network.`,
+    );
+    expect(note(glance)).toContain('<a href="https://example.invalid/min">Invented Network</a>');
+    expect(note({ ...glance, recentAvalanches: null })).toBe("");
   });
 
   it("GivenKnownDanger_WhenRendered_ThenABandForTheRowAndANumberedChipWithItsWordEachDay", async () => {
@@ -362,7 +405,7 @@ describe("AreasTable", () => {
     );
     expect(html.split('<tr role="row" class="area-loading">').length - 1).toBe(2);
     // Fourteen placeholder cells a row, each with the cell's three-line box.
-    expect(html.split('class="cell-lines skeletons"').length - 1).toBe(28);
+    expect(html.split('class="cell-lines skeletons"').length - 1).toBe(30);
     // The names show while the numbers load, and the lead sentence keeps its space.
     expect(plain(html)).toContain("Mesa Lakes");
     expect(html).toContain("areas-sentence skeletons");
@@ -385,7 +428,7 @@ describe("AreasTable", () => {
     );
     const failed = /<tr role="row" class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
     expect(plain(failed)).toContain("Mesa Lakes");
-    expect(failed.split("Didn&#x27;t load").length - 1).toBe(14);
+    expect(failed.split("Didn&#x27;t load").length - 1).toBe(15);
     expect(plain(html)).toContain("likely 6–14″");
   });
 
@@ -711,14 +754,14 @@ describe("an area's other elevations as rows (MEDI-637)", () => {
       [...row.matchAll(/<t[hd][^>]*class="(\S+)"/g)].map((m) => m[1]);
     expect(classes(rows[1]!)).toEqual(classes(rows[0]!));
     const cells = [...rows[1]!.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => plain(m[1]!));
-    expect(cells.slice(0, 3)).toEqual(["same", "same", "same"]);
-    expect(cells[3]).toContain("3″");
-    expect(cells[4]).toBe("–");
-    expect(cells[5]).toContain("20″");
-    expect(cells[6]).toBe("31″31 incheslikely 22–41″22 to 41 inches2 models");
+    expect(cells.slice(0, 4)).toEqual(["same", "same", "same", "same"]);
+    expect(cells[4]).toContain("3″");
+    expect(cells[5]).toBe("–");
+    expect(cells[6]).toContain("20″");
+    expect(cells[7]).toBe("31″31 incheslikely 22–41″22 to 41 inches2 models");
     // The other elevation has no 14-day period.
     const lower = [...rows[2]!.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => plain(m[1]!));
-    expect(lower[6]).toBe("–");
+    expect(lower[7]).toBe("–");
     expect(rows[1]).not.toMatch(/danger-|good-snow|<button/);
     // The page for browsers without JavaScript opens every row, so there is nothing to press.
     expect(html).not.toContain("aria-expanded");
@@ -792,6 +835,13 @@ describe("the column groups by the table's width", () => {
     expect(narrow).toContain(`${notSafety} .col-safety,`);
     expect(narrow).toContain('.areas-table:not([data-group="snowpack"]) .col-snowpack {');
     expect(css).toMatch(/\n\.area-danger \{\s*display: none;/);
+  });
+
+  it("GivenAnyWidth_WhenStyled_ThenRecentSlidesShowsOnlyWithSafetyChosen", () => {
+    expect(css).toContain('\n.areas-table:not([data-group="safety"]) .col-slides,');
+    expect(container("max-width: 728px")).toMatch(
+      /\[data-group="safety"\] tr \{\s*grid-template-columns: minmax\(0, 2fr\) minmax\(0, 1fr\);/,
+    );
   });
 
   it("GivenAPhone_WhenStyled_ThenTheAreaSpansTheRowOverColumnsThatShareTheWidth", () => {

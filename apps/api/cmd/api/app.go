@@ -99,7 +99,7 @@ type App struct {
 	avalancheZonesService avalanche.ZonesService
 	// avalancheLog serves GET /avalanche/activity and GET /avalanche/map from the stored reports of every
 	// source (MEDI-690, ADR-0287; MEDI-692, ADR-0338). A read collects a source again when its last collection
-	// is more than 30 minutes old.
+	// is more than 30 minutes old. GET /areas/{id}/glance reads only what is stored (MEDI-694).
 	avalancheLog AvalancheLog
 	// reportsService serves GET /avalanche/reports from Avalanche Canada's reports in avalancheLog (MEDI-77).
 	reportsService avalanche.ReportsService

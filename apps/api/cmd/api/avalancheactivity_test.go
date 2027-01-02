@@ -52,6 +52,10 @@ func (s stubAvalancheLog) NearWithin(_ context.Context, _, _ float64, _ int, _ a
 	return found, s.err
 }
 
+func (s stubAvalancheLog) Recent(context.Context, float64, float64) (*avalanchelog.Recent, error) {
+	return nil, s.err
+}
+
 // getActivity asks the whole router, signed in as someone who doesn't read CAIC.
 func getActivity(t *testing.T, log AvalancheLog, query string) *httptest.ResponseRecorder {
 	t.Helper()

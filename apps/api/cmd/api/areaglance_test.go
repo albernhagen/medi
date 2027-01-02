@@ -15,7 +15,10 @@ import (
 
 	"medi/internal/areas"
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog/avcanlogtest"
 	"medi/internal/location"
+	"medi/internal/providers/avcan"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/snowpack"
 	"medi/internal/types"
@@ -881,5 +884,72 @@ func TestGetAreaGlance_GivenTheNextDays_ThenEachDaysRangesAtTheDefaultElevation(
 	raw = areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
 	if strings.Contains(raw, `"days"`) {
 		t.Errorf("body = %s, want no days when the weather failed", raw)
+	}
+}
+
+// countedCanada is Avalanche Canada's made-up reports, and how often they were asked for.
+type countedCanada struct {
+	avcanlogtest.Samples
+	asked int
+}
+
+func (c *countedCanada) GetSubmissions(fromDate, toDate string) (avcan.SubmissionList, error) {
+	c.asked++
+	return c.Samples.GetSubmissions(fromDate, toDate)
+}
+
+func TestGetAreaGlance_GivenStoredReports_ThenTheWeeksAvalanchesWithNoRequestToTheirSource(t *testing.T) {
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()}, &stubAvalancheService{forecast: sampleAvalanche()})
+	recent := func(id string) string {
+		t.Helper()
+		var body struct {
+			RecentAvalanches json.RawMessage `json:"recentAvalanches"`
+		}
+		w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
+		if err := json.Unmarshal(w.Body.Bytes(), &body); w.Code != http.StatusOK || err != nil {
+			t.Fatalf("status = %d, %v: %s", w.Code, err, w.Body)
+		}
+		return string(body.RecentAvalanches)
+	}
+	w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"name":"Rogers Pass","latitude":51.3014,"longitude":-117.52}`)
+	rogers := decodeArea(t, w).ID
+
+	canada := &countedCanada{Samples: avcanlogtest.Samples{Now: activityNow}}
+	log := newTestAvalancheLog(canada, app.logger)
+	app.avalancheLog = log
+	// Nothing was ever read: nobody can say, and the glance asks nobody.
+	if got := recent(rogers); got != "null" || canada.asked != 0 {
+		t.Errorf("nothing stored: %s after %d requests, want null after none", got, canada.asked)
+	}
+	if _, err := log.Near(t.Context(), 51.3, -117.52, 7, avalanchelog.Access{}); err != nil {
+		t.Fatal(err)
+	}
+	asked := canada.asked
+	const sources = `"sources":[{"name":"Avalanche Canada Mountain Information Network","url":"https://avalanche.ca/min"}]}`
+	if got, want := recent(rogers), `{"count":2,"largestSize":2.5,`+sources; got != want {
+		t.Errorf("near Rogers Pass: %s, want %s", got, want)
+	}
+	if got, want := recent(id), `{"count":0,"largestSize":null,`+sources; got != want {
+		t.Errorf("with none nearby: %s, want %s", got, want)
+	}
+	if canada.asked != asked {
+		t.Errorf("the glance asked Avalanche Canada %d times", canada.asked-asked)
+	}
+
+	app.avalancheLog = stubAvalancheLog{err: errors.New("firestore answered 503")}
+	if got := recent(rogers); got != "null" {
+		t.Errorf("a store that can't be read: %s, want null and the rest of the glance", got)
+	}
+}
+
+// Every account gets the same glance, so one that may read CAIC's records gets none of them here either.
+func TestGetAreaGlance_GivenACAICReader_ThenItsRecordsAreNotCounted(t *testing.T) {
+	app, _ := newCAICTestApp(t, &memoryInvites{emails: []string{"owner@example.com"}}, "owner@example.com")
+	if near := activityBody(t, callAs(app, "owner@example.com", http.MethodGet, "/avalanche/activity"+colorado, "")); near.Summary.Avalanches != 2 {
+		t.Fatalf("the activity route gives the reader %d avalanches, want 2", near.Summary.Avalanches)
+	}
+	got := app.glanceAvalanches(t.Context(), areas.Area{Latitude: 39.8, Longitude: -105.78})
+	if got == nil || got.Count != 0 || len(got.Sources) != 1 || strings.Contains(got.Sources[0].Name, "Colorado") {
+		t.Errorf("recentAvalanches = %+v, want none and Avalanche Canada's credit alone", got)
 	}
 }

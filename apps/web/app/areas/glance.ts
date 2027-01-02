@@ -181,6 +181,19 @@ export interface ApiGlance {
   thawNote?: { text: string } | null;
   /** The higher of today's and tomorrow's avalanche danger, 1 to 5; null or missing when neither is known. */
   rowDanger?: number | null;
+  /**
+   * The avalanches reported within 50 km in the last 7 days (MEDI-694), from sources every account may see.
+   * Null or missing when the API couldn't say: never the same as a count of 0.
+   */
+  recentAvalanches?: ApiGlanceAvalanches | null;
+}
+
+/** What was reported near the area, and whom to credit for it. */
+export interface ApiGlanceAvalanches {
+  count: number;
+  /** The largest destructive size, 1 to 5; null when no report has one. */
+  largestSize: number | null;
+  sources: { name: string; url: string }[];
 }
 
 /** The snowpack part: the station's water now against its normal, in inches. */

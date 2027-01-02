@@ -647,7 +647,7 @@ describe("the comparison table (MEDI-318)", () => {
     const html = await streamed();
     const failed = /<tr role="row" class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
     expect(plain(failed)).toContain("Area 1");
-    expect(failed.split("Didn&#x27;t load").length - 1).toBe(14);
+    expect(failed.split("Didn&#x27;t load").length - 1).toBe(15);
     expect(plain(html)).toContain("No new avalanche forecast yet.");
     expect(html).not.toContain("danger-swatch-");
   });

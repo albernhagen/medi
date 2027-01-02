@@ -22,6 +22,9 @@ import {
   pinSnowText,
   readOpenAreas,
   readSort,
+  recentSlidesHelp,
+  recentSlidesLines,
+  recentSlidesSources,
   snowCell,
   snowpackCell,
   snowpackSources,
@@ -42,6 +45,7 @@ import {
 import type {
   ApiGlance,
   ApiGlanceAvalanche,
+  ApiGlanceAvalanches,
   ApiGlanceDay,
   ApiGlanceSnowpack,
   ApiGlanceWeather,
@@ -343,6 +347,65 @@ describe("the Snowpack column (MEDI-475)", () => {
       "USDA NRCS SNOTEL",
       "Province of British Columbia",
     ]);
+  });
+});
+
+describe("the Recent slides column (MEDI-694)", () => {
+  const source = { name: "Invented Network", url: "https://example.invalid/min" };
+  const slides = (count: number, largestSize: number | null, sources = [source]) =>
+    glance({}, {}, { recentAvalanches: { count, largestSize, sources } });
+  const cell = (recent: ApiGlanceAvalanches | null) =>
+    recentSlidesLines(glance({}, {}, { recentAvalanches: recent })).map((l) => [
+      l.parts.join(" "),
+      l.spoken,
+    ]);
+
+  it("GivenReportedAvalanches_ThenTheCountAndTheLargestSize", () => {
+    expect(cell({ count: 6, largestSize: 2.5, sources: [source] })).toEqual([
+      ["6, up to 2.5", "6 reported, up to size 2.5"],
+    ]);
+    expect(cell({ count: 1, largestSize: null, sources: [source] })).toEqual([["1", "1 reported"]]);
+  });
+
+  it("GivenNoneReported_ThenADashNever0", () => {
+    expect(cell({ count: 0, largestSize: null, sources: [source] })).toEqual([
+      ["–", "none reported"],
+    ]);
+  });
+
+  it("GivenTheApiCouldNotSay_ThenItSaysItDidntLoadAndNotThatNoneWereReported", () => {
+    expect(cell(null)).toEqual([["Didn't load", "Didn't load"]]);
+    // An API before MEDI-694 sends nothing.
+    expect(recentSlidesLines(glance())[0]!.spoken).toBe("Didn't load");
+  });
+
+  it("GivenTheHeading_WhenPressed_ThenMostFirstThenNoneReportedWithUnknownLastEitherWay", () => {
+    const rows = [
+      row("Loading", null),
+      row("None", slides(0, null)),
+      row("Unknown", glance()),
+      row("Two", slides(2, 4)),
+      row("Ten", slides(10, 1)),
+    ];
+    const sort = nextSort(DEFAULT_SORT, "recentSlides");
+    expect(names(sortRows(rows, sort))).toEqual(["Ten", "Two", "None", "Loading", "Unknown"]);
+    const turned = nextSort(sort, "recentSlides");
+    expect(names(sortRows(rows, turned))).toEqual(["None", "Two", "Ten", "Loading", "Unknown"]);
+  });
+
+  it("GivenTheHeading_ThenItsHelpSaysWhatIsCountedInTheReadersUnits", () => {
+    expect(columnOf("recentSlides")).toMatchObject({ label: "Recent slides", group: "safety" });
+    expect(recentSlidesHelp()).toBe(
+      "Avalanches reported within 31 miles in the last 7 days. No reports does not mean none happened.",
+    );
+    expect(recentSlidesHelp("metric")).toContain("within 50 km in the last 7 days");
+  });
+
+  it("GivenRowsWithTheSameSource_ThenItIsCreditedOnceAlsoForACountOf0", () => {
+    const other = { name: "Another", url: "https://example.invalid/other" };
+    const rows = [row("A", slides(0, null)), row("B", slides(2, 1, [source, other]))];
+    expect(recentSlidesSources([...rows, row("C", "failed")])).toEqual([source, other]);
+    expect(recentSlidesSources([row("D", glance())])).toEqual([]);
   });
 });
 
@@ -967,6 +1030,7 @@ describe("an area's other elevations (MEDI-637)", () => {
     const cells = Object.fromEntries(rows[0]!.cells.map((c) => [c.column.key, c.cell]));
     expect(cells).toEqual({
       danger: "same",
+      recentSlides: "same",
       last24h: "same",
       snowpack: "same",
       next24h: { average: "3″", likely: "2–4″", modelsSplit: false },

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
 	"medi/internal/digest"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/summary"
@@ -54,6 +55,9 @@ type forecasts struct {
 	// avalanche is the point's avalanche forecast, for the overview table's danger (MEDI-638); nil leaves
 	// it as dashes.
 	avalanche func(lat, lon float64) (*avalanche.AvalancheForecast, error)
+	// recent counts the avalanches stored near a point over the last 7 days (MEDI-694), with no call to their
+	// sources; nil leaves the email's line out.
+	recent func(ctx context.Context, lat, lon float64) (*avalanchelog.Recent, error)
 	// store is nil when there are no stored summaries to read.
 	store summary.Store
 	// ask makes a summary when no stored one is usable (MEDI-782), within summaryTime. Nil without a Claude
@@ -208,8 +212,31 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (read, error) {
 		}
 	}
 	fc.Video = f.videoFor(ctx, point, bundle.TimeZone, out.now)
+	// After build, which collects Avalanche Canada's reports for a Canadian point.
+	fc.Reported = f.reportedNear(ctx, a)
 	out.forecast, out.danger = fc, danger
 	return out, nil
+}
+
+// reportedNear is what was reported near the area in the last 7 days, or nil when none was or nobody can say. The
+// line is optional: a failure is logged and the email goes without it.
+func (f *forecasts) reportedNear(ctx context.Context, a digest.Area) *digest.Reported {
+	if f.recent == nil {
+		return nil
+	}
+	recent, err := f.recent(ctx, a.Latitude, a.Longitude)
+	if err != nil {
+		f.logger.Warn("digest: could not read the avalanches reported near an area; sending without them", "error", err)
+		return nil
+	}
+	if recent == nil || recent.Avalanches == 0 {
+		return nil
+	}
+	out := &digest.Reported{Avalanches: recent.Avalanches, LargestSize: recent.LargestSize}
+	for _, source := range recent.Sources {
+		out.Sources = append(out.Sources, digest.ReportSource{Name: source.Name, URL: source.URL})
+	}
+	return out
 }
 
 // videoFor is the newest stored video summary for the point's county or region, or nil when there is none or its

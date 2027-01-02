@@ -17,13 +17,16 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
 - **After sign-in** without a page to go back to, the browser opens `/areas`. A signed-in visit to `/` goes to `/areas` too (MEDI-311). With one, such as a forecast (MEDI-95), it goes back there as before. A signed-out visitor who opens `/areas` goes to sign in, then back to the dashboard.
 - **The data's age** (MEDI-647): under the heading, when the page's data was loaded, the count and a Refresh button, "Updated 9:05 AM. 3 of 25 areas." See [refresh-page-data.md](refresh-page-data.md).
 - **The lead** (MEDI-318): once every row has loaded, one sentence names the one or two areas with the highest average snow over 7 days, and any area under an avalanche warning: "Skyway (8″) and Mesa Lakes (4″) get the most snow over 7 days, and Red Mountain Pass is under an avalanche warning." With no snow in any area's week it says "No area has snow in the next 7 days". Until then a placeholder holds its space.
-- **The comparison table** (MEDI-318, `docs/product/redesign.md`, "Areas page"): one row per area, with the columns Area; Danger today, tomorrow; Last 24 h; Snowpack; Next 24 h; 3 days; 7 days; 14 days; three days of weather with the freezing level; and three days of wind. The buttons above it choose which show ([area-glance.md](area-glance.md) has where each number comes from).
+- **The comparison table** (MEDI-318, `docs/product/redesign.md`, "Areas page"): one row per area, with the columns Area; Danger today, tomorrow; Recent slides; Last 24 h; Snowpack; Next 24 h; 3 days; 7 days; 14 days; three days of weather with the freezing level; and three days of wind. The buttons above it choose which show ([area-glance.md](area-glance.md) has where each number comes from).
   - **Area:** the name, a link to `/forecast?latitude=…&longitude=…&area=<id>` (so the forecast page is headed with the area's name, [forecast heading](forecast-heading.md)), then in quiet text the area's default elevation (MEDI-652, [area elevations](area-elevations.md)) and avalanche center: "11,018 ft, CAIC", or "Pass, 11,018 ft, CAIC" when the user named the elevation. While the row loads or after it fails, the elevation is the one saved with the area; one that isn't known is left out. "Avalanche warning", "Avalanche watch" or "Special avalanche bulletin" follows in bold when one is in effect.
     - **Custom** (MEDI-847): a small outlined "Custom" tag after the name when the area is on a place of the user's own. Pointing at it says "Only you see this place". An area on an [official place](official-places.md) has no mark. Without JavaScript the tag shows too.
     - **Rain or thaw** (MEDI-637): "Rain possible Thu afternoon" when the freezing level goes above the area in the next 3 days; nothing otherwise.
     - **Good snow** (MEDI-637): a blue "Good snow" tag with its reason, "9″ of dry snow by Friday, light wind", when the next 3 days meet the API's rule ([area-glance.md](area-glance.md)). Never at High or Extreme danger or under an avalanche warning; the page checks this again.
     - **Other elevations** (MEDI-637): a "2 more elevations" button opens a row for each under the area's main row ([forecast-elevations.md](forecast-elevations.md)).
   - **Danger:** today and tomorrow on a line each: the day's highest level as a number on its danger colour, then its word ("Today 3 Considerable"), or "No rating". The forecast's problems follow in quiet text. A colour band down the row's leading edge has the higher of the two days, only when a day is rated. When the center publishes tomorrow's forecast in the afternoon, as Colorado does at 4:30 PM, today's danger stays until midnight in the area's time zone, with "From the forecast that ended at 4:30 PM" under it (MEDI-885, [area-glance.md](area-glance.md)). If Medi saved no forecast for today the line says "Today No saved rating", and the row sorts by tomorrow's. A forecast without band ratings shows the center's answer in words, with no colour.
+  - **Recent slides** (MEDI-694): in the Safety group only, how many avalanches were reported within 31 miles in the last 7 days and the largest size, "6, up to 2.5", or "6" when no report has a size. A dash means none were reported, never that none happened. The heading's help text says both, and so does a quiet line under the table, for touch screens, which also credits and links the sources.
+    - It counts only what every account may see, so never CAIC's records: a Colorado area normally has a dash, also for the people whose area page lists CAIC's avalanches.
+    - It reads what Medi has stored and asks no source, so it can be up to 24 hours behind the [area page](avalanche-activity.md). When nothing was read from the sources in that time, or Medi otherwise can't say, the cell says "Didn't load".
   - **Last 24 h:** new snow at the nearest SNOTEL station, with its name; a dash when there is none.
   - **Snowpack** (MEDI-475): how the snowpack compares with normal, so a user can choose between areas by it. Three lines: "124% of normal", then the snow water ("11.8″ water"), then the station and its distance in quiet text ("Red Mountain Pass, 0.5 mi").
     - The station is the nearest SNOTEL, British Columbia or Alberta station within 50 miles with a normal ([snowpack against normal](snowpack-normals.md)).
@@ -44,15 +47,15 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
 
 The page is in the account's [units](unit-choice.md) (MEDI-899). The rest of this page gives the words in inches, which an account on inches sees unchanged. In metric:
 
-| What                                   | Metric                                                                |
-| -------------------------------------- | --------------------------------------------------------------------- |
-| Snow: cells, lead, good snow, map pins | "15 cm", "likely 10–20 cm", "23 cm of dry snow by Friday, light wind" |
-| Snow water                             | Millimetres: "300 mm water"                                           |
-| Temperature                            | °C: "-6° / -13°", "high likely -7 to -5°"                             |
-| Wind                                   | "gusts 51 km/h NW, 2 PM", "likely 42–61", "wind 19 km/h"              |
-| Elevations                             | "Pass, 3,358 m, CAIC"                                                 |
-| Freezing level                         | To the nearest 50 m: "2,850 m", "likely 2,750–3,000"                  |
-| Distances                              | "Red Mountain Pass, 0.8 km", "No station within 80 km"                |
+| What                                   | Metric                                                                 |
+| -------------------------------------- | ---------------------------------------------------------------------- |
+| Snow: cells, lead, good snow, map pins | "15 cm", "likely 10–20 cm", "23 cm of dry snow by Friday, light wind"  |
+| Snow water                             | Millimetres: "300 mm water"                                            |
+| Temperature                            | °C: "-6° / -13°", "high likely -7 to -5°"                              |
+| Wind                                   | "gusts 51 km/h NW, 2 PM", "likely 42–61", "wind 19 km/h"               |
+| Elevations                             | "Pass, 3,358 m, CAIC"                                                  |
+| Freezing level                         | To the nearest 50 m: "2,850 m", "likely 2,750–3,000"                   |
+| Distances                              | "Red Mountain Pass, 0.8 km", "No station within 80 km", "within 50 km" |
 
 - A screen reader hears the unit in words: "gusts 51 kilometres an hour from the northwest".
 - When the units can't be read, the page is in inches.
@@ -62,8 +65,8 @@ The page is in the account's [units](unit-choice.md) (MEDI-899). The rest of thi
 
 ### Sorting, layout and states
 
-- **Sorting:** every header is a button, and the sorted one carries `aria-sort` (`ascending` or `descending`). Pressing a new header sorts names A to Z and numbers most first (the forecast snow columns by the average, Snowpack by percent of normal, a Weather day by its average high, a Wind day by its average peak gust, Freezing level by its average); pressing it again turns the order round.
-  - Rows with no value in the column (loading, failed, no data, and for Snowpack any cell without a percent) go last either way; ties keep the saved order.
+- **Sorting:** every header is a button, and the sorted one carries `aria-sort` (`ascending` or `descending`). Pressing a new header sorts names A to Z and numbers most first (the forecast snow columns by the average, Snowpack by percent of normal, Recent slides by the count, a Weather day by its average high, a Wind day by its average peak gust, Freezing level by its average); pressing it again turns the order round.
+  - Rows with no value in the column (loading, failed, no data, and for Snowpack any cell without a percent) go last either way; no recent slides counts as 0; ties keep the saved order.
   - With no choice saved the table is sorted by name, A to Z. A choice saved for a column the table no longer has is ignored; one saved before the Snowpack column still works.
   - An area moves together with its open elevation rows. In a narrow table, sort by danger from the Safety group.
   - The choice is kept in the browser's localStorage (`medi.areasSort`) and used the next time the page opens on that device. The page then opens on the column group that holds the sorted column, so a table sorted by peak gust opens on Wind.
@@ -76,7 +79,7 @@ The page is in the account's [units](unit-choice.md) (MEDI-899). The rest of thi
   - In a table of 728 px and narrower each row stacks (MEDI-637): the area across the row, then its numbers in columns every row and the headings share. A likely range never breaks in the middle; "likely" may sit on the line above it.
   - **The headings stay in view** in a stacked table, as on a phone (MEDI-990). While the list scrolls, the chosen group's column headings stay at the top of the screen, below the home-screen app's status bar, and still sort. The "Area" sort button above them scrolls away, and so do the column buttons; it shows again while it has keyboard focus. A link or button that gets keyboard focus scrolls clear of the headings. A wider table, and the page without JavaScript, scroll as before.
 - **Column buttons** (MEDI-641): Snow (the five snow columns, shown first unless a saved sort is on another group's column), Safety, Weather, Wind and Snowpack, at every width (`aria-pressed`). One is chosen at a time; the Area column always stays.
-  - In a table of 1040 px and narrower (phones, tablets, and beside the map on most laptops), both days' danger and the problems are under the area's name. With Safety chosen they are in the Danger column instead, where they can be sorted.
+  - In a table of 1040 px and narrower (phones, tablets, and beside the map on most laptops), both days' danger and the problems are under the area's name. With Safety chosen they are in the Danger column instead, where they can be sorted, with Recent slides beside it.
   - On a phone the five buttons share one line, at 14 px.
 - **Loading:** each row streams in on its own. Until then it shows the area's name with its saved elevation, and a placeholder in each cell, three lines high like most loaded cells, so the table jumps little. The table re-sorts as rows arrive.
 - **A row didn't load:** each of its cells says "Didn't load". One part failing (weather or avalanche) shows in its own cells only; see [area-glance.md](area-glance.md).

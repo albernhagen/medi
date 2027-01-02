@@ -44,6 +44,7 @@ func TestIsQuietFollowsTheRule(t *testing.T) {
 		"no 3-day snow":                     {func(f *Forecast) { f.Outlook.Snow3d = nil }, false},
 		"no outlook":                        {func(f *Forecast) { f.Outlook = nil }, false},
 		"forecast failed":                   {func(f *Forecast) { f.Failed = true }, false},
+		"an avalanche reported nearby":      {func(f *Forecast) { f.Reported = &Reported{Avalanches: 1} }, false},
 		"avalanche forecast not out":        {func(f *Forecast) { f.NotOut = true }, false},
 	} {
 		fc := quietForecast()

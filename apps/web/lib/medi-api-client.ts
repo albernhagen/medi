@@ -200,6 +200,7 @@ import {
   type ApiGlanceElevation,
   type ApiBandDangers,
   type ApiGlanceAvalanche,
+  type ApiGlanceAvalanches,
   type ApiGlanceSnowpack,
   type ApiGlanceStation,
   type ApiGlanceWeather,
@@ -1880,7 +1881,18 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
     goodSnow: nullable(body.goodSnow, glanceGoodSnowOf) ?? null,
     thawNote: thaw ? { text: thaw } : null,
     rowDanger: dangerLevelOf(body.rowDanger) ?? null,
+    recentAvalanches: nullable(body.recentAvalanches, glanceAvalanchesOf) ?? null,
   };
+}
+
+/** The avalanches reported nearby (MEDI-694), or undefined when a count or a source's credit is off. */
+function glanceAvalanchesOf(value: unknown): ApiGlanceAvalanches | undefined {
+  if (!isRecord(value)) return undefined;
+  const count = countOf(value.count);
+  const largestSize = sizeOf(value.largestSize);
+  const sources = listOf(value.sources, linkOf);
+  if (count === undefined || largestSize === undefined || !sources?.length) return undefined;
+  return { count, largestSize, sources };
 }
 
 /** The good snow's inches and day (MEDI-899). Medi writes the sentence, so the API's own isn't read. */
