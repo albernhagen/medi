@@ -45,7 +45,7 @@ The owner's [Admin page](admin-status.md) says when the newest video came out, i
 
 ## How it works
 
-1. The hourly `videoforecast` job stores a new transcript, then reads the points of every saved area, looks up each point's county and state, and writes the summaries the newest video lacks. It makes one request for all the counties of a mountain region, and one for each county with no region in Medi's table, and stores a summary for each county. Every region and county gets its first request before any gets a second: first those never refused for this video, then the others, the longest waiting first. A county saved later takes its region's stored answer, with no request. It does this also when the transcript step failed, for the last stored video. Once a run has written them all, later runs do nothing until there is a new video, the saved areas change or a refused county is due again.
+1. The hourly `videoforecast` job stores a new transcript, then reads the points of every saved area, looks up each point's county and state, and writes the summaries the newest video lacks. It makes one request for all the counties of a mountain region, and one for each county with no region in Medi's table, and stores a summary for each county. Every region and county gets its first request before any gets a second: first those never refused for this video, then the others, the longest waiting first. With more than 24 of them, those left out of the video before go first. A county saved later takes its region's stored answer, with no request. It does this also when the transcript step failed, for the last stored video. Once a run has written them all, later runs do nothing until there is a new video, the saved areas change or a refused county is due again.
 2. `GET /areas/{id}/video-summary` returns `{ areaId, video: { title, url, publishedAt }, newestVideo, summary, storms: [{ when, what }], amounts, dependsOn, changed, windAndTemperature, restOfState, state }`. `video` is the one the text is from, and `null` when nothing is stored for the area. `newestVideo` has the same three fields and comes only when the text isn't from the newest video, or there is no text. `summary` is the takeaway, and an empty line is left out. `state` is the name for the "Rest of" label and comes only with `restOfState`. The page shows `summary` alone when an older API sends nothing else, and no "Rest of" line when it doesn't send that one. When anything can be shown it answers from the store at once. Only when nothing is stored for the county or its region does it ask Claude, for the newest video, so an area saved later gets a summary when its Tomer tab is opened, unless the job still [needs the day's requests](#how-the-days-requests-are-shared). The API gives that request 110 seconds, enough for a 50-second try and its one retry. After a failed request it waits 15 minutes before it asks again for that county. It answers 503 `video_summary_unavailable` when the area's point or the stored summaries can't be read.
 3. The digest and Claude's `get_area_summary` tool pick the same way and never ask Claude for a summary.
 
@@ -98,7 +98,7 @@ A full answer is about 600 tokens, and about 1,000 with every field at its limit
 
 ### When a county is refused
 
-Counties that share a request share its refusal and its tries. A try is one or two requests. After a refused try the next hourly run tries again. After two refused tries the job waits at least 3 hours after each, then tries again, until there is a newer video. The runs are at 5 past the hour, so this is often 4 hours. A run that stops because Claude can't be reached is not a try. An opened page doesn't ask about a county refused twice.
+Counties that share a request share its refusal and its tries. A try is one or two requests. After a refused try the next hourly run tries again. After two refused tries the job waits at least 3 hours after each, then tries again, until there is a newer video. The runs are at 5 past the hour, so this is often 4 hours. A run that stops because Claude can't be reached is not a try. A run that is out of time (9.5 minutes) still stores the lines of a refused first answer, or else its refused try. An opened page doesn't ask about a county refused twice.
 
 When every line of an answer names the county Claude was asked about, the region's other counties count as refused, and the next run asks about one of them.
 
@@ -114,6 +114,10 @@ Video summaries may use 24 of the 40 Claude requests a UTC day (`MaxDailyCalls`)
 | An opened page, for a video published this UTC day                           | 24 less what is still to come of its first pass; then all 24 |
 | An opened page, when the job has not got to the newest video                 | None                                                         |
 | Any of them from 15:00 in Denver, when the job's last run of the day is over | All 24                                                       |
+
+The same number is kept in the shared 40: work for an earlier video, the daily email and the area pages stop at 40 less what is kept, so they can't spend the new video's pass. For the email and the area pages, a video the job has not counted yet takes what the one before it did. With no video in the last 7 days nothing is kept.
+
+With more than 24 regions and counties, one pass does not fit in a day. Those left out go first for the next video.
 
 The job stores what a pass takes and how much of it is still to come in `videoSummaryRuns/{videoId}` (`asks` and `waiting`), since a page can't look up every saved point. A run that stops at a limit counts as worked.
 

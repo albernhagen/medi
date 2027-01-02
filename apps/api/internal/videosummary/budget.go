@@ -3,16 +3,20 @@ package videosummary
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
 	"medi/internal/region"
+	"medi/internal/summary"
 	"medi/internal/videoforecast"
 )
 
 // This file says who shares a request, and who may make one (ADR-0982). One pass over the saved areas takes a request
 // a group. His new video comes out hours after a UTC day's first run, so until that pass is done, or the job's last
-// run of the day is over, nothing else may use the requests it needs.
+// run of the day is over, nothing else may use the requests it needs: not of the video's part of the day (jobCalls,
+// pageCalls), and not of the shared cap, which the area summaries spend too (Share, ForOthers).
 
 // lastRunOver is the hour in zone when the job's last run of the day is over: it starts at 14:05 and stops within 10
 // minutes (infra/prod/video-forecast.tf; a test compares the two).
@@ -63,6 +67,103 @@ func (s *Service) pageCalls(ctx context.Context, v videoforecast.Video) (int, er
 		held = p.Waiting
 	}
 	return callsLeaving(held, now), nil
+}
+
+// Share counts a video summary's request in own, the video's daily count, and in shared. maxCalls is what the Claude
+// type was given: what it leaves of the video's part, it leaves of the shared cap too.
+func Share(own, shared summary.CallCounter, maxCalls int) summary.CallShare {
+	return summary.CallShare{Own: own, Shared: short{shared, MaxDailyCalls - maxCalls}, Max: maxCalls}
+}
+
+// short is a count whose cap is lowered by held.
+type short struct {
+	counter summary.CallCounter
+	held    int
+}
+
+func (s short) Take(ctx context.Context, day string, limit int) (int, error) {
+	return s.counter.Take(ctx, day, limit-s.held)
+}
+
+// ForOthers is the shared count as everything but the video summaries takes from it: it stops short of the cap by
+// what the new video's pass still needs.
+func ForOthers(shared summary.CallCounter, transcripts Transcripts, store Store, now func() time.Time, logger *slog.Logger) summary.CallCounter {
+	return others{shared: shared, transcripts: transcripts, store: store, now: now, logger: logger}
+}
+
+type others struct {
+	shared      summary.CallCounter
+	transcripts Transcripts
+	store       Store
+	now         func() time.Time
+	logger      *slog.Logger
+}
+
+func (o others) Take(ctx context.Context, day string, limit int) (int, error) {
+	held, err := o.held(ctx)
+	if err != nil {
+		// Only who comes first is at stake, not the cap, so a video that can't be read stops no area summary.
+		o.logger.Warn("video summaries: no requests are kept for the new video", "error", err)
+		held = 0
+	}
+	return short{o.shared, held}.Take(ctx, day, limit)
+}
+
+// held is how many of the shared cap's requests are kept for the new video.
+func (o others) held(ctx context.Context) (int, error) {
+	now := o.now()
+	if lastRunPassed(now) {
+		return 0, nil
+	}
+	recent, err := o.transcripts.Recent(ctx, 2)
+	if err != nil || len(recent) == 0 || !Current(recent[0], now) {
+		return 0, err
+	}
+	for i, v := range recent {
+		p, err := o.store.Progress(ctx, v.ID)
+		if err != nil {
+			return 0, err
+		}
+		// A video the job has not counted yet takes about what the one before it did.
+		if p.Asks == 0 {
+			continue
+		}
+		held := p.Asks
+		if i == 0 && publishedToday(v, now) {
+			held = p.Waiting
+		}
+		return min(held, MaxDailyCalls), nil
+	}
+	return 0, nil
+}
+
+// leftOutFirst turns the groups so that those the video before this one did not get to come first. It is for more
+// groups than a day has requests: the same ones, last in the order of the places, would be left out of every video.
+func (s *Service) leftOutFirst(ctx context.Context, videoID string, groups [][]Place) ([][]Place, error) {
+	recent, err := s.transcripts.Recent(ctx, 2)
+	if err != nil {
+		return nil, fmt.Errorf("list the videos: %w", err)
+	}
+	i := slices.IndexFunc(recent, func(v videoforecast.Video) bool { return v.ID != videoID })
+	if i < 0 {
+		return groups, nil
+	}
+	before, err := s.ofVideo(ctx, recent[i].ID)
+	if err != nil {
+		return nil, err
+	}
+	had := map[string]bool{}
+	for _, o := range before {
+		had[groupOf(o.Place)] = true
+	}
+	// The first one left out after one that was not: the turn carries on around the list from video to video.
+	n := len(groups)
+	for i, g := range groups {
+		if !had[groupOf(g[0])] && had[groupOf(groups[(i+n-1)%n][0])] {
+			return slices.Concat(groups[i:], groups[:i]), nil
+		}
+	}
+	return groups, nil
 }
 
 // groupOf names what p shares a request with: its mountain region, or only itself when Medi has no region for it.

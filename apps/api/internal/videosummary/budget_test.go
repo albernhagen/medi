@@ -56,7 +56,7 @@ func newProd(counties int, answer string) *prod {
 // service is a new process.
 func (w *prod) service() *Service {
 	with := func(maxCalls int) summary.Summarizer {
-		return limited{w.claude, summary.CallShare{Own: w.own, Shared: w.shared, Max: maxCalls}, &w.now}
+		return limited{w.claude, Share(w.own, w.shared, maxCalls), &w.now}
 	}
 	return NewService(w.tr, w.memory, NewWriter(with, quiet()), func() time.Time { return w.now })
 }
@@ -68,6 +68,7 @@ func (w *prod) used() int { return w.shared.Count(w.now.UTC().Format(time.DateOn
 
 // newVideo has his next video come out.
 func (w *prod) newVideo(at time.Time) {
+	w.tr.earlier = append([]videoforecast.Video{w.tr.t.Video}, w.tr.earlier...)
 	w.tr.t.Video = videoforecast.Video{ID: "aaaaaaaaaa2", PublishedAt: at}
 }
 
@@ -355,4 +356,168 @@ func TestCover_OneRequestForTheCountiesOfARegion(t *testing.T) {
 			t.Errorf("Cover = %+v, %v, %d requests", r, err, c.calls)
 		}
 	})
+}
+
+// others is the shared count as the daily email and the area pages take from it.
+func (w *prod) others() summary.CallCounter {
+	return ForOthers(w.shared, w.tr, w.memory, func() time.Time { return w.now }, quiet())
+}
+
+// spend has the area summaries take every request of the shared 40 they are given.
+func (w *prod) spend() {
+	for range 40 {
+		_, _ = w.others().Take(context.Background(), w.now.UTC().Format(time.DateOnly), 40)
+	}
+}
+
+// The area summaries spend the shared 40 too, before and after the job's work on the last video.
+func TestCover_TheNewVideosPassIsKeptInTheSharedCountToo(t *testing.T) {
+	for name, first := range map[string]bool{"area summaries after the last video's tries": false, "area summaries before them": true} {
+		t.Run(name, func(t *testing.T) {
+			w := newProd(8, refusedAlone)
+			w.runs = map[string]Progress{w.tr.t.Video.ID: {Asks: 8}} // as its own day left it
+			if first {
+				w.spend()
+			}
+			for range 4 {
+				_, _ = w.cover()
+				w.now = w.now.Add(time.Hour)
+			}
+			w.spend()
+			if w.used() != 32 {
+				t.Fatalf("%d requests before the new video, want all but the 8 it needs", w.used())
+			}
+			w.newVideo(time.Date(2027, 1, 1, 15, 59, 0, 0, time.UTC))
+			w.text = good
+			if r, err := w.cover(); err != nil || r != (Report{Written: 8}) || w.used() != 40 {
+				t.Errorf("the new video = %+v, %v, %d requests; want all 8 counties written", r, err, w.used())
+			}
+		})
+	}
+}
+
+func TestForOthers_KeepsWhatTheNewVideoStillNeeds(t *testing.T) {
+	morning, today := time.Date(2027, 1, 1, 12, 5, 0, 0, time.UTC), time.Date(2027, 1, 1, 15, 59, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		last, new Progress
+		published bool // the new video is out
+		now       time.Time
+		broken    bool
+		kept      int
+	}{
+		"before the new video, a pass":                  {last: Progress{Asks: 8}, kept: 8},
+		"its first pass is not done":                    {last: Progress{Asks: 8}, published: true, new: Progress{Asks: 9, Waiting: 3}, kept: 3},
+		"its first pass is done":                        {last: Progress{Asks: 8}, published: true, new: Progress{Asks: 9}},
+		"not counted yet: as the one before":            {last: Progress{Asks: 8}, published: true, kept: 8},
+		"more regions than the video's part":            {last: Progress{Asks: 30}, kept: MaxDailyCalls},
+		"nothing counted":                               {},
+		"after the day's last run":                      {last: Progress{Asks: 8}, now: time.Date(2027, 1, 1, 22, 0, 0, 0, time.UTC)},
+		"no video for over a week":                      {last: Progress{Asks: 8}, now: morning.Add(MaxAge)},
+		"a video that can't be read stops nothing else": {last: Progress{Asks: 8}, broken: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newProd(0, good)
+			w.runs = map[string]Progress{w.tr.t.Video.ID: tc.last}
+			if tc.published {
+				w.newVideo(today)
+				w.runs[w.tr.t.Video.ID] = tc.new
+				w.now = today.Add(time.Hour)
+			}
+			if !tc.now.IsZero() {
+				w.now = tc.now
+			}
+			if tc.broken {
+				w.tr.err = errors.New("invented failure")
+			}
+			w.spend()
+			if got := 40 - w.used(); got != tc.kept {
+				t.Errorf("%d requests kept, want %d", got, tc.kept)
+			}
+		})
+	}
+}
+
+// With more counties than a day's requests, the job's scheduled runs, 12:05Z to 21:05Z in winter, leave some out of a
+// video. Those go first for the next one.
+func TestCover_TheCountiesLeftOutOfAVideoGoFirstForTheNext(t *testing.T) {
+	w := newProd(26, good)
+	w.tr.t.Video.PublishedAt = time.Date(2027, 1, 1, 15, 59, 0, 0, time.UTC)
+	day := func(d int) {
+		for hour := 12; hour <= 21; hour++ {
+			w.now = time.Date(2027, 1, d, hour, 5, 0, 0, time.UTC)
+			if w.now.Before(w.tr.t.Video.PublishedAt) {
+				continue
+			}
+			if _, err := w.cover(); err != nil && !errors.Is(err, summary.ErrLimitReached) {
+				t.Fatal(err)
+			}
+		}
+	}
+	written := func(i int) bool { return !w.m[Key(w.tr.t.Video.ID, w.saved.places[i])].empty() }
+	day(1)
+	day(2)
+	if !written(0) || written(24) || written(25) {
+		t.Fatal("want the last two counties left out of the first video")
+	}
+	w.newVideo(time.Date(2027, 1, 3, 15, 59, 0, 0, time.UTC))
+	day(3)
+	if !written(24) || !written(25) || !written(0) || written(22) || written(23) {
+		t.Error("want the two left out written first, and two others left out this time")
+	}
+}
+
+// timed is a store that, like Firestore's, does nothing once its context has ended.
+type timed struct{ *memory }
+
+func (s timed) Put(ctx context.Context, v Summary) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.memory.Put(ctx, v)
+}
+
+func (s timed) PutProgress(ctx context.Context, id string, p Progress) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.memory.PutProgress(ctx, id, p)
+}
+
+// A run that runs out of time still stores what its refused first answers paid for.
+func TestCover_StoresTheFirstAnswersWhenTheRunRunsOutOfTime(t *testing.T) {
+	// Ouray's and Summit's first answers are refused. The time runs out in the third request, Pitkin's first, or in the
+	// fifth, Ouray's second.
+	for name, tc := range map[string]struct{ during, waiting int }{"in the first requests": {3, 2}, "in a second request": {5, 0}} {
+		t.Run(name, func(t *testing.T) {
+			_, c, m, tr, now := setup("")
+			svc := NewService(tr, timed{m}, NewWriter(always(c), quiet()), func() time.Time { return *now })
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			answers := []string{refusedWithLines, refusedAlone, good, good}
+			asked := 0
+			c.answer = func(summary.Request) string {
+				asked++
+				if asked >= tc.during {
+					cancel()
+					c.err = context.Canceled
+					return ""
+				}
+				return answers[asked-1]
+			}
+			saved := &savedAreas{print: "a", places: []Place{ouray, summit, pitkin, idaho}}
+			if _, err := svc.Cover(ctx, saved); !errors.Is(err, context.Canceled) {
+				t.Errorf("Cover = %v", err)
+			}
+			id := tr.t.Video.ID
+			if s := m.m[Key(id, ouray)]; s.Changed != "Slower than the day before." {
+				t.Errorf("the lines that passed = %+v", s)
+			}
+			if s := m.m[Key(id, summit)]; s.Failures != 1 || s.Refusal == "" {
+				t.Errorf("the refused try = %+v", s)
+			}
+			if got := m.runs[id]; got.Waiting != tc.waiting {
+				t.Errorf("progress = %+v, want %d waiting", got, tc.waiting)
+			}
+		})
+	}
 }

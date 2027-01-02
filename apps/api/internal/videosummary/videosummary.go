@@ -53,6 +53,9 @@ const retryWait = 3 * time.Hour
 // same county.
 const failureWait = 15 * time.Minute
 
+// keepWait bounds the store's writes for a paid answer, which Cover makes even when its context has ended.
+const keepWait = 10 * time.Second
+
 // Place is what a summary is written for. Every area with the same Place shares it.
 type Place struct {
 	County  string `json:"county,omitempty"`
@@ -274,9 +277,11 @@ type Report struct {
 
 // Cover writes the newest video's missing summaries for the saved areas, with one request for the places of a region.
 // Every region and county gets its first request before any gets a second: first those never refused, then the others,
-// the longest waiting first. A place whose answer can't be used is counted and passed over. It stops when Claude or
+// the longest waiting first. With more of them than a day has requests, those left out of the video before go first.
+// A place whose answer can't be used is counted and passed over. It stops when Claude or
 // the store fails, so an outage costs one request a run, and at the limit of jobCalls. It looks up no place without a
-// current video, or when an earlier run covered the same areas and no refused place is due.
+// current video, or when an earlier run covered the same areas and no refused place is due. What an answer gave is
+// stored also when ctx has ended since.
 func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 	t, ok, err := newest(ctx, s.transcripts, s.now())
 	if err != nil || !ok {
@@ -312,6 +317,11 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 	}
 	c := covering{s: s, t: t}
 	groups := inGroups(places)
+	if len(groups) > MaxDailyCalls {
+		if groups, err = s.leftOutFirst(ctx, t.Video.ID, groups); err != nil {
+			return Report{}, err
+		}
+	}
 	// A point with no place yet may need a request too, in a later run.
 	c.progress = Progress{Areas: was.Areas, Asks: len(groups) + missing, Waiting: missing}
 	var asks []standing
@@ -341,7 +351,9 @@ func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 		c.progress.Areas = fingerprint
 	}
 	if c.progress != was {
-		if err := s.store.PutProgress(ctx, t.Video.ID, c.progress); err != nil && c.stopped == nil {
+		keep, cancel := keeping(ctx)
+		defer cancel()
+		if err := s.store.PutProgress(keep, t.Video.ID, c.progress); err != nil && c.stopped == nil {
 			return c.r, fmt.Errorf("record how far the video is: %w", err)
 		}
 	}
@@ -386,13 +398,22 @@ func (c *covering) ask(ctx context.Context, asks []standing) {
 		c.settle(ctx, st, d.content, d.failed, d.err)
 	}
 	for _, a := range again {
-		if c.stopped != nil {
+		var content Content
+		var failed []string
+		var err error
+		if c.stopped == nil {
+			content, failed, err = c.s.writer.second(ctx, a.draft, calls)
+		} else {
 			// The lines that passed in the first answer are paid for, so they are kept.
-			content, failed, err := a.or(Content{}, []string{c.stopped.Error()}, c.stopped)
-			c.settle(ctx, a.standing, content, failed, err)
-			continue
+			content, failed, err = a.or(Content{}, []string{c.stopped.Error()}, c.stopped)
 		}
-		content, failed, err := c.s.writer.second(ctx, a.draft, calls)
+		// A run out of time would pay for the first answer again, so without any line its refused try is stored.
+		if ctx.Err() != nil && err != nil && !unusable(err) {
+			if c.stopped == nil {
+				c.stopped = err
+			}
+			content, failed, err = a.or(Content{}, []string{err.Error()}, a.err)
+		}
 		c.settle(ctx, a.standing, content, failed, err)
 	}
 	// With only retries cut off, the limit did what it is for.
@@ -403,7 +424,9 @@ func (c *covering) ask(ctx context.Context, asks []standing) {
 
 // settle stores and counts what came of asking about a group.
 func (c *covering) settle(ctx context.Context, st standing, content Content, failed []string, err error) {
-	got, err := c.s.settle(ctx, c.t.Video.ID, st, content, failed, err)
+	keep, cancel := keeping(ctx)
+	defer cancel()
+	got, err := c.s.settle(keep, c.t.Video.ID, st, content, failed, err)
 	c.count(got)
 	c.r.Skipped += len(st.open) - len(got)
 	if st.failures == 0 {
@@ -416,6 +439,11 @@ func (c *covering) settle(ctx context.Context, st standing, content Content, fai
 	if err != nil && !unusable(err) && c.stopped == nil {
 		c.stopped = err
 	}
+}
+
+// keeping is ctx for storing what is paid for: it does not end with ctx, but keepWait after now.
+func keeping(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), keepWait)
 }
 
 func (c *covering) count(got []answered) {

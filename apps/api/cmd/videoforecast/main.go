@@ -276,11 +276,8 @@ func build(s settings, cfg *config.Config, e endpoints) (tasks, error) {
 	claude := func(maxCalls int) summary.Summarizer {
 		return anthropic.NewClient(s.logger, anthropic.Options{
 			APIKey: cfg.Anthropic.APIKey, Model: cfg.Anthropic.Model, DailyCap: cfg.Anthropic.DailyCap,
-			Counter: summary.CallShare{
-				Own:    firestorecalls.NewIn(client, firestorevideosummaries.CallCollection),
-				Shared: firestorecalls.New(client),
-				Max:    maxCalls,
-			},
+			Counter: videosummary.Share(firestorecalls.NewIn(client, firestorevideosummaries.CallCollection),
+				firestorecalls.New(client), maxCalls),
 			UserAgent: cfg.App.UserAgent, BaseURL: e.claude,
 		})
 	}

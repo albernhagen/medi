@@ -1,6 +1,6 @@
 # Claude daily call cap and cost log
 
-Medi sends at most `MEDI_ANTHROPIC_DAILYCAP` requests to Claude per UTC day (default 40), across every API instance and restart. That keeps Claude spend at most at about $4.98 for a 30-day month on `claude-haiku-5-5`, where the brief allows about $5 (the sum is in [ADR-0982](../architecture/adr/0982-keep-claude-requests-for-the-new-video.md); output limits: 3,072 tokens in [ADR-0108](../architecture/adr/0108-more-room-for-the-claude-answer.md), and 5,120 for the video summaries in [ADR-0971](../architecture/adr/0971-video-summaries-as-structured-output-and-retries.md)). Decision: [ADR-0079](../architecture/adr/0079-claude-daily-cap-in-firestore.md), which replaces the in-memory count of [ADR-0075](../architecture/adr/0075-claude-summarizer-over-rest.md).
+Medi sends at most `MEDI_ANTHROPIC_DAILYCAP` requests to Claude per UTC day (default 40), across every API instance and restart. That keeps Claude spend at most at about $4.98 for a 30-day month ($5.15 for a 31-day one) on `claude-haiku-5-5`, where the brief allows about $5 (the sum is in [ADR-0982](../architecture/adr/0982-keep-claude-requests-for-the-new-video.md); output limits: 3,072 tokens in [ADR-0108](../architecture/adr/0108-more-room-for-the-claude-answer.md), and 5,120 for the video summaries in [ADR-0971](../architecture/adr/0971-video-summaries-as-structured-output-and-retries.md)). Decision: [ADR-0079](../architecture/adr/0079-claude-daily-cap-in-firestore.md), which replaces the in-memory count of [ADR-0075](../architecture/adr/0075-claude-summarizer-over-rest.md).
 
 ## Product
 
@@ -8,6 +8,7 @@ Medi sends at most `MEDI_ANTHROPIC_DAILYCAP` requests to Claude per UTC day (def
 - `cmd/summarize`, run by hand, has its own count: one request and its retry per run, not in the day's count.
 - Summaries of Chris Tomer's video use at most 24 of the day's requests ([ADR-0982](../architecture/adr/0982-keep-claude-requests-for-the-new-video.md)), which leaves at least 16 for area summaries. Work for an earlier day's video and opened Tomer tabs leave enough of the 24 for the new video ([how](tomer-video-summary.md#how-the-days-requests-are-shared)).
 - Summaries the daily email makes before it is sent use at most 20 ([ADR-0313](../architecture/adr/0313-digest-makes-missing-summaries.md), [daily digest](daily-digest.md#summaries)). The two shares add up to more than 40, so on a day when the video uses all of its 24, the email and page views share 16.
+- Until Chris Tomer's new video has had its first pass, or 15:00 in Denver, the email and page views stop at 40 less the requests kept for it ([how](tomer-video-summary.md#how-the-days-requests-are-shared)). The log then says the daily limit is reached with `calls_today` under `daily_cap`.
 - A retry after a failed request counts as a request.
 - A restart, a deploy or a second Cloud Run instance does not reset the count.
 - If the count can't be read or written in Firestore, Medi sends nothing and the summarizer returns `summary.ErrUnavailable`.

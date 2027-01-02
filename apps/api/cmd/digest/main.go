@@ -508,8 +508,11 @@ func openForecasts(s settings, client *firestorerest.Client, bc *bcsnow.Client, 
 	reports := avcanlog.New(avcan.NewClient(s.logger, cfg.App.UserAgent), time.Now)
 	avalancheLog := avalanchelog.NewService(firestorelog.New(client), []avalanchelog.Source{reports},
 		avalanchelog.Options{Now: time.Now, Logger: s.logger})
+	// The shared count leaves the requests Chris Tomer's new video still needs (ADR-0982).
+	shared := videosummary.ForOthers(firestorecalls.New(client), firestorevideos.New(client),
+		firestorevideosummaries.New(client), time.Now, s.logger)
 	ask := openSummaries(cfg, s.logger, summary.CallShare{
-		Own: firestorecalls.NewIn(client, digestClaudeCalls), Shared: firestorecalls.New(client), Max: digestClaudeCap,
+		Own: firestorecalls.NewIn(client, digestClaudeCalls), Shared: shared, Max: digestClaudeCap,
 	}, store, "", time.Now)
 	summaryTime := &timeBudget{left: summaryBudget}
 	locations := location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget)
