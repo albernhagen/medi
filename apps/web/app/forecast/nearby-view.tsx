@@ -3,7 +3,8 @@
 // and places): the station table whose rows open a 30-day depth chart, and the place list with Save.
 // nearby-section.tsx streams each in on its own. What they say is worked out in nearby.ts.
 import { useEffect, useRef, useState } from "react";
-import { Cell } from "../../components/measure";
+import { useUnits } from "../../components/account-units";
+import { Cell, Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { SaveButton, type SaveAction } from "../areas/save-button";
 import { pointHref } from "../search/places";
@@ -22,6 +23,7 @@ export function StationDepth({
   result: SnowDepthResult | undefined;
   pointElevationFeet: number;
 }) {
+  const units = useUnits();
   if (!result) {
     return (
       <p className="note quiet" role="status">
@@ -30,7 +32,8 @@ export function StationDepth({
     );
   }
   const own = ownDepth(result, row);
-  if (own.ok) return <MeasuredDepth view={measuredDepthView(own.depth, pointElevationFeet)} />;
+  if (own.ok)
+    return <MeasuredDepth view={measuredDepthView(own.depth, pointElevationFeet, units)} />;
   return (
     <p role="alert">
       {typeof own.message === "string"
@@ -141,7 +144,9 @@ export function StationTable({
                   {row.name}
                 </a>
               )}
-              <span className="station-where">{row.where}</span>
+              <span className="station-where">
+                <Measure text={row.where} />
+              </span>
               <span className="station-where">
                 {row.readAt ? (
                   <FreshnessLine what="Reading from" at={row.readAt} />
@@ -189,7 +194,9 @@ export function PlaceList({ rows, save }: { rows: readonly PlaceRow[]; save: Sav
             <a className="standalone-link" href={pointHref(row, row.name)}>
               {row.name}
             </a>
-            <p className="note quiet">{row.about}</p>
+            <p className="note quiet">
+              <Measure text={row.about} />
+            </p>
           </div>
           {row.saved ? (
             <p className="quiet">Saved</p>

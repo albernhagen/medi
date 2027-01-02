@@ -316,3 +316,32 @@
     display: none;
   }
 }
+
+/* In metric "23–38 cm" and "0.8 mm" are wider than in inches (MEDI-898): on a phone a day's snow takes
+   the room the date leaves, and the models' days sit closer in smaller type. A range too long for its
+   line puts "cm" under its numbers, as on the Areas page. */
+@media (max-width: 700px) {
+  .forecast-metric .day-card {
+    grid-template-columns: minmax(0, 1fr) minmax(max-content, 4.9rem) minmax(max-content, 3.4rem);
+  }
+
+  .forecast-metric .day-card-press {
+    grid-template-columns: 4.9rem minmax(0, 1fr);
+  }
+
+  .forecast-metric .day-card-snow {
+    white-space: normal;
+  }
+
+  .forecast-metric .snow-table:not(.station-table, .accuracy-table) {
+    font-size: var(--text-sm);
+  }
+
+  .forecast-metric .snow-table:not(.station-table, .accuracy-table) :is(th, td) {
+    padding-inline: var(--space-1);
+  }
+
+  .forecast-metric .snow-table:not(.station-table, .accuracy-table) th:first-child {
+    padding-left: 0;
+  }
+}

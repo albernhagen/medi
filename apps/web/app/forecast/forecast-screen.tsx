@@ -34,7 +34,7 @@ import { ViewLink } from "./view-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityPanel, type ProbabilityPanel, type ProbabilityResult } from "./probabilities";
 import { RANGES } from "./hour-by-hour";
-import { daysSpan, WATER_LABEL, WATER_NOTE } from "./snow-math";
+import { daysSpan, WATER_LABEL, waterNote } from "./snow-math";
 import { SnowTypeWord } from "./snow-type-word";
 import { snowTable, stakeHourOn, startHour } from "./stake";
 import {
@@ -43,7 +43,7 @@ import {
   type ForecastTotals,
   type SnowTotal,
 } from "./terrain-adjustment";
-import { length } from "../../lib/units";
+import { length, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import { buildForecastView, PHONE_TABLE_DAYS, type ForecastView } from "./view";
 
 const OPEN_METEO_URL = "https://open-meteo.com/";
@@ -54,23 +54,25 @@ function TotalFigure({
   total,
   main = false,
   from,
+  units,
 }: {
   label: string;
   total: SnowTotal;
   main?: boolean;
   from?: string;
+  units: UnitSystem;
 }) {
   const water = total.water;
   return (
     <div>
       <dt>{label}</dt>
       <dd className={main ? "large-reading" : "second-reading"}>
-        <Measure text={`${length(total.snow, { rounding: "tenths" })} of snow`} />
+        <Measure text={`${length(total.snow, { system: units, rounding: "tenths" })} of snow`} />
       </dd>
       {water === null ? null : (
         <dd>
           <Measure
-            text={`${WATER_LABEL}: ${length(water, { kind: "water", rounding: "hundredths" })}`}
+            text={`${WATER_LABEL}: ${length(water, { system: units, kind: "water", rounding: "hundredths" })}`}
           />
         </dd>
       )}
@@ -83,7 +85,7 @@ function TotalFigure({
  * The table's days added up (MEDI-358): the raw total as the main figure and, when a station gives
  * the models a factor, the total adjusted for terrain as a smaller second figure beside it.
  */
-function SnowTotals({ totals }: { totals: ForecastTotals | null }) {
+function SnowTotals({ totals, units }: { totals: ForecastTotals | null; units: UnitSystem }) {
   const adjustment = totals?.adjustment ?? null;
   return (
     <div className="snow-totals">
@@ -93,11 +95,12 @@ function SnowTotals({ totals }: { totals: ForecastTotals | null }) {
             Total for {daysSpan(totals.days)}: the Average row, added up before rounding.
           </p>
           <dl>
-            <TotalFigure label="Raw total" total={totals.raw} main />
+            <TotalFigure label="Raw total" total={totals.raw} units={units} main />
             {adjustment ? (
               <TotalFigure
                 label="Adjusted for terrain"
                 total={adjustment.total}
+                units={units}
                 from={factorLine(adjustment)}
               />
             ) : null}
@@ -453,7 +456,8 @@ export function LiveForecast({
     day,
     view.fieldDays.map((d) => d.date),
   );
-  const table = snowTable(view.tableDays);
+  const metric = view.units === "metric";
+  const table = snowTable(view.tableDays, view.units);
   // The field's likely range. A rejected promise would reach the browser as an error, so it becomes a
   // failed panel here.
   const panel = probabilities?.then(
@@ -470,7 +474,7 @@ export function LiveForecast({
         </p>
       ) : null}
       <HowToRead>
-        <p>{WATER_NOTE} A dash means the model has no full day of data.</p>
+        <p>{waterNote(view.units)} A dash means the model has no full day of data.</p>
       </HowToRead>
       <table className="snow-table">
         {/* The key to the table's two numbers, so it stays in view. */}
@@ -511,7 +515,7 @@ export function LiveForecast({
           ))}
         </tbody>
       </table>
-      <SnowTotals totals={view.totals} />
+      <SnowTotals totals={view.totals} units={view.units} />
       <details className="snow-math">
         <summary>{view.snowMath.title}</summary>
         {view.snowMath.paragraphs.map((text) => (
@@ -534,7 +538,11 @@ export function LiveForecast({
           <SnowTypeWord type={view.storm.type} labelled />
         </div>
       ) : null}
-      {view.storm.detail ? <p className="storm-detail">{view.storm.detail}</p> : null}
+      {view.storm.detail ? (
+        <p className="storm-detail">
+          <Measure text={view.storm.detail} />
+        </p>
+      ) : null}
       {view.storm.more ? (
         <p className="note quiet">
           <Measure text={view.storm.more} />
@@ -560,14 +568,14 @@ export function LiveForecast({
   // then the lines to other views. page-sections.ts says which view has which section; the page
   // passes null for the parts it streams in for other views.
   return (
-    <main className="forecast">
+    <main className={metric ? "forecast forecast-metric" : "forecast"}>
       {remember}
       <div className="forecast-wrap forecast-intro">
         <AreaHead
           name={view.name}
           custom={custom}
           facts={[
-            `${view.elevationApproximate ? "About " : ""}${view.elevationFeet} ft`,
+            `${view.elevationApproximate ? "About " : ""}${view.elevationText}`,
             ...(view.place ? [view.place] : []),
           ]}
           address={view.address}
@@ -580,7 +588,11 @@ export function LiveForecast({
           {elevationSwitch && shown !== "charts" ? (
             <div className="elevations">
               {elevationSwitch}
-              {elevationNote ? <p className="note quiet elevation-note">{elevationNote}</p> : null}
+              {elevationNote ? (
+                <p className="note quiet elevation-note">
+                  <Measure text={elevationNote} />
+                </p>
+              ) : null}
             </div>
           ) : null}
           {view.stale ? (
@@ -624,6 +636,7 @@ export function LiveForecast({
               sun={view.sunTimes}
               chosen={stakeDate}
               query={nav.query}
+              units={view.units}
             />
           </div>
         ) : null}
@@ -705,7 +718,8 @@ export function LiveForecast({
             {view.hasNbm
               ? "NBM's snow ratio in cold storms or one from the temperature"
               : "a snow ratio from the temperature"}
-            , because Open-Meteo assumes 7 inches of snow to 1 of water.
+            , because Open-Meteo assumes 7 {metric ? "centimetres" : "inches"} of snow to 1 of
+            water.
           </li>
           <SourceLine lead="Each model's page" links={view.sourceLinks.models} />
           <SourceLine
@@ -721,14 +735,15 @@ export function LiveForecast({
         <MoreForecasts links={view.sourceLinks.more} />
         <p className="foot-quiet">
           Forecast for {view.coordinates}, at {view.elevationApproximate ? "about " : ""}
-          {view.elevationFeet} ft. Times are in {view.timeZone}.
+          <Measure text={view.elevationText} />. Times are in {view.timeZone}.
         </p>
         {/* A saved area has its full address in Manage. */}
         {manage ? null : <p className="foot-quiet">The place in full: {view.address}.</p>}
         {view.elevationApproximate ? (
           <p className="foot-quiet">
             The elevation is from Open-Meteo&apos;s 90 m elevation model, because USGS didn&apos;t
-            answer. On steep ground it can be hundreds of feet off.
+            answer. On steep ground it can be{" "}
+            {metric ? "a hundred metres or more" : "hundreds of feet"} off.
           </p>
         ) : null}
       </Foot>
@@ -776,6 +791,7 @@ export function ForecastScreen({
   danger = null,
   givenName = null,
   dataAge = null,
+  units = UNIT_SYSTEM,
   ...parts
 }: Parts & {
   state: ForecastState;
@@ -787,6 +803,8 @@ export function ForecastScreen({
   danger?: ReactNode;
   givenName?: string | null;
   dataAge?: ReactNode;
+  /** What the account reads Medi in. */
+  units?: UnitSystem;
 }) {
   const nav = { shown, tabs, query, danger };
   const { alerts, avalanche, avalancheText, discussion, videoSummary, sources } = parts;
@@ -812,7 +830,7 @@ export function ForecastScreen({
         </Ask>
       );
     case "ready": {
-      const view = buildForecastView(state.forecast, now, givenName);
+      const view = buildForecastView(state.forecast, now, givenName, units);
       if (!view.hasData) {
         const { nearby, seasonSnowpack, maps, history, accuracy } = parts;
         const lower =

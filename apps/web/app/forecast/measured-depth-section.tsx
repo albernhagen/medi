@@ -86,8 +86,8 @@ export function MeasuredDepth({ view }: { view: MeasuredDepthView }) {
         <p>The station has no reading in the last 30 days.</p>
       )}
       <p className="note quiet">
-        {view.station}, {view.where}. Depth at this point can differ with elevation, wind and
-        aspect.{" "}
+        {view.station}, <Measure text={view.where} />. Depth at this point can differ with
+        elevation, wind and aspect.{" "}
         <a className="standalone-link" href={view.url} rel="noreferrer">
           Station page
         </a>

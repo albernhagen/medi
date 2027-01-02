@@ -13,6 +13,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { Measure } from "../../components/measure";
 import { CustomTag } from "../areas/custom-tag";
 import { RefreshButton, ReloadNote, useReload } from "../reload/data-age";
 import { formIsOpen } from "../reload/open-forms";
@@ -102,7 +103,7 @@ export function AreaHead({
         )}
       </div>
       <p className="quiet head-facts">
-        {facts.join(" · ")}
+        <Measure text={facts.join(" · ")} />
         {forecastAt ? (
           <>
             {" · "}

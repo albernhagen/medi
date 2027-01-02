@@ -1,5 +1,6 @@
 // The other elevations' lines on the snow total chart (MEDI-653): the models' average snow at each,
 // against the average at the elevation shown. Pure functions only.
+import { UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import { feetText } from "../areas/elevations";
 import { mean, toModelSeries, type ApiForecast, type HourlyForecast, type Value } from "./forecast";
 import { RANGES } from "./hour-by-hour";
@@ -46,6 +47,7 @@ export interface ElevationTotals {
 export function elevationTotals(
   lines: readonly ElevationLine[],
   { times, models }: Pick<HourlyForecast, "times" | "models">,
+  units: UnitSystem = UNIT_SYSTEM,
 ): ElevationTotals[] {
   const drawn = new Set(models.filter((m) => m.inConsensus).map((m) => m.id));
   return lines
@@ -56,7 +58,7 @@ export function elevationTotals(
         const present = shown.flatMap((m) => m.snowTotal[i] ?? []);
         return present.length > 0 ? mean(present) : null;
       });
-      return { feet: line.feet, name: feetText(line.feet), values };
+      return { feet: line.feet, name: feetText(line.feet, units), values };
     });
 }
 

@@ -24,7 +24,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import { bandPath, linearScale, linePath, markStep, niceDomain } from "./chart-geometry";
+import { bandPath, linearScale, linePath, markStep, roundDomain } from "./chart-geometry";
 import {
   bringIntoView,
   clampFirst,
@@ -34,8 +34,20 @@ import {
   nearestShown,
 } from "./chart-scroll";
 import { Scrolled, useChartScroll, useLiveFirst, type ScrollView } from "./chart-scroller";
-import { Measure } from "../../components/measure";
-import { length, spokenLengths, tickLabel, type LengthKind } from "../../lib/units";
+import { useUnits } from "../../components/account-units";
+import { Measure, MeasureMetric } from "../../components/measure";
+import {
+  elevation as elevationText,
+  fullTemperature,
+  length,
+  measureFrom,
+  speed,
+  speedUnit,
+  spokenLengths,
+  temperatureUnit,
+  tickLabel,
+  type LengthKind,
+} from "../../lib/units";
 import {
   DEFAULT_CHOICES,
   readChoices,
@@ -135,11 +147,11 @@ import {
 } from "./hour-by-hour";
 import {
   CARD_WIDTH,
-  EDGE_ROOM,
   cardBox,
   dayCells,
   dayDate,
   depthDomain,
+  edgeRoom,
   depthModels,
   hourAfterReload,
   hourAt,
@@ -151,10 +163,12 @@ import {
   midnightHours,
   solidLabelRight,
   nowHour,
+  poleMarks,
   readingsAt,
   sliderBox,
   snowTicks,
   snowTop,
+  temperatureScale,
   xAt,
   type EdgeRoom,
   type ModelReading,
@@ -330,27 +344,26 @@ function Grid({
 
 /**
  * Tick values above their gridlines, drawn over the data and the stake, on one edge at every hour
- * (MEDI-622). The unit is on the top one only. A chart of snow, water or depth passes `length` and
- * no unit: its ticks are inches and go through the unit formatter, number and unit together.
+ * (MEDI-622). The ticks are the API's values, picked to be round in the reader's unit. A chart of snow or
+ * depth passes `length`, and its unit is on the top tick only; the others label one tick, with `format`.
  */
 function TickLabels({
   frame,
   y,
   ticks,
-  unit = "",
   length,
   side = "right",
-  format,
+  format = String,
 }: {
   frame: Frame;
   y: (v: number) => number;
   ticks: number[];
-  unit?: string;
   length?: LengthKind;
   side?: "left" | "right";
-  /** The number's text, for a scale such as feet that needs a thousands comma. */
+  /** The number with its unit. */
   format?: (t: number) => string;
 }) {
+  const system = useUnits();
   return (
     <g>
       {ticks.map((t, i) => (
@@ -361,9 +374,7 @@ function TickLabels({
           y={y(t) - 5}
           textAnchor={side === "left" ? "start" : "end"}
         >
-          {length
-            ? tickLabel(t, i === ticks.length - 1, { kind: length })
-            : `${format ? format(t) : t}${i === ticks.length - 1 ? unit : ""}`}
+          {length ? tickLabel(t, i === ticks.length - 1, { system, kind: length }) : format(t)}
         </text>
       ))}
     </g>
@@ -561,19 +572,20 @@ function clearOfFades({ view, width, x }: Frame): [number, number] {
   ];
 }
 
-/** The snow stake's pole, marked every inch in black and white. */
+/** The snow stake's pole, marked every inch, or every 5 cm, in black and white. */
 function Pole({ frame, y, top }: { frame: Frame; y: (v: number) => number; top: number }) {
   const stakeX = frame.x(frame.hour);
+  const marks = poleMarks(top, useUnits());
   return (
     <g className="pole">
-      {Array.from({ length: top }, (_, k) => (
+      {marks.slice(1).map((mark, k) => (
         <rect
           key={k}
           className={k % 2 === 0 ? "pole-black" : "pole-white"}
           x={stakeX - 4}
           width={8}
-          y={y(k + 1)}
-          height={y(k) - y(k + 1)}
+          y={y(mark)}
+          height={y(marks[k]!) - y(mark)}
         />
       ))}
     </g>
@@ -610,6 +622,7 @@ function SnowChart({
   /** The bands the scale takes in: those on screen, raw and adjusted together. */
   scaleBands: (Band | null)[] | null;
 }) {
+  const units = useUnits();
   const height = phone ? 230 : 300;
   const top = 16;
   const bottom = height - 1;
@@ -618,9 +631,9 @@ function SnowChart({
     ...highsOfBands(scaleBands ?? []),
     ...others.flatMap((o) => onScreen(frame, o.values).filter((v) => v !== null)),
   ];
-  const domainTop = snowTop(highs);
+  const domainTop = snowTop(highs, units);
   const y = linearScale([0, domainTop], [bottom, top]);
-  const ticks = snowTicks(domainTop);
+  const ticks = snowTicks(domainTop, units);
   const xs = frame.times.map((_, i) => frame.x(i));
   const lows = lowsOf(hourly.snowTotal);
   const modelLines = hourly.models.map((model) => ({ model, values: model.snowTotal }));
@@ -727,21 +740,18 @@ function TemperatureChart({
   hourly: HourlyForecast;
   bands: (Band | null)[] | null;
 }) {
+  const units = useUnits();
   const height = 128;
   const top = 16;
   const bottom = height - 1;
   const present = onScreen(frame, hourly.temperature).filter((s): s is Spread => s !== null);
   const feels = onScreen(frame, hourly.feelsLike).filter((v): v is number => v !== null);
   const inBands = onScreen(frame, bands ?? []).flatMap((b) => (b ? [b.outerLow, b.outerHigh] : []));
-  const min = Math.min(32, ...present.map((s) => s.low), ...feels, ...inBands);
-  const max = Math.max(32, ...present.map((s) => s.high), ...feels, ...inBands);
-  // Whole tens, so the lines fill the row. Ticks stay clear of the freezing line's own label.
-  const low = Math.floor(min / 10) * 10;
-  const high = Math.ceil(max / 10) * 10;
-  const y = linearScale([low, high], [bottom, top]);
-  const ticks = Array.from({ length: (high - low) / 10 }, (_, k) => low + (k + 1) * 10).filter(
-    (t) => t % 20 === 0 && Math.abs(t - 32) >= 12,
+  const { domain, ticks } = temperatureScale(
+    [...present.flatMap((s) => [s.low, s.high]), ...feels, ...inBands],
+    units,
   );
+  const y = linearScale(domain, [bottom, top]);
   const xs = frame.times.map((_, i) => frame.x(i));
   const lines = hourly.models.map((model) => ({
     model,
@@ -757,14 +767,20 @@ function TemperatureChart({
       edge={
         <>
           <LineNames {...drawn} bottom={bottom} blocked={[y(32) + 16]} />
-          <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit="°F" side="left" />
+          <TickLabels
+            frame={frame}
+            y={y}
+            ticks={ticks.slice(-1)}
+            side="left"
+            format={(t) => fullTemperature(t, units)}
+          />
           <text
             className="tick freezing-label"
             x={edgeWidth(frame)}
             y={y(32) + 16}
             textAnchor="end"
           >
-            Freezing, 32°F
+            {`Freezing, ${fullTemperature(32, units)}`}
           </text>
         </>
       }
@@ -800,6 +816,7 @@ function TemperatureChart({
  * to the lowest, from the models in consensus. A block no model has gets no bar, never a 0 bar.
  */
 function SnowfallChart({ frame, blocks }: { frame: Frame; blocks: SnowBlock[] }) {
+  const units = useUnits();
   const height = 112;
   const top = 16;
   const bottom = height - 1;
@@ -807,7 +824,8 @@ function SnowfallChart({ frame, blocks }: { frame: Frame; blocks: SnowBlock[] })
   const highs = blocks.flatMap((b) =>
     b.high === null || b.to <= first || b.from >= first + hours ? [] : [b.high],
   );
-  const { domain, ticks } = niceDomain(0, Math.max(1, ...highs), 2);
+  const least = units === "metric" ? measureFrom("snow", 2, units) : 1;
+  const { domain, ticks } = roundDomain("snow", 0, Math.max(least, ...highs), 2, units);
   const y = linearScale(domain, [bottom, top]);
   return (
     <Svg
@@ -851,6 +869,7 @@ function FreezingChart({
   hourly: HourlyForecast;
   elevation: number;
 }) {
+  const units = useUnits();
   const height = 128;
   const top = 16;
   const bottom = height - 1;
@@ -861,15 +880,16 @@ function FreezingChart({
   const levels = lines.flatMap((l) =>
     onScreen(frame, l.values).filter((v): v is number => v !== null),
   );
-  const { domain, ticks } = niceDomain(
+  const { domain, ticks } = roundDomain(
+    "elevation",
     Math.min(elevation, ...levels),
     Math.max(elevation, ...levels),
     3,
+    units,
   );
   const y = linearScale(domain, [bottom, top]);
-  const label = elevationLabel(elevation);
+  const label = elevationLabel(elevation, units);
   const labelY = y(elevation) > bottom - 20 ? y(elevation) - 6 : y(elevation) + 16;
-  const thousands = (t: number) => t.toLocaleString("en-US");
   const drawn = { frame, y, lines, top };
   return (
     <Svg
@@ -882,9 +902,8 @@ function FreezingChart({
             frame={frame}
             y={y}
             ticks={ticks.slice(-1)}
-            unit=" ft"
             side="left"
-            format={thousands}
+            format={(t) => elevationText(t, units)}
           />
           <text className="tick freezing-label" x={edgeWidth(frame)} y={labelY} textAnchor="end">
             {label}
@@ -943,6 +962,7 @@ function WindChart({
   hourly: HourlyForecast;
   bands: (Band | null)[] | null;
 }) {
+  const units = useUnits();
   const height = 148;
   const arrowRow = ARROW_ROW;
   const top = arrowRow + 16;
@@ -956,7 +976,7 @@ function WindChart({
     ...lines.flatMap((l) => onScreen(frame, l.values).filter((v): v is number => v !== null)),
     ...highsOfBands(onScreen(frame, bands ?? [])),
   ];
-  const { domain, ticks } = niceDomain(0, Math.max(1, ...values), 3);
+  const { domain, ticks } = roundDomain("speed", 0, Math.max(1, ...values), 3, units);
   const y = linearScale(domain, [bottom, top]);
   const xs = frame.times.map((_, i) => frame.x(i));
   const drawn = { frame, y, lines, top };
@@ -967,7 +987,7 @@ function WindChart({
       edge={
         <>
           <LineNames {...drawn} bottom={bottom} blocked={tickBaselines(y, ticks.slice(-1))} />
-          <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" mph" />
+          <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} format={(t) => speed(t, units)} />
         </>
       }
     >
@@ -1194,6 +1214,7 @@ function DepthChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast })
   const bottom = height - 1;
   const { domain, ticks } = depthDomain(
     highsOf(onScreen(frame, hourly.snowDepth)).filter((v) => v !== null),
+    useUnits(),
   );
   const y = linearScale(domain, [bottom, top]);
   const xs = frame.times.map((_, i) => frame.x(i));
@@ -1416,7 +1437,8 @@ function ChanceText({ chance, short = false }: { chance: number | null; short?: 
  * Each day's chance of at least 1, 6 and 12 inches, as three rows of cells lined up with the day
  * band: one cell per day, as wide as that day's hours, so each starts at the charts' midnight line.
  * Each cell is the chance as a number over a small bar, white on the field. Each row's label says the
- * chance on the stake's day: "1″ or more: 22% on Thu Feb 19" (MEDI-654).
+ * chance on the stake's day: "1″ or more: 22% on Thu Feb 19" (MEDI-654). In metric they are
+ * called 2.5, 15 and 30 cm.
  */
 function ChanceRows({
   days,
@@ -1433,10 +1455,12 @@ function ChanceRows({
   adjusted?: boolean;
 }) {
   const { times } = frame;
+  const units = useUnits();
   const cells = dayCells(times);
   const rows = chanceRows(
     days,
     cells.map((c) => c.date),
+    units,
   );
   return (
     <div className={adjusted ? "chance-rows adjusted" : "chance-rows"}>
@@ -1539,6 +1563,7 @@ function GroupRow({
   plot,
 }: Pick<RowProps, "reading" | "children" | "help"> & { group: Group; plot: PlotHandlers }) {
   const bodyId = useId();
+  const longest = LONGEST_HEADERS[useUnits()][group.id];
   return (
     <div className={`field-row chart-group${group.open ? "" : " closed"}`}>
       <div className="reading">
@@ -1552,12 +1577,12 @@ function GroupRow({
           >
             <span className="group-name">{group.name}</span>
             <span className="group-reading">
-              <Held longest={LONGEST_HEADERS[group.id].reading}>
+              <Held longest={longest.reading}>
                 <Shown text={group.header.reading} />
               </Held>
             </span>
             <span className="group-note">
-              <Held longest={LONGEST_HEADERS[group.id].note}>{group.header.note}</Held>
+              <Held longest={longest.note}>{group.header.note}</Held>
             </span>
           </button>
         </h3>
@@ -1783,6 +1808,11 @@ export function SnowField({
   forecastAt?: Dated | null;
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone, startWidth);
+  const units = useUnits();
+  const longest = LONGEST[units];
+  const degrees = `°${temperatureUnit(units)}`;
+  const windUnit = ` ${speedUnit(units)}`;
+  const room = edgeRoom(units);
   // The range: the reader's saved choice once the browser has read it, else the width's default
   // (MEDI-301). A day chosen on Overview past the range also sets it, without saving it. Every chart, the day band and the slider take the range's first hours.
   const [savedRange, setSavedRange] = useState<RangeDays | null>(null);
@@ -2011,8 +2041,8 @@ export function SnowField({
     ...onScreen(frame, snowBands),
     ...onScreen(frame, adjustedBands ?? []),
   ];
-  const read = readingsAt(shown, hour);
-  const headers = groupHeaders(read);
+  const read = readingsAt(shown, hour, units);
+  const headers = groupHeaders(read, units);
   const stakeTime = hourLabelParts(hourly.times[hour] ?? "");
   const blocks = snowBlocks(shown);
   const gustNoteText = noGustNote(hourly);
@@ -2038,10 +2068,10 @@ export function SnowField({
   });
   const words = ensemble
     ? {
-        snow: snowWords(ensemble.snowTotal[hour] ?? null),
-        gust: gustWords(ensemble.gust[hour] ?? null),
-        temperature: temperatureWords(ensemble.temperature[hour] ?? null),
-        adjusted: snowWords(ensemble.adjusted?.snowTotal[hour] ?? null),
+        snow: snowWords(ensemble.snowTotal[hour] ?? null, units),
+        gust: gustWords(ensemble.gust[hour] ?? null, units),
+        temperature: temperatureWords(ensemble.temperature[hour] ?? null, units),
+        adjusted: snowWords(ensemble.adjusted?.snowTotal[hour] ?? null, units),
       }
     : null;
   const modelsSay = someHidden ? "Models shown say" : "Models say";
@@ -2071,12 +2101,12 @@ export function SnowField({
 
   const card = (id: ChartId, values: ReactNode) =>
     phone ? null : (
-      <StakeCard frame={frame} room={EDGE_ROOM[id]} label={read.label}>
+      <StakeCard frame={frame} room={room[id]} label={read.label}>
         {values}
       </StakeCard>
     );
 
-  const others = elevationTotals(otherElevations, shown);
+  const others = elevationTotals(otherElevations, shown, units);
   // The average's dotted line shows without the bands, or against the other elevations' lines.
   const averageShown = !ensemble || others.length > 0;
 
@@ -2277,7 +2307,7 @@ export function SnowField({
                 <ModelReadings models={read.snow.models} />
                 {words ? (
                   <p className="field-quiet band-reading">
-                    <Held longest={[`Most likely ${LONGEST.snowSpan}`]}>
+                    <Held longest={[`Most likely ${longest.snowSpan}`]}>
                       <LikelyText words={words.snow} />
                     </Held>
                   </p>
@@ -2286,8 +2316,8 @@ export function SnowField({
                   <Held
                     longest={[
                       averageShown
-                        ? `${modelsSay} ${LONGEST.snowSpan}, average ${LONGEST.snow} (dotted)`
-                        : `${modelsSay} ${LONGEST.snowSpan}`,
+                        ? `${modelsSay} ${longest.snowSpan}, average ${longest.snow} (dotted)`
+                        : `${modelsSay} ${longest.snowSpan}`,
                     ]}
                   >
                     {modelsSay} <Shown text={read.snow.range} />
@@ -2300,17 +2330,20 @@ export function SnowField({
                 </p>
                 {others.map(({ feet, name, values }) => {
                   const total = values[hour] ?? null;
-                  const text = total === null ? null : length(total, { rounding: "tenths" });
+                  const text =
+                    total === null ? null : length(total, { system: units, rounding: "tenths" });
                   return (
                     <p key={feet} className="field-quiet">
-                      <Held longest={[`At ${name}, average ${LONGEST.snow} (thin grey)`]}>
-                        At {name}, average <Shown text={text} /> (thin grey)
+                      <Held longest={[`At ${name}, average ${longest.snow} (thin grey)`]}>
+                        At <Measure text={name} />, average <Shown text={text} /> (thin grey)
                       </Held>
                     </p>
                   );
                 })}
                 <p className="field-quiet">
-                  <Held longest={LONGEST.snowMath}>{read.snowMath}</Held>
+                  <Held longest={longest.snowMath}>
+                    <MeasureMetric text={read.snowMath ?? ""} />
+                  </Held>
                 </p>
               </>
             }
@@ -2346,7 +2379,7 @@ export function SnowField({
                 <>
                   <h3 className="row-heading">Snow total, adjusted for terrain</h3>
                   <p className="field-quiet band-reading">
-                    <Held longest={[`Most likely ${LONGEST.snowSpan}`]}>
+                    <Held longest={[`Most likely ${longest.snowSpan}`]}>
                       <LikelyText words={words.adjusted} />
                     </Held>
                   </p>
@@ -2379,13 +2412,17 @@ export function SnowField({
             plot={plot}
             reading={
               <>
-                <LargeReading text={read.snowfall.range} longest={LONGEST.blockSpan} />
+                <LargeReading text={read.snowfall.range} longest={longest.blockSpan} />
                 <p className="field-quiet">Pale bar: the highest model. Bright bar: the lowest.</p>
                 <p className="field-quiet">
-                  <Held longest={[LONGEST.blockWater]}>{read.snowfall.water}</Held>
+                  <Held longest={[longest.blockWater]}>
+                    <MeasureMetric text={read.snowfall.water ?? ""} />
+                  </Held>
                 </p>
                 <p className="field-quiet">
-                  <Held longest={[LONGEST.blockRain]}>{read.snowfall.rain}</Held>
+                  <Held longest={[longest.blockRain]}>
+                    <MeasureMetric text={read.snowfall.rain ?? ""} />
+                  </Held>
                 </p>
               </>
             }
@@ -2407,16 +2444,16 @@ export function SnowField({
             help={helpFor("temperature")}
             reading={
               <>
-                <ModelReadings models={read.temperature.models} unit="°F" />
+                <ModelReadings models={read.temperature.models} unit={degrees} />
                 <p className="field-quiet">
-                  <Held longest={[`${modelsSay} ${LONGEST.temperatureSpan}°F`]}>
-                    {modelsSay} <Shown text={read.temperature.range} unit="°F" />
+                  <Held longest={[`${modelsSay} ${longest.temperatureSpan}${degrees}`]}>
+                    {modelsSay} <Shown text={read.temperature.range} unit={degrees} />
                   </Held>
                 </p>
                 {temperatureBands && words ? (
                   <p className="field-quiet band-reading">
-                    <Held longest={[`Most likely ${LONGEST.temperatureBand}°F`]}>
-                      <LikelyText words={words.temperature} unit="°F" />
+                    <Held longest={[`Most likely ${longest.temperatureBand}${degrees}`]}>
+                      <LikelyText words={words.temperature} unit={degrees} />
                     </Held>
                   </p>
                 ) : null}
@@ -2428,7 +2465,7 @@ export function SnowField({
                   <p className="field-quiet">Shading: the lowest to the highest model.</p>
                 ) : null}
                 <p className="field-quiet">
-                  <Held longest={[`Dotted line: ${LONGEST.feelsLike}`, NO_FEELS_LIKE]}>
+                  <Held longest={[`Dotted line: ${longest.feelsLike}`, NO_FEELS_LIKE]}>
                     {read.temperature.feelsLike
                       ? `Dotted line: ${read.temperature.feelsLike}`
                       : NO_FEELS_LIKE}
@@ -2441,10 +2478,10 @@ export function SnowField({
             {card(
               "temperature",
               <>
-                <ModelCard models={read.temperature.models} unit="°F" />
+                <ModelCard models={read.temperature.models} unit={degrees} />
                 {temperatureBands && words ? (
                   <strong>
-                    <LikelyText words={words.temperature} unit="°F" />
+                    <LikelyText words={words.temperature} unit={degrees} />
                   </strong>
                 ) : null}
                 {read.temperature.feelsLike ? <p>{read.temperature.feelsLike}</p> : null}
@@ -2463,8 +2500,8 @@ export function SnowField({
                   <ModelReadings models={read.freezing.models} />
                 )}
                 <p className="field-quiet">
-                  The height where it is 32°F. Where a line is above the dashed line, rain can reach
-                  this point.
+                  The height where it is <Measure text={fullTemperature(32, units)} />. Where a line
+                  is above the dashed line, rain can reach this point.
                 </p>
               </>
             }
@@ -2483,22 +2520,24 @@ export function SnowField({
             help={helpFor("wind")}
             reading={
               <>
-                <LargeReading text={read.wind.speed} unit=" mph" longest={LONGEST.wind} />
+                <LargeReading text={read.wind.speed} unit={windUnit} longest={longest.wind} />
                 <p className="field-quiet">
-                  <Held longest={LONGEST_HEADERS.wind.note.map((from) => `${from}. ${WIND_KEY}`)}>
+                  <Held
+                    longest={LONGEST_HEADERS[units].wind.note.map((from) => `${from}. ${WIND_KEY}`)}
+                  >
                     {headers.wind.note}. {WIND_KEY}
                   </Held>
                 </p>
                 {read.wind.gusts.length > 0 ? (
-                  <ModelReadings models={read.wind.gusts} unit=" mph" />
+                  <ModelReadings models={read.wind.gusts} unit={windUnit} />
                 ) : (
                   <p className="field-quiet">Gusts not given</p>
                 )}
                 {gustNoteText ? <p className="field-quiet">{gustNoteText}</p> : null}
                 {gustBands && words ? (
                   <p className="field-quiet band-reading">
-                    <Held longest={[`Gusts most likely ${LONGEST.gustSpan} mph`]}>
-                      <LikelyText lead="Gusts most likely" words={words.gust} unit=" mph" />
+                    <Held longest={[`Gusts most likely ${longest.gustSpan}${windUnit}`]}>
+                      <LikelyText lead="Gusts most likely" words={words.gust} unit={windUnit} />
                     </Held>
                   </p>
                 ) : null}
@@ -2512,15 +2551,17 @@ export function SnowField({
             {card(
               "wind",
               <>
-                <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
+                <strong>
+                  {read.wind.speed === null ? "—" : `Wind ${read.wind.speed}${windUnit}`}
+                </strong>
                 {read.wind.gusts.length > 0 ? (
-                  <ModelCard models={read.wind.gusts} unit=" mph" />
+                  <ModelCard models={read.wind.gusts} unit={windUnit} />
                 ) : (
                   <p>{read.wind.gust.replace(/^g/, "G")}</p>
                 )}
                 {gustBands && words ? (
                   <p>
-                    <LikelyText lead="Gusts most likely" words={words.gust} unit=" mph" />
+                    <LikelyText lead="Gusts most likely" words={words.gust} unit={windUnit} />
                   </p>
                 ) : null}
               </>,
@@ -2532,9 +2573,11 @@ export function SnowField({
             plot={plot}
             reading={
               <>
-                <LargeReading text={read.sky.word} longest={LONGEST.sky} />
+                <LargeReading text={read.sky.word} longest={longest.sky} />
                 <p className="field-quiet">
-                  <Held longest={LONGEST.skyDetails}>{sky}</Held>
+                  <Held longest={longest.skyDetails}>
+                    <Measure text={sky ?? ""} />
+                  </Held>
                 </p>
                 <p className="field-quiet">
                   Cloud at high, middle and low levels, every 3 hours. Brighter means more cloud.

@@ -1,6 +1,8 @@
 // Pure drawing helpers for the forecast charts: scales, SVG paths and mark spacing.
 // No React, so the rules design.md sets for charts are unit tested here.
 
+import { measureFrom, measureIn, type Measured, type UnitSystem } from "../../lib/units";
+
 export type Point = [x: number, y: number | null];
 
 export interface LinearScale {
@@ -39,6 +41,25 @@ export function niceDomain(
   const ticks: number[] = [];
   for (let t = d0; t <= d1 + step / 2; t += step) ticks.push(Number(t.toFixed(6)));
   return { domain: [d0, d1], ticks };
+}
+
+/**
+ * niceDomain in the reader's unit, for values the API sends in its own (MEDI-898): the ticks are round
+ * centimetres, km/h or metres, and come back as API values, so the data and its scale stay as they are.
+ */
+export function roundDomain(
+  kind: Measured,
+  min: number,
+  max: number,
+  count: number,
+  units: UnitSystem,
+): { domain: [number, number]; ticks: number[] } {
+  // Without the noise of a conversion, which could push a round number up to the next step.
+  const shown = (value: number) =>
+    units === "imperial" ? value : Number(measureIn(kind, value, units).toFixed(6));
+  const { domain, ticks } = niceDomain(shown(min), shown(max), count);
+  const back = (value: number) => measureFrom(kind, value, units);
+  return { domain: [back(domain[0]), back(domain[1])], ticks: ticks.map(back) };
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;

@@ -6,7 +6,7 @@
 // what the section shows. Pure functions only: no React, no fetch, no clock.
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
-import { length } from "../../lib/units";
+import { length, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import type { ForecastState } from "./forecast";
 import { asksSnowDepth, stationName, whereText, type ApiSnowStation } from "./measured-depth";
 import type { RateLimited } from "../../lib/rate-limit";
@@ -148,16 +148,16 @@ export type AccuracyView =
     }
   | { kind: "not_enough_data"; station: string };
 
-/** "0.11″": daily water is small, so two decimals. */
-export function waterText(inches: number): string {
-  return length(inches, { kind: "water", rounding: "hundredths" });
+/** "0.11″": daily water is small, so two decimals. In metric, "3 mm" or "0.5 mm". */
+export function waterText(inches: number, system: UnitSystem = UNIT_SYSTEM): string {
+  return length(inches, { system, kind: "water", rounding: "hundredths" });
 }
 
 /** Whether the model tends to forecast too much or too little water. */
-export function leanText(meanError: number): string {
+export function leanText(meanError: number, system: UnitSystem = UNIT_SYSTEM): string {
   const size = Math.round(Math.abs(meanError) * 100) / 100;
   if (size === 0) return "About right";
-  return `${meanError > 0 ? "Too much" : "Too little"} by ${waterText(size)}`;
+  return `${meanError > 0 ? "Too much" : "Too little"} by ${waterText(size, system)}`;
 }
 
 /** "Oct 30", read as a UTC day so the server's own zone can't move it. */
@@ -190,6 +190,7 @@ export function accuracyStationName(station: ApiAccuracyStation): string {
 export function accuracyView(
   accuracy: ApiForecastAccuracy,
   pointElevationFeet: number,
+  units: UnitSystem = UNIT_SYSTEM,
 ): AccuracyView {
   const station = accuracyStationName(accuracy.station);
   const scored = accuracy.models
@@ -199,15 +200,15 @@ export function accuracyView(
   return {
     kind: "table",
     station,
-    where: whereText(accuracy.station, pointElevationFeet),
+    where: whereText(accuracy.station, pointElevationFeet, units),
     url: accuracy.station.url,
     period: periodText(accuracy.from, accuracy.to),
     attribution: accuracy.station.network === "BC snow station" ? BC_ATTRIBUTION : null,
     rows: scored.map((m) => ({
       id: m.model,
       name: m.name,
-      miss: waterText(m.meanAbsoluteError),
-      lean: leanText(m.meanError),
+      miss: waterText(m.meanAbsoluteError, units),
+      lean: leanText(m.meanError, units),
       days: String(m.days),
     })),
   };
