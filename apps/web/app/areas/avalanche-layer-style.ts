@@ -3,6 +3,7 @@
 // grouped answer. No React, no map library and no network. base-map.ts adds the layers when they are
 // first needed, under the saved areas' pins.
 import { countText, type GroupCircle, type MapAvalanche } from "./avalanche-layer";
+import type { ReportMarks } from "./field-reports-style";
 import type { MapColours, StyleLayer } from "./map-style";
 
 export const AVALANCHES_SOURCE = "medi-avalanches";
@@ -22,8 +23,10 @@ export const RING = { light: 3, dark: 1.5 } as const;
 export interface AvalancheMarks {
   avalanches: readonly MapAvalanche[];
   circles: readonly GroupCircle[];
-  /** The avalanche whose card is open. */
+  /** The avalanche or field report whose card is open. */
   chosen: string | null;
+  /** The field reports, missing while they aren't shown (MEDI-813). */
+  fieldReports?: ReportMarks | undefined;
   /** Each dot gets a ring, so it shows on any colour under it, such as the snow's (MEDI-812). */
   ringed?: boolean;
 }

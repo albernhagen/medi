@@ -12,7 +12,8 @@ import type { PlaceLookupResult } from "../areas/areas-map";
 import { NONE_REPORTED, type AreaInView } from "../areas/avalanche-layer";
 import type { AvalancheMarks } from "../areas/avalanche-layer-style";
 import { STILL_MS } from "../areas/avalanche-layer-view";
-import { avalanche, mapBody } from "../areas/avalanche-sample";
+import { avalanche, fieldReport, fieldReports, mapBody } from "../areas/avalanche-sample";
+import { APPROXIMATE, NO_REPORTS } from "../areas/field-reports";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import type { SnowPictures, StylePin } from "../areas/map-style";
 import { choicesFrom } from "./maps";
@@ -352,7 +353,7 @@ describe("a press on the map", () => {
   });
 });
 
-describe("the reported avalanches (MEDI-812)", () => {
+describe("the reported avalanches (MEDI-812) and field reports (MEDI-813)", () => {
   const AREA: AreaInView = { west: -108, south: 39, east: -107, north: 39.3, widthPx: 420 };
   beforeEach(() => vi.useFakeTimers({ now: new Date("2026-12-31T20:00:00Z") }));
   afterEach(() => vi.useRealTimers());
@@ -509,6 +510,178 @@ describe("the reported avalanches (MEDI-812)", () => {
     await page.press(button("Thu, Dec 24, 2026"));
     await page.send("keydown", card(), { key: "Escape" });
     expect(card().textContent).toContain("Grand Mesa");
+  });
+
+  const section = (label: string) =>
+    all((n) => n.nodeName === "section" && n.attributes.get("aria-label") === label)[0];
+  const openMark = (id: string) => act(async () => base.on.onAvalanche!(id as never));
+
+  it("GivenFieldReportsOffAtFirst_ThenNoneAreAskedFor_AndOnceOnTheyComeWithTheAvalanches", async () => {
+    await show();
+    await stops();
+    expect(input("Field reports").checked).toBe(false);
+    expect(sent().map((query) => query.include)).toEqual([undefined]);
+    expect(marks()!.fieldReports).toBeUndefined();
+    expect(text()).not.toContain("Field report noting");
+
+    const found = [fieldReport(), fieldReport({ id: "report-8", collapsing: true })];
+    answers.avalanches = () =>
+      reported([avalanche({ latitude: 39.2 })], { fieldReports: fieldReports(found) });
+    await turn("Field reports");
+    expect(lastAddress().get("reports")).toBe("on");
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]).toEqual({ ...sent()[0], include: "reports" });
+    expect(marks()!.fieldReports!.reports.map(({ id }) => id)).toEqual(["report-7", "report-8"]);
+    const words = section("Field reports")!.textContent;
+    for (const part of [
+      "2 field reports in this view in the last 30 days, 1 of them noting cracking or collapsing.",
+      "on that avalanche's card",
+      "Field report noting cracking or collapsing",
+      "List of these field reports",
+    ]) {
+      expect(words).toContain(part);
+    }
+
+    // The two share the range.
+    await range("7");
+    expect(sent().at(-1)).toMatchObject({ from: "2026-12-24", include: "reports" });
+
+    await turn("Field reports", false);
+    expect(sent().at(-1)!.include).toBeUndefined();
+    expect(marks()!.fieldReports).toBeUndefined();
+    expect(section("Field reports")).toBeUndefined();
+    await stops({ ...AREA, west: -109 });
+    expect(sent().at(-1)!.include).toBeUndefined();
+  });
+
+  it("GivenGroupedAvalanches_ThenNothingSaysAReportIsOnAnAvalanchesCard", async () => {
+    answers.avalanches = () => reported([], { grouped: true, fieldReports: fieldReports() });
+    await show("reports=on");
+    await stops();
+    expect(text()).toContain("1 field report in this view in the last 30 days.");
+    expect(text()).not.toContain("avalanche's card");
+  });
+
+  it("GivenOnlyFieldReports_ThenThoseAloneAreAskedFor_WithTheRangeTheSourcesAndTheCentersList", async () => {
+    answers.avalanches = () => reported([], { fieldReports: fieldReports() });
+    await show("avalanches=off&reports=on");
+    await stops();
+    expect(sent().map(({ include }) => include)).toEqual(["onlyReports"]);
+    for (const words of ["Last 30 days", "Counts only what was reported to", "own list"]) {
+      expect(text()).toContain(words);
+    }
+    for (const words of ["avalanche's card", "All seasons and filters", NONE_REPORTED]) {
+      expect(text()).not.toContain(words);
+    }
+    // A report with an avalanche is asked for again, as the avalanche.
+    await turn("Avalanches");
+    expect(sent().at(-1)!.include).toBe("reports");
+  });
+
+  it("GivenAReport_WhenPressed_ThenItsDateDistanceSignsPlainTextAndTheOriginal", async () => {
+    const script = "<script>alert(1)</script>\nWhumpf";
+    const found = fieldReport({
+      cracking: true,
+      collapsing: true,
+      sawAvalanche: true,
+      text: script,
+    });
+    answers.avalanches = () => reported([], { fieldReports: fieldReports([found]) });
+    await show("reports=on");
+    await stops();
+    await openMark("report-7");
+    const words = card().textContent;
+    for (const part of [
+      "Field report on Sat, Dec 26, 2026",
+      "3.3 miles from Grand Mesa",
+      "Signs of instabilityCracking and collapsing",
+      "AvalancheSaw one",
+      script,
+      "Reported to Colorado Avalanche Information Center.",
+    ]) {
+      expect(words).toContain(part);
+    }
+    expect(words).not.toContain(APPROXIMATE);
+    expect(link("Original report")).toBe("https://avalanche.state.co.us/invented/report-7");
+    expect(marks()!.chosen).toBe("report-7");
+    await page.send("keydown", card(), { key: "Escape" });
+    expect(card().textContent).toContain("Grand Mesa");
+    // From the list, and then another place's card takes its place.
+    await page.press(button("Sat, Dec 26, 2026", section("Field reports")));
+    expect(card().textContent).toContain("Field report on");
+    await pressBase("onPin", "station:1234");
+    expect(card().textContent).toContain("Invented Mesa SNOTEL");
+    // And back: closing the report's card doesn't bring the station's back.
+    await page.press(button("Sat, Dec 26, 2026", section("Field reports")));
+    await page.send("keydown", card(), { key: "Escape" });
+    expect(card().textContent).toContain("Measured at Invented Mesa SNOTEL");
+  });
+
+  it("GivenReportsAtOneApproximatePlace_ThenTheCardSaysSo_AndStepsThroughThem", async () => {
+    const hidden = { approximateLocation: true, noSigns: true };
+    const found = [fieldReport(hidden), fieldReport({ ...hidden, id: "report-8", noSigns: false })];
+    answers.avalanches = () => reported([], { fieldReports: fieldReports(found) });
+    await show("reports=on");
+    await stops();
+    await openMark("report-7");
+    expect(card().textContent).toContain(APPROXIMATE);
+    expect(card().textContent).toContain("About 3.3 miles from Grand Mesa");
+    expect(card().textContent).toContain("No cracking or collapsing");
+    await page.press(button("Next here (1 of 2)"));
+    expect(card().textContent).toContain("Signs of instabilityNot reported");
+  });
+
+  it("GivenAnAvalancheWithAReport_ThenItsCardHasTheReport_AndSaysNothingTwice", async () => {
+    const own = { id: "report-1", approximateLocation: true, cracking: true };
+    const slid = (change: object) => avalanche({ fieldReport: fieldReport({ ...own, ...change }) });
+    answers.avalanches = () =>
+      reported([slid({ text: "We dug a pit." })], { fieldReports: fieldReports([]) });
+    await show("reports=on");
+    await stops();
+    expect(text()).toContain(NO_REPORTS);
+    await openMark("r1.1");
+    for (const part of ["Avalanche on Thu", "Field report on Sat", "Cracking", APPROXIMATE]) {
+      expect(card().textContent).toContain(part);
+    }
+    expect(card().textContent).toContain("We dug a pit.");
+    expect(link("Original field report")).toContain("report-7");
+
+    // The same record: its words and its link are on the card once.
+    const same = { text: "Cracked above us.…", url: avalanche().url };
+    answers.avalanches = () => reported([slid(same)], { fieldReports: fieldReports([]) });
+    await stops({ ...AREA, west: -109 });
+    expect(card().textContent.split("Cracked above us.")).toHaveLength(2);
+    expect(link("Original field report")).toBeUndefined();
+
+    // Switched off, the card is the avalanche's alone, before the next answer is in.
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    await turn("Field reports", false);
+    expect(card().textContent).toContain("Avalanche on Thu");
+    expect(card().textContent).not.toContain("Field report on");
+  });
+
+  it("GivenTooManyOrAFailure_ThenItSaysSo_AndOneTryAgainAsksAgain", async () => {
+    const groups = [{ latitude: 39.1, longitude: -107.5, count: 700, unstable: 12 }];
+    const many = { grouped: true, count: 700, reports: [], groups };
+    answers.avalanches = () => reported([], { fieldReports: many });
+    await show("reports=on");
+    await stops();
+    expect(text()).toContain("700 field reports in this view in the last 30 days, 12 of them");
+    expect(text()).toContain("Each numbered diamond counts those around it");
+    expect(marks()!.fieldReports!.circles).toMatchObject([
+      { id: "report-group-0", count: 700, unstable: 12 },
+    ]);
+
+    answers.avalanches = () => LIMITED;
+    await stops({ ...AREA, west: -109 });
+    expect(all((n) => n.nodeName === "button" && n.textContent === "Try again")).toHaveLength(1);
+    await turn("Avalanches", false);
+    answers.avalanches = () => ({ ok: false });
+    await stops({ ...AREA, west: -108.5 });
+    expect(text()).toContain("Medi couldn't load the field reports.");
+    answers.avalanches = () => reported([], { fieldReports: fieldReports() });
+    await page.press(button("Try again"));
+    expect(text()).toContain("1 field report in this view in the last 30 days.");
   });
 });
 

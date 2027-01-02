@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { SESSION_COOKIE } from "../app/sign-in/session";
+import { addHiddenCopy } from "./hidden-copy";
 import { keepInside } from "./outside-hosts";
 import { scrollToMap } from "./scroll-to-map";
 
@@ -12,7 +13,10 @@ const SCREENSHOTS = join(import.meta.dirname, "..", "e2e-screenshots");
 /** The Areas map with Bluewood in its middle: an official place with no other within 100 miles (places.yaml). */
 const AT_BLUEWOOD = "/areas?latitude=46.0825&longitude=-117.8508";
 
+// Visible: React keeps a hidden copy of a part that streams in until it is in its place.
 const tag = (page: Page) => page.getByTitle("Only you see this place").filter({ visible: true });
+const customRow = (page: Page) =>
+  page.locator(".area-name", { hasText: "Custom" }).filter({ visible: true });
 const card = (page: Page) => page.getByRole("region", { name: "Selected place" });
 
 async function expectNoSidewaysScroll(page: Page, when: string) {
@@ -30,9 +34,12 @@ async function save(page: Page, name: string, testInfo: TestInfo) {
 
 /** Puts the longest name an area can have, 60 characters, in the place of a short one. */
 const setLongName = (page: Page, selector: string) =>
-  page.locator(selector).evaluate((element) => {
-    element.textContent = "Upper Winterberghuettenabfahrt and the Long North Side Bowls";
-  });
+  page
+    .locator(selector)
+    .filter({ visible: true })
+    .evaluate((element) => {
+      element.textContent = "Upper Winterberghuettenabfahrt and the Long North Side Bowls";
+    });
 
 /** Shows the map, which a phone has behind a switch, and waits until it has loaded or given up. */
 async function readyMap(page: Page, base: "ready" | "failed" = "ready") {
@@ -67,9 +74,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto("/areas");
     await expect(page.getByText(/^Loading\b/)).toHaveCount(0);
     await expect(tag(page)).toHaveCount(1);
-    await expect(page.locator(".area-name", { hasText: "Custom" })).toHaveText(
-      "Rogers Pass Custom",
-    );
+    await expect(customRow(page)).toHaveText("Rogers Pass Custom");
     await expectNoSidewaysScroll(page, "the table");
     await save(page, `custom-row${suffix}`, testInfo);
     await setLongName(page, ".tagged-name");
@@ -110,6 +115,17 @@ for (const colorScheme of ["light", "dark"] as const) {
     await save(page, `official-card${suffix}`, testInfo);
   });
 }
+
+test("GivenAHiddenCopyOfACustomRow_ThenTheTestsReadAndRenameTheOneOnScreen", async ({ page }) => {
+  await page.goto("/areas");
+  await expect(page.getByText(/^Loading\b/)).toHaveCount(0);
+  await expect(customRow(page)).toHaveText("Rogers Pass Custom");
+  await addHiddenCopy(customRow(page));
+  await expect(tag(page)).toHaveCount(1);
+  await expect(customRow(page)).toHaveText("Rogers Pass Custom");
+  await setLongName(page, ".tagged-name");
+  await expect(customRow(page)).toContainText("Upper Winterberghuettenabfahrt");
+});
 
 test("GivenNoWebGl_WhenADotIsPressed_ThenItsCardOpens_AndTabPassesTheDotsBy", async ({ page }) => {
   await page.addInitScript(() => {

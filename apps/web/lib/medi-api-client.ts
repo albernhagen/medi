@@ -172,6 +172,7 @@ import {
   type MapAvalanche,
   type MapGroup,
 } from "../app/areas/avalanche-layer";
+import type { MapFieldReport, MapFieldReports, MapReportGroup } from "../app/areas/field-reports";
 import type {
   ElevationRequest,
   ElevationsSource,
@@ -319,6 +320,7 @@ export const AVALANCHE_MAP_TIMEOUT_MS = 30_000;
 export const AVALANCHE_MAP_MAX = 500;
 export const AVALANCHE_MAP_MAX_GROUPS = 256;
 export const AVALANCHE_MAP_TEXT_MAX_CHARS = 1_003;
+export const MAP_REPORT_TEXT_MAX_CHARS = 503;
 // CAIC's Regional Discussion's own cap: the API may read robots.txt and two answers from CAIC.
 export const CAIC_DISCUSSION_TIMEOUT_MS = 15_000;
 // CAIC's discussions run 1,600 to 2,250 characters; this leaves room and still bounds the page.
@@ -2655,7 +2657,53 @@ function mapAvalancheOf(value: unknown): MapAvalanche | undefined {
   if (!id || source === undefined || !url || !point) return undefined;
   if (date === undefined || !LOCAL_DATE.test(date)) return undefined;
   if (problem === undefined || text === undefined) return undefined;
-  return { ...avalanche, ...point, id, source, url, date, problem, text };
+  const fieldReport = mapReportOf(value.fieldReport);
+  return {
+    ...avalanche,
+    ...point,
+    ...{ id, source, url, date, problem, text },
+    ...(fieldReport ? { fieldReport } : {}),
+  };
+}
+
+function mapReportOf(value: unknown): MapFieldReport | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = shortText(value.id, 120);
+  const source = shortText(value.source, 40);
+  const url = httpsUrl(value.url);
+  const date = shortText(value.date, 20);
+  const point = pointOf(value);
+  const text = shortText(value.text ?? "", MAP_REPORT_TEXT_MAX_CHARS);
+  if (!id || source === undefined || !url || !point || text === undefined) return undefined;
+  if (date === undefined || !LOCAL_DATE.test(date)) return undefined;
+  return {
+    ...point,
+    ...{ id, source, url, date, text },
+    approximateLocation: value.approximateLocation === true,
+    cracking: value.cracking === true,
+    collapsing: value.collapsing === true,
+    noSigns: value.noSigns === true,
+    sawAvalanche: value.sawAvalanche === true,
+  };
+}
+
+function mapReportGroupOf(value: unknown): MapReportGroup | undefined {
+  const group = mapGroupOf(value);
+  const unstable = isRecord(value) ? countOf(value.unstable) : undefined;
+  return group && unstable !== undefined ? { ...group, unstable } : undefined;
+}
+
+/** The field reports of an avalanche map answer, under the same rules as its avalanches. */
+function mapReportsOf(value: unknown): MapFieldReports | undefined {
+  if (!isRecord(value) || typeof value.grouped !== "boolean") return undefined;
+  if (!Array.isArray(value.reports) || value.reports.length > AVALANCHE_MAP_MAX) return undefined;
+  const groups = everyOf(value.groups, AVALANCHE_MAP_MAX_GROUPS, mapReportGroupOf);
+  const count = countOf(value.count);
+  if (!groups || count === undefined) return undefined;
+  const reports = value.reports
+    .map(mapReportOf)
+    .filter((r): r is MapFieldReport => r !== undefined);
+  return { grouped: value.grouped, count, reports, groups };
 }
 
 function mapGroupOf(value: unknown): MapGroup | undefined {
@@ -2691,6 +2739,8 @@ export function toAvalancheMap(body: unknown): AvalancheMap | undefined {
   const months = everyOf(body.summary.months, 12, monthCountOf);
   const sources = listOf(body.sources, activitySourceOf);
   if (!groups || avalanches === undefined || !rose || !months || !sources) return undefined;
+  const fieldReports = mapReportsOf(body.fieldReports);
+  if (body.fieldReports !== undefined && !fieldReports) return undefined;
   return {
     grouped: body.grouped,
     avalanches: body.avalanches
@@ -2699,6 +2749,7 @@ export function toAvalancheMap(body: unknown): AvalancheMap | undefined {
     groups,
     summary: { avalanches, rose, months },
     sources,
+    ...(fieldReports ? { fieldReports } : {}),
   };
 }
 

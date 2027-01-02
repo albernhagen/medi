@@ -67,7 +67,7 @@ describe("the choices in the address", () => {
     const first = choicesFrom("latitude=1&map=nope&stations=maybe&range=all");
     expect(first).toEqual({
       background: "depth",
-      shown: { stations: true, places: false, avalanches: true },
+      shown: { stations: true, places: false, avalanches: true, reports: false },
       range: "30",
     });
   });
@@ -80,7 +80,7 @@ describe("the choices in the address", () => {
       ] as const) {
         const choices = {
           background,
-          shown: { stations: on, places: !on, avalanches: on },
+          shown: { stations: on, places: !on, avalanches: on, reports: !on },
           range,
         };
         const params = new URLSearchParams();
@@ -97,6 +97,7 @@ describe("the choices in the address", () => {
       stations: null,
       places: null,
       avalanches: null,
+      reports: null,
     });
   });
 });

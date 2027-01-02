@@ -10,6 +10,7 @@ import type {
   ApiRoseCount,
 } from "../forecast/recent-avalanches";
 import { project, TOUCH_REACH_PX } from "./areas-map";
+import type { MapFieldReport, MapFieldReports } from "./field-reports";
 
 /** A box in degrees. */
 export interface MapBox {
@@ -37,6 +38,8 @@ export interface MapAvalanche extends ApiActivityAvalanche, Coordinates {
   problem: string;
   /** A stranger's words: shown as plain text, never as HTML. */
   text: string;
+  /** The field report that tells of it, when the request asked for field reports and there is one. */
+  fieldReport?: MapFieldReport;
 }
 
 /** The avalanches of one cell of the API's grid, at their average position. */
@@ -53,14 +56,21 @@ export interface AvalancheMap {
   /** Counts over every avalanche that matched, grouped or not. */
   summary: { avalanches: number; rose: ApiRoseCount[]; months: { month: number; count: number }[] };
   sources: ApiActivitySource[];
+  /** Only when the request asked for them (MEDI-813). One with an avalanche here is on that avalanche. */
+  fieldReports?: MapFieldReports;
 }
 
 export type AvalancheMapResult = { ok: true; map: AvalancheMap } | { ok: false } | RateLimited;
 
-/** What one request asks for. An empty filter isn't used. */
+const INCLUDES = ["reports", "onlyReports"] as const;
+/** Field reports beside the avalanches, or in their place. */
+export type MapInclude = (typeof INCLUDES)[number];
+
+/** What one request asks for. An empty filter isn't used, and without `include` no field report is asked for. */
 export interface AvalancheMapQuery extends MapBox, AvalancheFilters {
   from: string;
   to: string;
+  include?: MapInclude | undefined;
 }
 
 /** Port: the API's GET /avalanche/map. `signal` drops a request the map has moved past. */
@@ -256,6 +266,7 @@ export function queryParams(query: AvalancheMapQuery): URLSearchParams {
     to,
   });
   for (const { name } of FILTERS) if (query[name]) params.set(name, query[name]);
+  if (query.include) params.set("include", query.include);
   return params;
 }
 
@@ -289,12 +300,17 @@ export function readQuery(params: URLSearchParams): AvalancheMapQuery | null {
     if (!options.some(([known]) => known === value)) return null;
     filters[name] = value;
   }
-  return { ...box, from, to, ...filters };
+  const wanted = params.get("include");
+  const include = INCLUDES.find((one) => one === wanted);
+  if (wanted !== null && !include) return null;
+  return { ...box, from, to, ...filters, include };
 }
 
-/** A numbered circle on the map: one or more of the API's groups. */
+/** A numbered circle on the map: one or more of the API's groups. Field reports have a diamond. */
 export interface GroupCircle extends MapGroup {
   id: string;
+  /** Of field reports: how many noted cracking or collapsing. */
+  unstable?: number;
 }
 
 /** The least distance between two circles' middles: a finger's 44 px, so none hides another. */
@@ -305,7 +321,12 @@ const CIRCLE_GAP_PX = 2 * TOUCH_REACH_PX;
  * so circles would cover each other. The largest group takes in every other one closer than 44 px, then
  * the next largest left does, and so on. No avalanche is lost: the circles add up to the answer's count.
  */
-export function groupCircles(groups: readonly MapGroup[], area: AreaInView): GroupCircle[] {
+export function groupCircles(
+  groups: readonly (MapGroup & Pick<GroupCircle, "unstable">)[],
+  area: AreaInView,
+  /** What each id starts with: two sets on one map need two. */
+  prefix = "group",
+): GroupCircle[] {
   const perPx =
     (project({ latitude: 0, longitude: area.east }).x -
       project({ latitude: 0, longitude: area.west }).x) /
@@ -317,21 +338,25 @@ export function groupCircles(groups: readonly MapGroup[], area: AreaInView): Gro
       .map((circle) => ({ circle, away: Math.hypot(circle.x - at.x, circle.y - at.y) / perPx }))
       .filter(({ away }) => away < CIRCLE_GAP_PX)
       .sort((a, b) => a.away - b.away)[0];
-    if (near) near.circle.count += group.count;
-    else circles.push({ ...group, ...at, id: `group-${circles.length}` });
+    if (!near) circles.push({ ...group, ...at, id: `${prefix}-${circles.length}` });
+    else {
+      near.circle.count += group.count;
+      if (group.unstable) near.circle.unstable = (near.circle.unstable ?? 0) + group.unstable;
+    }
   }
-  return circles.map(({ id, latitude, longitude, count }) => ({ id, latitude, longitude, count }));
+  return circles.map(({ id, latitude, longitude, count, unstable }) => ({
+    ...{ id, latitude, longitude, count },
+    ...(unstable === undefined ? {} : { unstable }),
+  }));
 }
 
 /**
- * The avalanches at the same point as one of them, itself included: one report's avalanches share
- * their point, so the map draws them on top of each other and the card steps through them.
+ * The marks at the same point as one of them, itself included: one report's avalanches share their
+ * point, and so do field reports whose source hides the exact place. The map draws them on top of each
+ * other and the card steps through them.
  */
-export function atSamePoint(
-  avalanches: readonly MapAvalanche[],
-  one: MapAvalanche,
-): MapAvalanche[] {
-  return avalanches.filter((a) => a.latitude === one.latitude && a.longitude === one.longitude);
+export function atSamePoint<T extends Coordinates>(marks: readonly T[], one: T): T[] {
+  return marks.filter((m) => m.latitude === one.latitude && m.longitude === one.longitude);
 }
 
 const PROBLEM_WORDS: Readonly<Record<string, string>> = {

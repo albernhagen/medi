@@ -310,7 +310,7 @@ const isOpenDot = ["any", isMark("place"), isMark("official")];
 const SQUARE = { side: 14, edge: 2, scale: 2 } as const;
 
 /** "#0a0a0a", or "#fff" as the built styles shorten it, as red, green, blue and full opacity. */
-function rgba(hex: string): number[] {
+export function rgba(hex: string): number[] {
   const full = hex.length === 4 ? hex.replace(/[0-9a-f]/gi, "$&$&") : hex;
   return [1, 3, 5].map((i) => Number.parseInt(full.slice(i, i + 2), 16) || 0).concat(255);
 }

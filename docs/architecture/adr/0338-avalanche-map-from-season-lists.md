@@ -1,6 +1,6 @@
 ---
 title: The avalanche map reads one prepared list per source and season
-status: proposed; changed by ADR-0345, which adds Claude's `list_nearby_avalanches` as a third reader of CAIC's avalanches and tells other accounts that some records are limited
+status: proposed; changed by ADR-0345, which adds Claude's `list_nearby_avalanches` as a third reader of CAIC's avalanches and tells other accounts that some records are limited, and by ADR-0970, which puts field reports in the lists
 date: 2026-12-31
 ---
 

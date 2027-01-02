@@ -7,8 +7,9 @@ import {
   GROUPS_SOURCE,
   type AvalancheMarks,
 } from "./avalanche-layer-style";
-import { avalanche } from "./avalanche-sample";
+import { avalanche, fieldReport } from "./avalanche-sample";
 import { keepBaseMap, startBaseMap, type BaseMapHandle } from "./base-map";
+import { REPORT_GROUPS_SOURCE, REPORT_LAYER, REPORTS_SOURCE } from "./field-reports-style";
 import {
   LAYER,
   PINS_SOURCE,
@@ -450,6 +451,45 @@ describe("startBaseMap with the Avalanches layer (MEDI-695)", () => {
       AVALANCHE_LAYER.rings,
     );
     expect(heard.avalanches).toEqual(["x.1"]);
+  });
+
+  it("GivenFieldReports_ThenDiamondsUnderTheAvalanches_AndAPressOpensOneOrZoomsInOnAGroup (MEDI-813)", async () => {
+    const { heard, map, handle } = await startWithLayer();
+    handle.setAvalanches(marks);
+    expect(map.added.map(({ id }) => id)).not.toContain(REPORTS_SOURCE);
+    const fieldReports = {
+      reports: [fieldReport({ cracking: true, latitude: 37.7, longitude: -107.5 })],
+      circles: [
+        { id: "report-group-0", latitude: 37.3, longitude: -107.5, count: 30, unstable: 2 },
+      ],
+    };
+    handle.setAvalanches({ ...marks, chosen: "report-7", fieldReports });
+    handle.setAvalanches({ ...marks, chosen: "report-7", fieldReports });
+    expect(map.added.slice(5)).toEqual([
+      { id: REPORTS_SOURCE },
+      { id: REPORT_GROUPS_SOURCE },
+      { id: REPORT_LAYER.points, before: AVALANCHE_LAYER.points },
+      { id: REPORT_LAYER.groups, before: AVALANCHE_LAYER.points },
+    ]);
+    expect(map.data.get(REPORTS_SOURCE)).toMatchObject({
+      features: [{ properties: { id: "report-7", unstable: true, chosen: true } }],
+    });
+    expect(map.data.get(REPORT_GROUPS_SOURCE)).toMatchObject({
+      features: [{ properties: { count: "30", unstable: true } }],
+    });
+    map.hitMark = [{ properties: { id: "report-7" } }];
+    map.fire("click", at(50, 30));
+    map.hitMark = [{ properties: { id: "report-group-0" } }];
+    map.fire("click", at(50, 70));
+    expect(heard.avalanches).toEqual(["report-7"]);
+    expect(map.eased).toEqual([{ center: [-107.5, 37.3], zoom: 9 }]);
+    // Switched off, they go and the avalanches stay.
+    handle.setAvalanches(marks);
+    expect(map.data.get(REPORTS_SOURCE)).toMatchObject({ features: [] });
+    expect(map.data.get(REPORT_GROUPS_SOURCE)).toMatchObject({ features: [] });
+    expect(map.data.get(AVALANCHES_SOURCE)).toMatchObject({
+      features: [{ properties: { id: "x.1" } }],
+    });
   });
 
   it("GivenAPressOnAnAvalanche_ThenItIsOpened_AndOnACircle_ThenTheMapComesCloser", async () => {

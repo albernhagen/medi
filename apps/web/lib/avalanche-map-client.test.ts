@@ -1,7 +1,14 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NO_FILTERS, queryParams } from "../app/areas/avalanche-layer";
-import { avalanche, groupedBody, mapBody, MAP_SOURCES } from "../app/areas/avalanche-sample";
+import {
+  avalanche,
+  fieldReport,
+  fieldReports,
+  groupedBody,
+  mapBody,
+  MAP_SOURCES,
+} from "../app/areas/avalanche-sample";
 import { GET } from "../app/areas/avalanches/route";
 import { avalanchesFromBrowser } from "./avalanche-map-client";
 import {
@@ -136,6 +143,50 @@ describe("toAvalancheMap", () => {
   });
 });
 
+describe("the field reports of an answer (MEDI-813)", () => {
+  const withReports = (change: object) =>
+    toAvalancheMap(mapBody([], { fieldReports: { ...fieldReports(), ...change } }));
+
+  it("GivenReports_ThenTheyAreKeptWithTheirTextAsItIs_AndOneOnItsAvalanche", () => {
+    const text = "<img src=x onerror=alert(1)>";
+    const own = fieldReport({ id: "r1", text, approximateLocation: true, cracking: true });
+    const map = toAvalancheMap(
+      mapBody([avalanche({ fieldReport: own })], { fieldReports: fieldReports() }),
+    )!;
+    expect(map.fieldReports).toEqual(fieldReports());
+    expect(map.avalanches[0]!.fieldReport).toEqual(own);
+    expect(toAvalancheMap(mapBody())).not.toHaveProperty("fieldReports");
+  });
+
+  it("GivenOddReports_ThenOnlyThoseAreLeftOut_AndAnOddOneNeverTakesItsAvalancheAway", () => {
+    const odd = [
+      fieldReport({ id: "a", url: "javascript:alert(1)" }),
+      fieldReport({ id: "b", latitude: 91 }),
+      fieldReport({ id: "c", date: "yesterday" }),
+      fieldReport({ id: "d", text: "x".repeat(504) }),
+    ];
+    expect(withReports({ reports: [...odd, fieldReport()] })!.fieldReports!.reports).toEqual([
+      fieldReport(),
+    ]);
+    const map = toAvalancheMap(mapBody([avalanche({ fieldReport: odd[0]! })]))!;
+    expect(map.avalanches).toEqual([avalanche()]);
+  });
+
+  it("GivenGroups_ThenTheirSigns_AndAnOddEnvelopeMakesTheWholeAnswerUndefined", () => {
+    const group = { latitude: 39.1, longitude: -106.3, count: 700, unstable: 12 };
+    const grouped = { grouped: true, count: 700, reports: [], groups: [group] };
+    expect(withReports(grouped)!.fieldReports).toEqual(grouped);
+    for (const change of [
+      { groups: [{ ...group, unstable: "12" }] },
+      { count: -1 },
+      { grouped: "no" },
+      { reports: Array(AVALANCHE_MAP_MAX + 1).fill(fieldReport()) },
+    ]) {
+      expect(withReports(change)).toBeUndefined();
+    }
+  });
+});
+
 describe("GET /areas/avalanches", () => {
   const ask = (search: string, token: string | null = "t") =>
     GET(
@@ -167,7 +218,18 @@ describe("GET /areas/avalanches", () => {
     expect(init!.headers).toMatchObject({ authorization: "Bearer t" });
   });
 
+  it("GivenFieldReportsAreAskedFor_ThenSoIsTheApi_AndElseNot (MEDI-813)", async () => {
+    await ask(SENT);
+    expect(api.mock.calls[0]![0]).not.toContain("include");
+    for (const include of ["reports", "onlyReports"]) {
+      api.mockClear();
+      await ask(`${SENT}&include=${include}`);
+      expect(api.mock.calls[0]![0]).toBe(`http://api/avalanche/map?${SENT}&include=${include}`);
+    }
+  });
+
   it("GivenNoSessionOrAnOddQuery_ThenTheApiIsNotAsked", async () => {
+    expect((await ask(`${SENT}&include=photos`)).status).toBe(400);
     expect((await ask(SENT, null)).status).toBe(401);
     expect((await ask(`${SENT}&size=99`)).status).toBe(400);
     expect((await ask("")).status).toBe(400);

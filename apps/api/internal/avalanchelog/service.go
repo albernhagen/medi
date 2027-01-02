@@ -140,7 +140,7 @@ type Mark struct {
 	CollectedAt time.Time
 }
 
-// Store keeps the reports, a prepared list of each season's avalanches, and each source's state.
+// Store keeps the reports, a prepared list of each season's avalanches and field reports, and each source's state.
 type Store interface {
 	// State returns the source's state, zero when there is none.
 	State(ctx context.Context, source string) (State, error)
@@ -160,7 +160,7 @@ type Store interface {
 	Season(ctx context.Context, source string, season int, access Access) (entries []SeasonEntry, whole bool, err error)
 	// IndexSeason makes a season's list again from the stored reports, and returns how many it read.
 	IndexSeason(ctx context.Context, source string, season int) (int, error)
-	// Details returns the links and texts of a source's reports with these IDs, by ID. One that isn't stored,
+	// Details returns the details of a source's reports with these IDs, by ID. One that isn't stored,
 	// is hidden, or that access doesn't allow has none.
 	Details(ctx context.Context, source string, sourceIDs []string, access Access) (map[string]Detail, error)
 	// Save writes the reports, replacing any with the same source and ID, and their entries in the seasons'
@@ -249,7 +249,7 @@ func (s *Service) NearWithin(ctx context.Context, latitude, longitude float64, d
 	from := day(s.opts.Now().UTC().AddDate(0, 0, -days))
 	point := Box{MinLatitude: latitude, MaxLatitude: latitude, MinLongitude: longitude, MaxLongitude: longitude}
 	var err error
-	found.Credits, access, err = s.current(ctx, point, access, func(state State) string { return s.status(state, from) })
+	found.Credits, access, err = s.current(ctx, point, access, func(_ string, state State) string { return s.status(state, from) })
 	if err != nil {
 		return Found{}, err
 	}
@@ -277,11 +277,7 @@ func (s *Service) NearWithin(ctx context.Context, latitude, longitude float64, d
 	}
 	found.Reports = link(found.Reports, pages)
 	for i, r := range found.Reports {
-		for _, source := range s.sources {
-			if source.Info().ID == r.Source {
-				found.Reports[i].Signs = source.Signs(r.Instability)
-			}
-		}
+		found.Reports[i].Signs = s.signs(r.Source, r.Instability, r.Signs)
 	}
 	return found, nil
 }
@@ -310,7 +306,7 @@ func (s *Service) withFieldReports(ctx context.Context, credits []Credit, from s
 // current collects the sources of a box whose last collection is too old, whoever asks, and returns the
 // credits of those that access allows, with the status each one's state gives. The access it returns is the
 // one to read the store with: it leaves out a source that isn't credited here.
-func (s *Service) current(ctx context.Context, box Box, access Access, status func(State) string) ([]Credit, Access, error) {
+func (s *Service) current(ctx context.Context, box Box, access Access, status func(source string, state State) string) ([]Credit, Access, error) {
 	sources := make([]named, 0, len(s.sources)+1)
 	for _, source := range s.sources {
 		sources = append(sources, source)
@@ -334,7 +330,7 @@ func (s *Service) current(ctx context.Context, box Box, access Access, status fu
 		if errs[i] != nil {
 			return nil, Access{}, fmt.Errorf("avalanche log state: %w", errs[i])
 		}
-		credits = append(credits, Credit{Info: info, Status: status(states[i]), CollectedAt: states[i].CollectedAt})
+		credits = append(credits, Credit{Info: info, Status: status(info.ID, states[i]), CollectedAt: states[i].CollectedAt})
 	}
 	return credits, access, nil
 }

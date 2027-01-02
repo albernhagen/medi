@@ -267,12 +267,11 @@ func Summarise(reports []Nearby) Summary {
 
 // OnlyFieldReports returns those of the reports that count as field reports. CAIC publishes avalanches as
 // records of their own, and one whose field report isn't among the reports is listed by itself: it is not a
-// field report, even with the observer's comment. Every report of another source is one.
+// field report, even with the observer's comment.
 func OnlyFieldReports(reports []Nearby) []Nearby {
 	out := []Nearby{}
 	for _, r := range reports {
-		// A field report from CAIC's feed of them has its own ID as its ReportID.
-		if r.Source != CAIC || r.ReportID == r.SourceID {
+		if isFieldReport(r.Source, r.SourceID, r.ReportID) {
 			out = append(out, r)
 		}
 	}

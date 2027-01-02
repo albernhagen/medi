@@ -21,7 +21,7 @@ import (
 
 const (
 	// SeasonCollection holds one document per source and season, such as avalancheSeasons/caic_2026: every
-	// report with an avalanche in it, as one compressed list (ADR-0338).
+	// avalanche and field report in it, as one compressed list (ADR-0338, ADR-0970).
 	SeasonCollection = "avalancheSeasons"
 
 	// maxSeasonBytes is the largest list. As base64 it still fits in one answer of
@@ -38,7 +38,11 @@ type packed struct {
 	Day        string            `json:"d"`
 	Latitude   float64           `json:"y"`
 	Longitude  float64           `json:"x"`
-	Avalanches []packedAvalanche `json:"a"`
+	Avalanches []packedAvalanche `json:"a,omitempty"`
+	ReportID   string            `json:"r,omitempty"`
+	// Instability and Signs are the report's, each sign as its code and its strength.
+	Instability []string    `json:"u,omitempty"`
+	Signs       [][2]string `json:"g,omitempty"`
 }
 
 type packedAvalanche struct {
@@ -57,7 +61,11 @@ func pack(entries []avalanchelog.SeasonEntry, limit int) (data []byte, whole boo
 	})
 	list := make([]packed, len(entries))
 	for i, e := range entries {
-		list[i] = packed{ID: e.SourceID, Day: e.ObservedOn, Latitude: e.Latitude, Longitude: e.Longitude}
+		list[i] = packed{ID: e.SourceID, Day: e.ObservedOn, Latitude: e.Latitude, Longitude: e.Longitude,
+			ReportID: e.ReportID, Instability: e.Instability}
+		for _, sign := range e.Signs {
+			list[i].Signs = append(list[i].Signs, [2]string{sign.Code, sign.Strength})
+		}
 		for _, a := range e.Avalanches {
 			list[i].Avalanches = append(list[i].Avalanches, packedAvalanche{Size: a.DestructiveSize, Trigger: a.Trigger, Type: a.Type,
 				Problem: a.Problem, Aspects: a.Aspects, Elevations: a.Elevations})
@@ -91,7 +99,11 @@ func unpack(data []byte) ([]avalanchelog.SeasonEntry, error) {
 	}
 	out := make([]avalanchelog.SeasonEntry, len(list))
 	for i, p := range list {
-		out[i] = avalanchelog.SeasonEntry{SourceID: p.ID, ObservedOn: p.Day, Latitude: p.Latitude, Longitude: p.Longitude}
+		out[i] = avalanchelog.SeasonEntry{SourceID: p.ID, ObservedOn: p.Day, Latitude: p.Latitude, Longitude: p.Longitude,
+			ReportID: p.ReportID, Instability: append([]string{}, p.Instability...)}
+		for _, sign := range p.Signs {
+			out[i].Signs = append(out[i].Signs, avalanchelog.Sign{Code: sign[0], Strength: sign[1]})
+		}
 		for _, a := range p.Avalanches {
 			out[i].Avalanches = append(out[i].Avalanches, avalanchelog.Avalanche{DestructiveSize: a.Size, Trigger: a.Trigger, Type: a.Type,
 				Problem: a.Problem, Aspects: append([]string{}, a.Aspects...), Elevations: append([]string{}, a.Elevations...)})
@@ -138,7 +150,7 @@ func (s *Store) IndexSeason(ctx context.Context, source string, season int) (int
 	read := 0
 	var entries []avalanchelog.SeasonEntry
 	whole, err := s.query(ctx, rangeQuery{field: "sourceDay", from: sourceDay(source, from), to: sourceDay(source, to), page: marksPage, limit: maxSeason,
-		only: []string{"source", "sourceDay", "sourceId", "observedOn", "latitude", "longitude", "avalanches", "removedAt"}},
+		only: []string{"source", "sourceDay", "sourceId", "observedOn", "latitude", "longitude", "avalanches", "reportId", "instability", "signs", "removedAt"}},
 		func(d document) error {
 			read++
 			r, err := d.report()
@@ -160,16 +172,17 @@ func (s *Store) IndexSeason(ctx context.Context, source string, season int) (int
 	return read, s.commit(ctx, []firestorerest.Write{write})
 }
 
-// Details reads the link and the text of each report.
+// Details reads the link, the text and two facts of each report.
 func (s *Store) Details(ctx context.Context, source string, sourceIDs []string, access avalanchelog.Access) (map[string]avalanchelog.Detail, error) {
 	out := map[string]avalanchelog.Detail{}
 	if !access.Allows(source) {
 		return out, nil
 	}
-	docs, err := s.lookup(ctx, source, sourceIDs, []string{"sourceId", "url", "text", "removedAt"})
+	docs, err := s.lookup(ctx, source, sourceIDs, []string{"sourceId", "url", "text", "approximateLocation", "sawAvalanche", "removedAt"})
 	for _, d := range docs {
 		if d.Fields["removedAt"].TimestampValue == nil {
-			out[d.Fields["sourceId"].text()] = avalanchelog.Detail{URL: d.Fields["url"].text(), Text: d.Fields["text"].text()}
+			out[d.Fields["sourceId"].text()] = avalanchelog.Detail{URL: d.Fields["url"].text(), Text: d.Fields["text"].text(),
+				ApproximateLocation: d.Fields["approximateLocation"].yes(), SawAvalanche: d.Fields["sawAvalanche"].yes()}
 		}
 	}
 	return out, err

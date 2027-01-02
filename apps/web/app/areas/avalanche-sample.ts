@@ -1,5 +1,6 @@
 // A made-up GET /avalanche/map answer for the tests (MEDI-695), in the API's shape.
 import type { MapAvalanche } from "./avalanche-layer";
+import type { MapFieldReport, MapFieldReports } from "./field-reports";
 
 /** One avalanche as the layer has it. */
 export const avalanche = (change: Partial<MapAvalanche> = {}): MapAvalanche => ({
@@ -49,6 +50,31 @@ export const mapBody = (avalanches: object[] = [avalanche()], change: object = {
   },
   sources: MAP_SOURCES,
   ...change,
+});
+
+/** One field report as the map has it (MEDI-813). */
+export const fieldReport = (change: Partial<MapFieldReport> = {}): MapFieldReport => ({
+  id: "report-7",
+  source: "caic",
+  url: "https://avalanche.state.co.us/invented/report-7",
+  date: "2026-12-26",
+  latitude: 39.13,
+  longitude: -107.6,
+  approximateLocation: false,
+  cracking: false,
+  collapsing: false,
+  noSigns: false,
+  sawAvalanche: false,
+  text: "Skied the trees.\nFelt solid.",
+  ...change,
+});
+
+/** An answer's field reports, one by one. */
+export const fieldReports = (reports: MapFieldReport[] = [fieldReport()]): MapFieldReports => ({
+  grouped: false,
+  count: reports.length,
+  reports,
+  groups: [],
 });
 
 /** An answer with too many to list. */

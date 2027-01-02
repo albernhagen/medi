@@ -1,6 +1,6 @@
 ---
 title: CAIC's field reports are collected with its avalanches, under the same lease and stop, and hold them when served
-status: proposed
+status: proposed; changed by ADR-0970, which shows field reports on the map
 date: 2027-01-01
 ---
 

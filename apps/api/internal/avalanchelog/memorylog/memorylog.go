@@ -104,14 +104,14 @@ func (s *Store) Season(_ context.Context, source string, season int, access aval
 // IndexSeason has nothing to do here.
 func (s *Store) IndexSeason(context.Context, string, int) (int, error) { return 0, nil }
 
-// Details returns the links and texts of the source's shown reports with these IDs.
+// Details returns the details of the source's shown reports with these IDs.
 func (s *Store) Details(_ context.Context, source string, sourceIDs []string, access avalanchelog.Access) (map[string]avalanchelog.Detail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := map[string]avalanchelog.Detail{}
 	for _, id := range sourceIDs {
 		if r, ok := s.reports[key{source, id}]; ok && r.RemovedAt.IsZero() && access.Allows(source) {
-			out[id] = avalanchelog.Detail{URL: r.URL, Text: r.Text}
+			out[id] = avalanchelog.Detail{URL: r.URL, Text: r.Text, ApproximateLocation: r.ApproximateLocation, SawAvalanche: r.SawAvalanche}
 		}
 	}
 	return out, nil

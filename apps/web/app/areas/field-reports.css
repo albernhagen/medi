@@ -1,0 +1,44 @@
+/* The field reports on an area's Maps view (MEDI-813, design.md: Maps). The list and the card's frame are the
+   avalanches', in avalanche-layer.css. */
+
+/* The map's diamonds without their outer ring (reportImages), on the map's own light ground. */
+.report-mark {
+  width: 12px;
+  height: 12px;
+  margin: 4px;
+  border: 2px solid var(--map-ink);
+  background: var(--map-ground);
+  transform: rotate(45deg);
+}
+
+.report-mark-unstable {
+  width: 15px;
+  height: 15px;
+  background: var(--map-ink);
+}
+
+.report-key {
+  font-size: var(--text-sm);
+}
+
+.report-key li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* On an avalanche's card, the report that tells of it. */
+.avalanche-report {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--rule);
+}
+
+.avalanche-report p {
+  margin: 0;
+}
+
+.avalanche-report-name {
+  font-weight: 700;
+}

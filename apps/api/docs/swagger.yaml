@@ -1398,6 +1398,10 @@ definitions:
         items:
           $ref: '#/definitions/main.MapAvalancheResponse'
         type: array
+      fieldReports:
+        allOf:
+        - $ref: '#/definitions/main.MapFieldReportsResponse'
+        description: FieldReports are there only when include asks for them (MEDI-813).
       grouped:
         description: Grouped is true when more than 500 avalanches matched. They are
           then in groups and not in avalanches.
@@ -1580,6 +1584,7 @@ definitions:
           items:
             items:
               items:
+                format: float64
                 type: number
               type: array
             type: array
@@ -1600,9 +1605,9 @@ definitions:
         type: string
       danger:
         description: 'Danger is the zone''s single rating, 1 (Low) to 5 (Extreme),
-          for today unless ratingDate is there: avalanche.org''s map rating, or the highest of Avalanche Canada''s
-          alpine, treeline and below-treeline ratings. Null when the center is off-season,
-          gave no rating, or the rating has expired.'
+          for today unless ratingDate is there: avalanche.org''s map rating, or the
+          highest of Avalanche Canada''s alpine, treeline and below-treeline ratings.
+          Null when the center is off-season, gave no rating, or the rating has expired.'
         example: 3
         type: integer
       link:
@@ -1612,8 +1617,8 @@ definitions:
         type: string
       ratingDate:
         description: 'RatingDate is set when the rating is for a later day than today
-          in the zone''s time zone, as from a forecast published in the afternoon: YYYY-MM-DD.
-          Name that day beside the rating.'
+          in the zone''s time zone, as from a forecast published in the afternoon:
+          YYYY-MM-DD. Name that day beside the rating.'
         example: "2027-01-01"
         type: string
       source:
@@ -2514,6 +2519,11 @@ definitions:
         items:
           type: string
         type: array
+      fieldReport:
+        allOf:
+        - $ref: '#/definitions/main.MapFieldReportResponse'
+        description: FieldReport is the field report that tells of it. It is there
+          only with include=reports, when Medi has one.
       id:
         description: 'ID names the avalanche within its source: the report''s ID,
           a dot and the avalanche''s place in the report.'
@@ -2567,6 +2577,76 @@ definitions:
         example: https://avalanche.ca/min
         type: string
     type: object
+  main.MapFieldReportResponse:
+    properties:
+      approximateLocation:
+        description: ApproximateLocation is true when the source moved the position
+          on purpose to hide the exact place.
+        type: boolean
+      collapsing:
+        type: boolean
+      cracking:
+        description: Cracking and Collapsing are true when the observer noted that
+          sign of instability.
+        type: boolean
+      date:
+        description: Date is the day of the observation, YYYY-MM-DD.
+        example: "2026-12-24"
+        type: string
+      id:
+        description: ID names the report within its source.
+        example: report-1111
+        type: string
+      latitude:
+        example: 51.3
+        type: number
+      longitude:
+        example: -117.52
+        type: number
+      noSigns:
+        description: NoSigns is true when the observer looked for both and saw neither.
+          With all three false, nobody said.
+        type: boolean
+      sawAvalanche:
+        description: SawAvalanche is true when the observer saw an avalanche, also
+          when it isn't among the avalanches here.
+        type: boolean
+      source:
+        description: Source is the ID of the entry in sources it came from.
+        example: avcan
+        type: string
+      text:
+        description: Text is the report's first lines, cut at 500 bytes with an ellipsis.
+          It keeps its line breaks.
+        type: string
+      url:
+        description: URL is the original report, or the source's page when the report
+          has no known address.
+        example: https://avalanche.ca/min
+        type: string
+    type: object
+  main.MapFieldReportsResponse:
+    properties:
+      count:
+        description: Count is how many there are, grouped or not.
+        example: 12
+        type: integer
+      grouped:
+        description: Grouped is true when there are more than 500. They are then in
+          groups and not in reports.
+        type: boolean
+      groups:
+        description: Groups are the reports in each cell of a grid over the box, at
+          most 256; empty when not grouped.
+        items:
+          $ref: '#/definitions/main.MapReportGroupResponse'
+        type: array
+      reports:
+        description: Reports are newest first, one by one; empty when grouped.
+        items:
+          $ref: '#/definitions/main.MapFieldReportResponse'
+        type: array
+    type: object
   main.MapGroupResponse:
     properties:
       count:
@@ -2594,6 +2674,22 @@ definitions:
         example: 12
         maximum: 12
         minimum: 1
+        type: integer
+    type: object
+  main.MapReportGroupResponse:
+    properties:
+      count:
+        example: 42
+        type: integer
+      latitude:
+        example: 39.6123
+        type: number
+      longitude:
+        example: -106.0421
+        type: number
+      unstable:
+        description: Unstable is how many of them noted cracking or collapsing.
+        example: 5
         type: integer
     type: object
   main.MapSnowStation:
@@ -5497,9 +5593,16 @@ paths:
         by 16 grid over the box that has any. The summary counts every avalanche that
         matched, by aspect and elevation band and by month. The box is at most 60
         degrees from south to north and 120 from west to east, and can''t cross the
-        180th meridian. The same request gets the same answer for 5 minutes. Only
-        the accounts that may read CAIC''s Regional Discussion get CAIC''s avalanches:
-        for any other account they are not in the avalanches, the groups, the summary
+        180th meridian. With include=reports the answer also has fieldReports: what
+        people saw in the box and the days, under the same limit of 500 and the same
+        grid. A field report with an avalanche listed one by one is not among them:
+        it is that avalanche''s fieldReport. When the avalanches are grouped, every
+        field report is among them. A season whose list is still being made gives
+        no field reports, and its source is marked stale. include=onlyReports gives
+        every field report and no avalanche. Of the filters, only month applies to field reports. The
+        same request gets the same answer for 5 minutes. Only the accounts that may
+        read CAIC''s Regional Discussion get CAIC''s records: for any other account
+        they are not in the avalanches, the field reports, the groups, the counts
         or the sources. 400 says in plain words what is wrong with the request. 503
         with code store_unavailable means the store can''t be read.'
       parameters:
@@ -5592,6 +5695,13 @@ paths:
         minimum: 1
         name: month
         type: integer
+      - description: Adds the field reports, or gives them in the place of the avalanches
+        enum:
+        - reports
+        - onlyReports
+        in: query
+        name: include
+        type: string
       produces:
       - application/json
       responses:
@@ -5661,16 +5771,16 @@ paths:
       description: 'Returns a GeoJSON FeatureCollection of every US avalanche forecast
         zone on avalanche.org''s map and every Canadian forecast area from Avalanche
         Canada, outlines simplified to within about 200 m, each with its center, zone
-        name, today''s danger (null when there is no current rating; a later day''s, named in ratingDate,
-        once the center has published tomorrow''s forecast) and the center''s
-        forecast page. A Canadian zone''s danger is the highest of its three elevation
-        bands. Each source has one shared copy, refreshed at most every 30 minutes;
-        while it is fresh the source is not asked again. When a source fails, its
-        copy under 24 hours old is returned with stale true and its status stale.
-        With no such copy the other source''s zones still come back and the failed
-        one has status failed in sources. Only when neither source has zones is the
-        answer 503 with code source_unavailable. Each source''s name and link are
-        in sources: show them with its zones.'
+        name, today''s danger (null when there is no current rating; a later day''s,
+        named in ratingDate, once the center has published tomorrow''s forecast) and
+        the center''s forecast page. A Canadian zone''s danger is the highest of its
+        three elevation bands. Each source has one shared copy, refreshed at most
+        every 30 minutes; while it is fresh the source is not asked again. When a
+        source fails, its copy under 24 hours old is returned with stale true and
+        its status stale. With no such copy the other source''s zones still come back
+        and the failed one has status failed in sources. Only when neither source
+        has zones is the answer 503 with code source_unavailable. Each source''s name
+        and link are in sources: show them with its zones.'
       produces:
       - application/json
       responses:
@@ -5684,8 +5794,8 @@ paths:
             additionalProperties:
               type: string
             type: object
-      summary: Get every avalanche forecast zone's outline with today's danger,
-        or a later day's
+      summary: Get every avalanche forecast zone's outline with today's danger, or
+        a later day's
       tags:
       - avalanche
   /forecast-scores/benchmark:

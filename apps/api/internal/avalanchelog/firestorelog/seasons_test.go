@@ -69,7 +69,7 @@ func TestMap_ReadsAFixedNumberOfDocumentsHoweverManyAvalanches(t *testing.T) {
 	}
 	for _, source := range []string{avalanchelog.CAIC, "avcan"} {
 		_ = store.UpdateState(ctx, source, func(avalanchelog.State) (avalanchelog.State, bool) {
-			return avalanchelog.State{CollectedAt: now(), IndexedTo: avalanchelog.FirstSeason, IndexVersion: "1"}, true
+			return avalanchelog.State{CollectedAt: now(), IndexedTo: avalanchelog.FirstSeason, IndexVersion: "2"}, true
 		})
 	}
 	service := avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(submissions{}, now)},
@@ -105,10 +105,64 @@ func TestMap_ReadsAFixedNumberOfDocumentsHoweverManyAvalanches(t *testing.T) {
 	}
 }
 
+// The counts in ADR-0970. Every avalanche belongs to a field report of its own, which is the most reads.
+func TestMap_GivenFieldReports_ThenItsReadsAreBounded(t *testing.T) {
+	ctx, now := t.Context(), func() time.Time { return avalanchelogtest.At }
+	fake, store := newFake(t)
+	day := now().Format(time.DateOnly)
+	day2 := now().AddDate(0, 0, -1).Format(time.DateOnly)
+	var reports []avalanchelog.Report
+	for i, slide := range slides(avalanchelog.CAIC, 2026, 500) {
+		slide.ObservedOn, slide.ReportID = day, fmt.Sprint("report-", i)
+		field := avalanchelogtest.Report(avalanchelog.CAIC, slide.ReportID, day)
+		field.ReportID, field.Latitude, field.Longitude = slide.ReportID, slide.Latitude, slide.Longitude
+		quiet := avalanchelogtest.Report("avcan", fmt.Sprint("quiet-", i), day)
+		quiet.Latitude, quiet.Longitude = slide.Latitude, slide.Longitude
+		// One more the day before, so that a longer range groups both.
+		slideBefore, quietBefore := slide, quiet
+		slideBefore.SourceID, slideBefore.ObservedOn = slide.SourceID+"-before", day2
+		quietBefore.SourceID, quietBefore.ObservedOn = quiet.SourceID+"-before", day2
+		reports = append(reports, slide, field, quiet, slideBefore, quietBefore)
+	}
+	if err := store.Save(ctx, reports); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{avalanchelog.CAIC, "avcan"} {
+		_ = store.UpdateState(ctx, source, func(avalanchelog.State) (avalanchelog.State, bool) {
+			return avalanchelog.State{CollectedAt: now(), IndexedTo: avalanchelog.FirstSeason, IndexVersion: "2"}, true
+		})
+	}
+	colorado := avalanchelog.Box{MinLatitude: 36, MaxLatitude: 42, MinLongitude: -110, MaxLongitude: -101}
+	// Three states and two lists each time.
+	for _, tc := range []struct {
+		name, from, include string
+		access              avalanchelog.Access
+		listed, reads       int
+	}{
+		{"both listed, a reader", day, avalanchelog.IncludeReports, avalanchelog.Access{CAIC: true}, 500, 5 + 1_500},
+		{"both grouped, a reader", day2, avalanchelog.IncludeReports, avalanchelog.Access{CAIC: true}, 0, 5},
+		// 1,000 of them, with CAIC's.
+		{"only field reports, a reader", day, avalanchelog.OnlyReports, avalanchelog.Access{CAIC: true}, 0, 5},
+		// The state of CAIC is read for everyone, and nothing else of it.
+		{"both, any other account", day, avalanchelog.IncludeReports, avalanchelog.Access{}, 500, 3 + 500},
+	} {
+		service := avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(submissions{}, now)},
+			avalanchelog.Options{Now: now, Logger: slog.New(slog.DiscardHandler), Paged: caiclog.New(noCAIC{}, "medi", now), PagedOff: true})
+		fake.reads = 0
+		got, err := service.Map(ctx, avalanchelog.MapQuery{Box: colorado, From: tc.from, To: day, Include: tc.include}, tc.access)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fake.reads != tc.reads || len(got.Reports.Listed) != tc.listed {
+			t.Errorf("%s: %d reads, %d field reports listed; want %d and %d", tc.name, fake.reads, len(got.Reports.Listed), tc.reads, tc.listed)
+		}
+	}
+}
+
 func TestIndexSeason_MakesTheListOfReportsStoredBeforeThereWereLists(t *testing.T) {
 	ctx := t.Context()
 	fake, store := newFake(t)
-	// More than one page, one without an avalanche and one that is hidden.
+	// More than one page, one without an avalanche, which is a field report, and one that is hidden.
 	reports := append(slides("avcan", 2026, 350), avalanchelogtest.Report("avcan", "no-avalanche", "2026-12-24"))
 	if err := store.Save(ctx, append(reports, slides("avcan", 2025, 2)...)); err != nil {
 		t.Fatal(err)
@@ -125,8 +179,8 @@ func TestIndexSeason_MakesTheListOfReportsStoredBeforeThereWereLists(t *testing.
 		t.Errorf("read %d reports, %v; want 351", n, err)
 	}
 	entries, whole, err := store.Season(ctx, "avcan", 2026, avalanchelog.Access{})
-	if err != nil || !whole || len(entries) != 349 {
-		t.Errorf("%d entries, whole %v, %v; want 349", len(entries), whole, err)
+	if err != nil || !whole || len(entries) != 350 {
+		t.Errorf("%d entries, whole %v, %v; want 350", len(entries), whole, err)
 	}
 	for _, request := range fake.requests {
 		if strings.HasPrefix(request, "runQuery") && strings.Contains(request, `"fieldPath":"text"`) {

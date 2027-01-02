@@ -269,6 +269,30 @@ const AVALANCHES = [
   text: "Made-up report: cracked <b>wide</b> on the third turn.\nNobody caught.",
 }));
 
+/** Made-up field reports of the same source (MEDI-813). The first tells of the first avalanche. */
+const FIELD_REPORTS = [
+  { ago: 1, at: [37.94, -107.66], of: "report-0", cracking: true, sawAvalanche: true },
+  { ago: 2, at: [37.87, -107.64], cracking: true, collapsing: true },
+  { ago: 3, at: [37.97, -107.76], noSigns: true },
+  { ago: 4, at: [37.85, -107.76], approximateLocation: true },
+  { ago: 4, at: [37.85, -107.76], approximateLocation: true, collapsing: true },
+  { ago: 15, at: [37.9, -107.58] },
+].map(({ ago, of, at: [latitude, longitude], ...facts }, i) => ({
+  ago,
+  of,
+  report: {
+    ...{ cracking: false, collapsing: false, noSigns: false },
+    ...{ sawAvalanche: false, approximateLocation: false },
+    ...facts,
+    id: `report-field-${i}`,
+    source: "caic",
+    url: `https://avalanche.state.co.us/invented/field-${i}`,
+    latitude,
+    longitude,
+    text: "Made-up field report: dug a <b>pit</b> at the trees.\nTurned back at noon.",
+  },
+}));
+
 const MAP_SOURCES = [
   ["avcan", "Avalanche Canada Mountain Information Network", "https://avalanche.ca/min"],
   ["caic", "Colorado Avalanche Information Center", "https://avalanche.state.co.us"],
@@ -296,6 +320,26 @@ function avalancheMapAnswer(now, query) {
       wanted("elevation", (one) => elevations.includes(one)) &&
       wanted("month", (one) => Number(date.slice(5, 7)) === Number(one)),
   );
+  const include = query.get("include");
+  const inView = FIELD_REPORTS.map(({ ago, of, report }) => ({
+    of,
+    report: { ...report, date: addDays(today, -ago) },
+  })).filter(
+    ({ report: { latitude, longitude, date } }) =>
+      longitude >= edge("west") &&
+      longitude <= edge("east") &&
+      latitude >= edge("south") &&
+      latitude <= edge("north") &&
+      date >= query.get("from") &&
+      date <= query.get("to"),
+  );
+  if (include === "onlyReports") found.length = 0;
+  const own = (avalanche) => inView.find(({ of }) => of === avalanche.reportId)?.report;
+  const alone = inView.filter(({ of }) => !found.some(({ reportId }) => reportId === of));
+  const fieldReports = {
+    ...{ grouped: false, count: alone.length, groups: [] },
+    reports: alone.map(({ report }) => report),
+  };
   // As if each had happened a few hundred times since 2010, until the map is close.
   const grouped = query.get("from") === "2010-10-01" && edge("east") - edge("west") > 2;
   const times = grouped ? 307 : 1;
@@ -307,7 +351,10 @@ function avalancheMapAnswer(now, query) {
   const sizes = found.flatMap(({ size }) => size ?? []);
   return {
     grouped,
-    avalanches: grouped ? [] : found,
+    avalanches: grouped
+      ? []
+      : found.map((a) => (include && own(a) ? { ...a, fieldReport: own(a) } : a)),
+    ...(include ? { fieldReports } : {}),
     groups: grouped
       ? found.map(({ latitude, longitude, size }) => {
           return { latitude, longitude, count: times, largestSize: size };

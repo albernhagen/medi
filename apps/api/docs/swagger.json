@@ -1059,7 +1059,7 @@
         },
         "/avalanche/map": {
             "get": {
-                "description": "Returns the avalanches people reported in a box, from one day to another, both included. Up to 500 come one by one, newest first. When more match, grouped is true and they come as groups, one for each cell of a 16 by 16 grid over the box that has any. The summary counts every avalanche that matched, by aspect and elevation band and by month. The box is at most 60 degrees from south to north and 120 from west to east, and can't cross the 180th meridian. The same request gets the same answer for 5 minutes. Only the accounts that may read CAIC's Regional Discussion get CAIC's avalanches: for any other account they are not in the avalanches, the groups, the summary or the sources. 400 says in plain words what is wrong with the request. 503 with code store_unavailable means the store can't be read.",
+                "description": "Returns the avalanches people reported in a box, from one day to another, both included. Up to 500 come one by one, newest first. When more match, grouped is true and they come as groups, one for each cell of a 16 by 16 grid over the box that has any. The summary counts every avalanche that matched, by aspect and elevation band and by month. The box is at most 60 degrees from south to north and 120 from west to east, and can't cross the 180th meridian. With include=reports the answer also has fieldReports: what people saw in the box and the days, under the same limit of 500 and the same grid. A field report with an avalanche listed one by one is not among them: it is that avalanche's fieldReport. When the avalanches are grouped, every field report is among them. A season whose list is still being made gives no field reports, and its source is marked stale. include=onlyReports gives every field report and no avalanche. Of the filters, only month applies to field reports. The same request gets the same answer for 5 minutes. Only the accounts that may read CAIC's Regional Discussion get CAIC's records: for any other account they are not in the avalanches, the field reports, the groups, the counts or the sources. 400 says in plain words what is wrong with the request. 503 with code store_unavailable means the store can't be read.",
                 "produces": [
                     "application/json"
                 ],
@@ -1180,6 +1180,16 @@
                         "type": "integer",
                         "description": "Month of any year",
                         "name": "month",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "reports",
+                            "onlyReports"
+                        ],
+                        "type": "string",
+                        "description": "Adds the field reports, or gives them in the place of the avalanches",
+                        "name": "include",
                         "in": "query"
                     }
                 ],
@@ -5223,6 +5233,14 @@
                         "$ref": "#/definitions/main.MapAvalancheResponse"
                     }
                 },
+                "fieldReports": {
+                    "description": "FieldReports are there only when include asks for them (MEDI-813).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.MapFieldReportsResponse"
+                        }
+                    ]
+                },
                 "grouped": {
                     "description": "Grouped is true when more than 500 avalanches matched. They are then in groups and not in avalanches.",
                     "type": "boolean"
@@ -5467,7 +5485,8 @@
                             "items": {
                                 "type": "array",
                                 "items": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "format": "float64"
                                 }
                             }
                         }
@@ -6685,6 +6704,14 @@
                         "aboveTreeline"
                     ]
                 },
+                "fieldReport": {
+                    "description": "FieldReport is the field report that tells of it. It is there only with include=reports, when Medi has one.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.MapFieldReportResponse"
+                        }
+                    ]
+                },
                 "id": {
                     "description": "ID names the avalanche within its source: the report's ID, a dot and the avalanche's place in the report.",
                     "type": "string",
@@ -6745,6 +6772,90 @@
                 }
             }
         },
+        "main.MapFieldReportResponse": {
+            "type": "object",
+            "properties": {
+                "approximateLocation": {
+                    "description": "ApproximateLocation is true when the source moved the position on purpose to hide the exact place.",
+                    "type": "boolean"
+                },
+                "collapsing": {
+                    "type": "boolean"
+                },
+                "cracking": {
+                    "description": "Cracking and Collapsing are true when the observer noted that sign of instability.",
+                    "type": "boolean"
+                },
+                "date": {
+                    "description": "Date is the day of the observation, YYYY-MM-DD.",
+                    "type": "string",
+                    "example": "2026-12-24"
+                },
+                "id": {
+                    "description": "ID names the report within its source.",
+                    "type": "string",
+                    "example": "report-1111"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 51.3
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -117.52
+                },
+                "noSigns": {
+                    "description": "NoSigns is true when the observer looked for both and saw neither. With all three false, nobody said.",
+                    "type": "boolean"
+                },
+                "sawAvalanche": {
+                    "description": "SawAvalanche is true when the observer saw an avalanche, also when it isn't among the avalanches here.",
+                    "type": "boolean"
+                },
+                "source": {
+                    "description": "Source is the ID of the entry in sources it came from.",
+                    "type": "string",
+                    "example": "avcan"
+                },
+                "text": {
+                    "description": "Text is the report's first lines, cut at 500 bytes with an ellipsis. It keeps its line breaks.",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is the original report, or the source's page when the report has no known address.",
+                    "type": "string",
+                    "example": "https://avalanche.ca/min"
+                }
+            }
+        },
+        "main.MapFieldReportsResponse": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "description": "Count is how many there are, grouped or not.",
+                    "type": "integer",
+                    "example": 12
+                },
+                "grouped": {
+                    "description": "Grouped is true when there are more than 500. They are then in groups and not in reports.",
+                    "type": "boolean"
+                },
+                "groups": {
+                    "description": "Groups are the reports in each cell of a grid over the box, at most 256; empty when not grouped.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.MapReportGroupResponse"
+                    }
+                },
+                "reports": {
+                    "description": "Reports are newest first, one by one; empty when grouped.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.MapFieldReportResponse"
+                    }
+                }
+            }
+        },
         "main.MapGroupResponse": {
             "type": "object",
             "properties": {
@@ -6780,6 +6891,28 @@
                     "maximum": 12,
                     "minimum": 1,
                     "example": 12
+                }
+            }
+        },
+        "main.MapReportGroupResponse": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer",
+                    "example": 42
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 39.6123
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -106.0421
+                },
+                "unstable": {
+                    "description": "Unstable is how many of them noted cracking or collapsing.",
+                    "type": "integer",
+                    "example": 5
                 }
             }
         },
