@@ -392,6 +392,37 @@ describe("choosing other units in the footer (MEDI-901)", () => {
     });
   });
 
+  it("GivenNoSaveRunning_WhenAnAreaWasChangedElsewhere_ThenTheNextChangeKeepsThatChange", async () => {
+    save("Mesa Lakes");
+    await open({ area: "a1" });
+    await tick("newForecast", "Email");
+    stored.get("a1")!.choices = {
+      ...stored.get("a1")!.choices,
+      avalancheWarning: { email: true, phone: true },
+    };
+    await loadAgain();
+    expect(box("avalancheWarning", "Email").checked).toBe(true);
+    await tick("weatherWarning", "Email");
+    expect(stored.get("a1")!.choices.avalancheWarning).toEqual({ email: true, phone: true });
+  });
+
+  it("GivenASaveRunningOnOneArea_WhenAnotherWasChangedElsewhere_ThenThatOneShowsTheServersChoices", async () => {
+    save("Mesa Lakes", "Skyway");
+    await open({ area: "a1" });
+    let finish = () => {};
+    answer = () =>
+      new Promise((resolve) => {
+        finish = () => resolve(reply(entry("a1")));
+      });
+    await tick("newForecast", "Email");
+    answer = null;
+    stored.get("a2")!.choices = { ...defaults, weatherWarning: { email: true, phone: false } };
+    await loadAgain();
+    expect(words("a2")).toContain("weather warnings");
+    expect(box("newForecast", "Email").checked).toBe(true);
+    await act(async () => finish());
+  });
+
   it("GivenAnAreaSavedElsewhereMeanwhile_WhenThePageIsDrawnAgain_ThenItStartsFromTheServersAnswer", async () => {
     save("Mesa Lakes");
     await open({ area: "a1" });

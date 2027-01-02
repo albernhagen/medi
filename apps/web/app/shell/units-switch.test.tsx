@@ -1,6 +1,7 @@
 import { act, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountUnits } from "../../components/account-units";
 import type { UnitSystem } from "../../lib/units";
 import { mountOnFakeDom, type FakePage } from "../areas/fake-dom";
 import { useOpenForm } from "../reload/open-forms";
@@ -110,10 +111,12 @@ describe("the units switch", () => {
 
   it("GivenAnOpenForm_WhenPressed_ThenNothingIsSavedAndItSaysToFinishTheFormFirst", async () => {
     let close = () => {};
+    let reopen = () => {};
     function Form() {
       const [open, setOpen] = useState(true);
       useOpenForm(open);
       close = () => setOpen(false);
+      reopen = () => setOpen(true);
       return null;
     }
     const units = Promise.resolve<UnitSystem>("imperial");
@@ -131,6 +134,29 @@ describe("the units switch", () => {
     expect(said()).toBe("Save or cancel the open form first.");
     await act(async () => close());
     expect(said()).toBeNull();
+    // A form opened later, with no press, doesn't bring the line back.
+    await act(async () => reopen());
+    expect(said()).toBeNull();
+  });
+
+  it("GivenAPageDrawnLaterInOtherUnits_ThenTheSwitchFollowsItAndCanChangeThemBack", async () => {
+    // The layout isn't drawn again on the way to another page, so its units stay the first ones.
+    const units = Promise.resolve<UnitSystem>("imperial");
+    const draw = (drawnIn: UnitSystem | null) =>
+      act(async () =>
+        page.root.render(
+          <>
+            {drawnIn ? <AccountUnits units={drawnIn}>page</AccountUnits> : null}
+            <UnitsSwitch units={units} save={save} />
+          </>,
+        ),
+      );
+    await draw(null);
+    await draw("metric");
+    expect(pressed()).toEqual(["Metric"]);
+    await press("Inches");
+    expect(save.mock.calls).toEqual([["imperial"]]);
+    expect(pressed()).toEqual(["Inches"]);
   });
 });
 

@@ -583,18 +583,19 @@ export default async function ForecastPage({
   if (state.status !== "form" || Object.keys(state.errors).length > 0) {
     // Around every point's page, so adding a second elevation doesn't start the page afresh and lose
     // what Edit elevations says.
-    return (
-      <AccountUnits units={units}>
-        <ElevationProvider
-          areaId={area?.id ?? null}
-          options={options}
-          shown={shownFeet}
-          saveDefault={setDefaultElevationAction}
-        >
-          {screen}
-        </ElevationProvider>
-      </AccountUnits>
+    const view = (
+      <ElevationProvider
+        areaId={area?.id ?? null}
+        options={options}
+        shown={shownFeet}
+        saveDefault={setDefaultElevationAction}
+      >
+        {screen}
+      </ElevationProvider>
     );
+    // Not around a bad address: its units weren't read, and the footer's switch would take the inches
+    // for the account's (MEDI-901).
+    return parsed.ok ? <AccountUnits units={units}>{view}</AccountUnits> : view;
   }
   // Not awaited: a page that waits streams in behind loading.tsx, which needs JavaScript to show.
   const startAreas = loadSavedAreas().then((list) =>

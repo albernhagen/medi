@@ -31,6 +31,11 @@ export interface AlertsSession {
   change: (id: string, next: AlertChoices, call: () => Promise<SaveOutcome>) => Promise<void>;
   /** Gives every area the choices of `id`. */
   copy: (id: string, call: (choices: AlertChoices) => Promise<SaveOutcome>) => Promise<void>;
+  /**
+   * Takes the choices of a list the server sent again, for each area with no save running or
+   * waiting. It tells no listener: the caller reads them next, in the same render.
+   */
+  reload: (areas: readonly AreaAlerts[]) => void;
 }
 
 /** An action that threw (a dropped connection, say) is an answer that never came. */
@@ -61,7 +66,7 @@ function start(areas: readonly AreaAlerts[]): AlertsSession {
   };
   /** What Medi last knew to be saved. */
   const saved = new Map(shown.choices);
-  /** The save each area waits for, and the save in front of the next one. */
+  /** The save each area waits for, if any, and the save in front of the next one. */
   const newest = new Map<string, number>();
   let count = 0;
   let queue = Promise.resolve();
@@ -92,6 +97,7 @@ function start(areas: readonly AreaAlerts[]): AlertsSession {
       for (const [id, choices] of outcome.choices) saved.set(id, choices);
       // An area changed again while this ran shows the newer choice, whose save is next.
       const settled = waiting();
+      for (const id of settled) newest.delete(id);
       show({ choices: withEach(shown.choices, settled, (id) => saved.get(id)!) });
       if (!settled.includes(from)) return;
       const note: Note =
@@ -123,13 +129,21 @@ function start(areas: readonly AreaAlerts[]): AlertsSession {
       );
       show({ copying: false });
     },
+    reload(sent) {
+      const idle = new Map(
+        sent.filter(({ id }) => !newest.has(id)).map(({ id, choices }) => [id, choices]),
+      );
+      for (const [id, choices] of idle) saved.set(id, choices);
+      shown = { ...shown, choices: new Map([...shown.choices, ...idle]) };
+    },
   };
 }
 
 /**
  * By the list the server sent: a page loaded again sends a new list, which starts afresh. Choosing other
  * units loads the page's data again under the open list (MEDI-901), and a save may still be running or
- * waiting then, so the new list goes on with the session on screen.
+ * waiting then. So a new list of the same areas goes on with the session on screen, which takes the
+ * server's choices for every area with no such save.
  */
 const sessions = new WeakMap<readonly AreaAlerts[], AlertsSession>();
 
@@ -139,7 +153,11 @@ export function sessionFor(
 ): AlertsSession {
   const known = onScreen?.get().choices;
   const same = known?.size === areas.length && areas.every(({ id }) => known.has(id));
-  const session = sessions.get(areas) ?? (same ? onScreen! : start(areas));
-  sessions.set(areas, session);
+  let session = sessions.get(areas);
+  if (!session) {
+    if (same) onScreen!.reload(areas);
+    session = same ? onScreen! : start(areas);
+    sessions.set(areas, session);
+  }
   return session;
 }

@@ -93,6 +93,30 @@ test("GivenThePageBefore_WhenTheUnitsChangeAndBackIsPressed_ThenItIsInTheNewUnit
   await expectPressed(page, "Metric");
 });
 
+test("GivenUnitsChangedInAnotherTab_WhenThisOneMovesToAnotherPage_ThenTheSwitchFollowsThePage", async ({
+  page,
+  context,
+}, info) => {
+  await signIn(context, info, "units-tabs");
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 37.8989, longitude: -107.7128 });
+  await page.goto("/areas");
+  await expectPressed(page, "Inches");
+  const other = await context.newPage();
+  await other.goto("/areas");
+  await button(other, "Metric").click();
+  await expect(other.locator("main")).toContainText(" cm");
+  await expect(group(other)).not.toHaveAttribute("aria-busy", "true");
+  await other.close();
+
+  await mark(page);
+  // A move within the app, which keeps the layout and the footer in it. The menu's links don't.
+  await page.getByRole("button", { name: "Use my location" }).click();
+  await expect(page.locator(".head-facts:visible")).toContainText("3,358 m");
+  expect(await isMarked(page)).toBe(true);
+  await expectPressed(page, "Metric");
+});
+
 test("GivenAnAlertStillSaving_WhenTheUnitsChange_ThenTheListKeepsItAndReadsInMetric", async ({
   page,
   context,
