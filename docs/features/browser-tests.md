@@ -73,6 +73,8 @@ The check fails when a screen:
 
 `forecast-metric.spec.ts` opens a forecast's views at both sizes as an account on metric, in light and dark, and as one on inches (MEDI-898): no text may pass its box, and no chart label may sit over another, also with the widest amounts of a big storm. It then switches view and elevation, makes an elevation the default and reloads, and the page must stay in metric.
 
+`units-switch.spec.ts` uses the footer's [Inches and Metric switch](length-units.md#product) at both sizes (MEDI-901): by keyboard on a forecast, which must change in place; in a second browser on the same account; before pressing Back; while an alert saves; and with no connection. For the made-up session `no-units-` the save fails, and the footer with its message must fit in light and dark with 44 px targets. Signed out there is no switch. It saves `units-switch` screenshots.
+
 `daily-email.spec.ts` draws the [daily email](daily-digest.md#layout) the Go tests save, in inches and metric, with and without its style sheet (MEDI-767). Under 480 px each area must be a stacked block, and from there the table must have columns. Nothing may reach past the screen or be under 14 px. It opens no page of the web app. It saves `daily-email` screenshots in `test-results/`.
 
 How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.
@@ -99,7 +101,7 @@ The repo is public: fixtures hold no real account, email or secret.
 ## How it works
 
 - `apps/web/playwright.config.ts` starts two servers: the stand-in API, and `next build` then `next start` with `MEDI_API_URL` pointing at it. `next start` warns that it doesn't work with `output: standalone`; it serves these pages all the same.
-- **Session:** the web server only looks for the `medi_session` cookie and leaves the token to the API ([signed-in-api.md](signed-in-api.md)). The spec sets a made-up cookie and the stand-in accepts any token, so no Firebase emulator runs. It keeps the alert choices a test saves under that test's token, so a test that saves sets its own, new for each repeat and retry. Devices signed up for notifications are kept the same way.
+- **Session:** the web server only looks for the `medi_session` cookie and leaves the token to the API ([signed-in-api.md](signed-in-api.md)). The spec sets a made-up cookie and the stand-in accepts any token, so no Firebase emulator runs. It keeps the alert choices a test saves under that test's token, so a test that saves sets its own, new for each repeat and retry. Devices signed up for notifications and the units are kept the same way.
 - **Stand-in API** (`stand-in-api.mjs`, with its answers in `answers.mjs` and `recorded-weather.mjs`): two places with a fixture file each. The weather, the avalanche zones and the weather office's discussion come from the recorded answers in `apps/api/internal/**/testdata`. The weather was recorded at Grand Mesa and serves for both places. The chances and the sky are made up from its hours, and the season's snowpack is the unit tests' made-up one. The numbers are for looking at, not for checking a forecast.
 - **Outside services** (`outside-hosts.ts`): the browser's calls to the map's two tile hosts get a blank map style and flat terrain, and any other outside address is refused. The map still draws the zones and pins itself.
 - Vitest runs the `*.test.*` files in `apps/web/e2e/`, and Playwright runs the `*.spec.ts` ones.

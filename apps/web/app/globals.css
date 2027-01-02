@@ -605,6 +605,7 @@ button:disabled {
   stroke-linejoin: round;
 }
 
+/* The footer's two switches, the theme's and the units' (MEDI-901), have one look. */
 .theme-switch {
   display: flex;
   flex: none;
@@ -634,7 +635,7 @@ button:disabled {
   color: var(--on-link);
 }
 
-/* The footer under every page holds the Light and Dark switch (MEDI-290). It uses the footer
+/* The footer under every page holds the Light and Dark switch (MEDI-290) and the units switch. It uses the footer
    colours, so on /forecast it reads as the end of the forecast's own footer. */
 .shell-foot {
   background: var(--footer);
@@ -657,6 +658,13 @@ button:disabled {
   align-items: center;
   min-height: 44px;
   color: var(--footer-link);
+}
+
+/* Why the units didn't save: a line of its own, last, so it moves no button (MEDI-901). */
+.shell-foot .foot-error {
+  flex-basis: 100%;
+  order: 1;
+  margin: 0;
 }
 
 .shell-foot :focus-visible {

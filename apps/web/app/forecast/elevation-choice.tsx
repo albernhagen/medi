@@ -69,8 +69,11 @@ export function ElevationProvider({
   const [, startChoosing] = useTransition();
   const [now, setNow] = useOptimistic(shown);
   const [saving, setSaving] = useState<number | null>(null);
-  // The area it is about goes with it, so it never shows on another area's page.
-  const [told, setTold] = useState<{ areaId: string; message: string } | null>(null);
+  // The area it is about goes with it, so it never shows on another area's page, and the units it is
+  // written in, so it goes when the page changes to others (MEDI-901).
+  const [told, setTold] = useState<{ areaId: string; units: UnitSystem; message: string } | null>(
+    null,
+  );
   const [held, setHeld] = useState<{ areaId: string; feet: number } | null>(null);
 
   function choose(feet: number) {
@@ -103,7 +106,7 @@ export function ElevationProvider({
       outcome = { saved: false, message: defaultUnconfirmed(feet, units) };
     }
     setSaving(null);
-    setTold({ areaId, message: outcome.message });
+    setTold({ areaId, units, message: outcome.message });
   }
 
   const choice: ElevationChoice = {
@@ -112,7 +115,7 @@ export function ElevationProvider({
     choose,
     makeDefault: (feet) => void makeDefault(feet),
     saving,
-    message: told?.areaId === areaId ? told.message : "",
+    message: told?.areaId === areaId && told.units === units ? told.message : "",
     held: held?.areaId === areaId ? held.feet : null,
   };
   return <Context.Provider value={options.length > 0 ? choice : null}>{children}</Context.Provider>;

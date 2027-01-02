@@ -46,6 +46,13 @@ describe("AppShell", () => {
     expect(html.slice(0, html.indexOf("<footer"))).not.toContain("/connect-claude");
   });
 
+  it("GivenTheFootersSwitches_WhenStyled_ThenEachButtonIs44PxTallAndTheFooterWraps (MEDI-901)", () => {
+    expect(css).toMatch(/\.shell-foot \.theme-switch button \{\s*min-height: 44px;/);
+    expect(css).toMatch(/\.shell-foot \.foot-error \{\s*flex-basis: 100%;/);
+    const install = readFileSync(join(__dirname, "install.css"), "utf8");
+    expect(install).toMatch(/\.shell-foot-inner \{\s*flex-wrap: wrap;/);
+  });
+
   it("GivenNoThemeSwitch_WhenTheShellRenders_ThenThereIsNoFooter", () => {
     const html = renderToStaticMarkup(
       <AppShell nav={null} themeSwitch={null}>
