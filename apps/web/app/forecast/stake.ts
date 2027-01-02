@@ -548,7 +548,8 @@ const TEMPERATURE: Record<UnitSystem, { freezing: number; step: number; clear: n
 
 /**
  * The temperature row's scale, as °F: whole tens of °F or fives of °C, so the lines fill the row. Its
- * gridlines stay clear of the freezing line's own label.
+ * gridlines stay clear of the freezing line's own label. In °C a scale with no such gridline, -5 to 0,
+ * keeps its low end, so the row still has a number.
  */
 export function temperatureScale(
   values: number[],
@@ -563,6 +564,7 @@ export function temperatureScale(
   const ticks = Array.from({ length: (high - low) / step }, (_, k) => low + (k + 1) * step).filter(
     (t) => t % every === 0 && Math.abs(t - freezing) >= clear,
   );
+  if (units === "metric" && ticks.length === 0 && low < freezing) ticks.push(low);
   const back = (t: number) => measureFrom("temperature", t, units);
   return { domain: [back(low), back(high)], ticks: ticks.map(back) };
 }

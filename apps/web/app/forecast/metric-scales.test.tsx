@@ -11,6 +11,7 @@ import { visibilityText } from "./hourly-charts";
 import { changeText, depthChart, whereText } from "./measured-depth";
 import { noPlacesText, noStationsText } from "./nearby";
 import { chanceRows, probabilityPanel, SNOW_THRESHOLDS } from "./probabilities";
+import { textOf } from "./rendered-text";
 import { distanceWords } from "./avalanche-reports";
 import { sampleForecast, sampleProbabilities } from "./sample";
 import { seasonChart } from "./season-snowpack";
@@ -73,6 +74,8 @@ describe("metric scales", () => {
       [0, 25],
       [10, 20],
     ],
+    // Just under freezing, the only gridline clear of the freezing line is the bottom one.
+    [[23, 30], [-5, 0], [-5]],
   ])("GivenTemperaturesOf %s °F_ThenFivesOfCelsiusAndNoTickOnFreezing", (values, domain, ticks) => {
     const scale = temperatureScale(values, "metric");
     expect(inMetric("temperature", scale.domain)).toEqual(domain);
@@ -241,11 +244,11 @@ describe("the charts drawn in metric", () => {
   });
 
   it("GivenTheStakeAtAnyHour_ThenEveryReadingHasRoomInItsLongestText", () => {
-    const visible = (text: string) =>
-      text
-        .replace(/<span class="visually-hidden">.*?<\/span>/g, "")
-        .replace(/<[^>]*>/g, "")
-        .replaceAll("&#x27;", "'");
+    const visible = (markup: string) =>
+      textOf(markup, (_, tag) => tag === '<span class="visually-hidden">').replaceAll(
+        "&#x27;",
+        "'",
+      );
     for (const hour of [0, 17, 35, 60, 101, 167]) {
       for (const held of draw(hour).matchAll(
         /<span class="held-now">((?:(?!held-now).)*?)<\/span>((?:<span class="held-longest"[^>]*><\/span>)+)/g,

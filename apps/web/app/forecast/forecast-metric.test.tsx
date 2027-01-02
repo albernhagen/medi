@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answerFor } from "../../e2e/answers.mjs";
 import ForecastPage from "./page";
 import { AREA_VIEWS } from "./page-sections";
+import { textOf } from "./rendered-text";
 
 // The forecast page for an account that uses metric (MEDI-898), in every view, over the browser tests'
 // answers: the page's own numbers are in metric, each request has its own units, and inches are as before.
@@ -57,18 +58,14 @@ const html = (token: string, params: Params) =>
     return new Response(prelude).text();
   });
 
-const plain = (text: string) =>
-  text
-    .replace(/<script[^]*?<\/script>/g, "")
-    // Streamed parts stand in the markup of the text they belong to.
-    .replace(/<!--.*?-->/g, "")
-    .replace(/<\/(p|li|dd|dt|td|th|h\d|summary|label|text|option|button|figcaption)>/g, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replaceAll("&#x27;", "'")
-    .replaceAll("&lt;", "<");
+const plain = (markup: string, hidden?: Parameters<typeof textOf>[1]) =>
+  textOf(markup, hidden).replaceAll("&#x27;", "'").replaceAll("&lt;", "<");
 /** What a screen reader gets: the page without what is hidden from it. */
-const heard = (text: string) =>
-  plain(text.replace(/<(span|svg|p)\b[^>]*aria-hidden="true"[^>]*>[^]*?<\/\1>/g, ""));
+const heard = (markup: string) =>
+  plain(
+    markup,
+    (name, tag) => ["span", "svg", "p"].includes(name) && tag.includes('aria-hidden="true"'),
+  );
 /** The words the page quotes from the centers, the offices, Chris Tomer and the AI, which stay as they are. */
 const QUOTED =
   /^(?:AI summary|The Avalanche Warning has been|San Juans:|The northern mountains get|PVA will be)/;
