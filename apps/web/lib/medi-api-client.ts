@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /history, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /history, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, GET and PUT /chart-models, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiConditions,
@@ -82,6 +82,7 @@ import type {
   CaicDiscussionResult,
   CaicDiscussionSource,
 } from "../app/forecast/caic-discussion";
+import { isModelList, type ChartModelsSource } from "../app/forecast/model-lines";
 import type {
   ApiSnowDay,
   ApiSnowDepth,
@@ -384,6 +385,9 @@ export const ACCURACY_MAX_INCHES = 100;
 // point's location lookup, which can take several seconds the first time.
 export const AREAS_TIMEOUT_MS = 10_000;
 export const CREATE_AREA_TIMEOUT_MS = 20_000;
+// The saved choice of models for the charts (MEDI-428): one Firestore read, which the charts wait for. It
+// is asked for together with the forecast, which takes longer.
+export const CHART_MODELS_TIMEOUT_MS = 5_000;
 // The API keeps at most 25 areas of names up to 60 characters; these leave room and still bound
 // the page.
 export const AREAS_MAX = 100;
@@ -487,6 +491,7 @@ export type MediApiClient = WeatherForecastSource &
   AreasSource &
   ElevationsSource &
   AlertChoicesSource &
+  ChartModelsSource &
   DevicesSource &
   GlanceSource &
   SummarySource &
@@ -1400,6 +1405,32 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         method: "PUT",
         body: JSON.stringify({ choices }),
       });
+    },
+
+    async getChartModels() {
+      const name = "chart models";
+      const answer = await send(apiUrl("/chart-models"), name, CHART_MODELS_TIMEOUT_MS);
+      if (answer.kind === "none") return { ok: false };
+      // 503 chart_models_unavailable, 429 and anything else: the page uses the browser's own choice.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false };
+      }
+      const hidden = isRecord(answer.body) ? answer.body.hidden : undefined;
+      if (hidden === null || isModelList(hidden)) return { ok: true, hidden };
+      log(`${name} returned an unexpected shape`);
+      return { ok: false };
+    },
+
+    async setChartModels(hidden: readonly string[]) {
+      const name = "saving chart models";
+      const answer = await send(apiUrl("/chart-models"), name, areasTimeoutMs, {
+        method: "PUT",
+        body: JSON.stringify({ hidden }),
+      });
+      // 400 invalid_models, 429 rate_limited and 503 chart_models_unavailable all mean "not saved".
+      if (answer.kind === "error") log(`${name} returned HTTP ${answer.status}`);
+      return { ok: answer.kind === "body" };
     },
 
     async setUnits(units: UnitSystem): Promise<SetUnitsResult> {

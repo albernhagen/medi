@@ -23,6 +23,7 @@ import { DAY_PARAM, queryText, VIEW_PARAM, viewNamed } from "./area-view";
 import { AvalancheDetailsSlot, AvalancheSlot, DangerChipSlot } from "./avalanche";
 import { dateIn, showsAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
+import { saveChartModelsAction } from "./chart-models-action";
 import { ByElevationSlot } from "./by-elevation-slot";
 import { CaicDiscussionSlot } from "./caic";
 import { DiscussionSlot } from "./discussion";
@@ -54,6 +55,7 @@ import {
   loadProbabilities,
   loadPublicReports,
   loadSavedAreas,
+  loadSavedModels,
   loadSavedName,
   loadSnowSeason,
   loadTownForecast,
@@ -113,12 +115,12 @@ export async function generateMetadata({
 // The point comes from the address (/forecast?latitude=..&longitude=..), so every request renders
 // on the server from the API's answer. A signed-out visitor goes to /sign-in first (ADR-0062). The
 // browser never calls the API (ADR-0032). The page waits for the forecast, because it says which of
-// the other calls the point needs. Only the avalanche forecast and the recent reports start together
-// with it, as they need nothing but the point (MEDI-945). Each call but the forecast streams into its
-// own part of the page, so a slow or failed one never holds up or hides the forecast. Only an address
-// that names Discussion waits, when just the answer can say if the point has that view. The
-// page shows one of eight views (MEDI-706, ADR-0262, ADR-0959) and makes only the calls that view and the sub nav
-// need (ADR-0315):
+// the other calls the point needs. Only the avalanche forecast, the recent reports and, for Charts,
+// the saved choice of models start together with it, as they need nothing but the point (MEDI-945).
+// Each call but the forecast streams into its own part of the page, so a slow or failed one never
+// holds up or hides the forecast. Only an address that names Discussion waits, when just the answer
+// can say if the point has that view. The page shows one of eight views (MEDI-706, ADR-0262, ADR-0959)
+// and makes only the calls that view and the sub nav need (ADR-0315):
 // - The NWS discussion, for every point but a Canadian one, which NWS doesn't cover. Only the
 //   Discussion view asks for a US point.
 // - Environment Canada's town forecast and alerts, for a Canadian point (MEDI-120), in every view: the
@@ -170,6 +172,9 @@ export async function generateMetadata({
 //   at the shown area's elevation that the address names, else at its default. The API works the
 //   forecast and its probabilities out at that elevation, with no Open-Meteo call for it. The
 //   avalanche forecast, the forecasters' words and the stations are the place's, whatever the elevation.
+// - In Charts, the models the user has switched off, from their account (MEDI-428). It is asked for
+//   together with the forecast, and the page waits for it, so the charts never draw a hidden line first.
+//   When it can't be read, the charts use the choice kept in the browser.
 // - In Charts, the forecast at each of the area's other elevations, for "By elevation" and their lines
 //   on the snow total chart (MEDI-653). They are asked for once the shown one is in, so the API has
 //   the stored forecast to work them out from, and stream in. Also when the shown one didn't load.
@@ -209,9 +214,10 @@ export default async function ForecastPage({
   const earlyAvalanche = loadAvalanche(input);
   const view = viewNamed(asked.get(VIEW_PARAM)) ?? "overview";
   const earlyActivity = showsSection(view, "avalanche-text") ? loadActivity(input) : null;
+  const earlyModels = showsSection(view, "hourly") ? loadSavedModels(input) : null;
   // A part that waits on one still gets its redirect to sign-in. This is for when none does: the page
   // left for sign-in first, or dropped the answer.
-  for (const early of [earlyAvalanche, earlyActivity]) early?.catch(() => {});
+  for (const early of [earlyAvalanche, earlyActivity, earlyModels]) early?.catch(() => {});
   const state = await forecast;
   const avalanche = showsAvalanche(state) ? earlyAvalanche : null;
   const canadian = isCanadian(state);
@@ -270,6 +276,7 @@ export default async function ForecastPage({
   const now = new Date();
   const range = historyRange(asked.get(HISTORY_PARAM));
   const history = ready && shows("history") ? loadHistory(input, range, dateIn(now, zone)) : null;
+  const savedModels = ready && shows("hourly") ? await earlyModels : null;
   const units = await accountReads;
   const options = elevationOptions(area, units);
   const ownFeet = options.find((option) => option.own)?.feet ?? 0;
@@ -413,6 +420,8 @@ export default async function ForecastPage({
       aiSummary={shows("snow") ? ai("paragraph") : null}
       probabilities={probabilities}
       retryProbabilities={retryProbabilitiesAction.bind(null, input, elevation)}
+      savedModels={savedModels}
+      saveModels={saveChartModelsAction}
       rightNowStation={station}
       rightNowSnow={
         station ? (

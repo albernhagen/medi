@@ -26,6 +26,7 @@ export function ModelKey({
   onName,
   onShowAll,
   onOpen,
+  failure = null,
 }: {
   /** Every model the forecast returned, in the API's order, on or off. */
   models: ModelSeries[];
@@ -38,6 +39,8 @@ export function ModelKey({
   onName: (id: string) => void;
   onShowAll: () => void;
   onOpen: (id: string | null) => void;
+  /** Why the last choice was not saved to the account (MEDI-428), or null. */
+  failure?: string | null;
 }) {
   const base = useId().replace(/[^a-zA-Z0-9]/g, "");
   const about = useRef(new Map<string, HTMLButtonElement>());
@@ -110,6 +113,10 @@ export function ModelKey({
           </button>
         </li>
       </ul>
+      {/* Always in the page, so a screen reader says what is put in it. */}
+      <p className="key-failure" role="status">
+        {failure}
+      </p>
       {openModel ? (
         <div className="model-card" id={cardId} role="region" aria-labelledby={`${cardId}-name`}>
           <h4 id={`${cardId}-name`}>{openModel.name}</h4>

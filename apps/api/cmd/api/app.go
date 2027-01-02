@@ -17,6 +17,8 @@ import (
 	"medi/internal/avalanchelog/avcanlog"
 	"medi/internal/avalanchelog/caiclog"
 	"medi/internal/avalanchelog/firestorelog"
+	"medi/internal/chartmodels"
+	"medi/internal/chartmodels/firestorechartmodels"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoreopenmeteo"
@@ -148,6 +150,8 @@ type App struct {
 	unitsService UnitsService
 	// areasService serves the saved areas routes over Firestore (MEDI-96, ADR-0067).
 	areasService AreasService
+	// chartModels keeps which models each person has switched off on the forecast charts (MEDI-428, ADR-0950).
+	chartModels *chartmodels.Service
 	// officialPlaces serves GET /places/official and /places/nearby from the list built into the binary
 	// (MEDI-840, ADR-0336, ADR-0355).
 	officialPlaces *officialplaces.List
@@ -452,6 +456,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		meService:             meSvc,
 		unitsService:          units.NewService(firestoreunits.New(fsClient), areaZones{store: firestoreareas.New(fsClient), timezones: tzSvc}),
 		areasService:          areasSvc,
+		chartModels:           chartmodels.NewService(firestorechartmodels.New(fsClient)),
 		officialPlaces:        officialPlaces,
 		router:                router,
 		logger:                logger,

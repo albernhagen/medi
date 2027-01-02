@@ -117,6 +117,10 @@ func (app *App) registerRoutes() {
 	// The same scores at the fixed benchmark sites, for the benchmark page (MEDI-369)
 	signedIn.GET("/forecast-scores/benchmark", app.handleGetBenchmarkScores)
 
+	// The models each user has switched off on the forecast charts (MEDI-428, ADR-0950)
+	signedIn.GET("/chart-models", app.handleGetChartModels)
+	signedIn.PUT("/chart-models", app.handleSetChartModels)
+
 	// Phone notifications, each user's own devices (MEDI-583, ADR-0251)
 	notifications := signedIn.Group("/push", app.requirePush)
 	notifications.GET("/key", app.handleGetPushKey)

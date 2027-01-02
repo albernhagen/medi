@@ -49,6 +49,7 @@ const MESA_LAKES = {
   elevations: [{ label: "Lake", feet: 10536 }],
 };
 let saved: object[] = [];
+let chartModels: () => Promise<Response> = () => reply({ hidden: null });
 let avalanche: () => Promise<Response> = () => reply(sampleAvalancheBody());
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
@@ -56,6 +57,7 @@ beforeEach(() => {
   vi.stubEnv("MEDI_ACCURACY_ENABLED", "true");
   vi.spyOn(console, "error").mockImplementation(() => {});
   saved = [];
+  chartModels = () => reply({ hidden: null });
   avalanche = () => reply(sampleAvalancheBody());
 });
 afterEach(() => {
@@ -78,6 +80,7 @@ async function open(params: Record<string, string>, render = streamed): Promise<
       if (pathname === "/areas/a1/video-summary") return reply(VIDEO);
       if (pathname === "/weather/forecast") return reply(sampleForecast());
       if (pathname === "/avalanche/forecast") return avalanche();
+      if (pathname === "/chart-models") return chartModels();
       if (pathname === "/snow/season") return reply(sampleSeasonBody());
       return reply({ code: "source_failed" }, 502);
     }),
@@ -161,6 +164,32 @@ describe("the area page's views", () => {
     expect(await open({ view: "charts", day: "1999-01-01" })).toContain(
       "Friday, February 20, 11 PM",
     );
+  });
+});
+
+describe("the account's choice of models (MEDI-428)", () => {
+  const ECMWF = 'class="line model-ecmwf" d=';
+
+  it("GivenAModelSwitchedOff_ThenChartsDrawWithoutItAndTheRestOfThePageKeepsIt", async () => {
+    const overview = await open({});
+    const charts = await open({ view: "charts" });
+    expect(charts).toContain(ECMWF);
+    chartModels = () => reply({ hidden: ["EcmwIfs"] });
+    const without = await open({ view: "charts" });
+    expect(without).not.toContain(ECMWF);
+    expect(without).toContain('class="line model-gfs" d=');
+    const table = (html: string) => /<section id="by-model"[^]*?<\/section>/.exec(html)![0];
+    expect(table(without)).toBe(table(charts));
+    // The headline and the 14-day strip.
+    expect(await open({})).toBe(overview);
+  });
+
+  it.each([
+    ["fails", () => reply({ code: "chart_models_unavailable" }, 503)],
+    ["never answers", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+  ])("GivenItsReadThat_%s_ThenTheChartsStillShowWithEveryModel", async (_, answer) => {
+    chartModels = answer;
+    expect(await open({ view: "charts" })).toContain(ECMWF);
   });
 });
 

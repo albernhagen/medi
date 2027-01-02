@@ -1294,6 +1294,104 @@
                 }
             }
         },
+        "/chart-models": {
+            "get": {
+                "description": "Returns the ids of the weather models the signed-in user has switched off on the forecast charts. hidden is null when they never saved a choice, and empty when they chose every model. The user comes only from the token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "chart-models"
+                ],
+                "summary": "Get the caller's choice of models for the forecast charts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.ChartModelsBody"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the choice can't be read (code chart_models_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Replaces the list of weather models the signed-in user has switched off. At most 20 ids, each 1 to 64 letters and digits. An id Medi doesn't know is kept. Of two saves, the later one stays.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "chart-models"
+                ],
+                "summary": "Save the caller's choice of models for the forecast charts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "The models that are off",
+                        "name": "models",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.ChartModelsBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.ChartModelsBody"
+                        }
+                    },
+                    "400": {
+                        "description": "a body with no list of ids (invalid_request), or too many or a bad id (invalid_models); nothing saved",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the choice can't be saved (code chart_models_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/forecast-scores/benchmark": {
             "get": {
                 "description": "For each fixed benchmark site (now Rogers Pass), in order: each model's water forecasts made 1 to 3 days ahead against the nearest SNOTEL station within 25 miles or, with none, the nearest British Columbia snow station within 25 miles, over the 60 days that end yesterday on the station's calendar. A day's measured water is the larger of the gauge gain (precipitation) and the snow pillow gain (snow water), each the day's end-of-day reading minus the day before's, floored at 0; one gain alone where there is only one. A day with no measurement or no forecast is left out, never counted as 0. A score with fewer than 20 days or less than 1 in of measured water has a null ratio and correlation. A site whose source fails is status unavailable; the other sites are still answered. Scores are cached per station for 6 hours.",
@@ -5727,6 +5825,22 @@
                     "description": "Used is absent when the day's count can't be read.",
                     "type": "integer",
                     "example": 7
+                }
+            }
+        },
+        "main.ChartModelsBody": {
+            "type": "object",
+            "properties": {
+                "hidden": {
+                    "description": "Hidden holds the ids of the models that are off, as GET /weather/forecast names them, at most 20. Empty\nshows every model. Null in an answer means the caller never saved a choice; a save needs a list.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "GfsSeamless",
+                        "IconSeamless"
+                    ]
                 }
             }
         },

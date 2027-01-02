@@ -49,6 +49,8 @@ The check fails when a screen:
 
 `likely-range.spec.ts` opens Charts with a [likely range](probability-view.md) that fails (MEDI-654), in light and dark at both sizes. It presses Try again with the keyboard, reads the explainer, picks a model family and comes back: on the phone the explainer is closed then. Nothing may scroll sideways or be cut. It also opens Charts at the daily limit, where there is no button. It saves `likely-range` and `likely-range-error` screenshots.
 
+`chart-models.spec.ts` switches a model off in Charts (MEDI-428), at both sizes: another device's page must come without that line before any script runs, and Back must show the last choice. It also saves with no connection, and as a made-up session whose saves fail: the page must say that the choice was not saved to the account. It saves `chart-models-not-saved` screenshots.
+
 `connect.spec.ts` connects Claude (MEDI-831). It presses Allow with and without JavaScript, for `claude.ai` and for an app on this computer, and the browser must go there with the code and the state and no content security policy error. It also presses Cancel, opens a request the API refuses, goes through sign-in with a long request, and calls `/mcp` as Claude does. Chromium is told that `claude.ai` is a closed port on this machine, because Playwright can't answer a redirect itself. The stand-in's answers for it are in `claude-answers.mjs`.
 
 `alerts-back.spec.ts` also changes an alert, opens a forecast and presses the browser's Back button: the Alerts page must show the saved change, and the next save must keep it.

@@ -1,9 +1,43 @@
 // Pure rules for the model key (MEDI-294, MEDI-422, design.md: Model key): what each model is, the
 // order models are listed in, what a checkbox, a name or Show all does, where a model's line ends,
-// which line names each chart prints, and which lines the reader switched off, kept on the device.
-// No React, so all of it is unit tested.
+// which line names each chart prints, and which lines the reader switched off, kept with their
+// account (MEDI-428) and on the device. No React, so all of it is unit tested.
 
 import type { ModelKind, Value } from "./forecast";
+
+/** The account's saved choice, as the server read it for one page. */
+export interface SavedModels {
+  /**
+   * The ids of the models that are off. An empty list is a choice: every model is on. Null when the
+   * account never chose, or its choice couldn't be read.
+   */
+  hidden: string[] | null;
+  /** Tells accounts in one browser apart (accountMark in shell/nav-slot.ts). */
+  account: string | null;
+  /** The web server's clock, in ms, when it asked for the choice. */
+  readAt: number;
+}
+
+/** What came of saving a choice to the account: when it was stored, on the web server's clock, or why not. */
+export type SaveModelsOutcome = { savedAt: number } | "failed" | "signed_out";
+
+/** The API's routes for the choice. `hidden` is null for an account that never saved one. */
+export interface ChartModelsSource {
+  getChartModels(): Promise<{ ok: true; hidden: string[] | null } | { ok: false }>;
+  setChartModels(hidden: readonly string[]): Promise<{ ok: boolean }>;
+}
+
+/** The most models the API keeps in one choice. */
+const MAX_HIDDEN = 20;
+
+/** Whether `value` is a list the API takes: at most 20 ids of 1 to 64 letters and digits. */
+export function isModelList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= MAX_HIDDEN && value.every(isModelId);
+}
+
+function isModelId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9]{1,64}$/.test(value);
+}
 
 /** What the About card says about a model. */
 export interface ModelGuide {
@@ -217,12 +251,12 @@ export function closesCard(key: string, open: string | null): boolean {
 /** The localStorage key holding the ids of the models whose lines are off. */
 export const HIDDEN_KEY = "medi.hiddenModels";
 
-/** The stored ids, or none when the value is missing or not a list of strings. */
+/** The stored ids, or none when the value is missing or not a list. What can't be an id is left out. */
 export function parseHidden(stored: string | null): string[] {
   if (stored === null) return [];
   try {
     const value: unknown = JSON.parse(stored);
-    return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+    return Array.isArray(value) ? value.filter(isModelId) : [];
   } catch {
     return [];
   }

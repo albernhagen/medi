@@ -15,6 +15,12 @@ const port = Number(process.argv[2]);
 /** Alert choices saved through PUT, by token and then area id, so one test's saves aren't another's. */
 const saved = new Map();
 
+/** The models switched off on the charts, saved through PUT, by token. */
+const chartModels = new Map();
+
+/** A token that starts with this can't save its choice of models (MEDI-428). */
+const MODELS_FAIL = "models-fail-";
+
 /** The units chosen through PUT /me/units, by token. */
 const units = new Map();
 
@@ -106,6 +112,15 @@ async function saveDefault(request, token, id) {
   return { status: 200, body: areas.find((area) => area.id === id) };
 }
 
+async function saveChartModels(request, token) {
+  if (token.startsWith(MODELS_FAIL)) {
+    return { status: 503, body: { error: "try again", code: "chart_models_unavailable" } };
+  }
+  const body = await readJson(request);
+  chartModels.set(token, body);
+  return { status: 200, body };
+}
+
 function withDefaults({ status, body }, token) {
   const own = defaults.get(token);
   const areas = body.areas.map((area) => {
@@ -149,6 +164,9 @@ async function answer(request, path, query, token) {
   if (request.method === "PATCH" && area && token) return saveDefault(request, token, area);
   const [, id] = /^\/areas\/([^/]+)\/alert-choices$/.exec(path) ?? [];
   if (request.method === "PUT" && id && token) return saveAlerts(request, token, id);
+  if (request.method === "PUT" && path === "/chart-models" && token) {
+    return saveChartModels(request, token);
+  }
   if (path.startsWith("/push/devices") && token) return answerDevices(request, path, token);
   if (request.method === "PUT" && path === "/me/units" && token) return saveUnits(request, token);
   if (request.method !== "GET") {
@@ -168,6 +186,9 @@ async function answer(request, path, query, token) {
   ) {
     rangeFailed.add(token);
     return { status: 502, body: { error: "try again", code: "provider_failed" } };
+  }
+  if (path === "/chart-models" && chartModels.has(token)) {
+    return { status: 200, body: chartModels.get(token) };
   }
   const found = answerFor({ path, query, token });
   if (path === "/me" && units.has(token)) found.body.units = units.get(token);

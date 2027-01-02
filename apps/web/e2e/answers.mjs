@@ -234,6 +234,7 @@ const COMMON = {
     areas: token.startsWith(MANY_AREAS) ? manyAreas() : PLACES.map((place) => place.area),
   }),
   "/areas/alert-choices": () => alertChoicesAnswer(),
+  "/chart-models": () => ({ hidden: null }),
   "/avalanche/zones": () => zonesAnswer(),
   "/places/official": () => officialAnswer(),
   // Shaped like a key, and nobody's: the browser tests make no real sign-up.

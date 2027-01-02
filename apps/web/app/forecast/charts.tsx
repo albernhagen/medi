@@ -16,6 +16,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
@@ -118,7 +119,9 @@ import {
   pressName,
   toggleAndKeep,
   valueAtEdge,
+  type SavedModels,
 } from "./model-lines";
+import { modelChoices, type SaveModels } from "./model-lines-session";
 import {
   COARSE_NOTE,
   RANGES,
@@ -1731,7 +1734,8 @@ export function SnowField({
   startDay = null,
   probabilities,
   retry,
-  startHidden = [],
+  savedModels = null,
+  saveModels,
   startClosed = DEFAULT_CLOSED,
   startChoices = {},
   startNow = null,
@@ -1775,10 +1779,12 @@ export function SnowField({
   /** "Try again" after the range failed. Without it a failure has no button. */
   retry?: RangeRetry | undefined;
   /**
-   * The ids of the models whose lines are off on the first render. After it, the reader's own
-   * stored choice wins when the device holds one, even "every line on". Only tests pass this.
+   * The account's choice of models (MEDI-428), which the first render draws. Without one the device's own
+   * choice replaces "every line on" after the first render.
    */
-  startHidden?: string[];
+  savedModels?: SavedModels | null | undefined;
+  /** Saves a new choice to the account. Without it a choice stays on the device. */
+  saveModels?: SaveModels | undefined;
   /**
    * The model family of the first render. After it, the reader's saved choice wins when the
    * device holds one. Only tests pass this.
@@ -1915,11 +1921,28 @@ export function SnowField({
     const timer = setInterval(tick, 60_000);
     return () => clearInterval(timer);
   }, []);
-  const [hidden, setHidden] = useState<string[]>(startHidden);
+  const [hidden, setHidden] = useState<string[]>(() => modelChoices.start(savedModels) ?? []);
+  // The page's data was loaded again: the account may have a newer choice, from another device. When it
+  // has none, or couldn't be read this time, the charts stay as they are.
+  const [savedDrawn, setSavedDrawn] = useState(savedModels);
+  if (savedDrawn !== savedModels) {
+    setSavedDrawn(savedModels);
+    if (savedModels) {
+      // Also without a list: it says whose page this is.
+      const next = modelChoices.start(savedModels);
+      if (savedModels.hidden) setHidden(next ?? hidden);
+    }
+  }
+  const notSaved = useSyncExternalStore(modelChoices.subscribe, modelChoices.failure, () => null);
+  /** Draws a choice already kept on the device, then saves it to the account. */
+  const chooseLines = (next: string[]) => {
+    setHidden(next);
+    if (saveModels) modelChoices.change(next, saveModels);
+  };
   const [openCard, setOpenCard] = useState<string | null>(null);
-  const toggleLine = (id: string) => setHidden(toggleAndKeep(hidden, id, storage()));
+  const toggleLine = (id: string) => chooseLines(toggleAndKeep(hidden, id, storage()));
   const soloLine = (id: string) =>
-    setHidden(
+    chooseLines(
       keep(
         pressName(
           hidden,
@@ -1929,7 +1952,7 @@ export function SnowField({
         storage(),
       ),
     );
-  const showAllLines = () => setHidden(keep([], storage()));
+  const showAllLines = () => chooseLines(keep([], storage()));
   const hiddenSet = new Set(hidden);
   const shown = showOnly(hourly, hiddenSet);
   const someHidden = shown.models.length < hourly.models.length;
@@ -1959,7 +1982,8 @@ export function SnowField({
       setLeft(firstShowing(hourly.times, startDay, { ...size, hours: fits(range ?? span) }));
     } else setSavedRange(firstRange(range, dates, startDay));
     setClosed(readClosed(store));
-    setHidden((started) => hiddenAfterLoad(started, store));
+    // The account's choice, even an empty one, wins over an older one in this browser.
+    if (!savedModels?.hidden) setHidden((started) => hiddenAfterLoad(started, store));
     const saved = readChoices(store);
     if (saved) setChoices(saved);
     if (readHelpSeen(store)) setHelpOpen(false);
@@ -2200,6 +2224,7 @@ export function SnowField({
               onName={soloLine}
               onShowAll={showAllLines}
               onOpen={setOpenCard}
+              failure={notSaved}
             />
           </div>
 
