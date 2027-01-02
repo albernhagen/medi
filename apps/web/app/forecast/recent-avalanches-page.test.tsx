@@ -277,7 +277,8 @@ describe("ForecastPage with recent avalanches", () => {
 });
 
 describe("recentAvalanchesAction", () => {
-  const ask = (days: unknown, page = point) => recentAvalanchesAction(page, "America/Denver", days);
+  const ask = (days: unknown, page = point) =>
+    recentAvalanchesAction(page, "America/Denver", "imperial", days);
 
   it("GivenThirtyDays_ThenOneCallForThatRange", async () => {
     const shown = await ask(30);

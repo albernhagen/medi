@@ -5,7 +5,7 @@ import {
   blockSum,
   elevationLabel,
   feelsLikeText,
-  feetText,
+  levelText,
   freezingModels,
   gustModels,
   hourBlocks,
@@ -152,8 +152,8 @@ describe("feels-like, freezing level and gusts", () => {
   });
 
   it("GivenFeet_WhenWritten_ThenRoundedToTheNearestHundredWithAComma", () => {
-    expect(feetText(9849)).toBe("9,800 ft");
-    expect(feetText(10551)).toBe("10,600 ft");
+    expect(levelText(9849)).toBe("9,800 ft");
+    expect(levelText(10551)).toBe("10,600 ft");
     expect(elevationLabel(11122.4)).toBe("This point, 11,122 ft");
   });
 });

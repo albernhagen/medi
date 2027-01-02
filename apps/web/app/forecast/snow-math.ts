@@ -6,7 +6,14 @@
 
 import { listWords, mean, median, type SnowRatioSource, type Value } from "./forecast";
 import { factorText, NO_ADJUSTMENT, type TerrainAdjustment } from "./terrain-adjustment";
-import { length } from "../../lib/units";
+import {
+  fullTemperature,
+  hourWater,
+  length,
+  measureFrom,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
 import { feetText } from "../areas/elevations";
 
 export const SNOW_MATH_TITLE = "How snow is worked out";
@@ -14,12 +21,17 @@ export const SNOW_MATH_TITLE = "How snow is worked out";
 /** What the page calls all the water, where a chart or table of it stays (MEDI-426). */
 export const WATER_LABEL = "Water (rain and melted snow)";
 
+const WATER_MAKES: Record<UnitSystem, string> = {
+  imperial: "an inch of water makes about 10 to 20 inches",
+  metric: "a millimetre of water makes about 1 to 2 centimetres",
+};
+
 /** Why a chart or table of water shows smaller numbers than the snow, in one sentence (MEDI-426). */
-export const WATER_NOTE =
-  "Water is smaller than snow because an inch of water makes about 10 to 20 inches of snow.";
+export const waterNote = (units: UnitSystem = UNIT_SYSTEM) =>
+  `Water is smaller than snow because ${WATER_MAKES[units]} of snow.`;
 /** The same for a season's pack, which settles to far less than the new snow it came from. */
-export const SETTLED_WATER_NOTE =
-  "Water is smaller than depth because an inch of water makes about 10 to 20 inches of new snow, which then settles.";
+export const settledWaterNote = (units: UnitSystem = UNIT_SYSTEM) =>
+  `Water is smaller than depth because ${WATER_MAKES[units]} of new snow, which then settles.`;
 
 /** A day whose highest model has less snow than this, in inches, says "No snow". */
 export const NO_SNOW_BELOW = 0.3;
@@ -56,10 +68,11 @@ export interface SnowType {
 }
 
 /** Water in the snow type's line: tenths, or hundredths under half an inch, where a tenth is a lot. */
-const lineWater = (value: number) =>
-  length(value, { kind: "water", rounding: value < 0.5 ? "hundredths" : "tenths" });
+const lineWater = (value: number, system: UnitSystem) =>
+  length(value, { system, kind: "water", rounding: value < 0.5 ? "hundredths" : "tenths" });
 /** Snow in the snow type's line: tenths, or whole inches from 10″. */
-const lineSnow = (value: number) => length(value, { rounding: value < 10 ? "tenths" : "whole" });
+const lineSnow = (value: number, system: UnitSystem) =>
+  length(value, { system, rounding: value < 10 ? "tenths" : "whole" });
 
 /**
  * What kind of snow falls, in one word, and the numbers behind it in one sentence (MEDI-426). The
@@ -68,13 +81,15 @@ const lineSnow = (value: number) => length(value, { rounding: value < 10 ? "tent
  * when the day says "No snow". Null with too little of either, or when no model says how much of its
  * water fell as snow.
  */
-export function snowType(models: SnowAndWater[]): SnowType | null {
+export function snowType(models: SnowAndWater[], units: UnitSystem = UNIT_SYSTEM): SnowType | null {
   if (models.length === 0) return null;
+  const waterText = (value: number) => lineWater(value, units);
+  const snowText = (value: number) => lineSnow(value, units);
   const rains = models.flatMap((m) => (m.rainWater === null ? [] : [m.rainWater]));
   const rain = rains.length > 0 ? median(rains) : 0;
   const rainy = rain >= RAIN_MIN_INCHES;
   if (rainy && Math.max(...models.map((m) => m.snow)) < NO_SNOW_BELOW) {
-    return { word: "Rain", line: `${lineWater(rain)} of rain and no snow` };
+    return { word: "Rain", line: `${waterText(rain)} of rain and no snow` };
   }
   const enough = mean(models.map((m) => m.snow)) >= SNOW_TYPE_MIN_INCHES;
   if (!enough && !rainy) return null;
@@ -87,24 +102,21 @@ export function snowType(models: SnowAndWater[]): SnowType | null {
     if (!rainy) return null;
     return {
       word: "Rain and snow",
-      line: `${lineWater(rain)} of rain and ${lineSnow(snow)} of snow`,
+      line: `${waterText(rain)} of rain and ${snowText(snow)} of snow`,
     };
   }
   // To hundredths, so 3.3″ from 0.3″ is 11, not 10.999.
   const ratio = Math.round((snow / water) * 100) / 100;
   const whole = Math.round(ratio);
-  const line = `${lineWater(water)} of water at about ${whole} to 1 makes ${lineSnow(snow)} of snow`;
+  const line = `${waterText(water)} of water at about ${whole} to 1 makes ${snowText(snow)} of snow`;
   if (rainy) {
-    return { word: "Rain and snow", line: `${lineWater(rain)} of rain, and ${line}`, ratio: whole };
+    return { word: "Rain and snow", line: `${waterText(rain)} of rain, and ${line}`, ratio: whole };
   }
   return { word: SNOW_TYPES.find((t) => ratio < t.under)!.word, line, ratio: whole };
 }
 
 /** Water rounded to hundredths, as the page shows it. */
 const water2 = (value: number) => value.toFixed(2);
-
-/** Water with its unit mark: "0.21″". */
-const waterMark = (value: number) => length(value, { kind: "water", rounding: "hundredths" });
 
 /** A ratio to one decimal, without a trailing ".0": 14.4, 12. */
 const ratio1 = (value: number) => String(Number(value.toFixed(1)));
@@ -118,16 +130,18 @@ const ratio1 = (value: number) => String(Number(value.toFixed(1)));
  * (NBM's is its own, not water times this ratio), so the line names what it starts from. When part
  * of the water is rain the sum would not add up, so it gives all the water and says "part rain" (or
  * "all rain") instead. Null when the hour is dry or the water is missing: a missing value is never
- * shown as 0.
+ * shown as 0. In metric the water is to a tenth of a millimetre: a whole one is too coarse for an hour.
  */
 export function stakeMathText(
   water: Value,
   snowWater: Value,
   rainWater: Value,
   ratio: Value,
+  units: UnitSystem = UNIT_SYSTEM,
 ): string | null {
   if (water === null || Number(water2(water)) === 0) return null;
-  const all = `${WATER_LABEL} this hour, average of the models: ${waterMark(water)}`;
+  const shown = hourWater(water, units);
+  const all = `${WATER_LABEL} this hour, average of the models: ${shown}`;
   if (rainWater !== null && Number(water2(rainWater)) > 0) {
     const allRain = snowWater !== null && Number(water2(snowWater)) === 0;
     return `${all}, ${allRain ? "all" : "part"} rain`;
@@ -135,14 +149,16 @@ export function stakeMathText(
   // With no ratio, or no rain value to show the water is all snow, the sum can't be checked.
   if (ratio === null || rainWater === null) return all;
   const r = ratio1(ratio);
-  const snow = length(Number(water2(water)) * Number(r), { rounding: "tenths" });
-  return `This hour's snow, average of the models: ${snow}. Water in it: ${waterMark(water)}, at ${r} to 1`;
+  const shownInches = measureFrom("water", Number.parseFloat(shown), units);
+  const snow = length(shownInches * Number(r), { system: units, rounding: "tenths" });
+  return `This hour's snow, average of the models: ${snow}. Water in it: ${shown}, at ${r} to 1`;
 }
 
-const NBM_BLOCKS = `in 6-hour blocks cold and wet enough to trust it (28°F or colder, at least ${waterMark(0.05)} of water)`;
+/** When Medi trusts NBM's own ratio, from snowratio.go. */
+const nbmBlocks = (units: UnitSystem) =>
+  `in 6-hour blocks cold and wet enough to trust it (${fullTemperature(28, units)} or colder, at least ${hourWater(0.05, units)} of water)`;
 
-const SOURCE_WORDS: Record<SnowRatioSource, string> = {
-  nbm: `NBM's own ratio, ${NBM_BLOCKS}`,
+const SOURCE_WORDS: Record<Exclude<SnowRatioSource, "nbm">, string> = {
   temperature: "the models' middle temperature and the wind above the ground",
   default: "a default of 12, where no model had a temperature",
 };
@@ -151,10 +167,12 @@ const SOURCE_WORDS: Record<SnowRatioSource, string> = {
  * Where an hour's ratio came from. On a forecast worked out at another elevation, fromFeet is the
  * place's own: NBM's ratio is for there, and the API changed it for the temperature (MEDI-815).
  */
-const sourceWords = (source: SnowRatioSource, fromFeet: number | null) =>
-  source === "nbm" && fromFeet !== null
-    ? `NBM's own ratio at ${feetText(fromFeet)}, changed for the temperature at this elevation, ${NBM_BLOCKS}`
-    : SOURCE_WORDS[source];
+function sourceWords(source: SnowRatioSource, fromFeet: number | null, units: UnitSystem): string {
+  if (source !== "nbm") return SOURCE_WORDS[source];
+  return fromFeet === null
+    ? `NBM's own ratio, ${nbmBlocks(units)}`
+    : `NBM's own ratio at ${feetText(fromFeet, units)}, changed for the temperature at this elevation, ${nbmBlocks(units)}`;
+}
 
 /** NBM and RRFS send their own snowfall; every other model's is made from its water. */
 const sendsOwnSnow = (model: { key: string }) => model.key === "nbm" || model.key === "rrfs";
@@ -175,12 +193,16 @@ export function snowMathParagraphs(
   span: string,
   models: { key: string; name: string }[],
   fromFeet: number | null,
+  units: UnitSystem = UNIT_SYSTEM,
 ): string[] {
+  const at = (fahrenheit: number) => fullTemperature(fahrenheit, units);
+  const makes =
+    units === "metric" ? "centimetres of snow one centimetre" : "inches of snow one inch";
   const counts = new Map<SnowRatioSource, number>();
   for (const s of sources) if (s !== null) counts.set(s, (counts.get(s) ?? 0) + 1);
   const parts = (["nbm", "temperature", "default"] as const)
     .filter((s) => counts.has(s))
-    .map((s) => `${sourceWords(s, fromFeet)} for ${hoursWord(counts.get(s)!)}`);
+    .map((s) => `${sourceWords(s, fromFeet, units)} for ${hoursWord(counts.get(s)!)}`);
   const present = ratios.filter((r): r is number => r !== null).map(Math.round);
 
   let where =
@@ -199,20 +221,20 @@ export function snowMathParagraphs(
   const ownSnow =
     fromFeet === null
       ? `${whose} snow is ${own}: ${each} has its own ratio, and Medi doesn't change it.`
-      : `${whose} snow starts from ${own} at ${feetText(fromFeet)}, and Medi changes it for the temperature at this elevation.`;
+      : `${whose} snow starts from ${own} at ${feetText(fromFeet, units)}, and Medi changes it for the temperature at this elevation.`;
 
   const ownSplit =
     senders.length > 0 ? ` ${whose} split is ${senders.length === 1 ? "its" : "their"} own.` : "";
 
   return [
-    "Snow is water times a snow ratio: the inches of snow one inch of water makes. Most models send only water, so Medi works out a ratio for each hour and multiplies.",
-    `${WATER_NOTE} For example, ${lineSnow(11.2)} of snow at 14 to 1. Water in it: ${lineWater(0.8)}.`,
-    "Colder snow is lighter and fluffier, so the ratio is higher: about 15 at 20°F or colder, 13 at 25°F, 9 at 30°F and 6 at 34°F or warmer. Warm, strong wind just above the ground makes denser snow, so it can take up to 6 off, down to 5 at the lowest.",
+    `Snow is water times a snow ratio: the ${makes} of water makes. Most models send only water, so Medi works out a ratio for each hour and multiplies.`,
+    `${waterNote(units)} For example, ${lineSnow(11.2, units)} of snow at 14 to 1. Water in it: ${lineWater(0.8, units)}.`,
+    `Colder snow is lighter and fluffier, so the ratio is higher: about 15 at ${at(20)} or colder, 13 at ${at(25)}, 9 at ${at(30)} and 6 at ${at(34)} or warmer. Warm, strong wind just above the ground makes denser snow, so it can take up to 6 off, down to 5 at the lowest.`,
     where,
     senders.length > 0
       ? `${ownSnow} Every other model's snow is the snow part of its water times the hour's ratio.`
       : "Each model's snow is the snow part of its water times the hour's ratio.",
-    `The water under each model's snow includes rain. Medi splits it by the models' middle temperature: all snow at 32°F or colder, all rain at 38°F or warmer, and a mix between.${ownSplit} Rain makes no snow, so water times the ratio can be more than the snow shown.`,
+    `The water under each model's snow includes rain. Medi splits it by the models' middle temperature: all snow at ${at(32)} or colder, all rain at ${at(38)} or warmer, and a mix between.${ownSplit} Rain makes no snow, so water times the ratio can be more than the snow shown.`,
   ];
 }
 

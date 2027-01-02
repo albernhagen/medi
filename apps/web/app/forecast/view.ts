@@ -13,6 +13,7 @@ import {
   type ApiDiscussion,
   type ApiForecast,
 } from "./forecast";
+import { elevation, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import { shortPlaceName } from "../areas/areas";
 import { sunTimes, toDayCards } from "./day-strip";
 import type { DiscussionView } from "./discussion";
@@ -73,9 +74,12 @@ export function fullAddress(point: ApiForecast["point"]): string {
 }
 
 /** "11,018 ft", or "about 11,018 ft" when it is from Open-Meteo's elevation model and not USGS. */
-export function elevationWords(point: ApiForecast["point"]): string {
-  const feet = Math.round(point.elevation).toLocaleString("en-US");
-  return `${point.elevationSource === "open-meteo" ? "about " : ""}${feet} ft`;
+export function elevationWords(
+  point: ApiForecast["point"],
+  units: UnitSystem = UNIT_SYSTEM,
+): string {
+  const about = point.elevationSource === "open-meteo" ? "about " : "";
+  return about + elevation(point.elevation, units);
 }
 
 /** "Mesa County, Colorado": the county and the state or province, as far as they are known. */
@@ -88,12 +92,13 @@ export function countyAndState(point: ApiForecast["point"]): string {
 
 /**
  * Everything the live page shows. `givenName` is the saved area's name or the link's, else null
- * (see headingName).
+ * (see headingName). `units` is what the account reads Medi in: every text in the view is written in it.
  */
 export function buildForecastView(
   forecast: ApiForecast,
   now: Date,
   givenName: string | null = null,
+  units: UnitSystem = UNIT_SYSTEM,
 ) {
   const { point } = forecast;
   const zone = knownZone(point.timeZone);
@@ -126,7 +131,9 @@ export function buildForecastView(
     /** The quiet line's place. */
     place: countyAndState(point),
     coordinates,
-    elevationFeet: Math.round(point.elevation).toLocaleString("en-US"),
+    units,
+    /** "11,018 ft", or "3,358 m" in metric. */
+    elevationText: elevation(point.elevation, units),
     /** The point's elevation in feet, for the freezing level chart's dashed line (MEDI-303). */
     elevation: point.elevation,
     /** The elevation is Open-Meteo's 90 m model, not USGS: the page says "about" and why. */
@@ -137,12 +144,12 @@ export function buildForecastView(
      * The next storm over the next 14 days, from every hour the API sent (MEDI-297): the headline,
      * the detail sentence, and the quiet line about smaller snow before it and the storm after.
      */
-    storm: stormHeadline(all, point.elevation, now),
+    storm: stormHeadline(all, point.elevation, now, units),
     /** The 14-day strip (MEDI-298): its cards, and today's sunrise and sunset. */
-    dayCards: toDayCards(forecast),
+    dayCards: toDayCards(forecast, units),
     sunTimes: sunTimes(forecast, now, zone),
     /** The weather's "Right now" readings (MEDI-299): only those with a value for this hour. */
-    rightNow: rightNowReadings(forecast, now),
+    rightNow: rightNowReadings(forecast, now, units),
     hourly,
     fieldDays,
     /** Night on the charts: each sunset to the next sunrise, in hours from the first (MEDI-301). */
@@ -168,6 +175,7 @@ export function buildForecastView(
           daysSpan(tableDays.length),
           models,
           forecast.derived?.fromFeet ?? null,
+          units,
         ),
         ...terrainMathParagraphs(totals?.adjustment ?? null),
       ],

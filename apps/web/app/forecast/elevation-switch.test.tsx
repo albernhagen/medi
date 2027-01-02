@@ -181,7 +181,7 @@ describe("pressing them", () => {
     const save = vi.fn(async () => ({ saved: true, message: "12,500 ft is now the default." }));
     await show(screen(pass, 11018, save));
     await page.press(buttons("Make default")[0]!);
-    expect(save.mock.calls).toEqual([["red1", 12500]]);
+    expect(save.mock.calls).toEqual([["red1", 12500, "imperial"]]);
     // The elevation on screen goes in the address, so the new default doesn't move the page.
     expect(written).toEqual([`/forecast?${POINT}&view=charts&elevation=11018`]);
     expect(status()).toBe("12,500 ft is now the default.");

@@ -2,7 +2,7 @@
 // functions only: no React, no fetch, no clock. Each elevation's numbers come from its own forecast
 // answer, so one that didn't load is dashes.
 import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
-import { length, speed, temperature } from "../../lib/units";
+import { length, speed, temperature, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import { feetText, type ElevationOption } from "../areas/elevations";
 import { localDate, toDayCards } from "./day-strip";
 import {
@@ -92,9 +92,9 @@ function snowOver(model: ModelSeries, hours: number[]): Value {
 }
 
 /** The models' average snow over the hours, among those with every hour. */
-function averageSnow(models: ModelSeries[], hours: number[]): string | null {
+function averageSnow(models: ModelSeries[], hours: number[], system: UnitSystem): string | null {
   const totals = models.flatMap((m) => snowOver(m, hours) ?? []);
-  return totals.length > 0 ? length(mean(totals)) : null;
+  return totals.length > 0 ? length(mean(totals), { system }) : null;
 }
 
 /** "Light, 17 to 1", "Rain", "Too little snow", or null when no model covers the hours. */
@@ -161,7 +161,11 @@ function todaysCard(forecast: ApiForecast, now: Date) {
   return toDayCards(forecast).find((card) => card.date === today) ?? null;
 }
 
-function cellsOf({ option, forecast, limited }: ElevationForecast, now: Date): ElevationCells {
+function cellsOf(
+  { option, forecast, limited }: ElevationForecast,
+  now: Date,
+  units: UnitSystem,
+): ElevationCells {
   const none = { next24h: null, next3d: null, next7d: null };
   const cells = { ...none, type: null, temperatures: null, freezing: null };
   const { feet } = option;
@@ -173,14 +177,14 @@ function cellsOf({ option, forecast, limited }: ElevationForecast, now: Date): E
   const models = consensusOf(forecast);
   const week = windowFrom(times, from, WEEK_HOURS);
   const card = todaysCard(forecast, now);
-  const degrees = (value: Value) => (value === null ? "–" : temperature(value));
+  const degrees = (value: Value) => (value === null ? "–" : temperature(value, units));
   const known = card !== null && (card.lowF !== null || card.highF !== null);
   return {
     feet,
     loaded: true,
-    next24h: averageSnow(models, windowFrom(times, from, SNOW_HOURS.next24h)),
-    next3d: averageSnow(models, windowFrom(times, from, SNOW_HOURS.next3d)),
-    next7d: averageSnow(models, week),
+    next24h: averageSnow(models, windowFrom(times, from, SNOW_HOURS.next24h), units),
+    next3d: averageSnow(models, windowFrom(times, from, SNOW_HOURS.next3d), units),
+    next7d: averageSnow(models, week, units),
     type: typeWords(models, week),
     temperatures: known ? `${degrees(card.lowF)} / ${degrees(card.highF)}` : null,
     freezing: week.length > 0 ? freezingWords(models, times, week, feet) : null,
@@ -191,7 +195,11 @@ function cellsOf({ option, forecast, limited }: ElevationForecast, now: Date): E
  * Today's wind: the middle wind in the daytime, and the day card's peak gust at the hour the models'
  * average gust is highest, as in the Areas table. Null when there is neither.
  */
-export function windToday(forecast: ApiForecast, now: Date): ByElevationView["wind"] {
+export function windToday(
+  forecast: ApiForecast,
+  now: Date,
+  units: UnitSystem = UNIT_SYSTEM,
+): ByElevationView["wind"] {
   const { times } = forecast.hourly;
   const today = localDate(now, knownZone(forecast.point.timeZone));
   const hours = times.flatMap((t, i) => (t.startsWith(today) ? [i] : []));
@@ -212,17 +220,21 @@ export function windToday(forecast: ApiForecast, now: Date): ByElevationView["wi
       : "";
   if (winds.length === 0 && gust === null) return null;
   return {
-    speed: winds.length > 0 ? speed(mean(winds)) : null,
-    gusts: gust === null ? null : `gusts ${speed(gust)}${when}`,
+    speed: winds.length > 0 ? speed(mean(winds), units) : null,
+    gusts: gust === null ? null : `gusts ${speed(gust, units)}${when}`,
   };
 }
 
 /** The table's cells, in the elevations' order, and the wind from the first forecast that loaded. */
-export function byElevation(forecasts: readonly ElevationForecast[], now: Date): ByElevationView {
+export function byElevation(
+  forecasts: readonly ElevationForecast[],
+  now: Date,
+  units: UnitSystem = UNIT_SYSTEM,
+): ByElevationView {
   const loaded = forecasts.flatMap(({ forecast }) => forecast ?? []);
   return {
-    rows: forecasts.map((f) => cellsOf(f, now)),
-    wind: loaded[0] ? windToday(loaded[0], now) : null,
+    rows: forecasts.map((f) => cellsOf(f, now, units)),
+    wind: loaded[0] ? windToday(loaded[0], now, units) : null,
   };
 }
 
@@ -230,9 +242,13 @@ export function byElevation(forecasts: readonly ElevationForecast[], now: Date):
  * The words under the table for the elevations with no forecast, or null. One the request limit held
  * back says so and when to try again; it never says the forecast didn't load.
  */
-export function notLoadedText(view: ByElevationView): string | null {
+export function notLoadedText(
+  view: ByElevationView,
+  units: UnitSystem = UNIT_SYSTEM,
+): string | null {
   const missing = view.rows.filter((row) => !row.loaded);
-  const feet = (rows: ElevationCells[]) => rows.map((row) => feetText(row.feet)).join(" and ");
+  const feet = (rows: ElevationCells[]) =>
+    rows.map((row) => feetText(row.feet, units)).join(" and ");
   const failed = missing.filter((row) => !row.limited);
   const limited = missing.filter((row) => row.limited);
   const sentences: string[] = [];

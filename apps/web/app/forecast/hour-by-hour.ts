@@ -2,7 +2,14 @@
 // show, which chart groups are closed, the night columns and the words in each group's header.
 // No React and no browser: the field passes localStorage, and tests pass a fake.
 
-import { lengthRange } from "../../lib/units";
+import {
+  elevationUnit,
+  lengthRange,
+  speedUnit,
+  temperatureUnit,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
 import { dayName, hoursOn } from "./forecast";
 import { dayDate, LONGEST, type ModelReading, type Readings } from "./stake";
 
@@ -222,10 +229,10 @@ export interface GroupHeader {
   note: string;
 }
 
-function depthRange(models: ModelReading[]): string | null {
+function depthRange(models: ModelReading[], system: UnitSystem): string | null {
   const values = models.flatMap((m) => (m.value === null ? [] : [m.value]));
   if (values.length === 0) return null;
-  return lengthRange(Math.min(...values), Math.max(...values), { rounding: "whole" });
+  return lengthRange(Math.min(...values), Math.max(...values), { system, rounding: "whole" });
 }
 
 const PAST_FREEZING = "Past these models' range";
@@ -233,38 +240,51 @@ const RAIN_NOTE = "Above the dashed line, rain can reach this point";
 const MODEL_RANGE = "Lowest to highest model";
 const NO_DIRECTION = "Direction not given";
 
+type LongestHeaders = Record<ChartId, { reading: readonly string[]; note: readonly string[] }>;
+
+function longestHeaders(units: UnitSystem): LongestHeaders {
+  const longest = LONGEST[units];
+  return {
+    snow: { reading: [longest.snowSpan], note: [] },
+    snowfall: { reading: [longest.blockSpan], note: [] },
+    temperature: { reading: [`${longest.temperatureSpan}°${temperatureUnit(units)}`], note: [] },
+    freezing: {
+      reading: [`${longest.freezingSpan} ${elevationUnit(units)}`],
+      note: [RAIN_NOTE, PAST_FREEZING],
+    },
+    wind: {
+      reading: longest.gusts.map((gusts) => `${longest.wind} ${speedUnit(units)}, ${gusts}`),
+      note: [...longest.directions.map((d) => `From the ${d}`), NO_DIRECTION],
+    },
+    sky: { reading: [longest.sky], note: [] },
+    depth: { reading: [longest.depthSpan], note: [] },
+  };
+}
+
 /**
- * The longest reading and note each header can show as the stake moves, so it keeps one height
- * (MEDI-620; LONGEST in stake.ts). No notes: the header's note is the same at every hour.
+ * The longest reading and note each header can show as the stake moves, by the reader's units, so it
+ * keeps one height (MEDI-620; LONGEST in stake.ts). No notes: the header's note is the same at every hour.
  */
-export const LONGEST_HEADERS: Record<
-  ChartId,
-  { reading: readonly string[]; note: readonly string[] }
-> = {
-  snow: { reading: [LONGEST.snowSpan], note: [] },
-  snowfall: { reading: [LONGEST.blockSpan], note: [] },
-  temperature: { reading: [`${LONGEST.temperatureSpan}°F`], note: [] },
-  freezing: { reading: [`${LONGEST.freezingSpan} ft`], note: [RAIN_NOTE, PAST_FREEZING] },
-  wind: {
-    reading: LONGEST.gusts.map((gusts) => `${LONGEST.wind} mph, ${gusts}`),
-    note: [...LONGEST.directions.map((d) => `From the ${d}`), NO_DIRECTION],
-  },
-  sky: { reading: [LONGEST.sky], note: [] },
-  depth: { reading: [LONGEST.depthSpan], note: [] },
+export const LONGEST_HEADERS: Record<UnitSystem, LongestHeaders> = {
+  imperial: longestHeaders("imperial"),
+  metric: longestHeaders("metric"),
 };
 
 /** What each group's header says at the stake, so a closed chart still gives its reading. */
-export function groupHeaders(read: Readings): Record<ChartId, GroupHeader> {
-  const { wind, freezing } = read;
+export function groupHeaders(
+  read: Readings,
+  units: UnitSystem = UNIT_SYSTEM,
+): Record<ChartId, GroupHeader> {
+  const { wind, freezing, temperature } = read;
   return {
     snow: { reading: read.snow.range, note: MODEL_RANGE },
     snowfall: { reading: read.snowfall.range, note: "Lowest to highest model, per 6 hours" },
     temperature: {
-      reading: read.temperature.range === null ? null : `${read.temperature.range}°F`,
+      reading: temperature.range === null ? null : `${temperature.range}°${temperatureUnit(units)}`,
       note: MODEL_RANGE,
     },
     freezing: {
-      reading: freezing.range === null ? null : `${freezing.range} ft`,
+      reading: freezing.range === null ? null : `${freezing.range} ${elevationUnit(units)}`,
       note: !freezing.sent
         ? "No model sends it here"
         : freezing.range === null
@@ -272,10 +292,13 @@ export function groupHeaders(read: Readings): Record<ChartId, GroupHeader> {
           : RAIN_NOTE,
     },
     wind: {
-      reading: wind.speed === null ? null : `${wind.speed} mph, ${wind.gust}`,
+      reading: wind.speed === null ? null : `${wind.speed} ${speedUnit(units)}, ${wind.gust}`,
       note: wind.direction ? `From the ${wind.direction}` : NO_DIRECTION,
     },
     sky: { reading: read.sky.word, note: "Cloud at three levels" },
-    depth: { reading: read.depth ? depthRange(read.depth.models) : null, note: "Model estimates" },
+    depth: {
+      reading: read.depth ? depthRange(read.depth.models, units) : null,
+      note: "Model estimates",
+    },
   };
 }

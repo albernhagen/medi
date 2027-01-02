@@ -19,10 +19,12 @@ import {
   type DefaultOutcome,
   type ElevationOption,
 } from "../areas/elevations";
+import { useUnits } from "../../components/account-units";
+import type { UnitSystem } from "../../lib/units";
 import { forecastHref } from "./area-view";
 
 /** The server action behind "Make default", passed in from the server. */
-export type SaveDefault = (id: string, feet: number) => Promise<DefaultOutcome>;
+export type SaveDefault = (id: string, feet: number, units: UnitSystem) => Promise<DefaultOutcome>;
 
 interface ElevationChoice {
   /** The area's elevations, highest first. */
@@ -63,6 +65,7 @@ export function ElevationProvider({
   children: ReactNode;
 }) {
   const router = useRouter();
+  const units = useUnits();
   const [, startChoosing] = useTransition();
   const [now, setNow] = useOptimistic(shown);
   const [saving, setSaving] = useState<number | null>(null);
@@ -93,11 +96,11 @@ export function ElevationProvider({
     }
     let outcome: DefaultOutcome;
     try {
-      outcome = await saveDefault(areaId, feet);
+      outcome = await saveDefault(areaId, feet, units);
     } catch (error) {
       // Going to sign in arrives as an error Next.js handles; any other is an answer that never came.
       unstable_rethrow(error);
-      outcome = { saved: false, message: defaultUnconfirmed(feet) };
+      outcome = { saved: false, message: defaultUnconfirmed(feet, units) };
     }
     setSaving(null);
     setTold({ areaId, message: outcome.message });

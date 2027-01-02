@@ -26,7 +26,7 @@ import {
   CARD_GAP,
   CARD_WIDTH,
   cardBox,
-  EDGE_ROOM,
+  edgeRoom,
   SOLID_NOTES,
   solidLabelRight,
   depthDomain,
@@ -419,7 +419,7 @@ describe("stake card", () => {
   it.each(CHART_IDS)(
     "GivenThe_%s_Chart_WhenTheStakeIsAtAnyHour_ThenTheCardClearsTheLabelsAtBothEdges",
     (id) => {
-      const room = EDGE_ROOM[id];
+      const room = edgeRoom()[id];
       for (const width of WIDTHS) {
         const spans = Array.from({ length: HOURS }, (_, h) => covered(h, width, room));
         // A card at every hour or at none.
@@ -438,13 +438,13 @@ describe("stake card", () => {
   );
 
   it("GivenTheFirstMiddleAndLastHour_WhenPlaced_ThenTheCardIsRightRightAndLeftOfTheStake", () => {
-    const place = (hour: number) => cardBox(xAt(hour, 936, HOURS), 936, EDGE_ROOM.snow);
+    const place = (hour: number) => cardBox(xAt(hour, 936, HOURS), 936, edgeRoom().snow);
     expect(place(0)).toEqual({ left: 14 });
     expect(place(84)).toEqual({ left: 468 + 14 });
     // The last hour is among the scale's labels, so the card stops at them, not at the stake.
-    expect(place(167)).toEqual({ right: EDGE_ROOM.snow.right });
+    expect(place(167)).toEqual({ right: edgeRoom().snow.right });
     // The same on the left, where the temperature's scale is.
-    expect(cardBox(0, 936, EDGE_ROOM.temperature)).toEqual({ left: EDGE_ROOM.temperature.left });
+    expect(cardBox(0, 936, edgeRoom().temperature)).toEqual({ left: edgeRoom().temperature.left });
   });
 
   it("GivenTheScaleLabelsOnTheRight_WhenTheStakeNearsThem_ThenTheCardChangesSidesBeforeThem", () => {
@@ -462,7 +462,7 @@ describe("stake card", () => {
 
   it("GivenTheChartsWithLineNames_WhenTheirRoomIsKept_ThenItHoldsAName", () => {
     for (const id of ["snow", "temperature", "freezing", "wind", "depth"] as const) {
-      expect(EDGE_ROOM[id].right).toBeGreaterThanOrEqual(NAME_ROOM);
+      expect(edgeRoom()[id].right).toBeGreaterThanOrEqual(NAME_ROOM);
     }
   });
 });

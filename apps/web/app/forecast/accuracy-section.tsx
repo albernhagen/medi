@@ -4,6 +4,7 @@
 import { Suspense, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
+import { distance, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import {
   ACCURACY_PERIOD_DAYS,
   MIN_SCORED_DAYS,
@@ -13,7 +14,7 @@ import {
 } from "./forecast-accuracy";
 import { HowToRead } from "./how-to-read";
 import { MAX_STATION_MILES } from "./measured-depth";
-import { WATER_LABEL, WATER_NOTE } from "./snow-math";
+import { WATER_LABEL, waterNote } from "./snow-math";
 
 const HEADING_ID = "forecast-accuracy-heading";
 
@@ -30,7 +31,14 @@ function notEnoughData(station: string): string {
   return `${station} doesn't have enough data yet to score the models. Medi needs at least ${MIN_SCORED_DAYS} days with both a forecast and a reading in the last ${ACCURACY_PERIOD_DAYS} days.`;
 }
 
-export function AccuracyTable({ view }: { view: AccuracyView }) {
+export function AccuracyTable({
+  view,
+  units = UNIT_SYSTEM,
+}: {
+  view: AccuracyView;
+  /** What the view was written in. */
+  units?: UnitSystem;
+}) {
   if (view.kind === "not_enough_data") {
     return (
       <AccuracyFrame>
@@ -45,11 +53,11 @@ export function AccuracyTable({ view }: { view: AccuracyView }) {
           Each day, Medi compares every model&apos;s water forecast for this point (rain and melted
           snow) with the water the station measured. The typical miss is the average gap a day, so
           smaller is better; the lean says whether a model tends to forecast too much or too little.{" "}
-          {WATER_NOTE}
+          {waterNote(units)}
         </p>
       </HowToRead>
       <p className="note quiet">
-        {view.station}, {view.where}, from {view.period}.{" "}
+        {view.station}, <Measure text={view.where} />, from {view.period}.{" "}
         <a className="standalone-link" href={view.url} rel="noreferrer">
           Station page
         </a>
@@ -90,9 +98,11 @@ export function AccuracyTable({ view }: { view: AccuracyView }) {
 export async function LiveAccuracy({
   result,
   pointElevationFeet,
+  units = UNIT_SYSTEM,
 }: {
   result: Promise<AccuracyResult | null>;
   pointElevationFeet: number;
+  units?: UnitSystem;
 }) {
   // loadAccuracy rejects only with the redirect to sign-in, which must reach Next.js.
   const answer = await result;
@@ -103,8 +113,8 @@ export async function LiveAccuracy({
         return (
           <AccuracyFrame>
             <p>
-              No snow station is within {MAX_STATION_MILES} miles of this point, so Medi has no
-              measured water to compare the models against.
+              No snow station is within <Measure text={distance(MAX_STATION_MILES, units)} /> of
+              this point, so Medi has no measured water to compare the models against.
             </p>
           </AccuracyFrame>
         );
@@ -137,16 +147,20 @@ export async function LiveAccuracy({
         );
     }
   }
-  return <AccuracyTable view={accuracyView(answer.accuracy, pointElevationFeet)} />;
+  return (
+    <AccuracyTable view={accuracyView(answer.accuracy, pointElevationFeet, units)} units={units} />
+  );
 }
 
 /** The section, streamed in apart from the rest of the page, with a loading line while it waits. */
 export function AccuracySlot({
   result,
   pointElevationFeet,
+  units = UNIT_SYSTEM,
 }: {
   result: Promise<AccuracyResult | null>;
   pointElevationFeet: number;
+  units?: UnitSystem;
 }) {
   return (
     <Suspense
@@ -158,7 +172,7 @@ export function AccuracySlot({
         </AccuracyFrame>
       }
     >
-      <LiveAccuracy result={result} pointElevationFeet={pointElevationFeet} />
+      <LiveAccuracy result={result} pointElevationFeet={pointElevationFeet} units={units} />
     </Suspense>
   );
 }

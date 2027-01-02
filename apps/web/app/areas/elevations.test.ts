@@ -335,3 +335,53 @@ describe("saveElevations", () => {
     ).toEqual({ status: "gone" });
   });
 });
+
+describe("the forecast page's elevations in metric (MEDI-898)", () => {
+  const API_NOTES = [
+    "Worked out from the forecast at 11,018 ft. Temperature and the rain or snow line follow the height.",
+    "NBM and RRFS snowfall here is the snowfall they send for the place's own elevation.",
+  ];
+  const area: ApiArea = {
+    ...{ id: "a1", name: "Pass", latitude: 37.9, longitude: -107.7, placeName: "" },
+    createdAt: "2026-12-26T09:00:00Z",
+    elevations: [
+      { label: "Place", feet: 11018.4 },
+      { label: "12,518 ft", feet: 12518 },
+    ],
+  };
+
+  it("GivenTheApisNote_ThenThePlacesOwnElevationIsInMetresAndTheRestIsKept", () => {
+    const note = elevationNote(11018.4, API_NOTES, "metric");
+    expect(note).toBe(API_NOTES.join(" ").replace("11,018 ft", "3,358 m"));
+    expect(elevationNote(11018.4, API_NOTES)).toBe(API_NOTES.join(" "));
+  });
+
+  it("GivenNoNote_ThenMedisOwnSentenceIsInMetresToo", () => {
+    expect(elevationNote(11018, [], "metric")).toMatch(
+      /^Worked out from the forecast at 3,358 m\./,
+    );
+  });
+
+  it("GivenTheChoices_ThenTheyReadInMetresAndStayInFeetUnderneath", () => {
+    expect(
+      elevationOptions(area, "metric").map(({ feet, text, name }) => [feet, text, name]),
+    ).toEqual([
+      [12518, "3,815 m", ""],
+      [11018, "3,358 m", ""],
+    ]);
+  });
+
+  it("GivenMakeDefault_ThenTheAnswerIsInThePagesUnits", async () => {
+    const source = {
+      setAreaElevations: vi.fn(),
+      setDefaultElevation: vi.fn().mockResolvedValue({ ok: true, area }),
+    };
+    expect((await saveDefault("a1", 12518, source, "metric")).message).toBe(
+      "3,815 m is now the default.",
+    );
+    expect((await saveDefault("a1", 12518, source, "furlongs")).message).toBe(
+      "12,518 ft is now the default.",
+    );
+    expect(source.setDefaultElevation).toHaveBeenCalledWith("a1", 12518);
+  });
+});
