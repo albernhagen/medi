@@ -65,7 +65,8 @@ test("GivenTheForecast_WhenMetricIsChosenByKeyboard_ThenThePageChangesInPlaceAnd
   const there = await other.newPage();
   await there.goto(new URL("/areas", baseURL).href);
   await expectPressed(there, "Metric");
-  await expect(there.locator("main")).toContainText(" cm");
+  // Visible: while the list streams in, the page holds it in a second, hidden main.
+  await expect(there.locator("main:visible")).toContainText(" cm");
   await other.close();
 });
 
@@ -105,7 +106,7 @@ test("GivenUnitsChangedInAnotherTab_WhenThisOneMovesToAnotherPage_ThenTheSwitchF
   const other = await context.newPage();
   await other.goto("/areas");
   await button(other, "Metric").click();
-  await expect(other.locator("main")).toContainText(" cm");
+  await expect(other.locator("main:visible")).toContainText(" cm");
   await expect(group(other)).not.toHaveAttribute("aria-busy", "true");
   await other.close();
 
