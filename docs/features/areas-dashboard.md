@@ -74,6 +74,7 @@ The page is in the account's [units](unit-choice.md) (MEDI-899). The rest of thi
   - In a table over 1040 px wide the cells' sides are 4 px instead of 8 so that line doesn't make the table scroll.
   - The snow columns' cells have 4 px sides at every width, so all five fit beside the map on a 1280 px screen (MEDI-766).
   - In a table of 728 px and narrower each row stacks (MEDI-637): the area across the row, then its numbers in columns every row and the headings share. A likely range never breaks in the middle; "likely" may sit on the line above it.
+  - **The headings stay in view** in a stacked table, as on a phone (MEDI-990). While the list scrolls, the chosen group's column headings stay at the top of the screen, below the home-screen app's status bar, and still sort. The "Area" sort button above them scrolls away, and so do the column buttons. A link or button that gets keyboard focus scrolls clear of the headings. A wider table, and the page without JavaScript, scroll as before.
 - **Column buttons** (MEDI-641): Snow (the five snow columns, shown first unless a saved sort is on another group's column), Safety, Weather, Wind and Snowpack, at every width (`aria-pressed`). One is chosen at a time; the Area column always stays.
   - In a table of 1040 px and narrower (phones, tablets, and beside the map on most laptops), both days' danger and the problems are under the area's name. With Safety chosen they are in the Danger column instead, where they can be sorted.
   - On a phone the five buttons share one line, at 14 px.
@@ -110,7 +111,7 @@ The page is in the account's [units](unit-choice.md) (MEDI-899). The rest of thi
     - 25 areas already (`area_limit`): open one from the Areas page and delete it first.
   - After a save with no clear answer the Areas list is read again too.
   - When the saved areas can't be read, the forecast page shows as before, without the button.
-- The page fits a 360 px screen with no sideways scrolling, also with a 60-character name: names, places, cells and the save messages wrap. If a column still can't fit, the table's own box scrolls sideways, never the page.
+- The page fits a 360 px screen with no sideways scrolling, also with a 60-character name: names, places, cells and the save messages wrap. If a column of a table that isn't stacked still can't fit, the table's own box scrolls sideways, never the page.
 - **Without JavaScript** (MEDI-322): `/areas` sends the browser to `/areas-table`, the same page rendered whole on the server with every row's numbers, every column and every elevation's row, with no column buttons. Weather and wind headings then have their group's name, "Wind Today"; see [areas map](areas-map.md).
 
 To check it: `docker compose up --build`, sign in at http://localhost:3000/sign-in (you land on `/areas`), pick Grand Mesa under "Where do you ride?" (it shows while you have no areas), or search for it in the header, open its forecast and press Save this area. Then press Save area and open Areas: the table shows it; sort by another column and reload to see the sort kept; open the area from the table and use Rename on its forecast page.

@@ -802,6 +802,24 @@ describe("the column groups by the table's width", () => {
     expect(phone).toMatch(/:is\(\.col-area, td\[colspan\]\) \{\s*grid-column: 1 \/ -1;/);
   });
 
+  // MEDI-990: a wrap that may scroll is what the headings would stick to, not the page.
+  it("GivenAPhone_WhenStyled_ThenTheHeadingsStickToThePageOverAnOpaqueGround", () => {
+    const phone = container("max-width: 728px");
+    expect(phone).toMatch(/\.areas-table-wrap \{\s*overflow: visible;/);
+    expect(phone).toMatch(
+      /\.areas-table thead \{\s*position: sticky;\s*top: calc\(env\(safe-area-inset-top\) - 44px\);\s*z-index: 2;[^}]*background: var\(--ground\);/,
+    );
+    // A wider table keeps its own scroll box and headings that scroll away.
+    expect(css).toMatch(/\n\.areas-table-wrap \{[^}]*overflow-x: auto;/);
+    expect(css.match(/\.areas-table thead \{\s*position: sticky;/g)).toHaveLength(1);
+  });
+
+  it("GivenNoJavaScript_WhenStyled_ThenTheHeadingsScrollAwayAndTheWrapScrollsAsBefore", () => {
+    const plainPage = css.split("@media (scripting: none) {\n  .show-on-map,")[1]!.split("\n}")[0];
+    expect(plainPage).toMatch(/\.areas-table-wrap \{\s*overflow-x: auto;/);
+    expect(plainPage).toMatch(/\.areas-table thead \{\s*position: static;/);
+  });
+
   // MEDI-614: a line that may wrap lets the table narrow the column until the rating drops.
   it("GivenARatedDay_WhenStyled_ThenItsLabelAndRatingNeverWrapApart", () => {
     // The forecast page's .danger-day is a grid that stacks its parts. The table must not use it.

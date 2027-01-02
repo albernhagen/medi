@@ -242,6 +242,149 @@ for (const [look, colorScheme, token] of [
   });
 }
 
+/** The headings of the column group that shows, without "Area". */
+const pinnedHeadings = (page: Page) =>
+  page.locator(".areas-table thead th:not(.col-area)").filter({ visible: true });
+
+/** Each heading's left edge and width against those of the numbers under it, in every row that shows. */
+function misaligned(page: Page): Promise<string[]> {
+  return page.locator(".areas-table").evaluate((table) => {
+    const edges = (cells: Iterable<Element>) =>
+      [...cells]
+        .filter((cell) => cell.checkVisibility())
+        .map((cell) => cell.getBoundingClientRect())
+        .map(({ left, width }) => `${Math.round(left)}+${Math.round(width)}`)
+        .join(" ");
+    const headings = edges(table.querySelectorAll("thead th:not(.col-area)"));
+    return [...table.querySelectorAll("tbody tr")]
+      .map((row) => edges(row.querySelectorAll("td")))
+      .filter((cells) => cells !== headings)
+      .map((cells) => `headings ${headings}, numbers ${cells}`);
+  });
+}
+
+/**
+ * The pinned block: where the headings end, and what else shows anywhere from the top of the screen
+ * down to there, out to the chosen row's outline 4 px past each side of the rows.
+ */
+function pinned(page: Page): Promise<{ top: number; bottom: number; through: string[] }> {
+  return page.locator(".areas-table thead").evaluate((head) => {
+    const headings = [...head.querySelectorAll("th:not(.col-area)")]
+      .filter((th) => th.checkVisibility())
+      .map((th) => th.getBoundingClientRect());
+    const top = Math.min(...headings.map((box) => box.top));
+    const bottom = Math.max(...headings.map((box) => box.bottom));
+    const { left, right } = head.getBoundingClientRect();
+    const through: string[] = [];
+    for (let y = 1; y < bottom; y += 3) {
+      for (let x = left + 1; x < right; x += 3) {
+        const hit = document.elementFromPoint(x, y);
+        // Above the headings is the status bar's cover, which is `main`'s own.
+        const covered = y < top ? hit?.matches("main") : head.contains(hit);
+        if (!covered) through.push(`${Math.round(x)},${y}: ${hit?.className}`);
+      }
+    }
+    return { top, bottom, through: through.slice(0, 5) };
+  });
+}
+
+/** Scrolls until the fourth area's row starts above the screen, so rows are behind the headings. */
+const scrollDownTheList = (page: Page) =>
+  page
+    .locator(".areas-table tbody tr:not(.area-elevation)")
+    .nth(3)
+    .evaluate((row) => window.scrollBy(0, row.getBoundingClientRect().top + 20));
+
+// A phone's stacked table pins its column headings while the list scrolls (MEDI-990). 47 px is a
+// notched phone's top safe area, as the home-screen app may have it.
+for (const [width, safeTop] of [
+  [360, 0],
+  [390, 0],
+  [390, 47],
+] as const) {
+  test(`GivenALongListAt_${width}pxWithATopInsetOf_${safeTop}_WhenScrolled_ThenTheHeadingsStayInViewAndLinedUp`, async ({
+    page,
+    context,
+    baseURL,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "phone", "the test sets its own width");
+    await page.setViewportSize({ width, height: 800 });
+    const browser = await context.newCDPSession(page);
+    await browser.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: safeTop } });
+    await keepInside(context, baseURL!);
+    await context.addCookies([{ name: SESSION_COOKIE, value: "many-areas", url: baseURL! }]);
+    await page.goto(AREAS.path);
+    await settle(page, AREAS.maps);
+    await expect(page.locator(".areas-table tbody tr:not(.area-elevation)")).toHaveCount(8);
+    // The fourth area, with its other elevation open, is also chosen, so its outline passes behind.
+    const fourth = page.locator(".areas-table tbody tr:not(.area-elevation)").nth(3);
+    await fourth.getByRole("button", { name: /more elevation/ }).click();
+    await fourth.locator("td.col-snow").first().click();
+    await expect(page.locator(".areas-table tr[aria-current]")).toHaveCount(1);
+    await scrollDownTheList(page);
+
+    const checkPinned = async (when: string) => {
+      const { top, bottom, through } = await pinned(page);
+      expect.soft(top, `${when}: the headings' top`).toBe(safeTop);
+      // At 360 px a sorted "Last 24 h" or "Next 24 h" puts its mark on a third line.
+      expect
+        .soft(bottom - safeTop, `${when}: the headings' height`)
+        .toBeLessThanOrEqual(width === 390 ? 64 : 80);
+      expect.soft(through, `${when}: shows over the headings`).toEqual([]);
+      expect.soft(await misaligned(page), `${when}: columns out of line`).toEqual([]);
+      await expectNoSidewaysScroll(page, when);
+    };
+    await expect(pinnedHeadings(page)).toHaveText([
+      "Last 24 h",
+      "Next 24 h",
+      "3 days",
+      "7 days",
+      "14 days",
+    ]);
+    await checkPinned("Snow");
+    // What the screen shows, not the full page.
+    await page.screenshot({ path: join(SCREENSHOTS, `areas-pinned-${width}-${safeTop}.png`) });
+
+    // A tap on a pinned heading sorts, and the sort's mark still fits.
+    for (const name of ["Last 24 h", "Next 24 h", "3 days", "7 days", "14 days"]) {
+      const heading = page.getByRole("columnheader", { name });
+      await heading.getByRole("button").click();
+      await expect(heading).toHaveAttribute("aria-sort", "descending");
+      await scrollDownTheList(page);
+      await checkPinned(`sorted by ${name}`);
+    }
+
+    // The buttons have scrolled away, so each is pressed from a script, which doesn't scroll to it.
+    for (const [name, headings] of COLUMN_BUTTONS) {
+      await page
+        .getByRole("group", { name: "Columns to show" })
+        .getByRole("button", { name, exact: true })
+        .evaluate((button: HTMLButtonElement) => button.click());
+      // "Contain": the sorted heading ends in its mark.
+      await expect.soft(pinnedHeadings(page), name).toContainText([...headings]);
+      await scrollDownTheList(page);
+      await checkPinned(name);
+    }
+
+    // Shift+Tab up the list from its last control: none ends up behind the headings, also at their
+    // tallest, sorted by "Last 24 h".
+    await page.getByRole("columnheader", { name: "Last 24 h" }).getByRole("button").click();
+    const controls = page.locator(".areas-table tbody :is(a, button)").filter({ visible: true });
+    await controls.last().focus();
+    const hidden: string[] = [];
+    for (let i = (await controls.count()) - 1; i > 0; i--) {
+      await page.keyboard.press("Shift+Tab");
+      const focus = await page.evaluate(() => ({
+        text: document.activeElement!.textContent,
+        top: document.activeElement!.getBoundingClientRect().top,
+        head: document.querySelector(".areas-table thead")!.getBoundingClientRect().bottom,
+      }));
+      if (focus.top < focus.head) hidden.push(`${focus.text}: ${focus.top} px`);
+    }
+    expect.soft(hidden, "focused controls behind the headings").toEqual([]);
+  });
+}
+
 for (const [name, html] of [
   ["AMapHiddenByStyles", '<div class="map-frame" style="display: none">Map</div>'],
   // React keeps a streamed part in a hidden element until it puts it in its place.
