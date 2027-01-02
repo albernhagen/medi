@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { NONCE_HEADER } from "../lib/content-security-policy";
 import { GROUND, THEME_SCRIPT } from "../lib/theme";
+import { accountUnits } from "./admin/load";
 import "./globals.css";
 import {
   addDeviceAction,
@@ -18,6 +19,8 @@ import { InstallEntry } from "./shell/install-entry";
 import { Nav } from "./shell/nav";
 import { ownerNavItem } from "./shell/owner-nav";
 import { ThemeSwitch } from "./shell/theme-switch";
+import { saveUnitsAction } from "./shell/units-actions";
+import { UnitsSwitch } from "./shell/units-switch";
 
 // Sofia Sans and, for the day snow ranges only, Sofia Sans Semi Condensed (design.md, Type). Both
 // are variable fonts served by the app from app/fonts, so no page asks another site for a font.
@@ -95,6 +98,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           search={signedIn ? <ShellSearch /> : null}
           nav={signedIn ? <Nav last={lastNavItem} /> : null}
           themeSwitch={signedIn ? <ThemeSwitch /> : null}
+          // Not awaited, so no page waits for it here either (MEDI-901).
+          unitsSwitch={
+            signedIn ? <UnitsSwitch units={accountUnits()} save={saveUnitsAction} /> : null
+          }
           installEntry={signedIn ? <InstallEntry /> : null}
         >
           {children}

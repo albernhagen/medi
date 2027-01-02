@@ -126,11 +126,20 @@ function start(areas: readonly AreaAlerts[]): AlertsSession {
   };
 }
 
-/** By the list the server sent: a page loaded again sends a new list, which starts afresh. */
+/**
+ * By the list the server sent: a page loaded again sends a new list, which starts afresh. Choosing other
+ * units loads the page's data again under the open list (MEDI-901), and a save may still be running or
+ * waiting then, so the new list goes on with the session on screen.
+ */
 const sessions = new WeakMap<readonly AreaAlerts[], AlertsSession>();
 
-export function sessionFor(areas: readonly AreaAlerts[]): AlertsSession {
-  const session = sessions.get(areas) ?? start(areas);
+export function sessionFor(
+  areas: readonly AreaAlerts[],
+  onScreen?: AlertsSession | undefined,
+): AlertsSession {
+  const known = onScreen?.get().choices;
+  const same = known?.size === areas.length && areas.every(({ id }) => known.has(id));
+  const session = sessions.get(areas) ?? (same ? onScreen! : start(areas));
   sessions.set(areas, session);
   return session;
 }

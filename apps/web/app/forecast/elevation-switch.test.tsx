@@ -3,6 +3,7 @@
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountUnits } from "../../components/account-units";
 import type { ApiArea } from "../areas/areas";
 import { elevationOptions, suggestedFeet, type DefaultOutcome } from "../areas/elevations";
 import { ElevationsEditor } from "../areas/elevations-editor";
@@ -189,6 +190,18 @@ describe("pressing them", () => {
     expect(marked()).toEqual(["12,500 ft"]);
     expect(status()).toBe("12,500 ft is now the default.");
     expect(router.replaced).toEqual([]);
+  });
+
+  it("GivenMakeDefaultsAnswer_WhenThePageChangesToMetric_ThenTheLineInFeetGoes (MEDI-901)", async () => {
+    const save = vi.fn(async () => ({ saved: true, message: "12,500 ft is now the default." }));
+    const inUnits = (units: "imperial" | "metric") => (
+      <AccountUnits units={units}>{screen(pass, 11018, save)}</AccountUnits>
+    );
+    await show(inUnits("imperial"));
+    await page.press(buttons("Make default")[0]!);
+    expect(status()).toBe("12,500 ft is now the default.");
+    await show(inUnits("metric"));
+    expect(status()).toBe("");
   });
 
   it("GivenAnElevationInTheAddress_WhenMakeDefaultIsPressed_ThenTheAddressStays", async () => {

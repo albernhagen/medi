@@ -263,14 +263,19 @@ describe("where they show", () => {
     expect(order().at(-1)).toBe("install-note");
   });
 
-  it("GivenTheShell_WhenGivenAnEntry_ThenPutsItInTheFooterAfterTheThemeSwitch", () => {
+  it("GivenTheShell_WhenGivenAnEntry_ThenPutsItInTheFooterAfterTheSwitches", () => {
     const html = renderToStaticMarkup(
-      <AppShell nav={null} themeSwitch={<i>switch</i>} installEntry={<i>entry</i>}>
+      <AppShell
+        nav={null}
+        themeSwitch={<i>theme</i>}
+        unitsSwitch={<i>units</i>}
+        installEntry={<i>entry</i>}
+      >
         <main />
       </AppShell>,
     );
     expect(html).toContain(
-      '<div class="shell-foot-inner"><i>switch</i><i>entry</i><a class="foot-link"',
+      '<div class="shell-foot-inner"><i>theme</i><i>units</i><i>entry</i><a class="foot-link"',
     );
   });
 });

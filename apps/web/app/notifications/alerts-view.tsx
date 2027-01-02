@@ -1,5 +1,7 @@
 // The Alerts page's markup (MEDI-585), apart from cookies and the API so it renders in unit tests.
+import { AccountUnits } from "../../components/account-units";
 import { EmptyState, TooManyRequestsState } from "../../components/states";
+import type { UnitSystem } from "../../lib/units";
 import type { AreasResult } from "../areas/areas";
 import { DASHBOARD_PATH } from "../sign-in/session";
 import type { AlertChoicesResult } from "./alerts";
@@ -37,12 +39,15 @@ function NoList({ areas, choices }: { areas: AreasResult; choices: AlertChoicesR
 export function AlertsView({
   areas,
   choices,
+  units,
   openArea,
   actions,
   deviceActions,
 }: {
   areas: AreasResult;
   choices: AlertChoicesResult;
+  /** What the account reads Medi in. */
+  units: UnitSystem;
   /** The area the address names, or null. One that isn't in the list opens nothing. */
   openArea: string | null;
   actions: AlertActions;
@@ -65,7 +70,9 @@ export function AlertsView({
         ) : (
           <>
             <p>Choose what Medi tells you about each area.</p>
-            <AlertsList areas={list} openArea={openArea} actions={actions} />
+            <AccountUnits units={units}>
+              <AlertsList areas={list} openArea={openArea} actions={actions} />
+            </AccountUnits>
           </>
         )}
       </Devices>
