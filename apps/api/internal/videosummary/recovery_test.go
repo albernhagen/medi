@@ -3,13 +3,13 @@ package videosummary
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"medi/internal/logtest"
 	"medi/internal/summary"
 )
 
@@ -218,17 +218,6 @@ func TestNotCovered(t *testing.T) {
 	})
 }
 
-// logHandler writes the log the test below reads, without each line's time: the time can hold "99".
-func logHandler(w io.Writer) slog.Handler {
-	return slog.NewTextHandler(w, &slog.HandlerOptions{ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
-		// A logged field named "time" that holds text is not the line's time, so it stays.
-		if len(groups) == 0 && a.Key == slog.TimeKey && a.Value.Kind() == slog.KindTime {
-			return slog.Attr{}
-		}
-		return a
-	}})
-}
-
 func TestCover_LogsEachCountysOutcomeAndRuleWithoutAnyText(t *testing.T) {
 	const quoted = `{"covered": true, "takeaway": "Snow.", "amounts": "He says \"zebra snow\" for Friday."}`
 	for name, tc := range map[string]struct {
@@ -262,7 +251,7 @@ func TestCover_LogsEachCountysOutcomeAndRuleWithoutAnyText(t *testing.T) {
 				tc.stored.VideoID, tc.stored.Format = "aaaaaaaaaa1", CurrentFormat
 				_ = m.Put(context.Background(), *tc.stored)
 			}
-			svc := NewService(tr, m, NewWriter(c, slog.New(logHandler(&log))), func() time.Time { return *now })
+			svc := NewService(tr, m, NewWriter(c, slog.New(logtest.Handler(&log))), func() time.Time { return *now })
 			if _, err := svc.Cover(context.Background(), &savedAreas{places: []Place{ouray}}); err != nil {
 				t.Fatal(err)
 			}

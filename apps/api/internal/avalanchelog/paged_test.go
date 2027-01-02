@@ -17,6 +17,7 @@ import (
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avalanchelogtest"
 	"medi/internal/avalanchelog/memorylog"
+	"medi/internal/logtest"
 )
 
 // fakePages is one list of CAIC's, or its feed with both: its reports newest first, 100 a page.
@@ -410,7 +411,7 @@ func TestPages_GivenARefusal_ThenNothingIsAskedUntilAPersonClearsIt(t *testing.T
 	} {
 		p := pagedLog(3_000)
 		var logs bytes.Buffer
-		p.opts.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+		p.opts.Logger = slog.New(logtest.Handler(&logs))
 		p.restart()
 		tc.refuse(p.feed)
 		if got := p.collect(t); got != tc.asked || !p.state().BlockedAt.Equal(p.clock.now()) {

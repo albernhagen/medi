@@ -68,6 +68,7 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 ### Testing Patterns
 
 - **No external test libraries** — all tests use only the standard `testing` package.
+- **Searching a log for a number**: log through `logtest.Handler` (`internal/logtest`), which leaves out each line's time. The time can hold the same digits ("37.9", "503").
 - **Unit tests** call unexported mapping functions directly (e.g. `mapForecastResponse`, `mapForecastAPIResponseToForecast`) rather than going through the service interface.
 - **Mock providers** are defined inline in test files as simple structs implementing the provider interfaces.
 - **Snapshot-based tests** load JSON from `testdata/` directories via `os.ReadFile`, unmarshal to provider response types, and feed them through domain mapping functions.

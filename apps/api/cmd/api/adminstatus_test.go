@@ -16,6 +16,7 @@ import (
 	"medi/internal/auth/authtest"
 	"medi/internal/config"
 	"medi/internal/firestorerest"
+	"medi/internal/logtest"
 )
 
 // statusFirestore answers batchGet from documents keyed "collection/id", where "DAY" stands for any day, the
@@ -88,7 +89,7 @@ func newStatusTestApp(t *testing.T, f *statusFirestore) (*App, *bytes.Buffer) {
 	}
 	logs := &bytes.Buffer{}
 	app := newMeTestAppWithInvites(t, authtest.Keys{}, authtest.NewInvites("owner@example.com", "friend@example.com"))
-	app.logger = slog.New(slog.NewTextHandler(logs, nil))
+	app.logger = slog.New(logtest.Handler(logs))
 	app.ownerEmail = "owner@example.com"
 	app.adminStatus = newAdminStatus(&config.Config{App: config.AppConfig{ForecastDays: 14},
 		OpenMeteo: config.OpenMeteoConfig{DailyCap: 8000}, Anthropic: config.AnthropicConfig{DailyCap: 40}}, client, app.officialPlaces, app.logger)
