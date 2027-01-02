@@ -71,7 +71,7 @@ type Forecast struct {
 	// WeatherNote is one sentence when there is no weather, such as "The weather source failed."
 	WeatherNote string
 	// NotOut means the area's avalanche forecast for today was not out when the digest was sent, past
-	// the cutoff. The email names these areas in a note at the top, but for one whose block says that an
+	// the reader's wait-until time. The email names these areas in a note at the top, but for one whose block says that an
 	// older forecast is still in force, or has today's after all (the run's lookup failed, the read worked).
 	NotOut bool
 	// Stopped means there is no avalanche forecast for today and the run did not wait for one: the
@@ -528,18 +528,18 @@ type bandView struct {
 // now is when the email is sent, which "today" and "yesterday" in its freshness lines count from. Snow is in
 // inches and gusts in mph; a run writes each person's own units (Units).
 func Compose(to string, list []AreaForecast, now time.Time) (Message, error) {
-	return writeEmail(to, list, now, false, units{})
+	return writeEmail(to, list, now, denver, false, units{})
 }
 
 // writeEmail is Compose for a person who may have areas left out of the email because their daily email is
-// off (MEDI-586), in that person's units. With someLeftOut the opening line counts only the areas in the email.
-func writeEmail(to string, list []AreaForecast, now time.Time, someLeftOut bool, u units) (Message, error) {
+// off (MEDI-586), in that person's units and with their time zone as home. With someLeftOut the opening line counts only the areas in the email.
+func writeEmail(to string, list []AreaForecast, now time.Time, home *time.Location, someLeftOut bool, u units) (Message, error) {
 	sorted := append([]AreaForecast(nil), list...)
 	sortByName(sorted)
 	var msg Message
 	for blocks := len(sorted); blocks >= 0; blocks-- {
 		var err error
-		msg, err = render(to, sorted, now, blocks, someLeftOut, u)
+		msg, err = render(to, sorted, now, home, blocks, someLeftOut, u)
 		if err != nil || len(msg.HTML) < MaxHTMLBytes {
 			return msg, err
 		}
@@ -548,7 +548,7 @@ func writeEmail(to string, list []AreaForecast, now time.Time, someLeftOut bool,
 }
 
 // render writes both parts, with at most maxBlocks short blocks.
-func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, someLeftOut bool, u units) (Message, error) {
+func render(to string, sorted []AreaForecast, now time.Time, home *time.Location, maxBlocks int, someLeftOut bool, u units) (Message, error) {
 	v := view{Count: fmt.Sprintf("You have %d saved areas in Medi.", len(sorted)), Metric: u.metric}
 	switch {
 	case someLeftOut:
@@ -559,7 +559,7 @@ func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, some
 	var notOut, quiet, more []string
 	v.AreasURL, v.NotificationsURL = portalPage(sorted, "/areas"), portalPage(sorted, "/notifications")
 	for _, ar := range sorted {
-		area := areaOf(ar, now, u)
+		area := areaOf(ar, now, home, u)
 		if !area.Quiet && len(v.Areas) < maxBlocks {
 			area.Anchor = fmt.Sprintf("area-%d", len(v.Areas)+1)
 		}
@@ -621,7 +621,7 @@ func isQuiet(r Forecast) bool {
 }
 
 // areaOf is one area's short block in an email sent at now, with its weather in u.
-func areaOf(ar AreaForecast, now time.Time, u units) areaView {
+func areaOf(ar AreaForecast, now time.Time, home *time.Location, u units) areaView {
 	a, r := ar.Area, ar.Forecast
 	v := areaView{Name: clean(a.Name), Place: clean(a.PlaceName)}
 	if v.Name == "" {
@@ -642,7 +642,7 @@ func areaOf(ar AreaForecast, now time.Time, u units) areaView {
 	}
 	av := r.Avalanche
 	loc := location(av.TimeZone)
-	v.Fresh, v.NewerDue = avalancheFreshness(av, now)
+	v.Fresh, v.NewerDue = avalancheFreshness(av, now, home)
 	v.Note = clean(av.Note)
 	if v.Note == "" {
 		for _, b := range av.Bands {

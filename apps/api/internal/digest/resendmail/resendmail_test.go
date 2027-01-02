@@ -339,3 +339,24 @@ func TestSend_GivenItsOwnKey_ThenSendsThatKey(t *testing.T) {
 		t.Errorf("Idempotency-Key = %q", got)
 	}
 }
+
+// Two mornings in Auckland can be one day in Denver or in UTC, so the key goes by the message's own day.
+func TestSend_GivenTheDigestsDay_ThenTheKeyIsForThatDay(t *testing.T) {
+	f := newFixture(t)
+	var got []string
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = append(got, r.Header.Get("Idempotency-Key")) }))
+	t.Cleanup(server.Close)
+	m, err := resendmail.New(resendmail.Options{APIKey: key, From: "Medi <digest@example.com>", Counter: f.counter, URL: server.URL,
+		Now: func() time.Time { return f.clock }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, day := range []string{"2026-12-28", "2026-12-29"} {
+		if err := m.Send(context.Background(), digest.Message{To: addr, Subject: "s", Body: "b", Day: day}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 2 || got[0] != resendmail.IdempotencyKey(addr, "2026-12-28") || got[1] != resendmail.IdempotencyKey(addr, "2026-12-29") {
+		t.Errorf("keys = %q", got)
+	}
+}

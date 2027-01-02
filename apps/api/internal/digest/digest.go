@@ -13,23 +13,28 @@
 // stays in: a full email beats a missing one.
 //
 // A job that runs every 15 minutes must never email anyone twice (MEDI-172, ADR-0090). Before each
-// send the run claims a sent record for the person and the digest's date in America/Denver. The
+// send the run claims a sent record for the person and the date in their time zone. The
 // claim is atomic: when two runs overlap, one gets it and the other skips that person. When the
 // send fails, the run releases the claim so a later run tries again. A per-run send cap stops a
 // run that would send more than expected.
 //
-// The digest carries the avalanche forecast for the day it describes, so it waits for one (MEDI-173).
-// A forecast is ready when it is in force at noon on the digest's day in America/Denver, whenever it
+// Each person gets it at their own time (MEDI-780, ADR-0965), 06:00 in Denver unless they chose another
+// (internal/morningemail). A run passes over everyone whose send time has not come, or was more than 6 hours
+// ago, before it asks for any forecast.
+//
+// The digest carries the avalanche forecast for the day it describes, so it can wait for one (MEDI-173).
+// A forecast is ready when it is in force at noon on the person's day, in their time zone, whenever it
 // was published: CAIC publishes about 16:30 the day before. A person whose zones are not all ready
-// gets nothing until the cutoff (07:30 by default); from the cutoff on, the run sends with a note that
-// the avalanche forecast was not out yet. A point with no zone, or a zone that is off-season, needs no
-// forecast: no wait, no note. A center whose newest forecast is older than the day before, or that has
+// gets nothing until their wait-until time, which is the send time itself unless they chose a later one; from
+// then on, the run sends with a note that the avalanche forecast was not out yet. A point with no zone, or a
+// zone that is off-season, needs no forecast: no wait, no note. A center whose newest forecast is older than the day before, or that has
 // none, is not likely to publish this morning, so it is not waited for or named either (MEDI-774).
 //
 // Each email is in its reader's units, inches or metric (MEDI-900). When they can't be read, it goes in inches.
 //
-// The package owns its ports and imports no other Medi package; cmd/digest adapts the invite list,
-// the saved areas store, the Firebase Auth lookup, the forecast sources, the units and the sent records to them.
+// The package owns its ports. Of Medi's packages it imports only morningemail, which holds rules alone;
+// cmd/digest adapts the invite list, the saved areas store, the Firebase Auth lookup, the forecast sources, the
+// units, the send times and the sent records to them.
 package digest
 
 import (
@@ -45,6 +50,8 @@ import (
 	"time"
 	_ "time/tzdata" // the America/Denver zone, also where the system has no zone files
 	"unicode"
+
+	"medi/internal/morningemail"
 )
 
 // MaxRecipients caps the emails one run sends. Medi is for about 10 friends; a longer invite list
@@ -55,7 +62,7 @@ const MaxRecipients = 100
 // invited friends; a run that would send more stops and logs it.
 const DefaultSendCap = 25
 
-// Zone is the time zone that decides the digest's date.
+// Zone is the time zone of Day and of the phone's morning summary. The email's date is in its reader's own.
 const Zone = "America/Denver"
 
 var denver = mustLoad(Zone)
@@ -68,13 +75,14 @@ func mustLoad(name string) *time.Location {
 	return loc
 }
 
-// Day is the digest's date for a moment: its calendar date in America/Denver, as YYYY-MM-DD.
+// Day is the calendar date of a moment in America/Denver, as YYYY-MM-DD: the date of the work that is not one
+// person's. An email's date is morningemail.Settings.Day.
 func Day(now time.Time) string {
 	return now.In(denver).Format(time.DateOnly)
 }
 
-// DefaultCutoff is the time of day, in America/Denver, after which a digest goes out without the
-// avalanche forecast when Options.Cutoff is 0.
+// DefaultCutoff is the time of day, in America/Denver, after which the phone's morning summary goes out
+// without the avalanche forecast, unless a setting says otherwise. The email goes by each person's own time.
 const DefaultCutoff = 7*time.Hour + 30*time.Minute
 
 // Subject is the subject line of every digest.
@@ -105,6 +113,9 @@ type Message struct {
 	Body string
 	// HTML is the HTML part; empty means a plain-text email.
 	HTML string
+	// Day is the digest's date in its reader's time zone, as YYYY-MM-DD, which a mail provider's one-a-day key
+	// is made from. Empty for other kinds of email.
+	Day string
 }
 
 // Invites lists every invited email, normalised (trimmed, lower-case).
@@ -135,7 +146,7 @@ type Conditions interface {
 	// stops the email.
 	Summary(ctx context.Context, area Area) (text string, madeAt time.Time)
 	// Ready is the cheap first half of For: it looks up the area's point and reads no forecast. An
-	// error means For would fail too. A run asks it before the cutoff, so waiting for a failing source
+	// error means For would fail too. A run asks it while it may still wait, so waiting for a failing source
 	// costs no forecast calls (MEDI-237).
 	Ready(ctx context.Context, area Area) error
 }
@@ -146,6 +157,12 @@ type Units interface {
 	// email address, in the order Accounts gave them; list is the areas in the email. With an error the email
 	// goes in inches.
 	Metric(ctx context.Context, userIDs []string, list []Area) (bool, error)
+}
+
+// SendTimes reads when each account gets the daily email.
+type SendTimes interface {
+	// Get returns what the account saved; saved is false when that is nothing.
+	Get(ctx context.Context, userID string) (settings morningemail.Settings, saved bool, err error)
 }
 
 // Mailer sends one email.
@@ -226,16 +243,18 @@ var ErrNoAvalanche = errors.New("no avalanche forecast is expected for this poin
 var ErrAvalancheNone = errors.New("the avalanche center has no forecast")
 
 // ValidFor reports whether a forecast is the one for day (YYYY-MM-DD, America/Denver): it was
-// published by noon that day, in Denver, and expires after it. A forecast published the evening
+// published by noon that day and expires after it. A forecast published the evening
 // before counts; yesterday's morning forecast, still in force at dawn, does not. A zero publish
 // time is taken as published in time; a zero expiry is never valid. The noon rule fits a digest sent
 // in the morning: a forecast published in the afternoon is the next day's.
 func ValidFor(day string, f AvalancheForecast) bool {
 	noon, ok := noonOn(day)
-	if !ok || f.Expires.IsZero() {
-		return false
-	}
-	return f.Expires.After(noon) && !f.Published.After(noon)
+	return ok && validAt(noon, f)
+}
+
+// validAt is ValidFor for the day whose noon is given.
+func validAt(noon time.Time, f AvalancheForecast) bool {
+	return !f.Expires.IsZero() && f.Expires.After(noon) && !f.Published.After(noon)
 }
 
 // LikelyThisMorning reports whether a center that has not published day's forecast is still likely
@@ -244,9 +263,11 @@ func ValidFor(day string, f AvalancheForecast) bool {
 // decides: after noon the day before.
 func LikelyThisMorning(day string, newest AvalancheForecast) bool {
 	noon, ok := noonOn(day)
-	if !ok {
-		return false
-	}
+	return ok && likelyBy(noon, newest)
+}
+
+// likelyBy is LikelyThisMorning for the day whose noon is given.
+func likelyBy(noon time.Time, newest AvalancheForecast) bool {
 	if newest.Published.IsZero() {
 		return newest.Expires.After(noon.AddDate(0, 0, -1))
 	}
@@ -266,16 +287,15 @@ func noonOn(day string) (time.Time, bool) {
 type Options struct {
 	// SendCap is the most emails one run tries to send; 0 means DefaultSendCap.
 	SendCap int
-	// Now gives the time that decides the digest's date; nil means time.Now.
+	// Now gives the time that decides who is due and each digest's date; nil means time.Now.
 	Now func() time.Time
 	// Avalanche checks that each area's avalanche forecast is out before a send. Nil means no check:
 	// every digest goes out at once.
 	Avalanche AvalancheSource
 	// Units gives each person's units. Nil means every email is in inches.
 	Units Units
-	// Cutoff is the time of day in America/Denver (time after midnight) from which a digest goes
-	// out without a missing avalanche forecast, with a note. 0 means DefaultCutoff.
-	Cutoff time.Duration
+	// SendTimes gives each account's own send time. Nil means everyone has morningemail.Default.
+	SendTimes SendTimes
 	// MaxFailedSends stops the run after this many sends in a row fail, so a failing mail provider
 	// can't use up the day's send cap (MEDI-204). ErrAlreadySent is not a failure. 0 means no limit.
 	MaxFailedSends int
@@ -292,20 +312,23 @@ type Report struct {
 	Sent int
 	// NoAreas is how many invited emails had no account or no saved area, so got no email.
 	NoAreas int
+	// NotDue is how many invited emails were passed over because their send time has not come today, or was
+	// more than morningemail.CatchUp ago.
+	NotDue int
 	// AllOff is how many invited emails have saved areas but the daily email off for every one, so got no
 	// email.
 	AllOff int
 	// AlreadySent is how many invited emails already had today's digest (another run claimed it).
 	AlreadySent int
-	// Waiting is how many invited emails got no email because, before the cutoff, an avalanche
-	// forecast was not out or an area could not be read. A later run sends to them.
+	// Waiting is how many invited emails got no email because, before the person's wait-until time, an
+	// avalanche forecast was not out or an area could not be read. A later run sends to them.
 	Waiting int
-	// Late is how many of the sent emails went out at or after the cutoff without an avalanche
+	// Late is how many of the sent emails went out at or after the wait-until time without an avalanche
 	// forecast, with a note saying so.
 	Late int
 	// AreasUnread is how many areas in the sent emails had a forecast Medi could not read, so the
-	// email says so for them. Before the cutoff such a person waits instead; this counts only sends
-	// at or after the cutoff.
+	// email says so for them. Before the wait-until time such a person waits instead; this counts only sends
+	// at or after it.
 	AreasUnread int
 	// Failed is how many invited emails got no email because a step failed, or because the run
 	// stopped (its time ran out, or too many sends failed in a row) before it reached them.
@@ -315,6 +338,18 @@ type Report struct {
 	// CapReached is true when the run stopped at the send cap with invited people left to visit. They
 	// have no claim, so the next run sends to them.
 	CapReached bool
+}
+
+// NobodyDue reports whether the run found no one it could send to now: everyone is outside their sending
+// hours, or has no account or no area. A person who already has today's email is still inside them.
+func (r Report) NobodyDue() bool { return r.NotDue+r.NoAreas == r.Invited }
+
+// CollectionHour reports whether now is from 07:00 to 08:00 in Denver. A run then takes the steps after the
+// emails (the measured water and avalanche history among them) also with nobody due. Those collect for every
+// day, whenever people get their email, so they must not depend on anyone's send time (MEDI-780, ADR-0965).
+// The schedule's runs at 07:00, 07:15 and 07:30 fall in it.
+func CollectionHour(now time.Time) bool {
+	return PastCutoff(now, 7*time.Hour) && !PastCutoff(now, 8*time.Hour)
 }
 
 // Service runs the digest.
@@ -330,7 +365,7 @@ type Service struct {
 	now       func() time.Time
 	avalanche AvalancheSource
 	units     Units
-	cutoff    time.Duration
+	sendTimes SendTimes
 	maxFailed int
 }
 
@@ -342,23 +377,18 @@ func NewService(invites Invites, accounts Accounts, areas Areas, cond Conditions
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	if opts.Cutoff <= 0 {
-		opts.Cutoff = DefaultCutoff
-	}
 	return &Service{invites: invites, accounts: accounts, areas: areas, cond: cond, sent: sent, mailer: mailer, logger: logger,
-		sendCap: opts.SendCap, now: opts.Now, avalanche: opts.Avalanche, units: opts.Units, cutoff: opts.Cutoff, maxFailed: opts.MaxFailedSends}
+		sendCap: opts.SendCap, now: opts.Now, avalanche: opts.Avalanche, units: opts.Units, sendTimes: opts.SendTimes, maxFailed: opts.MaxFailedSends}
 }
 
-// Run sends one digest to each invited email with at least one saved area whose daily email is on and with
-// no sent record for today, once every avalanche forecast it waits for is out or the cutoff has passed. It returns
-// an error when it can't start (the invite list can't be read or is over MaxRecipients) or when ctx
+// Run sends one digest to each invited email that is due, with at least one saved area whose daily email is on
+// and with no sent record for today, once every avalanche forecast it waits for is out or the person's
+// wait-until time has passed. It returns an error when it can't start (the invite list can't be read or is over MaxRecipients) or when ctx
 // ends; then the people it had not reached count as failed, so the report's counts add up to Invited.
 // A failure for one email is logged, counted in Report.Failed, and the run goes on. At the send cap,
 // or after Options.MaxFailedSends failed sends in a row, it logs that and stops.
 func (s *Service) Run(ctx context.Context) (Report, error) {
 	now := s.now()
-	day := Day(now)
-	pastCutoff := PastCutoff(now, s.cutoff)
 	emails, err := s.invites.List(ctx)
 	if err != nil {
 		return Report{}, fmt.Errorf("read the invite list: %w", err)
@@ -383,7 +413,23 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		// Logs name the person by a short hash, not the email, so they can go to shared logs later.
 		who := slog.String("recipient", RecipientID(email))
-		// First, so a person who has today's email costs no forecast lookup and never counts as waiting.
+		ids, err := s.accounts.UserIDs(ctx, email)
+		if err != nil {
+			report.Failed++
+			s.logger.Error("digest: could not look up the account; skipping", who, "error", err)
+			continue
+		}
+		if len(ids) == 0 {
+			report.NoAreas++
+			continue
+		}
+		times := s.sendTimesFor(ctx, ids, now, who)
+		if !times.Due(now) {
+			report.NotDue++
+			continue
+		}
+		day, waitOver := times.Day(now), times.WaitOver(now)
+		// Before the areas, so a person who has today's email costs no forecast lookup and never counts as waiting.
 		sent, err := s.sent.Sent(ctx, email, day)
 		if err != nil {
 			report.Failed++
@@ -394,7 +440,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			report.AlreadySent++
 			continue
 		}
-		ids, list, leftOut, err := s.areasFor(ctx, email, who)
+		list, leftOut, err := s.areasFor(ctx, ids, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not read the saved areas; skipping", who, "error", err)
@@ -408,13 +454,13 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			}
 			continue
 		}
-		missing, stopped := s.missingAvalanche(ctx, list, day, who)
-		if len(missing) > 0 && !pastCutoff {
+		missing, stopped := s.missingAvalanche(ctx, list, times.Noon(now), who)
+		if len(missing) > 0 && !waitOver {
 			report.Waiting++
 			s.logger.Info("digest: waiting for the avalanche forecast", who, "areas_missing", len(missing))
 			continue
 		}
-		if !pastCutoff {
+		if !waitOver {
 			// Before the claim, so nothing has to be given back and the other areas are not read for nothing.
 			if unready := s.unready(ctx, list, who); unready > 0 {
 				report.Waiting++
@@ -440,14 +486,14 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		attempts++
 		// After the claim, so a later run asks no forecast source for someone who has today's email.
-		msg, unread, err := s.compose(ctx, email, ids, list, now, leftOut > 0, missing, stopped, pastCutoff, who)
+		msg, unread, err := s.compose(ctx, email, ids, list, now, times, leftOut > 0, missing, stopped, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not write the email; releasing the claim so a later run retries", who, "error", err)
 			s.release(ctx, email, day, who)
 			continue
 		}
-		if unread > 0 && !pastCutoff {
+		if unread > 0 && !waitOver {
 			// The lookups worked but a forecast failed. Give the claim back, or it would stop every later
 			// run. Nothing was sent, so the send cap doesn't count it; the forecast reads have their own
 			// limit, Conditions' cap on points a run.
@@ -479,11 +525,11 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		report.Sent++
 		if unread > 0 {
 			report.AreasUnread += unread
-			s.logger.Warn("digest: sent past the cutoff with areas that could not be read", who, "areas", len(list), "areas_unread", unread)
+			s.logger.Warn("digest: sent after the wait with areas that could not be read", who, "areas", len(list), "areas_unread", unread)
 		}
 		if len(missing) > 0 {
 			report.Late++
-			s.logger.Info("digest: sent without the avalanche forecast, past the cutoff", who, "areas", len(list), "areas_missing", len(missing))
+			s.logger.Info("digest: sent without the avalanche forecast, after the wait", who, "areas", len(list), "areas_missing", len(missing))
 			continue
 		}
 		s.logger.Info("digest: sent", who, "areas", len(list))
@@ -491,20 +537,45 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 	return report, nil
 }
 
-// PastCutoff reports whether now is at or after cutoff, a time of day in America/Denver, on the digest's
-// day. The cutoff is a wall-clock time, so it stays 07:30 on the days daylight saving starts or ends.
+// sendTimesFor is when the person gets their email. Accounts that share the address share the earliest send
+// time any of them saved, with its zone and its wait; when none saved one, it is the default. It is also the
+// default when one can't be read, which it logs.
+func (s *Service) sendTimesFor(ctx context.Context, ids []string, now time.Time, who slog.Attr) morningemail.Settings {
+	if s.sendTimes == nil {
+		return morningemail.Default()
+	}
+	var chosen []morningemail.Settings
+	for _, id := range ids {
+		settings, saved, err := s.sendTimes.Get(ctx, id)
+		if err != nil {
+			s.logger.Warn("digest: could not read the send time; using the default", who, "error", err)
+			return morningemail.Default()
+		}
+		if saved {
+			chosen = append(chosen, settings)
+		}
+	}
+	if len(chosen) == 0 {
+		return morningemail.Default()
+	}
+	return morningemail.Earliest(chosen, now)
+}
+
+// PastCutoff reports whether now is at or after cutoff, a time of day in America/Denver, on that
+// day there. The phone's morning summary and CollectionHour go by it. It is a wall-clock time, so it stays 07:30 on the
+// days daylight saving starts or ends.
 func PastCutoff(now time.Time, cutoff time.Duration) bool {
 	local := now.In(denver)
 	h, m := int(cutoff/time.Hour), int(cutoff%time.Hour/time.Minute)
 	return !now.Before(time.Date(local.Year(), local.Month(), local.Day(), h, m, 0, 0, denver))
 }
 
-// missingAvalanche returns the indexes in list of the areas without an avalanche forecast for day, in
-// two sets: missing, which the run waits for and names, and stopped, whose center is not likely to
+// missingAvalanche returns the indexes in list of the areas without an avalanche forecast for the day with this
+// noon, in two sets: missing, which the run waits for and names, and stopped, whose center is not likely to
 // publish this morning. An area with no zone or an off-season center needs no forecast and is in
-// neither. A failed lookup counts as missing, so the run waits and, past the cutoff, says so instead
+// neither. A failed lookup counts as missing, so the run waits and, after the wait, says so instead
 // of sending as if all were well.
-func (s *Service) missingAvalanche(ctx context.Context, list []Area, day string, who slog.Attr) (missing, stopped map[int]bool) {
+func (s *Service) missingAvalanche(ctx context.Context, list []Area, noon time.Time, who slog.Attr) (missing, stopped map[int]bool) {
 	if s.avalanche == nil {
 		return nil, nil
 	}
@@ -518,8 +589,8 @@ func (s *Service) missingAvalanche(ctx context.Context, list []Area, day string,
 		case err != nil:
 			s.logger.Warn("digest: could not look up the avalanche forecast; counting it as not out", who, "error", err)
 			missing[i] = true
-		case ValidFor(day, f):
-		case LikelyThisMorning(day, f):
+		case validAt(noon, f):
+		case likelyBy(noon, f):
 			missing[i] = true
 		default:
 			stopped[i] = true
@@ -541,10 +612,10 @@ func (s *Service) unready(ctx context.Context, list []Area, who slog.Attr) int {
 }
 
 // compose reads the forecasts and writes the email, and says how many areas could not be read. Before
-// the cutoff, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an
+// the person's wait is over, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an
 // error, not an email whose areas all say their forecast could not be read. The units and the summaries come
 // last, once the email is sure to go. A run stopped while it asks for them still writes the email, without the rest.
-func (s *Service) compose(ctx context.Context, email string, ids []string, list []Area, now time.Time, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
+func (s *Service) compose(ctx context.Context, email string, ids []string, list []Area, now time.Time, times morningemail.Settings, someLeftOut bool, missing, stopped map[int]bool, who slog.Attr) (Message, int, error) {
 	reports := s.reports(ctx, list, who)
 	unread := 0
 	for i := range reports {
@@ -557,7 +628,7 @@ func (s *Service) compose(ctx context.Context, email string, ids []string, list 
 	if err := ctx.Err(); err != nil {
 		return Message{}, unread, err
 	}
-	if unread > 0 && !pastCutoff {
+	if unread > 0 && !times.WaitOver(now) {
 		return Message{}, unread, nil // the caller waits; no email is written
 	}
 	u := s.unitsFor(ctx, ids, list, who)
@@ -566,7 +637,8 @@ func (s *Service) compose(ctx context.Context, email string, ids []string, list 
 			reports[i].Forecast.Summary, reports[i].Forecast.SummaryMadeAt = s.cond.Summary(ctx, reports[i].Area)
 		}
 	}
-	msg, err := writeEmail(email, reports, now, someLeftOut, u)
+	msg, err := writeEmail(email, reports, now, times.Zone, someLeftOut, u)
+	msg.Day = times.Day(now)
 	return msg, unread, err
 }
 
@@ -609,25 +681,21 @@ func (s *Service) reports(ctx context.Context, list []Area, who slog.Attr) []Are
 	return out
 }
 
-// areasFor gathers the accounts with this address (a Firebase setting allows two) and the areas for one email:
+// areasFor gathers the areas for one email, from the accounts with its address (a Firebase setting allows two):
 // those of every account but the ones whose daily email is off, and how many it left out. An area saved in two
 // accounts stays in when either has it on. When a choice can't be read, it logs that and leaves none out.
-func (s *Service) areasFor(ctx context.Context, email string, who slog.Attr) (ids []string, list []Area, leftOut int, err error) {
-	ids, err = s.accounts.UserIDs(ctx, email)
-	if err != nil {
-		return nil, nil, 0, fmt.Errorf("look up the account: %w", err)
-	}
+func (s *Service) areasFor(ctx context.Context, ids []string, who slog.Attr) (list []Area, leftOut int, err error) {
 	var all []Area
 	for _, id := range ids {
 		list, err := s.areas.List(ctx, id)
 		if err != nil {
-			return nil, nil, 0, err
+			return nil, 0, err
 		}
 		all = append(all, list...)
 	}
 	if slices.ContainsFunc(all, func(a Area) bool { return a.ChoiceUnread }) {
 		s.logger.Warn("digest: could not read the daily email choices; keeping every area", who, "areas", len(all))
-		return ids, all, 0, nil
+		return all, 0, nil
 	}
 	for _, a := range all {
 		if a.EmailOff {
@@ -636,7 +704,7 @@ func (s *Service) areasFor(ctx context.Context, email string, who slog.Attr) (id
 		}
 		list = append(list, a)
 	}
-	return ids, list, leftOut, nil
+	return list, leftOut, nil
 }
 
 // unique drops empty and repeated emails, keeping the first of each.

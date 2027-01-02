@@ -1,4 +1,5 @@
 // The Alerts page's markup (MEDI-585), apart from cookies and the API so it renders in unit tests.
+import type { ComponentProps } from "react";
 import { AccountUnits } from "../../components/account-units";
 import { EmptyState, TooManyRequestsState } from "../../components/states";
 import type { UnitSystem } from "../../lib/units";
@@ -8,6 +9,7 @@ import type { AlertChoicesResult } from "./alerts";
 import { AlertsList, type AlertActions } from "./alerts-list";
 import type { AreaAlerts } from "./alerts-session";
 import { Devices, type DeviceActions } from "./devices-section";
+import { MorningEmailSection } from "./morning-email-section";
 import "./alerts.css";
 
 /**
@@ -39,6 +41,7 @@ function NoList({ areas, choices }: { areas: AreasResult; choices: AlertChoicesR
 export function AlertsView({
   areas,
   choices,
+  morningEmail,
   units,
   openArea,
   actions,
@@ -46,6 +49,7 @@ export function AlertsView({
 }: {
   areas: AreasResult;
   choices: AlertChoicesResult;
+  morningEmail: ComponentProps<typeof MorningEmailSection>;
   /** What the account reads Medi in. */
   units: UnitSystem;
   /** The area the address names, or null. One that isn't in the list opens nothing. */
@@ -58,6 +62,7 @@ export function AlertsView({
     <main className="alerts-page">
       <h1>Alerts</h1>
       <Devices actions={deviceActions}>
+        <MorningEmailSection {...morningEmail} />
         {list === null ? (
           <NoList areas={areas} choices={choices} />
         ) : list.length === 0 ? (

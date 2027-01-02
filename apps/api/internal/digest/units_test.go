@@ -16,7 +16,7 @@ var metric = units{metric: true}
 
 func composeMetric(t *testing.T, list ...AreaForecast) Message {
 	t.Helper()
-	msg, err := writeEmail("andy@example.com", list, sentAt, false, metric)
+	msg, err := writeEmail("andy@example.com", list, sentAt, denver, false, metric)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestComposeGivenSnowAroundTheQuietLineThenBothUnitsAgree(t *testing.T) {
 		for name, u := range map[string]units{"inches": {}, "metric": metric} {
 			fc := quietForecast()
 			fc.Outlook.Snow3d = snowSpan(0.4, 0.2, 0.6, highest)
-			msg, err := writeEmail("andy@example.com", []AreaForecast{{alta, fc}}, sentAt, false, u)
+			msg, err := writeEmail("andy@example.com", []AreaForecast{{alta, fc}}, sentAt, denver, false, u)
 			if err != nil {
 				t.Fatal(err)
 			}

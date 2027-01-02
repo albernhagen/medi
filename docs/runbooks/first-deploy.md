@@ -346,7 +346,7 @@ Every merge deploys, so the running image has it too.
    gh workflow run deploy-prod.yml      # wait until it is green
    ```
 
-3. **One run by hand.** It sends today's digest to every invited person with a saved area. If you invited friends in step 11, tell them first, or do this step before you invite them:
+3. **One run by hand.** It sends today's digest to every invited person with a saved area who is due: from their send time to 6 hours after it, which is 06:00 to 12:00 Denver time for someone who [chose no time](../features/morning-email-time.md). Run it in those hours. If you invited friends in step 11, tell them first, or do this step before you invite them:
 
    ```sh
    gcloud run jobs execute medi-digest --region "$REGION" --wait
@@ -354,7 +354,7 @@ Every merge deploys, so the running image has it too.
      --limit 20 --format="value(timestamp,textPayload,jsonPayload.msg)"
    ```
 
-   The email arrives from Medi. In Gmail, Show original says `SPF: PASS` and `DKIM: PASS`. Its links open https://medi.andybernhagen.com.
+   The email arrives from Medi. Outside a person's hours none is sent to them, and the run's `Sent 0 of ...` line counts them as `not due now`: nothing is broken. In Gmail, Show original says `SPF: PASS` and `DKIM: PASS`. Its links open https://medi.andybernhagen.com.
 
 4. **The schedule.** Set `digest_schedule_enabled = true` and apply again. Expect **3 to add, 0 to change, 0 to destroy**: starts every 15 minutes from 05:30 to 07:30 Denver time. Each person gets at most one email a day.
 

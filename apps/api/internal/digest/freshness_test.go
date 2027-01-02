@@ -56,7 +56,7 @@ func TestAvalancheFreshnessSaysWhichDayTheForecastIsForAndWhenItWasIssued(t *tes
 		"no publish time":    {time.Time{}, at(27, 16, 30), at(27, 5, 30), denverZone, ""},
 		"no longer in force": {at(25, 16, 30), at(26, 16, 30), at(27, 5, 30), denverZone, ""},
 	} {
-		if got, _ := avalancheFreshness(Avalanche{PublishedAt: c.published, ExpiresAt: c.expires, TimeZone: c.zone}, c.now); got != c.want {
+		if got, _ := avalancheFreshness(Avalanche{PublishedAt: c.published, ExpiresAt: c.expires, TimeZone: c.zone}, c.now, denver); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
@@ -189,7 +189,7 @@ func TestRenderGivenNoRoomForTheLabelledBlockThenTheNoteNamesTheArea(t *testing.
 	fc.Avalanche.PublishedAt, fc.Avalanche.ExpiresAt = at(26, 7, 0), at(27, 7, 0)
 	list := []AreaForecast{{redMountain, fc}}
 	for blocks, want := range map[int]bool{0: true, 1: false} {
-		msg, err := render("a@example.com", list, sentAt, blocks, false, units{})
+		msg, err := render("a@example.com", list, sentAt, denver, blocks, false, units{})
 		if err != nil {
 			t.Fatal(err)
 		}

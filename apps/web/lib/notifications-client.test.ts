@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AlertChoices } from "../app/notifications/alerts";
+import type { MorningEmail } from "../app/notifications/morning-email";
 import { createMediApiClient, SignedOutError } from "./medi-api-client";
 
-// The alert choices routes (MEDI-585), as docs/features/alert-choices.md has them.
+// The alert choices routes (MEDI-585), as docs/features/alert-choices.md has them, and the morning email
+// ones (MEDI-780), as docs/features/morning-email-time.md has them.
 
 const choices: AlertChoices = {
   daily: { email: true, phone: false },
@@ -126,5 +128,45 @@ describe("setAllAlertChoices (PUT /areas/alert-choices)", () => {
 
   it.each([...failures, ...oddLists])("Given %s_ThenNotConfirmed", async (_name, respond) => {
     expect(await api(respond).client.setAllAlertChoices(choices)).toEqual({ ok: false });
+  });
+});
+
+describe("the morning email's times (GET and PUT /me/morning-email)", () => {
+  const settings: MorningEmail = {
+    sendAt: "05:30",
+    timeZone: "Europe/Zurich",
+    waitUntil: "07:00",
+  };
+  const odd = ["an odd answer", () => reply({ ...settings, sendAt: "noon" })] as const;
+
+  it("GivenTheApiAnswers_ThenReadsAndSavesAllOfThem", async () => {
+    const read = api(() => reply(settings));
+    expect(await read.client.getMorningEmail()).toEqual({ ok: true, settings });
+    expect(sent(read)).toEqual(["GET", "http://api:8080/me/morning-email", null]);
+    const save = api(() => reply(settings));
+    expect(await save.client.setMorningEmail(settings)).toEqual({ ok: true, settings });
+    expect(sent(save)).toEqual(["PUT", "http://api:8080/me/morning-email", settings]);
+  });
+
+  it.each([...failures, odd])("Given %s_ThenNeitherWorked", async (_name, respond) => {
+    expect(await api(respond).client.getMorningEmail()).toEqual({ ok: false });
+    expect(await api(respond).client.setMorningEmail(settings)).toEqual({
+      ok: false,
+      failure: "unavailable",
+    });
+  });
+
+  it("GivenARefusalOrTheRateLimit_ThenSaysWhich", async () => {
+    const refused = api(() => reply({ code: "invalid_morning_email" }, 400));
+    expect(await refused.client.setMorningEmail(settings)).toEqual({
+      ok: false,
+      failure: "refused",
+    });
+    for (const answer of [
+      await api(limited).client.setMorningEmail(settings),
+      await api(limited).client.getMorningEmail(),
+    ]) {
+      expect(answer).toMatchObject({ failure: "rate_limited", retryAfterSeconds: 40 });
+    }
   });
 });

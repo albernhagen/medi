@@ -1,6 +1,6 @@
 ---
 title: The digest claims a per-person, per-day sent record in Firestore before each send
-status: proposed
+status: proposed; its America/Denver date superseded by ADR-0965
 date: 2026-12-27
 ---
 

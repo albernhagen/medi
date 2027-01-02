@@ -102,6 +102,16 @@ job() { "${compose[@]}" run --rm -T --no-deps --entrypoint "/app/$1" digest-cron
 job videoforecast -project demo-medi
 page "$us&view=tomer" "What Chris Tomer says"
 
+# The digest sends only from a person's send time to 6 hours after it (MEDI-780), and this runs at any hour. So
+# the account gets 04:00 in a zone where it is 6 something in the morning now.
+west=$((10#$(date -u +%H) - 6))
+if [ "$west" -gt 12 ]; then west=$((west - 24)); fi
+zone=$(printf 'Etc/GMT%+d' "$west")
+curl -fsS --max-time 20 -X PUT -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+  -d "{\"sendAt\":\"04:00\",\"timeZone\":\"$zone\"}" http://localhost:8080/me/morning-email |
+  jq -e '.waitUntil == "04:00"' >/dev/null || fail "the send time was not saved"
+page /notifications "Morning email" "$zone"
+
 digest=$(job digest -project demo-medi -smtp mailpit:1025 -avalanche-samples)
 echo "$digest"
 if grep -q "Sent 1 of" <<<"$digest"; then

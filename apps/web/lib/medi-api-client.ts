@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /history, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /history, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET and PUT /me/morning-email, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiConditions,
@@ -135,6 +135,13 @@ import {
   type ChoicesByArea,
   type SetAlertChoicesResult,
 } from "../app/notifications/alerts";
+import {
+  readMorningEmail,
+  type MorningEmail,
+  type MorningEmailResult,
+  type MorningEmailSource,
+  type SetMorningEmailResult,
+} from "../app/notifications/morning-email";
 import {
   DEVICE_FAILURES,
   DEVICE_ID,
@@ -487,6 +494,7 @@ export type MediApiClient = WeatherForecastSource &
   AreasSource &
   ElevationsSource &
   AlertChoicesSource &
+  MorningEmailSource &
   DevicesSource &
   GlanceSource &
   SummarySource &
@@ -1400,6 +1408,44 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         method: "PUT",
         body: JSON.stringify({ choices }),
       });
+    },
+
+    async getMorningEmail(): Promise<MorningEmailResult> {
+      const name = "morning email times";
+      const answer = await send(apiUrl("/me/morning-email"), name, areasTimeoutMs);
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const settings = readMorningEmail(answer.body);
+      if (!settings) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, settings };
+    },
+
+    async setMorningEmail(asked: MorningEmail): Promise<SetMorningEmailResult> {
+      const name = "saving the morning email times";
+      const answer = await send(apiUrl("/me/morning-email"), name, areasTimeoutMs, {
+        method: "PUT",
+        body: JSON.stringify(asked),
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unavailable" };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        if (answer.status === 400 && answer.code === "invalid_morning_email") {
+          return { ok: false, failure: "refused" };
+        }
+        return rateLimited(answer) ?? { ok: false, failure: "unavailable" };
+      }
+      const settings = readMorningEmail(answer.body);
+      if (!settings) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false, failure: "unavailable" };
+      }
+      return { ok: true, settings };
     },
 
     async setUnits(units: UnitSystem): Promise<SetUnitsResult> {

@@ -6,12 +6,12 @@ One in, one out: adds a command and two Firestore collections. Nothing goes, bec
 
 ## Product
 
-| Alert                                                                | When it goes                                                                                                    |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Avalanche danger (`danger`)                                          | The highest danger at any elevation, today or tomorrow, is at or above the level the person chose               |
-| Avalanche warning (`avalancheWarning`)                               | The center has an avalanche warning in effect. A watch or a bulletin is not one                                 |
-| New avalanche forecast (`newForecast`)                               | The center published a forecast that has not been told yet                                                      |
-| Morning summary on the phone (`daily`, [its email](daily-digest.md)) | Once a morning, when the forecast of every chosen area is out, or at the digest's cutoff (07:30 America/Denver) |
+| Alert                                                                | When it goes                                                                                                                       |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Avalanche danger (`danger`)                                          | The highest danger at any elevation, today or tomorrow, is at or above the level the person chose                                  |
+| Avalanche warning (`avalancheWarning`)                               | The center has an avalanche warning in effect. A watch or a bulletin is not one                                                    |
+| New avalanche forecast (`newForecast`)                               | The center published a forecast that has not been told yet                                                                         |
+| Morning summary on the phone (`daily`, [its email](daily-digest.md)) | Once a morning, when the forecast of every chosen area is out, or at the cutoff (`MEDI_DIGEST_SCHEDULE_END`, 07:30 America/Denver) |
 
 - **Once.** A repeat of the same danger level on the same day is not told again. A rise is, from 3 to 4 for example. A fall is not. The next day counts anew. A warning is told once however many days it holds.
 - **A US warning whose text can't be read** is told when no warning was told for the area that day or the day before. Otherwise Medi can't tell the old warning from a new one, so it waits until the text can be read.

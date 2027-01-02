@@ -428,10 +428,15 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(api.calls.slice(before).filter((c) => c === "GET /me")).toHaveLength(1);
   });
 
-  it("GivenSavedAreas_WhenAlertsOpens_ThenTheAreasTheirChoicesAndWhoIsSignedIn (MEDI-585)", async () => {
+  it("GivenSavedAreas_WhenAlertsOpens_ThenTheAreasTheirChoicesTheEmailTimesAndWhoIsSignedIn (MEDI-585)", async () => {
     for (let i = 0; i < 25; i++) api.save(`Area ${i + 1}`);
     await loaded(await NotificationsPage({ searchParams: Promise.resolve({}) }));
-    expect(api.calls.sort()).toEqual(["GET /areas", "GET /areas/alert-choices", "GET /me"]);
+    expect(api.calls.sort()).toEqual([
+      "GET /areas",
+      "GET /areas/alert-choices",
+      "GET /me",
+      "GET /me/morning-email",
+    ]);
   });
 
   it("GivenAChangedAlert_WhenItSaves_ThenOneRequestAndThePageIsNotLoadedAgain (MEDI-585)", async () => {

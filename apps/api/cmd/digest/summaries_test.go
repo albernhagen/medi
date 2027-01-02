@@ -20,6 +20,7 @@ import (
 	"medi/internal/digest"
 	"medi/internal/firestorerest"
 	"medi/internal/history"
+	"medi/internal/morningemail"
 	"medi/internal/providers/absnow"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/snowpack"
@@ -90,7 +91,7 @@ func (usedUp) Take(_ context.Context, _ string, limit int) (int, error) {
 	return limit, summary.ErrLimitReached
 }
 
-// summaryRun is one digest run at ContractNow, 06:00 in Denver, before the cutoff.
+// summaryRun is one digest run at ContractNow, 06:00 in Denver, for people who wait until waitUntil.
 type summaryRun struct {
 	mailbox
 	bundle func(p types.ForecastPoint) *summary.Bundle // redMountainBundle when nil
@@ -99,6 +100,7 @@ type summaryRun struct {
 	// dailyCap is MEDI_ANTHROPIC_DAILYCAP, status Claude's answer (200 when 0), noKey leaves the key out.
 	dailyCap, status int
 	noKey            bool
+	waitUntil        string // "" doesn't wait
 
 	requests atomic.Int32
 	logs     bytes.Buffer
@@ -141,10 +143,21 @@ func (r *summaryRun) run(t *testing.T) int {
 	}, r.store)
 	f.logger = logger
 	f.ask = openSummaries(cfg, logger, summary.CallShare{Own: &summarytest.Counter{}, Shared: r.shared, Max: digestClaudeCap}, r.store, claude.URL, now)
+	times, err := morningemail.Parse("06:00", "America/Denver", r.waitUntil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return run([]string{"-project", "demo-medi"}, localEnv, io.Discard, &r.logs, func(settings) (runner, error) {
 		return digest.NewService(boxInvites{&r.mailbox}, &r.mailbox, boxAreas{&r.mailbox}, f, boxClaims{}, &r.mailbox, logger,
-			digest.Options{Now: now, Avalanche: &r.mailbox}), nil
+			digest.Options{Now: now, Avalanche: &r.mailbox, SendTimes: everyone(times)}), nil
 	})
+}
+
+// everyone gives each account the same send time.
+type everyone morningemail.Settings
+
+func (e everyone) Get(context.Context, string) (morningemail.Settings, bool, error) {
+	return morningemail.Settings(e), true, nil
 }
 
 // withSummary counts the emails that show text.
@@ -300,7 +313,7 @@ func TestDigestGivenAFailedSummaryRequestThenTheEmailGoesAsBeforeAndTheExitCodeI
 }
 
 func TestDigestGivenAPersonWaitingForAnAvalancheForecastThenItAsksClaudeNothing(t *testing.T) {
-	r := &summaryRun{mailbox: oneArea()}
+	r := &summaryRun{mailbox: oneArea(), waitUntil: "07:30"}
 	published := summarytest.ContractNow.Add(-23 * time.Hour)
 	r.forecast = &digest.AvalancheForecast{Published: published, Expires: published.Add(24 * time.Hour)}
 	if code := r.run(t); code != 0 || r.requests.Load() != 0 || len(r.sent) != 0 {

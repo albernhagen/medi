@@ -11,6 +11,7 @@ import type { AvalancheMapSource } from "./avalanche-layer";
 import type { ElevationsSource } from "./elevations";
 import type { AlertChoicesSource } from "../notifications/alerts";
 import type { DevicesSource } from "../notifications/devices";
+import type { MorningEmailSource } from "../notifications/morning-email";
 import type { UnitsSink } from "../shell/units-choice";
 import type { SharedPlacesSource } from "./add-place";
 import type { MapStationsSource, SnowMapSource } from "../forecast/maps";
@@ -35,6 +36,7 @@ export type AreasApi = AreasSource &
   SharedPlacesSource &
   OfficialPlacesSource &
   AlertChoicesSource &
+  MorningEmailSource &
   DevicesSource &
   SnowMapSource &
   MapStationsSource &

@@ -20,14 +20,19 @@
 //     -smtp and -from, and needs MEDI_AUTH_PROJECTID (the same project), MEDI_RESEND_APIKEY,
 //     MEDI_DIGEST_FROM and an https MEDI_PUBLIC_URL. It stops after 3 failed sends in a row.
 //
+// Each person gets the email at the send time of their account, in its time zone, 06:00 in Denver unless they
+// chose another (MEDI-780, ADR-0965), or from the next run up to 6 hours after it. A run with nobody due reads
+// the people and ends: it asks no forecast source and skips the steps below that follow the emails. From 07:00
+// to 08:00 in Denver it takes those steps also with nobody due, so the history they collect misses no day.
+//
 // Before each send it claims a sent record in Firestore for the person and today's date in
-// America/Denver, and skips anyone already claimed, so overlapping runs never email anyone twice
+// their time zone, and skips anyone already claimed, so overlapping runs never email anyone twice
 // (MEDI-172, ADR-0090). It sends at most -send-cap emails a run. Each person's email is in the units of their
 // account, inches or metric (MEDI-900).
 //
-// It waits for each area's avalanche forecast for the day (MEDI-173): a person whose forecast is not
-// out gets nothing until the cutoff, MEDI_DIGEST_SCHEDULE_END (default 07:30, America/Denver, the
-// scheduler's last run), and from then on gets the digest with a note. It looks forecasts up on
+// It can wait for each area's avalanche forecast for the day (MEDI-173): a person whose forecast is not
+// out gets nothing until the wait-until time of their account, by default the send time itself, and from then
+// on gets the digest with a note. It looks forecasts up on
 // avalanche.org and Avalanche Canada with MEDI_APP_USERAGENT as its User-Agent.
 //
 // Right before each send it makes the AI summary of an area that has no usable stored one (MEDI-782,
@@ -97,6 +102,7 @@ import (
 	"medi/internal/location"
 	"medi/internal/measuredwater"
 	"medi/internal/measuredwater/firestorewater"
+	"medi/internal/morningemail/firestoremorningemail"
 	"medi/internal/providers/absnow"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
@@ -150,8 +156,10 @@ type settings struct {
 	avalancheSamples bool
 	// userAgent is MEDI_APP_USERAGENT, sent to AWDB and the avalanche history's sources.
 	userAgent string
-	cutoff    time.Duration // MEDI_DIGEST_SCHEDULE_END, as time after midnight in Denver
-	logger    *slog.Logger
+	// cutoff is MEDI_DIGEST_SCHEDULE_END, as time after midnight in Denver: when the alert check's morning
+	// summary for the phone stops waiting. The emails go by each person's own time (MEDI-780).
+	cutoff time.Duration
+	logger *slog.Logger
 }
 
 // mailerName says in the printed report where the mail went.
@@ -178,7 +186,7 @@ const usage = `usage: digest -project demo-<id> [-smtp 127.0.0.1:1025] [-from "M
        digest -project <real project id> [-send-cap 25] [-awdb-cap 10]
 a demo- project needs FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST; a real one needs MEDI_AUTH_PROJECTID,
 MEDI_RESEND_APIKEY, MEDI_DIGEST_FROM and MEDI_PUBLIC_URL; both need MEDI_APP_USERAGENT. MEDI_DIGEST_SCHEDULE_END
-(HH:MM, default 07:30) is the cutoff. MEDI_DIGEST_ALERTS=off leaves out the alert check`
+(HH:MM, default 07:30) is when the phone's morning summary stops waiting for a forecast. MEDI_DIGEST_ALERTS=off leaves out the alert check`
 
 // run is the whole command; it returns the exit code. It checks every setting before it builds
 // anything, so a bad command sends nothing.
@@ -252,10 +260,10 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		fmt.Fprintln(stderr, "digest: set MEDI_APP_USERAGENT, the User-Agent for the forecast sources (a contact URL, never a personal email). Nothing was sent.")
 		return 2
 	case cutoffErr == nil && cutoff.Hour() == 0 && cutoff.Minute() == 0:
-		fmt.Fprintln(stderr, "digest: MEDI_DIGEST_SCHEDULE_END can't be 00:00; it is the time of day the wait for the avalanche forecast ends. Nothing was sent.")
+		fmt.Fprintln(stderr, "digest: MEDI_DIGEST_SCHEDULE_END can't be 00:00; it is the time of day the phone's morning summary stops waiting for the avalanche forecast. Nothing was sent.")
 		return 2
 	case zone != "" && zone != digest.Zone:
-		fmt.Fprintf(stderr, "digest: MEDI_DIGEST_SCHEDULE_TIMEZONE must be %s: the digest's day and cutoff are read there, so in another zone the last run could come before the cutoff. Nothing was sent.\n", digest.Zone)
+		fmt.Fprintf(stderr, "digest: MEDI_DIGEST_SCHEDULE_TIMEZONE must be %s: MEDI_DIGEST_SCHEDULE_END is read there, so in another zone the last run could come before the phone's morning summary stops waiting. Nothing was sent.\n", digest.Zone)
 		return 2
 	case cutoffErr != nil:
 		fmt.Fprintln(stderr, "digest: MEDI_DIGEST_SCHEDULE_END is not HH:MM. Nothing was sent.")
@@ -283,13 +291,13 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	if err != nil {
 		fmt.Fprintf(stderr, "digest: %v\n", err)
 	}
-	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s through %s; %d had no saved areas, %d had every area's daily email off, %d already had today's, %d waiting for a forecast, %d failed.\n",
-		report.Sent, report.Invited, s.project, s.mailerName(), report.NoAreas, report.AllOff, report.AlreadySent, report.Waiting, report.Failed)
+	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s through %s; %d had no saved areas, %d not due now, %d had every area's daily email off, %d already had today's, %d waiting for a forecast, %d failed.\n",
+		report.Sent, report.Invited, s.project, s.mailerName(), report.NoAreas, report.NotDue, report.AllOff, report.AlreadySent, report.Waiting, report.Failed)
 	if report.Late > 0 {
-		fmt.Fprintf(stdout, "%d sent past the cutoff without an avalanche forecast, with a note.\n", report.Late)
+		fmt.Fprintf(stdout, "%d sent without an avalanche forecast, with a note.\n", report.Late)
 	}
 	if report.AreasUnread > 0 {
-		fmt.Fprintf(stdout, "%d areas could not be read and were sent with a note, past the cutoff.\n", report.AreasUnread)
+		fmt.Fprintf(stdout, "%d areas could not be read and were sent with a note.\n", report.AreasUnread)
 	}
 	if report.CapReached {
 		fmt.Fprintf(stdout, "Stopped at the send cap of %d; the next run sends to the rest.\n", s.sendCap)
@@ -439,11 +447,11 @@ func newService(s settings) (runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	return nightly{digest: wire(s, a, cond, av, zones), alerts: openAlerts(s, a, cond.avalanche, ""), water: openWater(s, a, bc, cond.locate).run,
+	return nightly{digest: wire(s, a, cond, av, zones, time.Now), alerts: openAlerts(s, a, cond.avalanche, ""), water: openWater(s, a, bc, cond.locate).run,
 		snowWater: openSnowWater(s, a, ab).run,
 		backfill:  openBackfill(s, a, cond.budget, cond.locate).run,
 		avalanche: openAvalancheHistory(s, a).run,
-		record:    recordRun(s, a), logger: s.logger}, nil
+		record:    recordRun(s, a), now: time.Now, logger: s.logger}, nil
 }
 
 // recordRun keeps how this run ended for the owner's Admin page (MEDI-609).
@@ -547,11 +555,13 @@ func openForecasts(s settings, client *firestorerest.Client, bc *bcsnow.Client, 
 	}, avalancheLookup{avalancheSvc}, nil
 }
 
-// wire builds the digest service over the adapters, the forecast sources and the time zone lookup.
-func wire(s settings, a adapters, cond digest.Conditions, av digest.AvalancheSource, zones zoneFinder) runner {
+// wire builds the digest service over the adapters, the forecast sources, the time zone lookup and the clock that
+// decides who is due.
+func wire(s settings, a adapters, cond digest.Conditions, av digest.AvalancheSource, zones zoneFinder, now func() time.Time) runner {
 	return digest.NewService(a.invites, a.accounts, savedAreas{store: firestoreareas.New(a.client), portal: s.portal}, cond,
 		firestoresent.New(a.client, time.Now), a.mailer, s.logger,
-		digest.Options{SendCap: s.sendCap, Avalanche: av, Units: recipientUnits{store: firestoreunits.New(a.client), zones: zones}, Cutoff: s.cutoff, MaxFailedSends: a.maxFailedSends})
+		digest.Options{SendCap: s.sendCap, Now: now, Avalanche: av, Units: recipientUnits{store: firestoreunits.New(a.client), zones: zones},
+			SendTimes: firestoremorningemail.New(a.client), MaxFailedSends: a.maxFailedSends})
 }
 
 // portalOrigin reads MEDI_PUBLIC_URL, the site's address the email links to: an origin, with no path,

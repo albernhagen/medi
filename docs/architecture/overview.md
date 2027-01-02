@@ -22,7 +22,7 @@ Goals, in priority order:
 4. NOAA/NWS area forecast discussion for the region
 5. AI summary of conditions for each saved area
 6. Suggested areas, aspects and runs to ride or avoid, based on weather and avalanche forecast, labeled as suggestions
-7. Daily email (likely one digest) for saved areas, sent once the avalanche forecast is out, waiting up to a cutoff
+7. Daily email (likely one digest) for saved areas, sent at the time each person picks, which can wait for a missing avalanche forecast
 8. Next.js web portal with invite-only Firebase/Google sign-in for about 10 friends
 9. Deep links to the original sources (NWS, avalanche centers, NOHRSC, CAIC)
 

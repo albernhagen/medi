@@ -30,6 +30,8 @@ import (
 	"medi/internal/history"
 	"medi/internal/invites"
 	"medi/internal/location"
+	"medi/internal/morningemail"
+	"medi/internal/morningemail/firestoremorningemail"
 	"medi/internal/officialplaces"
 	"medi/internal/places"
 	"medi/internal/providers/absnow"
@@ -146,6 +148,9 @@ type App struct {
 	// unitsService keeps each account's choice of inches or metric, for GET /me and PUT /me/units (MEDI-897,
 	// ADR-0385).
 	unitsService UnitsService
+	// morningEmailService keeps when each account gets the daily email, for GET and PUT /me/morning-email
+	// (MEDI-780, ADR-0965).
+	morningEmailService MorningEmailService
 	// areasService serves the saved areas routes over Firestore (MEDI-96, ADR-0067).
 	areasService AreasService
 	// officialPlaces serves GET /places/official and /places/nearby from the list built into the binary
@@ -451,6 +456,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	app := &App{
 		meService:             meSvc,
 		unitsService:          units.NewService(firestoreunits.New(fsClient), areaZones{store: firestoreareas.New(fsClient), timezones: tzSvc}),
+		morningEmailService:   morningemail.NewService(firestoremorningemail.New(fsClient)),
 		areasService:          areasSvc,
 		officialPlaces:        officialPlaces,
 		router:                router,
