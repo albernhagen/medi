@@ -3,7 +3,13 @@
 // the day cards treat all 14 days alike (MEDI-619). Pure rules only: no React and no clock; the page
 // passes today.
 
-import { lengthNumber, lengthRange, unitSuffix } from "../../lib/units";
+import {
+  lengthNumber,
+  lengthRange,
+  tenthsRange,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
 
 /** The last day a storm's total can be one number. Day 1 is today's local date. */
 const SKILL_DAYS = 7;
@@ -28,8 +34,9 @@ export function isPastSkill(date: string, today: string): boolean {
  * A snow total as a low-to-high range that never collapses to one number: "5–9″", "4.6–5.2″",
  * and "5.0–5.0″" only when the two are equal even in tenths.
  */
-export function spanRange(low: number, high: number): string {
-  if (lengthNumber(low) !== lengthNumber(high)) return lengthRange(low, high);
-  const t = { rounding: "tenths" } as const;
-  return `${lengthNumber(low, t)}–${lengthNumber(high, t)}${unitSuffix()}`;
+export function spanRange(low: number, high: number, units: UnitSystem = UNIT_SYSTEM): string {
+  const system = { system: units };
+  return lengthNumber(low, system) === lengthNumber(high, system)
+    ? tenthsRange(low, high, units)
+    : lengthRange(low, high, system);
 }

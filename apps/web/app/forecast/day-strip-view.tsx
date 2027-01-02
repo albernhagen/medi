@@ -1,7 +1,14 @@
 // The 14 days (MEDI-298, MEDI-707; docs/features/day-strip.md). The rules are in day-strip.ts; this only
 // draws the days, each a link to the hourly charts with the snow stake on it. They are cards above
 // 700 px and rows on a phone: the same markup, laid out by overview.css.
-import { Measure } from "../../components/measure";
+import { Measure, MeasureMetric } from "../../components/measure";
+import {
+  speed,
+  spokenTemperature,
+  temperature,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
 import { barNote, barTop, STRIP_NOTE, type DayCard } from "./day-strip";
 import { Held } from "./held";
 import { HowToRead } from "./how-to-read";
@@ -9,18 +16,18 @@ import { LIGHT_WORDS, lightDetail, LONGEST_DAY_LIGHT } from "./light";
 import { SnowTypeWord } from "./snow-type-word";
 import { ViewLink } from "./view-link";
 
-const degrees = (value: number) => `${Math.round(value)}°`;
-
-function Temps({ card }: { card: DayCard }) {
-  const high = card.highF === null ? null : degrees(card.highF);
-  const low = card.lowF === null ? null : degrees(card.lowF);
+function Temps({ card, units }: { card: DayCard; units: UnitSystem }) {
+  const high = card.highF === null ? null : temperature(card.highF, units);
+  const low = card.lowF === null ? null : temperature(card.lowF, units);
+  const spoken = (text: string | null) =>
+    text === null ? "no data" : spokenTemperature(text, units);
   return (
     <span className="day-card-temps">
       <span aria-hidden="true">
         {high ?? "—"} / {low ?? "—"}
       </span>
       <span className="visually-hidden">
-        High {high === null ? "no data" : `${high}F`}, low {low === null ? "no data" : `${low}F`}.
+        High {spoken(high)}, low {spoken(low)}.
       </span>
     </span>
   );
@@ -45,7 +52,17 @@ function Bar({ bar }: { bar: DayCard["bar"] }) {
  * type word is a button of its own above it, since a link can't hold one. What follows the word is
  * the link's description, so a screen reader still hears the whole day.
  */
-function Card({ card, chosen, query }: { card: DayCard; chosen: boolean; query: string }) {
+function Card({
+  card,
+  chosen,
+  query,
+  units,
+}: {
+  card: DayCard;
+  chosen: boolean;
+  query: string;
+  units: UnitSystem;
+}) {
   const bar = card.bar;
   const rest = `day-${card.date}`;
   return (
@@ -93,9 +110,11 @@ function Card({ card, chosen, query }: { card: DayCard; chosen: boolean; query: 
             ) : null}
           </Held>
         </span>
-        <Temps card={card} />
+        <Temps card={card} units={units} />
         <span className="day-card-gust">
-          {card.gustMph === null ? "Gusts —" : `Gusts ${Math.round(card.gustMph)} mph`}
+          <Measure
+            text={card.gustMph === null ? "Gusts —" : `Gusts ${speed(card.gustMph, units)}`}
+          />
           <span className="visually-hidden">.</span>
         </span>
         <span className="day-card-models">{`${card.models} of ${card.of} models`}</span>
@@ -109,6 +128,7 @@ export function DayStrip({
   sun,
   chosen,
   query,
+  units = UNIT_SYSTEM,
 }: {
   cards: DayCard[];
   /** Today's sunrise and sunset, or null without them. */
@@ -117,20 +137,28 @@ export function DayStrip({
   chosen: string | null;
   /** The address's query, which each day's link keeps. */
   query: string;
+  /** What the account reads Medi in, as the cards were written. */
+  units?: UnitSystem;
 }) {
   if (cards.length === 0) return null;
+  const top = barTop(
+    cards.map((card) => card.snow),
+    units,
+  );
   return (
     <section id="days" className="day-strip" aria-labelledby="day-strip-heading">
       <h2 id="day-strip-heading">14 days, day by day</h2>
       <HowToRead>
         <p>{STRIP_NOTE}</p>
-        <p>{barNote(barTop(cards.map((card) => card.snow)))}</p>
+        <p>
+          <MeasureMetric text={barNote(top, units)} />
+        </p>
       </HowToRead>
       {sun ? <p className="note quiet sun-times">{sun}</p> : null}
       <ol className="day-cards">
         {cards.map((card) => (
           <li key={card.date}>
-            <Card card={card} chosen={chosen === card.date} query={query} />
+            <Card card={card} chosen={chosen === card.date} query={query} units={units} />
           </li>
         ))}
       </ol>

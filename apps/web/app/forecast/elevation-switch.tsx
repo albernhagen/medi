@@ -5,6 +5,7 @@
 // strip over the charts; every other view has it in the header. With one elevation nothing
 // shows.
 import { useId } from "react";
+import { Measure } from "../../components/measure";
 import "./by-elevation.css";
 import { useElevationChoice } from "./elevation-choice";
 
@@ -25,7 +26,7 @@ export function ElevationSwitch({ label }: { label: string }) {
             aria-pressed={feet === choice.shown}
             onClick={() => choice.choose(feet)}
           >
-            {text}
+            <Measure text={text} />
           </button>
         ))}
       </div>

@@ -2,7 +2,14 @@
 // with the snow range, sky, high and low, peak gust and how many models reach the day. Pure rules
 // only: no React and no clock. The page passes `now` to find today.
 
-import { length, lengthRange } from "../../lib/units";
+import {
+  length,
+  lengthRange,
+  measureFrom,
+  measureIn,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
 import { forecastLight, type DayLight } from "./light";
 import { NO_SNOW_BELOW, snowType, type SnowType } from "./snow-math";
 import {
@@ -20,10 +27,14 @@ import {
 
 /** Days the strip shows at most. */
 export const STRIP_DAYS = 14;
-/** The snow bars' shared scale goes up in steps of this many inches. */
-export const BAR_STEP_INCHES = 5;
-/** The lowest the scale's top goes, so a small week doesn't look big. */
-export const BAR_MIN_TOP_INCHES = 10;
+/**
+ * The snow bars' shared scale, in inches or centimetres: the lowest its top goes, so a small week doesn't
+ * look big, and the steps it goes up in.
+ */
+const BAR_SCALE: Record<UnitSystem, { least: number; step: number }> = {
+  imperial: { least: 10, step: 5 },
+  metric: { least: 25, step: 5 },
+};
 /** Hours of one kind of precipitation that make it the day's sky word. */
 export const WET_HOURS = 3;
 
@@ -116,15 +127,19 @@ export function daySky(hours: { time: string; code: Value }[]): SkyWord | null {
  * "5–9″", "6″" when both ends round alike, or "No snow" when the highest is under 0.3″. One
  * decimal under 1 inch, whole inches from there; a trace is "0".
  */
-export function snowRangeText(snow: Spread): string {
+export function snowRangeText(snow: Spread, units: UnitSystem = UNIT_SYSTEM): string {
   if (snow.high < NO_SNOW_BELOW) return "No snow";
-  return lengthRange(snow.low, snow.high);
+  return lengthRange(snow.low, snow.high, { system: units });
 }
 
-/** The scale's top: the largest high end of the days, rounded up to 5 in, and at least 10 in. */
-export function barTop(snows: Spread[]): number {
-  const most = Math.max(BAR_MIN_TOP_INCHES, ...snows.map((s) => s.high));
-  return Math.ceil(most / BAR_STEP_INCHES) * BAR_STEP_INCHES;
+/**
+ * The scale's top, as inches: the largest high end of the days, rounded up to 5 in and at least 10 in, or
+ * to 5 cm and at least 25 cm.
+ */
+export function barTop(snows: Spread[], units: UnitSystem = UNIT_SYSTEM): number {
+  const { least, step } = BAR_SCALE[units];
+  const most = Math.max(least, ...snows.map((s) => measureIn("snow", s.high, units)));
+  return measureFrom("snow", Math.ceil(most / step) * step, units);
 }
 
 /** The range's ends as percent of a bar from 0 to `top` inches; null for "No snow". */
@@ -135,8 +150,8 @@ export function snowBar(snow: Spread, top: number): { low: number; high: number 
 }
 
 /** What "How to read this" says about the bars, with the scale's top. */
-export function barNote(top: number): string {
-  return `The bar is that day’s snow: solid to the lowest model, lighter to the highest, and every day is on the same scale, 0 to ${length(top)}.`;
+export function barNote(top: number, units: UnitSystem = UNIT_SYSTEM): string {
+  return `The bar is that day’s snow: solid to the lowest model, lighter to the highest, and every day is on the same scale, 0 to ${length(top, { system: units })}.`;
 }
 
 function middleOf(values: Value[]): Value {
@@ -149,7 +164,7 @@ function middleOf(values: Value[]): Value {
  * fully covers: a model whose day is partial, or has no snow value, is left out of that day's range,
  * values and count. A day no model covers has no card.
  */
-export function toDayCards(forecast: ApiForecast): DayCard[] {
+export function toDayCards(forecast: ApiForecast, units: UnitSystem = UNIT_SYSTEM): DayCard[] {
   const consensus = modelInfos(forecast).filter((m) => m.inConsensus);
   const daily = consensus.flatMap((m) => {
     const data = forecast.daily.models.find((d) => d.model === m.id);
@@ -186,13 +201,14 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
         dateText: `${month.slice(0, 3)} ${day}`,
         dayWords: `${name}, ${month} ${day}`,
         snow,
-        snowText: snowRangeText(snow),
+        snowText: snowRangeText(snow, units),
         type: snowType(
           covering.map((m) => ({
             snow: m.snowfall[d]!,
             snowWater: waterOf(m.model, "snowWater"),
             rainWater: waterOf(m.model, "rainWater"),
           })),
+          units,
         ),
         sky: daySky(codes ? hours.map((i) => ({ time: times[i]!, code: codes[i] ?? null })) : []),
         light: light[d]!.light,
@@ -204,7 +220,10 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
       },
     ];
   });
-  const top = barTop(cards.map((card) => card.snow));
+  const top = barTop(
+    cards.map((card) => card.snow),
+    units,
+  );
   return cards.map((card) => ({ ...card, bar: snowBar(card.snow, top) }));
 }
 

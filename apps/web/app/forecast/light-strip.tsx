@@ -1,6 +1,9 @@
 // The Light strip under the weather symbols (MEDI-661; docs/features/light.md): its drawing, its key,
 // the text screen readers get and what the four words mean. The rule is in light.ts.
 import { useId, type ReactNode } from "react";
+import { useUnits } from "../../components/account-units";
+import { Measure } from "../../components/measure";
+import { distance, type UnitSystem } from "../../lib/units";
 import {
   BLUEBIRD_CLOUD,
   FLAT_CLOUD,
@@ -143,22 +146,23 @@ export function LightKey() {
   );
 }
 
-const MEANINGS: Record<Light, string> = {
+const meanings = (units: UnitSystem): Record<Light, string> => ({
   bluebird: `sun all day. Under ${BLUEBIRD_CLOUD}% cloud and no snow or rain in the daytime.`,
   "mixed-sun": "sun and cloud by turns. Anything between Bluebird and Flat light.",
   "flat-light": `no shadows, so bumps are hard to see. Cloud of ${FLAT_CLOUD}% or more, middle and low cloud adding up to ${FLAT_MID_LOW_CLOUD}% or more, or snow or rain in at least half the daytime hours.`,
-  "socked-in": `you are in the cloud. In at least half the daytime hours, low cloud of ${SOCKED_LOW_CLOUD}% or more with visibility under 1 mile or humidity of ${SOCKED_HUMIDITY}% or more.`,
-};
+  "socked-in": `you are in the cloud. In at least half the daytime hours, low cloud of ${SOCKED_LOW_CLOUD}% or more with visibility under ${distance(1, units)} or humidity of ${SOCKED_HUMIDITY}% or more.`,
+});
 
 /** What each word means, one line per word, closed under the hourly charts. */
 export function LightMeanings() {
+  const words = meanings(useUnits());
   return (
     <details className="how-to-read light-words">
       <summary>What the light words mean</summary>
       <div className="how-to-read-body">
         {LIGHTS.map((light) => (
           <p key={light}>
-            <strong>{LIGHT_WORDS[light]}:</strong> {MEANINGS[light]}
+            <strong>{LIGHT_WORDS[light]}:</strong> <Measure text={words[light]} />
           </p>
         ))}
       </div>

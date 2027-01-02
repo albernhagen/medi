@@ -2,7 +2,14 @@
 // the weather is doing at the current hour, and what the nearest SNOTEL station measures. Pure
 // functions only: no React, no fetch, no clock.
 
-import { length } from "../../lib/units";
+import {
+  fullTemperature,
+  length,
+  speed,
+  temperature,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
 import { toHourly, type ApiForecast, type Value } from "./forecast";
 import { visibilityText } from "./hourly-charts";
 import type { NearbyStation, NearbyStationsResult } from "./nearby";
@@ -114,8 +121,6 @@ export function conditionsNow(forecast: ApiForecast, now: Date): Conditions | nu
   };
 }
 
-const degrees = (value: number) => `${Math.round(value)}°`;
-
 /** One of the "Right now" readings: a quiet label, the value in large type and one quiet line. */
 export interface Reading {
   label: string;
@@ -129,22 +134,24 @@ function noteOf(parts: (string | null)[]): string | null {
 }
 
 /** The temperature, wind and sky readings. A reading with no value is left out, never a dash. */
-export function weatherReadings(c: Conditions): Reading[] {
+export function weatherReadings(c: Conditions, units: UnitSystem = UNIT_SYSTEM): Reading[] {
   const readings: Reading[] = [];
-  const feels = c.feelsLikeF === null ? null : degrees(c.feelsLikeF);
+  const feels = c.feelsLikeF === null ? null : temperature(c.feelsLikeF, units);
   if (c.temperatureF !== null) {
-    const value = `${degrees(c.temperatureF)}F`;
+    const value = fullTemperature(c.temperatureF, units);
     readings.push({ label: "Temperature", value, note: feels && `Feels like ${feels}` });
-  } else if (feels) {
-    readings.push({ label: "Feels like", value: `${feels}F`, note: null });
+  } else if (c.feelsLikeF !== null) {
+    readings.push({ label: "Feels like", value: fullTemperature(c.feelsLikeF, units), note: null });
   }
-  const wind = c.windMph === null ? null : Math.round(c.windMph);
-  const gust = c.gustMph === null ? null : `${Math.round(c.gustMph)} mph`;
-  if (wind !== null) {
-    const from = c.windFrom !== null && wind > 0 ? `from the ${compassWord(c.windFrom)}` : null;
+  const gust = c.gustMph === null ? null : speed(c.gustMph, units);
+  if (c.windMph !== null) {
+    const from =
+      c.windFrom !== null && Math.round(c.windMph) > 0
+        ? `from the ${compassWord(c.windFrom)}`
+        : null;
     readings.push({
       label: "Wind",
-      value: `${wind} mph`,
+      value: speed(c.windMph, units),
       note: noteOf([from, gust && `gusts ${gust}`]),
     });
   } else if (gust) {
@@ -152,16 +159,20 @@ export function weatherReadings(c: Conditions): Reading[] {
   }
   const sky = c.code === null ? null : skyNow(c.code);
   if (sky) {
-    const seen = visibilityText(c.visibilityFeet);
+    const seen = visibilityText(c.visibilityFeet, units);
     readings.push({ label: "Sky", value: sky, note: seen && `Visibility ${seen}` });
   }
   return readings;
 }
 
 /** The weather's readings for the current hour: none when the forecast has no hour for now. */
-export function rightNowReadings(forecast: ApiForecast, now: Date): Reading[] {
+export function rightNowReadings(
+  forecast: ApiForecast,
+  now: Date,
+  units: UnitSystem = UNIT_SYSTEM,
+): Reading[] {
   const c = conditionsNow(forecast, now);
-  return c ? weatherReadings(c) : [];
+  return c ? weatherReadings(c, units) : [];
 }
 
 /** The calendar day at the point, such as "2026-12-28". */
@@ -195,10 +206,11 @@ export function snowReading(
   percentOfNormal: number | null,
   now: Date,
   timeZone: string,
+  units: UnitSystem = UNIT_SYSTEM,
 ): Reading | null {
   if (!isCurrentReading(station.date, now, timeZone)) return null;
   const whole = (inches: number | null) =>
-    inches === null ? null : length(inches, { rounding: "whole" });
+    inches === null ? null : length(inches, { system: units, rounding: "whole" });
   const depth = whole(station.depthInches);
   const added = whole(station.newSnow24hInches);
   const normal = percentOfNormal === null ? null : `snowpack ${percentOfNormal}% of normal`;

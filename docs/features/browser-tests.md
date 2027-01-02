@@ -18,7 +18,9 @@ One in, one out: adds no screen, setting, store or endpoint. It replaces opening
 
 Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`), and its screenshot is named `<screen>-<size>.png`.
 
-The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light, dark and metric (MEDI-899) at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`. A run saves 62 in all.
+The Areas table's column buttons (Snow, Safety, Weather, Wind and Snowpack) are each pressed too, in light, dark and metric (MEDI-899) at both sizes: the headings must match, and neither the page nor the table's box may scroll sideways. Each press has a screenshot, such as `areas-weather-dark-phone.png`.
+
+The phone's [pinned column headings](areas-dashboard.md) (MEDI-990) are checked at 360 and 390 px, and at 390 px with a 47 px top safe area, on a list of 8 areas (the made-up session `many-areas`). Scrolled, the headings stay at the top, line up with the numbers in every group, sort when pressed, let nothing show through, and hide no focused link or button, including "Area" reached with Shift+Tab. Each saves what the screen shows, such as `areas-pinned-390-47.png` and `areas-pinned-area-390-47.png`. A run saves 68 screenshots in all.
 
 On the phone, Areas shows its list or its map ([List and Map switch](areas-dashboard.md)). The test presses Map, checks that the map loads, then goes back to List for the screenshot.
 
@@ -68,6 +70,8 @@ The check fails when a screen:
 `custom-areas.spec.ts` opens Areas and both areas' pages (MEDI-847), in light and dark at both sizes: the custom area has its "Custom" tag in the table and the heading, the one on an official place has none, and nothing scrolls sideways, also with a 60-letter name. On the map it presses an official place's open dot, on the base map and on the plain map, and its card must open with Open forecast and Save. It saves `custom-row`, `custom-heading`, `official-dots` and `official-card` screenshots.
 
 `place-search.spec.ts` types in the header's [search box](place-search.md) and opens `/search` (MEDI-844), in light and dark at both sizes: "Medi places" and "Other map results" each label their own places, the arrow keys cross from one to the other with the highlighted place in sight, and Enter opens the official place's own point. For the made-up session `no-map-search` the map can't be searched, and the page must say so. It saves `place-search` screenshots.
+
+`forecast-metric.spec.ts` opens a forecast's views at both sizes as an account on metric, in light and dark, and as one on inches (MEDI-898): no text may pass its box, and no chart label may sit over another, also with the widest amounts of a big storm. It then switches view and elevation, makes an elevation the default and reloads, and the page must stay in metric.
 
 `daily-email.spec.ts` draws the [daily email](daily-digest.md#layout) the Go tests save, in inches and metric, with and without its style sheet (MEDI-767). Under 480 px each area must be a stacked block, and from there the table must have columns. Nothing may reach past the screen or be under 14 px. It opens no page of the web app. It saves `daily-email` screenshots in `test-results/`.
 

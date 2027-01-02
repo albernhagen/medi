@@ -7,6 +7,7 @@ import {
   feetToMetres,
   metresToFeet,
   UNIT_SYSTEM,
+  unitsFrom,
   type UnitSystem,
 } from "../../lib/units";
 import { AREA_ID, type ApiArea, type AreaElevation } from "./areas";
@@ -134,7 +135,7 @@ export function elevationName(
 export interface ElevationOption {
   /** Whole feet, as in the address. */
   feet: number;
-  /** "11,018 ft". */
+  /** "11,018 ft", or "3,358 m" in metric. */
   text: string;
   /** "Ski line", or "" when it has no name of its own. */
   name: string;
@@ -148,15 +149,18 @@ export interface ElevationOption {
  * What the forecast page's "By elevation" table and switch offer, highest first, or none when the
  * area follows one elevation: then the page has neither.
  */
-export function elevationOptions(area: ApiArea | undefined): ElevationOption[] {
+export function elevationOptions(
+  area: ApiArea | undefined,
+  units: UnitSystem = UNIT_SYSTEM,
+): ElevationOption[] {
   const list = elevationsOf(area);
   if (!area || list.length < 2) return [];
   const main = savedDefaultIndex(area);
   return list
     .map((e, i) => ({
       feet: Math.round(e.feet),
-      text: feetText(e.feet),
-      name: elevationName(e),
+      text: feetText(e.feet, units),
+      name: elevationName(e, units),
       own: i === 0,
       isDefault: i === main,
     }))
@@ -165,30 +169,45 @@ export function elevationOptions(area: ApiArea | undefined): ElevationOption[] {
 
 /**
  * What an elevation other than the place's own is worked out from, and what moves with the height:
- * the API's notes, else Medi's own sentence.
+ * the API's notes, else Medi's own sentence. The API writes its heights in feet, so in metric each is
+ * written again in metres: the place's own from `ownFeet`, so it reads as it does elsewhere on the page.
  */
-export function elevationNote(ownFeet: number, notes: readonly string[] = []): string {
-  if (notes.length > 0) return notes.join(" ");
-  return `Worked out from the forecast at ${feetText(ownFeet)}. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation.`;
+export function elevationNote(
+  ownFeet: number,
+  notes: readonly string[] = [],
+  units: UnitSystem = UNIT_SYSTEM,
+): string {
+  if (notes.length > 0) {
+    const text = notes.join(" ");
+    if (units === "imperial") return text;
+    return text.replace(/(\d[\d,]*) ft\b/g, (_, written: string) => {
+      const feet = Number(written.replaceAll(",", ""));
+      return feetText(feet === Math.round(ownFeet) ? ownFeet : feet, units);
+    });
+  }
+  return `Worked out from the forecast at ${feetText(ownFeet, units)}. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation.`;
 }
 
 /** What came of "Make default", in a sentence for the page's status line. */
 export type DefaultOutcome = { saved: boolean; message: string };
 
 /** The sentence when no clear answer came: the API may have saved it, so this doesn't say it didn't. */
-export function defaultUnconfirmed(feet: number): string {
-  return `Medi couldn't confirm that ${feetText(feet)} is now the default. Reload the page to see what is saved, and try again if it is wrong.`;
+export function defaultUnconfirmed(feet: number, units: UnitSystem = UNIT_SYSTEM): string {
+  return `Medi couldn't confirm that ${feetText(feet, units)} is now the default. Reload the page to see what is saved, and try again if it is wrong.`;
 }
 
 /**
  * Saves an area's default elevation. The id and feet come from the browser, so they are checked
- * before the API is called; the API checks that the area follows the elevation.
+ * before the API is called; the API checks that the area follows the elevation. `unitsRead` is what the
+ * browser says the account reads, which only picks the units of the sentence.
  */
 export async function saveDefault(
   id: unknown,
   feet: unknown,
   source: ElevationsSource,
+  unitsRead: unknown = UNIT_SYSTEM,
 ): Promise<DefaultOutcome> {
+  const units = unitsFrom(unitsRead);
   if (typeof id !== "string" || !AREA_ID.test(id)) {
     return { saved: false, message: "This area was deleted, so its default wasn't changed." };
   }
@@ -197,17 +216,17 @@ export async function saveDefault(
     return { saved: false, message: "That isn't an elevation, so the default wasn't changed." };
   }
   const result = await source.setDefaultElevation(id, wanted);
-  if (result.ok) return { saved: true, message: `${feetText(wanted)} is now the default.` };
+  if (result.ok) return { saved: true, message: `${feetText(wanted, units)} is now the default.` };
   switch (result.failure) {
     case "not_found":
       return { saved: false, message: "This area was deleted, so its default wasn't changed." };
     case "not_an_area_elevation":
       return {
         saved: false,
-        message: `This area no longer follows ${feetText(wanted)}, so the default wasn't changed. Reload the page to see its elevations.`,
+        message: `This area no longer follows ${feetText(wanted, units)}, so the default wasn't changed. Reload the page to see its elevations.`,
       };
     default:
-      return { saved: false, message: defaultUnconfirmed(wanted) };
+      return { saved: false, message: defaultUnconfirmed(wanted, units) };
   }
 }
 
@@ -364,7 +383,7 @@ export async function saveElevations(
   source: ElevationsSource,
   unitsRead: unknown = UNIT_SYSTEM,
 ): Promise<ElevationsOutcome> {
-  const units: UnitSystem = unitsRead === "metric" ? "metric" : "imperial";
+  const units = unitsFrom(unitsRead);
   if (typeof id !== "string" || !AREA_ID.test(id)) return { status: "gone" };
   if (typeof ownFeet !== "number" || !Number.isFinite(ownFeet)) {
     return { status: "failed", message: ELEVATION_MESSAGES.no_own_elevation };

@@ -2,6 +2,7 @@
 // the last 7 days, 30 days or the season. Server component: it streams in from its own API call, so the page
 // shows while it loads and a failure shows here only. history-view.tsx draws it.
 import { Suspense, type ReactNode } from "react";
+import { Measure } from "../../components/measure";
 import type { LookupInput } from "../../lib/coordinates";
 import { historyAction } from "./actions";
 import { historyShown, type HistoryRange, type HistoryResult } from "./history";
@@ -25,7 +26,9 @@ function HistoryFrame({ place, children }: { place: string; children: ReactNode 
   return (
     <section id="history" className="history" aria-labelledby={HEADING_ID}>
       <h2 id={HEADING_ID}>History</h2>
-      <p className="note quiet">{place}</p>
+      <p className="note quiet">
+        <Measure text={place} />
+      </p>
       {children}
     </section>
   );

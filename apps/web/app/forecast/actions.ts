@@ -9,6 +9,7 @@
 // from "Try again", which says the sign-in ended. Every value comes from the browser, so each is
 // checked before the API is called.
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
+import { unitsFrom } from "../../lib/units";
 import type { PlaceLookupResult } from "../areas/areas-map";
 import { elevationInput } from "../areas/elevations";
 import { dateIn } from "./avalanche-forecast";
@@ -64,11 +65,13 @@ export async function lookUpNearbyAction(
 
 /**
  * The avalanches and field reports near the page's own point over the days pressed, 7 or 30 (MEDI-693):
- * one call for one press. It sends back only what the block shows.
+ * one call for one press. It sends back only what the block shows, in the page's own `units`: a press
+ * doesn't ask GET /me again.
  */
 export async function recentAvalanchesAction(
   page: LookupInput,
   zone: string,
+  units: unknown,
   days: unknown,
 ): Promise<RecentShown> {
   const point = parseCoordinates(page);
@@ -77,7 +80,7 @@ export async function recentAvalanchesAction(
   const result = await onForecast(page, (api) =>
     api.getAvalancheActivity(point.coordinates, asked),
   );
-  return recentShown(result, asked, zone);
+  return recentShown(result, asked, zone, unitsFrom(units));
 }
 
 /**

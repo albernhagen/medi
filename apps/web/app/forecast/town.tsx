@@ -3,13 +3,15 @@
 // in its own part only. Every quoted word is a React text node, so it is never read as HTML.
 import { Suspense, type ReactNode } from "react";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
+import { Measure } from "../../components/measure";
+import type { UnitSystem } from "../../lib/units";
 import {
   alertsShown,
   alertTypeLabel,
   ECCC_CREDIT,
   ECCC_HOME_URL,
   ECCC_LICENCE_URL,
-  milesText,
+  townDistance,
   townShown,
   type ApiAlert,
   type ApiTown,
@@ -51,11 +53,20 @@ function MountainWeather({ link }: { link: { name: string; url: string } | null 
   );
 }
 
-export function TownForecastText({ town, zone }: { town: ApiTown; zone: string }) {
+export function TownForecastText({
+  town,
+  zone,
+  units,
+}: {
+  town: ApiTown;
+  zone: string;
+  /** What the account reads Medi in, for the distance: the forecast itself is quoted. */
+  units?: UnitSystem | undefined;
+}) {
   return (
     <>
       <p className="row-heading">
-        {town.name}, {milesText(town.distanceKm)} from the point
+        {town.name}, <Measure text={townDistance(town.distanceKm, units)} /> from the point
       </p>
       <p className="note quiet">
         A valley forecast for the town, not the forecast for the point. Word for word from
@@ -83,7 +94,15 @@ export function TownForecastText({ town, zone }: { town: ApiTown; zone: string }
 }
 
 /** The section once the API has answered: the forecast, why it didn't load, or nothing. */
-export async function LiveTownForecast({ result, zone }: { result: Result; zone: string }) {
+export async function LiveTownForecast({
+  result,
+  zone,
+  units,
+}: {
+  result: Result;
+  zone: string;
+  units?: UnitSystem | undefined;
+}) {
   const answer = await result;
   if (!answer) return null;
   const shown = townShown(answer);
@@ -94,7 +113,7 @@ export async function LiveTownForecast({ result, zone }: { result: Result; zone:
     case "town":
       return (
         <TownForecastFrame>
-          <TownForecastText town={shown.town} zone={zone} />
+          <TownForecastText town={shown.town} zone={zone} units={units} />
           <MountainWeather link={mwf} />
         </TownForecastFrame>
       );
@@ -127,7 +146,12 @@ interface SlotProps {
 }
 
 /** The town forecast section, with a loading line until the API answers. */
-export function TownForecastSlot({ result, zone, announce }: SlotProps) {
+export function TownForecastSlot({
+  result,
+  zone,
+  announce,
+  units,
+}: SlotProps & { units?: UnitSystem }) {
   return (
     <Suspense
       fallback={
@@ -140,7 +164,7 @@ export function TownForecastSlot({ result, zone, announce }: SlotProps) {
         ) : null
       }
     >
-      <LiveTownForecast result={result} zone={zone} />
+      <LiveTownForecast result={result} zone={zone} units={units} />
     </Suspense>
   );
 }

@@ -5,6 +5,7 @@
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import { discussionShown, type DiscussionResult, type ForecastState } from "./forecast";
 import type { RateLimited } from "../../lib/rate-limit";
+import { kmToMiles, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 
 export const ECCC_CREDIT = "Data Source: Environment and Climate Change Canada";
 export const ECCC_LICENCE_URL = "https://eccc-msc.github.io/open-data/licence/readme_en";
@@ -147,11 +148,13 @@ export function alertsShown(result: TownForecastResult): AlertsShown {
   return alerts.items.length > 0 ? { kind: "alerts", items: alerts.items } : null;
 }
 
-const KM_PER_MILE = 1.609344;
-
-/** "32 miles", "1 mile", "under 1 mile". */
-export function milesText(km: number): string {
-  const miles = Math.round(km / KM_PER_MILE);
+/** How far the town is: "32 miles", "1 mile", "under 1 mile", or "52 km", "under 1 km" in metric. */
+export function townDistance(km: number, units: UnitSystem = UNIT_SYSTEM): string {
+  if (units === "metric") {
+    const whole = Math.round(km);
+    return whole < 1 ? "under 1 km" : `${whole.toLocaleString("en-US")} km`;
+  }
+  const miles = Math.round(kmToMiles(km));
   if (miles < 1) return "under 1 mile";
   return miles === 1 ? "1 mile" : `${miles.toLocaleString("en-US")} miles`;
 }

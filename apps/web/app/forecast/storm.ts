@@ -4,7 +4,17 @@
 // offset, so every weekday and part of the day is in the point's own time zone.
 
 import { compassWord } from "./chart-geometry";
-import { length, lengthNumber, lengthRange } from "../../lib/units";
+import {
+  elevationUnit,
+  fullTemperature,
+  length,
+  lengthNumber,
+  lengthRange,
+  measureIn,
+  speed,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
 import {
   dayName,
   listWords,
@@ -114,6 +124,7 @@ function measure(
   end: number,
   underWay: boolean,
   goesOn: boolean,
+  units: UnitSystem,
 ): Storm {
   const hours = Array.from({ length: end - start + 1 }, (_, k) => start + k);
   const snowOf = (m: ModelSeries) => sumOver(hours.map((i) => m.hours[i]?.snowfall ?? null));
@@ -170,15 +181,20 @@ function measure(
         snowWater: waterOver(m, hours, "snowWater"),
         rainWater: waterOver(m, hours, "rainWater"),
       })),
+      units,
     ),
   };
 }
 
 /**
  * Every storm and smaller snowfall from the current hour to 14 days ahead, in order, by the models
- * in consensus. One already under way counts from the current hour.
+ * in consensus. One already under way counts from the current hour. `units` is for the snow type's line.
  */
-export function findStorms(hourly: HourlyForecast, now: Date): Storm[] {
+export function findStorms(
+  hourly: HourlyForecast,
+  now: Date,
+  units: UnitSystem = UNIT_SYSTEM,
+): Storm[] {
   const models = hourly.models.filter((m) => m.inConsensus);
   const current = hourOf(hourly.times, now);
   const from = Math.max(0, current);
@@ -198,7 +214,8 @@ export function findStorms(hourly: HourlyForecast, now: Date): Storm[] {
     // A storm paused at the current hour counts from its next snowy hour.
     let start = Math.max(first, from);
     while (!isSnowyHour(models, start)) start++;
-    storms.push(measure(models, start, last, current >= 0 && start === current, snowsPast(last)));
+    const underWay = current >= 0 && start === current;
+    storms.push(measure(models, start, last, underWay, snowsPast(last), units));
   }
   return storms;
 }
@@ -269,18 +286,25 @@ function spanWords(start: DayPart, end: DayPart): string {
  * under 1 inch, whole inches above. A storm with any hour past day 7 is always a low-to-high range,
  * never one number (MEDI-342): "4.6–5.2″".
  */
-export function rangeWords(storm: Storm, pastWeek = false): string {
-  if (pastWeek) return spanRange(storm.low, storm.high);
-  const low = lengthNumber(storm.low);
-  const high = lengthNumber(storm.high);
-  return low === high ? `about ${length(storm.high)}` : lengthRange(storm.low, storm.high);
+export function rangeWords(
+  storm: Storm,
+  pastWeek = false,
+  units: UnitSystem = UNIT_SYSTEM,
+): string {
+  if (pastWeek) return spanRange(storm.low, storm.high, units);
+  const system = { system: units };
+  const low = lengthNumber(storm.low, system);
+  const high = lengthNumber(storm.high, system);
+  return low === high
+    ? `about ${length(storm.high, system)}`
+    : lengthRange(storm.low, storm.high, system);
 }
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function writer(hourly: HourlyForecast, now: Date) {
+function writer(hourly: HourlyForecast, now: Date, units: UnitSystem) {
   const current = Math.max(0, hourOf(hourly.times, now));
   const today = hourly.times[current]?.slice(0, 10) ?? "";
   const at = (i: number) => dayPart(hourly.times[i]!, today);
@@ -289,7 +313,7 @@ function writer(hourly: HourlyForecast, now: Date) {
   const pastWeek = (storm: Storm) =>
     isPastSkill(hourly.times[storm.end]?.slice(0, 10) ?? "", today);
   /** The storm's total: a range that never collapses when it reaches past day 7 (MEDI-342). */
-  const range = (storm: Storm) => rangeWords(storm, pastWeek(storm));
+  const range = (storm: Storm) => rangeWords(storm, pastWeek(storm), units);
   /**
    * "from Friday evening to Sunday morning", "Friday evening", or "now through Sunday morning". A
    * storm the 14 days cut short gives no end: "from Friday evening, still snowing when the 14 days
@@ -317,6 +341,7 @@ function detailSentence(
   storm: Storm,
   elevationFeet: number,
   part: (i: number) => string,
+  units: UnitSystem,
 ): string | null {
   const models = hourly.models.filter((m) => m.inConsensus);
   const hours = Array.from({ length: storm.end - storm.start + 1 }, (_, k) => storm.start + k);
@@ -337,9 +362,16 @@ function detailSentence(
       parts.push(`freezing level rises above this elevation on ${part(hours[reaches]!)}`);
     } else {
       const top = Math.max(...highest);
-      const rounded = Math.ceil(top / 500) * 500;
-      const feet = rounded < elevationFeet ? rounded : Math.ceil(top / 100) * 100;
-      parts.push(`freezing level stays below ${feet.toLocaleString("en-US")} ft`);
+      const level = measureIn("elevation", top, units);
+      const steps = units === "metric" ? { coarse: 200, fine: 50 } : { coarse: 500, fine: 100 };
+      const rounded = Math.ceil(level / steps.coarse) * steps.coarse;
+      const height =
+        rounded < measureIn("elevation", elevationFeet, units)
+          ? rounded
+          : Math.ceil(level / steps.fine) * steps.fine;
+      parts.push(
+        `freezing level stays below ${height.toLocaleString("en-US")} ${elevationUnit(units)}`,
+      );
     }
   }
 
@@ -352,7 +384,7 @@ function detailSentence(
   if (gustAt >= 0) {
     const direction = hourly.direction[gustAt] ?? null;
     const from = direction === null ? "" : ` from the ${compassWord(direction)}`;
-    parts.push(`gusts reach ${Math.round(hourly.gust[gustAt]!)} mph${from}`);
+    parts.push(`gusts reach ${speed(hourly.gust[gustAt]!, units)}${from}`);
   }
 
   // The coldest middle temperature in the 24 hours after the storm's last snowy hour.
@@ -360,7 +392,7 @@ function detailSentence(
     .slice(storm.end + 1, storm.end + 25)
     .map((t) => t?.middle ?? null)
     .filter((v): v is number => v !== null);
-  if (after.length) parts.push(`the low after it is ${Math.round(Math.min(...after))}°F`);
+  if (after.length) parts.push(`the low after it is ${fullTemperature(Math.min(...after), units)}`);
 
   return parts.length ? `${capitalize(listWords(parts))}.` : null;
 }
@@ -374,9 +406,10 @@ export function stormHeadline(
   hourly: HourlyForecast,
   elevationFeet: number,
   now: Date,
+  units: UnitSystem = UNIT_SYSTEM,
 ): StormHeadline {
-  const storms = findStorms(hourly, now);
-  const { part, when, reach, range, pastWeek } = writer(hourly, now);
+  const storms = findStorms(hourly, now, units);
+  const { part, when, reach, range, pastWeek } = writer(hourly, now, units);
   const index = storms.findIndex((s) => s.high >= STORM_INCHES);
   if (index < 0) {
     const next = storms[0];
@@ -409,7 +442,7 @@ export function stormHeadline(
 
   return {
     headline: `${timing}${heaviest}${disagree}.`,
-    detail: detailSentence(hourly, storm, elevationFeet, part),
+    detail: detailSentence(hourly, storm, elevationFeet, part, units),
     type: pastWeek(storm) ? null : storm.type,
     more: more.length ? more.join(" ") : null,
   };
