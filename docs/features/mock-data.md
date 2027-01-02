@@ -78,6 +78,7 @@ Set the video before the first run of the video job. A summary stored earlier st
 - **Stored history:** a season of past days for Red Mountain Pass and Rogers Pass ([made-up season](mock-season.md)).
 - **Snow stations:** real names and positions with made-up readings, this season and past ones, which follow the past weather.
 - **Snow map:** bands of snow that get deeper to the north, none in the south, and no data north of 54 degrees ([snow map](snow-map.md)). Water is 30% of the depth and has the depth's colours. It doesn't match the made-up station readings.
+- **Production logs:** for Claude's `read_logs` ([claude-log-tools.md](claude-log-tools.md)), a line every 10 minutes for the service asked for, of four kinds in turn: a request, an information line, an error with an `example.com` address in it and a line with no level. They say they are made up. The API sends a made-up token, never a real one.
 - **Video and summaries:** written for this tool, and they say they are made up. No real transcript is used.
 
 ## Phone notifications

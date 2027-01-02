@@ -82,6 +82,7 @@ func (p *proxy) standIns() map[string]*http.ServeMux {
 		},
 		"generativelanguage.googleapis.com": {"POST /v1beta/models/{call}": p.transcript},
 		"api.anthropic.com":                 {"POST /v1/messages": p.claude},
+		"logging.googleapis.com":            {"POST /v2/entries:list": p.logEntries},
 		"fcm.googleapis.com":                {"POST /fcm/send/{device}": p.push, "POST /wp/{device}": p.push},
 		"tiles.openfreemap.org":             {"GET /styles/liberty": p.mapStyle},
 		"elevation-tiles-prod.s3.amazonaws.com": {

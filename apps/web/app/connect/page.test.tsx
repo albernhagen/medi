@@ -92,10 +92,11 @@ describe("the consent page", () => {
   });
 
   it("GivenAnyoneButTheOwner_WhenOpened_ThenNothingSaysWhatTheOwnerHas", async () => {
-    expect(await open()).not.toMatch(/invite list|daily jobs|the owner/i);
+    expect(await open()).not.toMatch(/invite list|daily jobs|logs|the owner/i);
     answers["/me"] = () => Response.json({ email: "owner@example.com", owner: true });
     const html = await open();
     expect(html).toContain("Read the state of Medi's daily jobs and caps, as the owner");
+    expect(html).toContain("Read Medi's production logs, with emails hidden, as the owner");
     // Below "won't": Claude reads the invite list for nobody.
     expect(html.indexOf("invite list")).toBeGreaterThan(html.indexOf("won't be able to"));
   });

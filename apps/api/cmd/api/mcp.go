@@ -18,6 +18,7 @@ import (
 	"medi/internal/mcpauth"
 	"medi/internal/mcpauth/clientdocs"
 	"medi/internal/mcpauth/firestoregrants"
+	"medi/internal/prodlogs"
 	"medi/internal/ratelimit"
 
 	"github.com/gin-gonic/gin"
@@ -39,6 +40,8 @@ type mcpConnection struct {
 	limiter *ratelimit.Limiter
 	// now is the clock for tools that take dates.
 	now func() time.Time
+	// logs answers the owner's read_logs (MEDI-904).
+	logs *prodlogs.Reader
 }
 
 // newMCPConnection returns nil, and so no route for Claude exists, when there is no Firebase project or
@@ -60,6 +63,7 @@ func newMCPConnection(cfg *config.Config, logger *slog.Logger, client *firestore
 		invites: invites,
 		limiter: ratelimit.New(ratelimit.PerInstance(mcpCallsPerMinute, cfg.RateLimit.MaxInstances), time.Now),
 		now:     time.Now,
+		logs:    newLogReader(cfg),
 	}
 }
 

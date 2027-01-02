@@ -4,8 +4,8 @@
 # | Account        | Runs             | Can                                                          |
 # | -------------- | ---------------- | ------------------------------------------------------------ |
 # | medi-web       | the web service  | invoke the API; read the Google client secret                |
-# | medi-api       | the API          | read and write Firestore; read the Claude key and owner email |
-# | medi-digest    | the digest job   | the same as the API, plus read sign-in accounts and the Resend key |
+# | medi-api       | the API          | read and write Firestore; read the Claude key and owner email; read the project's logs |
+# | medi-digest    | the digest job   | read and write Firestore; read the Claude key and owner email; also read sign-in accounts and the Resend key |
 # | medi-forecast-check | the forecast check job | read and write Firestore                          |
 # | medi-benchmark | the benchmark job | read and write Firestore                                    |
 # | medi-alerts    | the alert check job | read and write Firestore; read sign-in accounts, the Resend key and the phone notification key |
@@ -82,4 +82,12 @@ resource "google_project_iam_member" "alert_check_reads_accounts" {
   project = var.project_id
   role    = "roles/firebaseauth.viewer"
   member  = "serviceAccount:${google_service_account.alert_check.email}"
+}
+
+# Medi's owner reads the services' and jobs' logs through Claude (ADR-0943). Read only. The role covers every
+# log of the project but the private ones; apps/api/internal/providers/cloudlogging asks for Cloud Run's only.
+resource "google_project_iam_member" "api_reads_logs" {
+  project = var.project_id
+  role    = "roles/logging.viewer"
+  member  = "serviceAccount:${google_service_account.api.email}"
 }
