@@ -4329,6 +4329,59 @@ main.areas {
   .show-on-map {
     left: var(--space-3);
   }
+
+  /* The column headings stay at the top of the screen while the areas scroll (MEDI-990). The wrap
+     must not be a scroll box, or they would stick to it. The 44 px "Area" line scrolls away. The
+     sides reach over the chosen row's outline. */
+  .areas-table-wrap {
+    overflow: visible;
+  }
+
+  .areas-table thead {
+    position: sticky;
+    top: calc(env(safe-area-inset-top) - 44px);
+    z-index: 2;
+    margin-inline: calc(-1 * var(--space-1));
+    padding-inline: var(--space-1);
+    background: var(--ground);
+  }
+
+  /* With keyboard focus on "Area", its line shows: scrolling can't bring a pinned button into view. */
+  .areas-table thead:has(.col-area :focus-visible) {
+    top: env(safe-area-inset-top);
+  }
+
+  /* Its focus ring is drawn inside it: outside, the screen's top edge would cut it off. The sides
+     give the ring room and leave the word where it was. */
+  .areas-table thead .col-area .sort-button {
+    margin-inline: calc(-1 * var(--space-1));
+    padding-inline: var(--space-1);
+    outline-offset: -2px;
+  }
+
+  /* Room for the first row's chosen outline, which the headings would cover. */
+  .areas-table tbody {
+    padding-top: var(--space-1);
+  }
+
+  /* A focused link or button scrolls clear of the headings, which are 79 px tall at most: a sorted
+     "Last 24 h" at 360 px takes three lines. */
+  .areas-table tbody :is(a, button) {
+    scroll-margin-top: calc(env(safe-area-inset-top) + 5rem);
+  }
+}
+
+/* Nothing shows under the home-screen app's status bar, so rows and the "Area" line don't appear
+   above the pinned headings. The height is 0 where there is no top safe area. */
+main.areas::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  height: env(safe-area-inset-top);
+  background: var(--ground);
 }
 
 /* The buttons need JavaScript: without it every column shows, and each weather and wind heading has
@@ -4342,6 +4395,27 @@ main.areas {
 
   .areas-groups {
     display: none !important;
+  }
+
+  /* Without JavaScript the headings stay put and a wide table scrolls in its box. */
+  .areas-table-wrap {
+    overflow-x: auto;
+  }
+
+  .areas-table thead {
+    position: static;
+  }
+
+  .areas-table tbody {
+    padding-top: 0;
+  }
+
+  .areas-table tbody :is(a, button) {
+    scroll-margin-top: 0;
+  }
+
+  main.areas::before {
+    content: none;
   }
 
   .areas-table :is(.col-snowpack, .col-snow, .col-weather, .col-wind) {
