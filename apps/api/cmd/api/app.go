@@ -524,11 +524,13 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		logger.Warn("MEDI_ANTHROPIC_APIKEY is not set: area summaries answer not_configured")
 	}
 	// Video summaries count in their own daily cap as well as the shared one.
-	videoClaude := newSummaryClient(cfg, logger, summary.CallShare{
-		Own:    firestorecalls.NewIn(fsClient, firestorevideosummaries.CallCollection),
-		Shared: firestorecalls.New(fsClient),
-		Max:    videosummary.MaxDailyCalls,
-	})
+	videoClaude := func(maxCalls int) summary.Summarizer {
+		return newSummaryClient(cfg, logger, summary.CallShare{
+			Own:    firestorecalls.NewIn(fsClient, firestorevideosummaries.CallCollection),
+			Shared: firestorecalls.New(fsClient),
+			Max:    maxCalls,
+		})
+	}
 	app.videoSummaries = videosummary.NewService(firestorevideos.New(fsClient), firestorevideosummaries.New(fsClient),
 		videosummary.NewWriter(videoClaude, logger), time.Now)
 

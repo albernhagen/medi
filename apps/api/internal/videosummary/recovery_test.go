@@ -18,7 +18,9 @@ import (
 var (
 	ouray   = Place{County: "Ouray County", State: "Colorado", Country: "US"}
 	mineral = Place{County: "Mineral County", State: "Colorado", Country: "US"}
-	idaho   = Place{County: "Blaine County", State: "Idaho", Country: "US"}
+	// In another region of the state than the two above, which share the San Juans, and than summit.
+	pitkin = Place{County: "Pitkin County", State: "Colorado", Country: "US"}
+	idaho  = Place{County: "Blaine County", State: "Idaho", Country: "US"}
 )
 
 const (
@@ -58,7 +60,7 @@ func TestCover_RecoversFromARefusedTakeaway(t *testing.T) {
 		"the day's limit stops the second request":   {[]any{refusedWithLines, summary.ErrLimitReached}, lines, Report{Written: 1}, nil},
 		"nothing passed":                             {[]any{refusedAlone}, Content{}, Report{Failed: 1}, nil},
 		"nothing passed, then not covered":           {[]any{refusedAlone, notCovered}, Content{}, Report{Failed: 1}, nil},
-		"nothing passed, then the limit":             {[]any{refusedAlone, summary.ErrLimitReached}, Content{}, Report{}, summary.ErrLimitReached},
+		"nothing passed, then the limit":             {[]any{refusedAlone, summary.ErrLimitReached}, Content{}, Report{Skipped: 1}, summary.ErrLimitReached},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
@@ -122,8 +124,8 @@ func TestNotCovered(t *testing.T) {
 		return good
 	}
 	for name, places := range map[string][]Place{
-		"another county of the state came first": {mineral, ouray},
-		"another county of the state came later": {ouray, mineral},
+		"another county of the state came first": {summit, ouray},
+		"another county of the state came later": {ouray, summit},
 	} {
 		t.Run(name+": asked again next run, then left alone", func(t *testing.T) {
 			svc, c, m, _, now := setup("")
@@ -156,10 +158,10 @@ func TestNotCovered(t *testing.T) {
 	}
 	// A county gets two tries (ADR-0298), so a failed one must still count when a later answer is doubted.
 	type run struct {
-		ouray, mineral string
-		places         []Place
+		ouray, summit string
+		places        []Place
 	}
-	both := []Place{ouray, mineral}
+	both := []Place{ouray, summit}
 	for name, runs := range map[string][]run{
 		"in the run that asked": {{refusedAlone, refusedAlone, both}, {notCovered, good, both}},
 		"in a later run":        {{refusedAlone, "", []Place{ouray}}, {notCovered, "", []Place{ouray}}, {good, good, both}},
@@ -173,10 +175,10 @@ func TestNotCovered(t *testing.T) {
 						asked++
 						return r.ouray
 					}
-					return r.mineral
+					return r.summit
 				}
 				svc = NewService(svc.transcripts, m, svc.writer, func() time.Time { return *now })
-				if _, err := svc.Cover(ctx, &savedAreas{print: "a", places: r.places, incomplete: true}); err != nil {
+				if _, err := svc.Cover(ctx, &savedAreas{print: "a", places: r.places, missing: 1}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -196,7 +198,7 @@ func TestNotCovered(t *testing.T) {
 		svc, c, m, _, _ := setup(notCovered)
 		_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: idaho, Content: wanted(), Format: CurrentFormat})
 		_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: summit, Content: wanted()})
-		_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: mineral, Format: CurrentFormat})
+		_ = m.Put(ctx, Summary{VideoID: "aaaaaaaaaa1", Place: pitkin, Format: CurrentFormat})
 		saved := &savedAreas{print: "a", places: []Place{ouray}}
 		if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Written: 1}) {
 			t.Errorf("first = %+v, %v", r, err)
@@ -248,7 +250,7 @@ func TestCover_LogsEachCountysOutcomeAndRuleWithoutAnyText(t *testing.T) {
 		"refused":     {answers: []any{refusedAlone}, want: []string{"outcome=refused", "takeaway: an amount that is not in the transcript"}},
 		"not JSON":    {answers: []any{"Zebra."}, want: []string{"outcome=refused", "not the JSON asked for"}},
 		"not covered": {answers: []any{notCovered}, want: []string{`outcome="not covered"`}},
-		"doubted": {answers: []any{notCovered}, stored: &Summary{Place: mineral, Content: wanted()},
+		"doubted": {answers: []any{notCovered}, stored: &Summary{Place: summit, Content: wanted()},
 			want: []string{"outcome=refused", "another county in the state has a summary"}},
 		"stored before":  {stored: &Summary{Place: ouray, Content: wanted()}, want: []string{`outcome="written before"`}},
 		"empty before":   {stored: &Summary{Place: ouray}, want: []string{`outcome="not covered before"`}},
@@ -262,7 +264,7 @@ func TestCover_LogsEachCountysOutcomeAndRuleWithoutAnyText(t *testing.T) {
 				tc.stored.VideoID, tc.stored.Format = "aaaaaaaaaa1", CurrentFormat
 				_ = m.Put(context.Background(), *tc.stored)
 			}
-			svc := NewService(tr, m, NewWriter(c, slog.New(logHandler(&log))), func() time.Time { return *now })
+			svc := NewService(tr, m, NewWriter(always(c), slog.New(logHandler(&log))), func() time.Time { return *now })
 			if _, err := svc.Cover(context.Background(), &savedAreas{places: []Place{ouray}}); err != nil {
 				t.Fatal(err)
 			}

@@ -1,6 +1,6 @@
 ---
 title: Ask for video summaries as structured JSON with more room, and keep trying refused counties
-status: proposed
+status: proposed; "late retries stop at 5 of the 15 requests" and the monthly cost amended by ADR-0982 (one pass over the saved areas is kept, of 24 requests)
 date: 2027-01-01
 ---
 

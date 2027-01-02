@@ -66,8 +66,10 @@ func (k *keptVideos) OfVideo(_ context.Context, id string) (out []videosummary.S
 	return out, k.err
 }
 
-func (k *keptVideos) Covered(context.Context, string) (string, error)   { return "", nil }
-func (k *keptVideos) MarkCovered(context.Context, string, string) error { return nil }
+func (k *keptVideos) Progress(context.Context, string) (videosummary.Progress, error) {
+	return videosummary.Progress{Asks: 1}, nil
+}
+func (k *keptVideos) PutProgress(context.Context, string, videosummary.Progress) error { return nil }
 
 // askedClaude counts requests and answers them all the same way.
 type askedClaude struct {
@@ -161,7 +163,7 @@ func askKept(t *testing.T, kept *keptVideos, claude summary.Summarizer, now time
 	point.Location = types.LocationInfo{County: "Ouray County", State: "Colorado", CountryCode: "us"}
 	app, id := newGlanceTestApp(t, &stubLocationService{fp: point}, &stubTodayService{}, &stubAvalancheService{})
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	app.videoSummaries = videosummary.NewService(kept, kept, videosummary.NewWriter(claude, quiet), func() time.Time { return now })
+	app.videoSummaries = videosummary.NewService(kept, kept, videosummary.NewWriter(func(int) summary.Summarizer { return claude }, quiet), func() time.Time { return now })
 	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/video-summary", tokenFor("uid-1"), "")
 	var body keptAnswer
 	if err := json.Unmarshal(w.Body.Bytes(), &body); w.Code != http.StatusOK || err != nil {

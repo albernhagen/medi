@@ -81,8 +81,12 @@ func (s *videoStore) OfVideo(context.Context, string) ([]videosummary.Summary, e
 func (s *videoStore) Find(context.Context, []string) (map[string]videosummary.Summary, error) {
 	return nil, s.err
 }
-func (s *videoStore) Covered(context.Context, string) (string, error)   { return "", errOnlyReads }
-func (s *videoStore) MarkCovered(context.Context, string, string) error { return errOnlyReads }
+func (s *videoStore) Progress(context.Context, string) (videosummary.Progress, error) {
+	return videosummary.Progress{}, errOnlyReads
+}
+func (s *videoStore) PutProgress(context.Context, string, videosummary.Progress) error {
+	return errOnlyReads
+}
 
 func newAreaTools(t *testing.T) *areaTools {
 	t.Helper()

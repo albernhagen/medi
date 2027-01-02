@@ -1,7 +1,7 @@
 # Stores a transcript of Chris Tomer's newest forecast video and has Claude summarize it for each saved
 # area's county (MEDI-420, MEDI-421, MEDI-408): the api image's videoforecast command as a Cloud Run job,
 # started hourly in the morning. A run asks Gemini nothing when the newest video is already stored. The
-# command sends at most 3 requests a day to Gemini and 15 to Claude. As with the digest, Terraform ignores the job's template and deploy-prod.yml ships its image and settings.
+# command sends at most 3 requests a day to Gemini and 24 to Claude. As with the digest, Terraform ignores the job's template and deploy-prod.yml ships its image and settings.
 
 locals {
   video_forecast_settings = {
@@ -109,7 +109,9 @@ resource "google_cloud_run_v2_job_iam_member" "scheduler_runs_video_forecast" {
   member   = "serviceAccount:${google_service_account.scheduler.email}"
 }
 
-# The 05:05 run comes before the first email at 05:30. The later ones find the day's new video.
+# The 05:05 run comes before the first email at 05:30. The later ones find the day's new video. Claude requests are kept
+# for that video until the last run is over: with another last hour, change lastRunOver in
+# apps/api/internal/videosummary/budget.go too (a test there compares them).
 resource "google_cloud_scheduler_job" "video_forecast" {
   name             = "medi-video-forecast"
   description      = "Looks for Chris Tomer's newest forecast video"

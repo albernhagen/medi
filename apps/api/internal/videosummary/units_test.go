@@ -251,7 +251,7 @@ func TestEnsure_KeepsTheFormatOfTheTextItKeeps(t *testing.T) {
 	old := Summary{VideoID: "aaaaaaaaaa1", Place: mineral, Format: 3, Content: Content{Takeaway: "Old."}}
 	_ = m.Put(ctx, old)
 	for try := 1; try <= 2; try++ {
-		if _, _, err := svc.ensure(ctx, transcript(), mineral, true); err == nil {
+		if _, err := svc.ensure(ctx, transcript(), mineral); err == nil {
 			t.Fatalf("try %d: no error", try)
 		}
 		got, _, _ := m.Get(ctx, Key(old.VideoID, mineral))

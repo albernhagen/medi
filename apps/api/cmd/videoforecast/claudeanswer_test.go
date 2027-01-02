@@ -49,7 +49,8 @@ func askClaude(t *testing.T, stopReason string, answers ...string) (got videosum
 	claude := anthropic.NewClient(logger, anthropic.Options{APIKey: "k", UserAgent: "medi-test", BaseURL: srv.URL, Counter: &summarytest.Counter{}})
 	talk := videoforecast.Transcript{Text: inventedTalk,
 		Video: videoforecast.Video{ID: "aaaaaaaaaa1", PublishedAt: time.Date(2026, 12, 31, 17, 6, 0, 0, time.UTC)}}
-	got, _, err = videosummary.NewWriter(claude, logger).Write(context.Background(), talk, videosummary.Place{County: "Ouray County", State: "Colorado", Country: "US"})
+	got, _, err = videosummary.NewWriter(func(int) summary.Summarizer { return claude }, logger).
+		Write(context.Background(), talk, videosummary.Place{County: "Ouray County", State: "Colorado", Country: "US"}, videosummary.MaxDailyCalls)
 	return got, requests, log.String(), err
 }
 
@@ -107,5 +108,20 @@ func TestACutOffAnswerKeepsItsCompleteFields(t *testing.T) {
 				t.Errorf("the log should say that the answer was cut off, and hold none of it: %s", logs)
 			}
 		})
+	}
+}
+
+// The brief's $5 a month rests on the shared cap, and the morning email on what the video leaves of it (ADR-0982).
+func TestTheDailyLimits(t *testing.T) {
+	if anthropic.DefaultDailyCap != 40 || anthropic.MaxDailyCap != 40 {
+		t.Errorf("the shared cap is %d, at most %d; want 40", anthropic.DefaultDailyCap, anthropic.MaxDailyCap)
+	}
+	if left := anthropic.MaxDailyCap - videosummary.MaxDailyCalls; left < 16 {
+		t.Errorf("%d requests left for area summaries, want at least 16", left)
+	}
+	// Dollars a 30-day month on the default model ($0.10 and $0.50 per million tokens) at 20,000 input tokens a request.
+	output := videosummary.MaxDailyCalls*videosummary.MaxOutputTokens + (anthropic.MaxDailyCap-videosummary.MaxDailyCalls)*anthropic.DefaultMaxTokens
+	if cost := 30 * (0.10*20_000*anthropic.MaxDailyCap + 0.50*float64(output)) / 1e6; cost > 5 {
+		t.Errorf("a month costs up to $%.2f, over the brief's $5", cost)
 	}
 }

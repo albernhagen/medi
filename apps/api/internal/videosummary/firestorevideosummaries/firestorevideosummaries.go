@@ -8,7 +8,8 @@
 // The takeaway is empty when it failed its check (ADR-0298); with every line empty too, the video says nothing
 // for the place. A document from before ADR-0273 has no format and no line but
 // text, which was the whole summary: it is read as format 0. Put replaces the whole document with one PATCH.
-// videoSummaryRuns/{videoId} holds the fingerprint of the saved areas the video was written for. It calls
+// videoSummaryRuns/{videoId} holds the job's progress with the video: areas (the fingerprint of the saved areas it was
+// written for), asks and waiting (ADR-0982; none counts as 0). It calls
 // Firestore's REST API through internal/firestorerest. firestore.rules refuse the collection to every client.
 package firestorevideosummaries
 
@@ -280,34 +281,43 @@ func (s *Store) Put(ctx context.Context, v videosummary.Summary) error {
 	return nil
 }
 
-// Covered reads the video's fingerprint; a missing document is "".
-func (s *Store) Covered(ctx context.Context, videoID string) (string, error) {
+// Progress reads how far the job is with the video; a missing document is the zero Progress.
+func (s *Store) Progress(ctx context.Context, videoID string) (videosummary.Progress, error) {
 	if !videoforecast.ValidVideoID(videoID) {
-		return "", ErrBadKey
+		return videosummary.Progress{}, ErrBadKey
 	}
 	status, body, err := s.client.Do(ctx, http.MethodGet, s.client.URL(RunCollection, videoID), nil)
 	switch {
 	case err != nil:
-		return "", err
+		return videosummary.Progress{}, err
 	case status == http.StatusNotFound:
-		return "", nil
+		return videosummary.Progress{}, nil
 	case status != http.StatusOK:
-		return "", &firestorerest.StatusError{Status: status}
+		return videosummary.Progress{}, &firestorerest.StatusError{Status: status}
 	}
 	var d fields
 	if err := json.Unmarshal(body, &d); err != nil || d.Fields["areas"].StringValue == nil {
-		return "", errors.New("firestore video summary run document has no areas")
+		return videosummary.Progress{}, errors.New("firestore video summary run document has no areas")
 	}
-	return *d.Fields["areas"].StringValue, nil
+	out := videosummary.Progress{Areas: d.text("areas")}
+	for name, to := range map[string]*int{"asks": &out.Asks, "waiting": &out.Waiting} {
+		if v := d.Fields[name].IntegerValue; v != nil {
+			if *to, err = strconv.Atoi(*v); err != nil || *to < 0 {
+				return videosummary.Progress{}, errors.New("firestore video summary run document has a bad " + name)
+			}
+		}
+	}
+	return out, nil
 }
 
-// MarkCovered replaces the video's fingerprint.
-func (s *Store) MarkCovered(ctx context.Context, videoID, fingerprint string) error {
+// PutProgress replaces the video's progress.
+func (s *Store) PutProgress(ctx context.Context, videoID string, p videosummary.Progress) error {
 	if !videoforecast.ValidVideoID(videoID) {
 		return ErrBadKey
 	}
+	asks, waiting := strconv.Itoa(p.Asks), strconv.Itoa(p.Waiting)
 	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(RunCollection, videoID), map[string]any{
-		"fields": map[string]value{"areas": str(fingerprint)},
+		"fields": map[string]value{"areas": str(p.Areas), "asks": {IntegerValue: &asks}, "waiting": {IntegerValue: &waiting}},
 	})
 	if err != nil {
 		return err

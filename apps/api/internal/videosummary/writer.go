@@ -34,17 +34,13 @@ const (
 	maxRestWords      = 50
 )
 
-// MaxDailyCalls is the part of the shared daily Claude cap (40) that video summaries may use, so a video
-// Claude keeps failing on can't use up the conditions summaries' requests.
-const MaxDailyCalls = 15
-
-// MaxLateRetryCalls is the part of MaxDailyCalls that is open to counties refused before, on a UTC day after the
-// one the video came out on. His next video is due then, and the rest is for it: a run's MaxPerRun.
-const MaxLateRetryCalls = MaxDailyCalls - MaxPerRun
+// MaxDailyCalls is the part of the shared daily Claude cap (40) that video summaries may use. The other 16 are for
+// the area summaries, which the morning email needs (ADR-0982). budget.go says which work may use how many.
+const MaxDailyCalls = 24
 
 // MaxOutputTokens is the most output tokens one answer may use, thinking included. With every field at its limit
 // an answer is about 1,000 tokens; the rest is for low-effort thinking. At MaxDailyCalls it keeps Medi's Claude
-// requests under about $4.70 a month in all (ADR-0971), so do that sum again before raising it.
+// requests at about $4.98 for a 30-day month in all (ADR-0982), so do that sum again before raising either.
 const MaxOutputTokens = 5120
 
 // MaxTranscriptBytes is the longest transcript sent. A 27-minute video is about 26 KB. A longer one than
@@ -166,15 +162,19 @@ const askAgainRoom = len(askAgain) + 200
 // firstAnswer starts each rule that only the first of two answers broke.
 const firstAnswer = "first answer: "
 
+// Claude returns the Summarizer that makes no request once maxCalls of the UTC day's requests for video summaries are
+// made, and then returns summary.ErrLimitReached.
+type Claude func(maxCalls int) summary.Summarizer
+
 // Writer asks Claude for one summary and checks the answer.
 type Writer struct {
-	claude summary.Summarizer
+	claude Claude
 	logger *slog.Logger
 }
 
 // NewWriter returns a Writer. The logger gets each place's outcome and the rules its answers failed, with
 // nothing from the transcript or an answer.
-func NewWriter(claude summary.Summarizer, logger *slog.Logger) *Writer {
+func NewWriter(claude Claude, logger *slog.Logger) *Writer {
 	return &Writer{claude: claude, logger: logger}
 }
 
@@ -184,35 +184,71 @@ func NewWriter(claude summary.Summarizer, logger *slog.Logger) *Writer {
 // error. A takeaway that lost a sentence for a snow amount with no unit fails too; what is left of it is one of
 // the lines that passed, and a second answer with no takeaway gives way to a first answer that has that. failed
 // is each rule an answer broke, fit for the log. The error is the Summarizer's, ErrTooLong or ErrBadAnswer.
-func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place) (out Content, failed []string, err error) {
+func (w *Writer) Write(ctx context.Context, t videoforecast.Transcript, p Place, maxCalls int) (out Content, failed []string, err error) {
+	d := w.first(ctx, t, p, maxCalls)
+	if d.refused() == nil {
+		return d.content, d.failed, d.err
+	}
+	return w.second(ctx, d, maxCalls)
+}
+
+// draft is a first answer. Its content, failed and err are ask's.
+type draft struct {
+	req        summary.Request
+	transcript string
+	hasRegion  bool
+	content    Content
+	failed     []string
+	err        error
+}
+
+// refused is why the answer is to be asked for once more, or nil when it is final.
+func (d draft) refused() *refusedError {
+	var refused *refusedError
+	errors.As(d.err, &refused)
+	return refused
+}
+
+// first makes the first request for p.
+func (w *Writer) first(ctx context.Context, t videoforecast.Transcript, p Place, maxCalls int) draft {
 	req, err := NewRequest(t, p)
 	if err != nil {
-		return Content{}, []string{err.Error()}, err
+		return draft{failed: []string{err.Error()}, err: err}
 	}
 	_, _, hasRegion := region.Of(p.County, p.State, p.Country)
-	first, failed, err := w.ask(ctx, req, t.Text, hasRegion)
-	var refused *refusedError
-	if !errors.As(err, &refused) {
-		return first, failed, err
-	}
-	for i := range failed {
-		failed[i] = firstAnswer + failed[i]
-	}
+	d := draft{req: req, transcript: t.Text, hasRegion: hasRegion}
+	d.content, d.failed, d.err = w.ask(ctx, req, t.Text, hasRegion, maxCalls)
+	return d
+}
+
+// second asks again after a refused first answer, and returns what Write does.
+func (w *Writer) second(ctx context.Context, d draft, maxCalls int) (Content, []string, error) {
+	refused := d.refused()
+	req := d.req
 	req.System += fmt.Sprintf(askAgain, refused.field, refused.rule)
-	second, again, err := w.ask(ctx, req, t.Text, hasRegion)
+	second, again, err := w.ask(ctx, req, d.transcript, d.hasRegion, maxCalls)
 	if err == nil && second.empty() {
 		err = fmt.Errorf("%w: not covered, after a first answer that was", ErrBadAnswer)
 		again = append(again, err.Error())
 	}
+	return d.or(second, again, err)
+}
+
+// or returns what to keep of a refused first answer and the second one. again and err are the second's.
+func (d draft) or(second Content, again []string, err error) (Content, []string, error) {
+	failed := make([]string, 0, len(d.failed)+len(again))
+	for _, rule := range d.failed {
+		failed = append(failed, firstAnswer+rule)
+	}
 	failed = append(failed, again...)
 	switch {
 	// Only a cut takeaway is left in a refused answer. Its answer is kept whole, so two are never mixed.
-	case second.Takeaway == "" && first.Takeaway != "":
-		return first, failed, nil
+	case second.Takeaway == "" && d.content.Takeaway != "":
+		return d.content, failed, nil
 	case err == nil || !second.empty():
 		return second, failed, nil
-	case !first.empty():
-		return first, failed, nil
+	case !d.content.empty():
+		return d.content, failed, nil
 	}
 	return Content{}, failed, err
 }
@@ -222,8 +258,8 @@ var errCutOff = errors.New("the answer was cut off before its end")
 
 // ask makes one request and checks its answer. After a refusedError the Content holds the lines that passed. Of a
 // cut-off answer it checks the complete fields, and the others count as dropped.
-func (w *Writer) ask(ctx context.Context, req summary.Request, transcript string, hasRegion bool) (out Content, failed []string, err error) {
-	res, err := w.claude.Summarize(ctx, req)
+func (w *Writer) ask(ctx context.Context, req summary.Request, transcript string, hasRegion bool, maxCalls int) (out Content, failed []string, err error) {
+	res, err := w.claude(maxCalls).Summarize(ctx, req)
 	answer, lost := res.Text, []string(nil)
 	if errors.Is(err, summary.ErrNoSummary) {
 		answer, lost = completeFields(res.Partial)

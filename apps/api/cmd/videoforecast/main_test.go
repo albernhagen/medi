@@ -291,8 +291,8 @@ func TestSavedPlacesLooksUpEachPointOnce(t *testing.T) {
 	var logs bytes.Buffer
 	s := &savedPlaces{areas: fakeAreas{{Latitude: 37.9, Longitude: -107.7}, {Latitude: 37.9, Longitude: -107.7}, {Latitude: 40, Longitude: -106}},
 		lookup: lookup, logger: slog.New(slog.NewTextHandler(&logs, nil))}
-	places, complete, err := s.Places(context.Background())
-	if err != nil || complete || len(places) != 1 || places[0].State != "Colorado" || calls != 2 {
+	places, missing, err := s.Places(context.Background())
+	if err != nil || missing != 1 || len(places) != 1 || places[0].State != "Colorado" || calls != 2 {
 		t.Errorf("Places = %v, %v, %d lookups", places, err, calls)
 	}
 	if strings.Contains(logs.String(), "37.9") || strings.Contains(logs.String(), "-106") {
@@ -334,14 +334,14 @@ func TestSavedPlacesAFailedLookupIsNeverDoneNorInTheLog(t *testing.T) {
 					}
 					return inColorado("Mineral County"), nil
 				}}
-			places, complete, err := s.Places(context.Background())
-			if err != nil || complete || len(places) != 1 {
-				t.Errorf("Places = %v, complete %v, %v; want one place, and not complete", places, complete, err)
+			places, missing, err := s.Places(context.Background())
+			if err != nil || missing != 1 || len(places) != 1 {
+				t.Errorf("Places = %v, %d missing, %v; want one place and one missing", places, missing, err)
 			}
 			s = &savedPlaces{areas: fakeAreas{{Latitude: 37.8989, Longitude: -107.7128}}, lookup: s.lookup, logger: s.logger}
-			_, complete, err = s.Places(context.Background())
-			if out := fmt.Sprint(logs.String(), err); complete || !strings.Contains(out, tc.reason) || strings.Contains(out, "37.8") || strings.Contains(out, "107.7") {
-				t.Errorf("complete %v, logs and error = %s; want %q and no point", complete, out, tc.reason)
+			_, missing, err = s.Places(context.Background())
+			if out := fmt.Sprint(logs.String(), err); missing == 0 && err == nil || !strings.Contains(out, tc.reason) || strings.Contains(out, "37.8") || strings.Contains(out, "107.7") {
+				t.Errorf("%d missing, logs and error = %s; want %q and no point", missing, out, tc.reason)
 			}
 		})
 	}
@@ -378,9 +378,9 @@ func TestTheJobAndTheDigestUseTheSameKeyForAPointInOurayCounty(t *testing.T) {
 		return inColorado("Ouray County"), nil
 	})
 	quiet := slog.New(slog.DiscardHandler)
-	places, complete, err := (&savedPlaces{areas: fakeAreas{point}, lookup: lookup, logger: quiet}).Places(context.Background())
-	if err != nil || !complete || len(places) != 1 {
-		t.Fatalf("Places = %v, %v, %v", places, complete, err)
+	places, missing, err := (&savedPlaces{areas: fakeAreas{point}, lookup: lookup, logger: quiet}).Places(context.Background())
+	if err != nil || missing != 0 || len(places) != 1 {
+		t.Fatalf("Places = %v, %d missing, %v", places, missing, err)
 	}
 	digestPoint, err := location.NewLocationServiceWithProviders(quiet, flatEarth{}, nil, lookup, flatEarth{}).GetForecastPoint(point.Latitude, point.Longitude)
 	if err != nil {

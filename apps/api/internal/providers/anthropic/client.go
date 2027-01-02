@@ -40,7 +40,7 @@ const DefaultModel = "claude-haiku-5-5"
 const DefaultMaxTokens = 3072
 
 // DefaultDailyCap caps the requests sent per UTC day. At the size caps below, and with the video summaries' own
-// output limit for 15 of them, it is at most about $4.70 a month on DefaultModel (ADR-0079, ADR-0971).
+// output limit for 24 of them, it is about $4.98 for a 30-day month on DefaultModel (ADR-0079, ADR-0982).
 const DefaultDailyCap = 40
 
 // MaxDailyCap is the most requests a client ever allows per UTC day, whatever Options.DailyCap says, so a

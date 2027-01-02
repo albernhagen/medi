@@ -1,6 +1,6 @@
 ---
 title: Ask again when a video summary's takeaway is refused, then show the lines without it
-status: proposed; "a missing takeaway is asked for again" amended by ADR-0321 (not when he speaks only of the rest of the state); "two tries a county and video" amended by ADR-0971 (the job keeps trying every 3 hours)
+status: proposed; "a missing takeaway is asked for again" amended by ADR-0321 (not when he speaks only of the rest of the state); "two tries a county and video" amended by ADR-0971 (the job keeps trying every 3 hours); when the second request is made amended by ADR-0982 (after every other first request)
 date: 2026-12-31
 ---
 
