@@ -5,8 +5,15 @@
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
-import { length, spokenLengths, tickLabel } from "../../lib/units";
-import { bandPath, linearScale, linePath, niceDomain, type Point } from "./chart-geometry";
+import {
+  length,
+  measureFrom,
+  spokenLengths,
+  tickLabel,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
+import { bandPath, linearScale, linePath, roundDomain, type Point } from "./chart-geometry";
 import type { ForecastState, Value } from "./forecast";
 import { dayText, stationName, whereText, type ApiSnowStation } from "./measured-depth";
 
@@ -102,9 +109,9 @@ export async function lookUpSnowSeason(
 
 // --- Words ---
 
-/** "11.8″", "25.0″": water to a tenth, as the stations report it. */
-function waterText(inches: number): string {
-  return length(inches, { kind: "water", rounding: "tenths" });
+/** "11.8″", "25.0″": water to a tenth, as the stations report it, or "300 mm". */
+function waterText(inches: number, system: UnitSystem): string {
+  return length(inches, { system, kind: "water", rounding: "tenths" });
 }
 
 /** "Red Mountain Pass SNOTEL", "Floe Lake, a BC snow station". */
@@ -168,6 +175,8 @@ export interface PastSeasonLine {
 
 /** Everything the chart needs, small enough to send to the browser once. */
 export interface SeasonChart {
+  /** What its scale is round in, and its readings are written in. */
+  units: UnitSystem;
   /** "2026-27". */
   label: string;
   /** The season's October 1, "2026-10-01"; day i is i days later. */
@@ -243,7 +252,7 @@ export function pastSeasonPath(chart: SeasonChart, past: PastSeasonLine): string
   return valuesPath(past.water, chart.top, (day) => past.leapDayAdded && day === LEAP_DAY);
 }
 
-export function seasonChart(season: ApiSnowSeason): SeasonChart {
+export function seasonChart(season: ApiSnowSeason, units: UnitSystem = UNIT_SYSTEM): SeasonChart {
   const { days, summary } = season;
   const start = days[0]!.date;
   const water = days.map((d) => d.water);
@@ -265,11 +274,11 @@ export function seasonChart(season: ApiSnowSeason): SeasonChart {
     leapDayAdded: p.water.length < days.length,
   }));
   // The scale holds every season there is to compare, so choosing one never rescales the chart.
-  let highest = 10;
+  let highest = units === "metric" ? measureFrom("water", 250, units) : 10;
   for (const values of [water, normal, days.map((d) => d.highest), ...past.map((p) => p.water)]) {
     for (const v of values) if (v !== null && v > highest) highest = v;
   }
-  const { domain, ticks } = niceDomain(0, highest, 4);
+  const { domain, ticks } = roundDomain("water", 0, highest, 4, units);
   const top = domain[1];
   const xs = days.map((_, i) => i);
   const ys = (key: "lowest" | "p10" | "p90" | "highest") =>
@@ -278,6 +287,7 @@ export function seasonChart(season: ApiSnowSeason): SeasonChart {
       return value === null ? null : seasonY(top, value);
     });
   return {
+    units,
     label: season.label,
     start,
     water,
@@ -288,7 +298,7 @@ export function seasonChart(season: ApiSnowSeason): SeasonChart {
     top,
     grid: ticks.map((t, i) => ({
       y: seasonY(top, t),
-      label: tickLabel(t, i === ticks.length - 1, { kind: "water" }),
+      label: tickLabel(t, i === ticks.length - 1, { system: units, kind: "water" }),
     })),
     months: days.flatMap((d, day) =>
       d.date.endsWith("-01")
@@ -343,10 +353,15 @@ export function readingOn(
   return {
     date: dayText(dateOf(chart.start, day)),
     water:
-      water !== null ? waterText(water) : day > (chart.latest ?? -1) ? "Not yet" : "No reading",
-    normal: normal === null ? "No normal" : waterText(normal),
+      water !== null
+        ? waterText(water, chart.units)
+        : day > (chart.latest ?? -1)
+          ? "Not yet"
+          : "No reading",
+    normal: normal === null ? "No normal" : waterText(normal, chart.units),
     percent: percent === null ? null : `${percent}%`,
-    past: past === null ? null : compared === null ? "No reading" : waterText(compared),
+    past:
+      past === null ? null : compared === null ? "No reading" : waterText(compared, chart.units),
   };
 }
 
@@ -380,22 +395,23 @@ export interface SeasonSnowpackView {
 export function seasonSnowpackView(
   season: ApiSnowSeason,
   pointElevationFeet: number,
+  units: UnitSystem = UNIT_SYSTEM,
 ): SeasonSnowpackView {
   const { station, summary } = season;
   const { usualPeak, percentOfPeak, percentOfNormal } = summary;
   return {
     lead: percentOfNormal === null ? "Too early to compare" : `${percentOfNormal}% of normal`,
     water:
-      `${waterText(summary.water)} of water in the snow on ${dayText(summary.date)}. ` +
-      `Normal for the date is ${waterText(summary.normal)}.`,
+      `${waterText(summary.water, units)} of water in the snow on ${dayText(summary.date)}. ` +
+      `Normal for the date is ${waterText(summary.normal, units)}.`,
     peak:
       usualPeak && percentOfPeak !== null
-        ? `${percentOfPeak}% of the usual peak, ${waterText(usualPeak.water)} around ${monthDay(usualPeak.month, usualPeak.day)}.`
+        ? `${percentOfPeak}% of the usual peak, ${waterText(usualPeak.water, units)} around ${monthDay(usualPeak.month, usualPeak.day)}.`
         : null,
     station: seasonStationName(station),
-    where: whereText(station, pointElevationFeet),
+    where: whereText(station, pointElevationFeet, units),
     url: station.url,
     normal: normalText(season.normal),
-    chart: seasonChart(season),
+    chart: seasonChart(season, units),
   };
 }

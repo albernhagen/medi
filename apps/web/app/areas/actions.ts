@@ -97,10 +97,14 @@ export async function setElevationsAction(
 /**
  * "Make default" on a saved area's forecast page (MEDI-653). Once saved, the forecast page and the
  * Areas page are read again, so the page's own answer marks the new default. When it isn't, nothing
- * is read again: the page keeps the default it shows and says so.
+ * is read again: the page keeps the default it shows and says so. `units` words the answer as the page is.
  */
-export async function setDefaultElevationAction(id: string, feet: number): Promise<DefaultOutcome> {
-  const outcome = await withAreas((api) => saveDefault(id, feet, api));
+export async function setDefaultElevationAction(
+  id: string,
+  feet: number,
+  units: UnitSystem,
+): Promise<DefaultOutcome> {
+  const outcome = await withAreas((api) => saveDefault(id, feet, api, units));
   if (outcome.saved) {
     revalidatePath(DASHBOARD_PATH);
     revalidatePath("/forecast");

@@ -4,6 +4,7 @@
 import { Suspense, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
+import { distance, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import { HowToRead } from "./how-to-read";
 import type { NearbyStationsResult } from "./nearby";
 import {
@@ -14,7 +15,7 @@ import {
   type SnowSeasonResult,
 } from "./season-snowpack";
 import { SeasonSnowpackChart } from "./season-snowpack-chart";
-import { SETTLED_WATER_NOTE } from "./snow-math";
+import { settledWaterNote } from "./snow-math";
 import { ViewLink } from "./view-link";
 
 const HEADING_ID = "season-snowpack-heading";
@@ -31,17 +32,19 @@ function SeasonFrame({ children }: { children: ReactNode }) {
 function SeasonSnowpack({
   season,
   pointElevationFeet,
+  units,
 }: {
   season: ApiSnowSeason;
   pointElevationFeet: number;
+  units: UnitSystem;
 }) {
-  const view = seasonSnowpackView(season, pointElevationFeet);
+  const view = seasonSnowpackView(season, pointElevationFeet, units);
   return (
     <SeasonFrame>
       <HowToRead>
         <p>
           {view.normal} These figures are the water held in the snow, not its depth.{" "}
-          {SETTLED_WATER_NOTE}
+          {settledWaterNote(units)}
         </p>
       </HowToRead>
       <div className="depth-latest">
@@ -56,7 +59,7 @@ function SeasonSnowpack({
         ) : null}
       </div>
       <p className="note quiet">
-        {view.station}, {view.where}.{" "}
+        {view.station}, <Measure text={view.where} />.{" "}
         <a className="standalone-link" href={view.url} rel="noreferrer">
           Station page
         </a>
@@ -74,22 +77,31 @@ function SeasonSnowpack({
 async function LiveSeasonSnowpack({
   result,
   pointElevationFeet,
+  units,
 }: {
   result: Promise<SnowSeasonResult | null>;
   pointElevationFeet: number;
+  units: UnitSystem;
 }) {
   // loadSnowSeason rejects only with the redirect to sign-in, which must reach Next.js.
   const answer = await result;
   if (answer === null) return null;
   if (answer.ok) {
-    return <SeasonSnowpack season={answer.season} pointElevationFeet={pointElevationFeet} />;
+    return (
+      <SeasonSnowpack
+        season={answer.season}
+        pointElevationFeet={pointElevationFeet}
+        units={units}
+      />
+    );
   }
   return (
     <SeasonFrame>
       {answer.failure === "no_station" ? (
         <p>
-          No snow station within {SEASON_MAX_STATION_MILES} miles of this point has a recent reading
-          and a normal to compare it with, so Medi has no season snowpack here.
+          No snow station within <Measure text={distance(SEASON_MAX_STATION_MILES, units)} /> of
+          this point has a recent reading and a normal to compare it with, so Medi has no season
+          snowpack here.
         </p>
       ) : answer.failure === "rate_limited" ? (
         <p role="alert">{tooManyRequestsText(answer.retryAfterSeconds)}</p>
@@ -107,9 +119,12 @@ async function LiveSeasonSnowpack({
 export function SeasonSnowpackSlot({
   result,
   pointElevationFeet,
+  units = UNIT_SYSTEM,
 }: {
   result: Promise<SnowSeasonResult | null>;
   pointElevationFeet: number;
+  /** What the account reads Medi in. */
+  units?: UnitSystem;
 }) {
   return (
     <Suspense
@@ -121,7 +136,7 @@ export function SeasonSnowpackSlot({
         </SeasonFrame>
       }
     >
-      <LiveSeasonSnowpack result={result} pointElevationFeet={pointElevationFeet} />
+      <LiveSeasonSnowpack result={result} pointElevationFeet={pointElevationFeet} units={units} />
     </Suspense>
   );
 }

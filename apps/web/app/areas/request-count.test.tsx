@@ -277,7 +277,7 @@ describe("API requests per page and action (MEDI-487)", () => {
 
   it("GivenMakeDefault_WhenItIsSaved_ThenOneRequestAndTheForecastPageLoadsOnceMore (MEDI-653)", async () => {
     api.save("Mesa Lakes");
-    expect((await setDefaultElevationAction("a1", 12000)).saved).toBe(true);
+    expect((await setDefaultElevationAction("a1", 12000, "imperial")).saved).toBe(true);
     expect(api.calls).toEqual(["PATCH /areas/a1"]);
     expect(revalidated).toEqual(["/areas", "/forecast"]);
   });
@@ -285,7 +285,7 @@ describe("API requests per page and action (MEDI-487)", () => {
   it("GivenMakeDefault_WhenItFails_ThenNothingIsReadAgain (MEDI-653)", async () => {
     api = countingApi({ "/areas/a1": () => reply({ code: "areas_unavailable" }, 503) });
     vi.stubGlobal("fetch", api.fetch);
-    expect((await setDefaultElevationAction("a1", 12000)).saved).toBe(false);
+    expect((await setDefaultElevationAction("a1", 12000, "imperial")).saved).toBe(false);
     expect(revalidated).toEqual([]);
   });
 

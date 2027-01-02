@@ -2,9 +2,17 @@
 // so the hour picking, the x scale, the slider alignment and the readings are unit tested here.
 // Values are rounded once, here at display, never before.
 
-import { compassWord, niceDomain } from "./chart-geometry";
+import { compassWord, roundDomain } from "./chart-geometry";
 import { stakeMathText } from "./snow-math";
-import { length, lengthRange } from "../../lib/units";
+import {
+  length,
+  lengthRange,
+  measureFrom,
+  measureIn,
+  temperatureRange,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
 import {
   dayName,
   isNoSnow,
@@ -19,9 +27,9 @@ import {
 import {
   blockAt,
   feelsLikeText,
-  feetText,
   freezingModels,
   gustModels,
+  levelText,
   skyDetails,
   skyReading,
   snowBlocks,
@@ -205,11 +213,11 @@ export interface Readings {
    * model's snow over it, only the models with a value at every hour of the block.
    */
   snowfall: SnowBlockWords & { models: ModelReading[] };
-  /** feelsLike: "feels like 16°", the point's own, or null when it has no value. */
+  /** Without the unit. feelsLike: "feels like 16°", the point's own, or null when it has no value. */
   temperature: { models: ModelReading[]; range: string | null; feelsLike: string | null };
   /**
    * Freezing level (MEDI-303): each model that sends it, null at an hour it has no value for
-   * (MEDI-620), and their range in feet. `sent` is whether any model sends it at all; with no range
+   * (MEDI-620), and their range, without its unit. `sent` is whether any model sends it at all; with no range
    * at the hour, past their range.
    */
   freezing: { models: ModelReading[]; range: string | null; sent: boolean };
@@ -228,16 +236,14 @@ export interface Readings {
   sky: SkyReading;
 }
 
-export function degrees(value: number): string {
-  return String(Math.round(value));
-}
-
-const WATER = { kind: "water", rounding: "hundredths" } as const;
+/** A temperature or wind as a whole number in the reader's unit; "+ 0" drops the minus of -0. */
+const wholeIn = (kind: "temperature" | "speed", units: UnitSystem) => (value: number) =>
+  String(Math.round(measureIn(kind, value, units)) + 0);
 
 /** Snow at the stake: one decimal with its mark, "3.1″". */
-const snowText = (v: number) => length(v, { rounding: "tenths" });
+const snowIn = (system: UnitSystem) => (v: number) => length(v, { system, rounding: "tenths" });
 /** Depth in whole inches with its mark, "44″". */
-const depthText = (v: number) => length(v, { rounding: "whole" });
+const depthIn = (system: UnitSystem) => (v: number) => length(v, { system, rounding: "whole" });
 
 /**
  * The models with snow depth at some hour, in the API's order. A model that sends no depth at all
@@ -260,7 +266,15 @@ const reading = (m: ModelSeries, value: Value, text: (v: number) => string): Mod
  * it through showOnly first and they list only the lines that are on. Every list of models is in
  * `byName` order, whatever the values.
  */
-export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
+export function readingsAt(
+  hourly: HourlyForecast,
+  hour: number,
+  units: UnitSystem = UNIT_SYSTEM,
+): Readings {
+  const snowText = snowIn(units);
+  const depthText = depthIn(units);
+  const degrees = wholeIn("temperature", units);
+  const speedText = wholeIn("speed", units);
   const named = byName(hourly.models);
   const snowSpread = hourly.snowTotal[hour] ?? null;
   const tempSpread = hourly.temperature[hour] ?? null;
@@ -269,10 +283,10 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
   const direction = hourly.direction[hour] ?? null;
   const block = blockAt(snowBlocks(hourly), hour);
   const freezing = byName(freezingModels(hourly)).map((m) =>
-    reading(m, m.hours[hour]?.freezingLevel ?? null, feetText),
+    reading(m, m.hours[hour]?.freezingLevel ?? null, (v) => levelText(v, units)),
   );
   const gusts = byName(gustModels(hourly)).map((m) =>
-    reading(m, m.hours[hour]?.gust ?? null, degrees),
+    reading(m, m.hours[hour]?.gust ?? null, speedText),
   );
   const span = (models: ModelReading[], text: (v: number) => string) => {
     const values = models.flatMap((m) => (m.value === null ? [] : [m.value]));
@@ -280,13 +294,13 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
     const [low, high] = [text(Math.min(...values)), text(Math.max(...values))];
     return low === high ? low : `${low}–${high}`;
   };
-  const gustSpan = span(gusts, degrees);
+  const gustSpan = span(gusts, speedText);
   return {
     label: hourLabel(hourly.times[hour] ?? ""),
     snow: {
       models: named.map((m) => reading(m, m.snowTotal[hour] ?? null, snowText)),
       range: snowSpread
-        ? lengthRange(snowSpread.low, snowSpread.high, { rounding: "tenths" })
+        ? lengthRange(snowSpread.low, snowSpread.high, { system: units, rounding: "tenths" })
         : null,
       middle: snowSpread ? snowText(snowSpread.middle) : null,
     },
@@ -295,21 +309,22 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
       hourly.snowWater[hour] ?? null,
       hourly.rainWater[hour] ?? null,
       hourly.snowRatio[hour] ?? null,
+      units,
     ),
     snowfall: {
-      ...snowBlockWords(block),
+      ...snowBlockWords(block, units),
       models: byName(
         (block?.models ?? []).map(({ model, snow }) => reading(model, snow, snowText)),
       ),
     },
     temperature: {
       models: named.map((m) => reading(m, m.hours[hour]?.temperature ?? null, degrees)),
-      range: tempSpread ? `${degrees(tempSpread.low)}–${degrees(tempSpread.high)}` : null,
-      feelsLike: feelsLikeText(hourly.feelsLike[hour] ?? null),
+      range: tempSpread ? spreadText(tempSpread.low, tempSpread.high, units) : null,
+      feelsLike: feelsLikeText(hourly.feelsLike[hour] ?? null, units),
     },
     freezing: {
       models: freezing,
-      range: span(freezing, (v) => feetText(v).replace(/ ft$/, "")),
+      range: span(freezing, (v) => levelText(v, units).replace(/ \w+$/, "")),
       sent: freezing.length > 0,
     },
     depth:
@@ -319,62 +334,72 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
             models: withDepth.map((m) => reading(m, m.hours[hour]?.snowDepth ?? null, depthText)),
           },
     wind: {
-      speed: wind === null ? null : degrees(wind),
+      speed: wind === null ? null : speedText(wind),
       direction: direction === null ? null : compassWord(direction),
       gust: gustSpan === null ? "gusts not given" : `gusts ${gustSpan}`,
       gusts,
     },
-    sky: skyReading(hourly, hour),
+    sky: skyReading(hourly, hour, units),
   };
 }
 
-const TENTHS = { rounding: "tenths" } as const;
-const longestBlock = snowBlockWords({
-  from: 0,
-  to: 6,
-  models: [],
-  low: 18.8,
-  high: 28.8,
-  water: 8.88,
-  ratio: 88,
-  rain: 8.88,
-});
+/**
+ * The models' temperatures without the letter: "9–21", as it always was in °F. Below zero, where most
+ * of a winter is in °C, a dash would read as another minus sign: "-12 to -6".
+ */
+function spreadText(low: number, high: number, units: UnitSystem): string {
+  if (units === "metric") return temperatureRange(low, high, units).replace("°", "");
+  const degrees = wholeIn("temperature", units);
+  return `${degrees(low)}–${degrees(high)}`;
+}
+
 const longestSky = { word: null, precipChance: "100%", humidity: "100%" };
 
+function longestIn(units: UnitSystem) {
+  const tenths = { system: units, rounding: "tenths" } as const;
+  const metric = units === "metric";
+  // In metric over a metre: three digits are wider than "0.9–73 cm".
+  const [low, high] = metric ? [48.8, 58.8] : [18.8, 28.8];
+  const block = snowBlockWords(
+    { from: 0, to: 6, models: [], low: low!, high: high!, water: 8.88, ratio: 88, rain: 8.88 },
+    units,
+  );
+  const visibility = metric ? ["16 km or more", "0.8 km"] : ["10 mi or more", "0.8 mi"];
+  return {
+    /** A snow total over the days shown, and the lowest to highest one. */
+    snow: length(288.8, tenths),
+    snowSpan: lengthRange(188.8, 288.8, tenths),
+    snowMath: [
+      stakeMathText(0.88, 0.88, 0, 28.8, units)!,
+      // All the water, with the longer of its two endings: "part rain" and "all rain".
+      stakeMathText(0.88, 0.8, 0.08, null, units)!,
+    ],
+    blockSpan: block.range!,
+    blockWater: block.water!,
+    blockRain: block.rain!,
+    depthSpan: lengthRange(188, 288, { system: units, rounding: "whole" }),
+    temperatureSpan: metric ? "-88 to -88" : "-88–-88",
+    feelsLike: "feels like -88°",
+    freezingSpan: metric ? "8,800–8,850" : "18,800–28,800",
+    wind: "188",
+    gustSpan: "188 to 288",
+    /** The likely temperatures (MEDI-854). */
+    temperatureBand: "-88 to -88",
+    gusts: ["gusts 188–288", "gusts not given"],
+    directions: [compassWord(225), compassWord(315)],
+    sky: "Mostly cloudy",
+    skyDetails: visibility.map((seen) => skyDetails({ ...longestSky, visibility: seen })!),
+  };
+}
+
 /**
- * The longest text each readout can show at any hour (MEDI-620), written by the same functions as
- * the readouts, so a reworded one keeps its room. The page lays them out unseen under the text
- * shown, so a block is always as tall as its longest text and nothing under it moves with the
+ * The longest text each readout can show at any hour (MEDI-620), by the reader's units, written by the
+ * same functions as the readouts, so a reworded one keeps its room. The page lays them out unseen under
+ * the text shown, so a block is always as tall as its longest text and nothing under it moves with the
  * stake. A list has one entry per wording. Digits all have one width, so any will do; the numbers
  * are longer than any forecast's. long-range-page.test.tsx checks every hour's text against them.
  */
-export const LONGEST = {
-  /** A snow total over the days shown, and the lowest to highest one. */
-  snow: length(288.8, TENTHS),
-  snowSpan: lengthRange(188.8, 288.8, TENTHS),
-  snowMath: [
-    stakeMathText(0.88, 0.88, 0, 28.8)!,
-    // All the water, with the longer of its two endings: "part rain" and "all rain".
-    stakeMathText(0.88, 0.8, 0.08, null)!,
-  ],
-  blockSpan: longestBlock.range!,
-  blockWater: longestBlock.water!,
-  blockRain: longestBlock.rain!,
-  depthSpan: lengthRange(188, 288, { rounding: "whole" }),
-  temperatureSpan: "-88–-88",
-  feelsLike: feelsLikeText(-88)!,
-  freezingSpan: "18,800–28,800",
-  wind: "188",
-  gustSpan: "188 to 288",
-  /** The likely temperatures (MEDI-854). */
-  temperatureBand: "-88 to -88",
-  gusts: ["gusts 188–288", "gusts not given"],
-  directions: [compassWord(225), compassWord(315)],
-  sky: "Mostly cloudy",
-  skyDetails: ["10 mi or more", "0.8 mi"].map((visibility) =>
-    skyDetails({ ...longestSky, visibility })!,
-  ),
-} as const;
+export const LONGEST = { imperial: longestIn("imperial"), metric: longestIn("metric") } as const;
 
 /** Space between the stake and its card, and the widest a card gets, in px. */
 export const CARD_GAP = 14;
@@ -405,10 +430,10 @@ export function cardBox(
 }
 
 /** A day's snow from the lowest to the highest model, such as "0.7–7.9″". */
-export function dayRangeText(day: SnowDay): string {
+export function dayRangeText(day: SnowDay, units: UnitSystem = UNIT_SYSTEM): string {
   if (day.snow === null) return "No data";
   if (isNoSnow(day.snow)) return "No snow";
-  return lengthRange(day.snow.low, day.snow.high, { rounding: "tenths" });
+  return lengthRange(day.snow.low, day.snow.high, { system: units, rounding: "tenths" });
 }
 
 export interface TableRow {
@@ -420,14 +445,15 @@ export interface TableRow {
   water: (string | null)[];
 }
 
-const water2 = (value: Value) => (value === null ? null : length(value, WATER));
-
 /**
  * The snow by model table: every model by day, in `byName` order, each total rounded once, with its
  * water over the same hours. A last row gives the average of the models in consensus that have a snow total that day, and
  * the average water of those same models, so the row's two numbers describe one set of models.
  */
-export function snowTable(days: SnowDay[]): TableRow[] {
+export function snowTable(days: SnowDay[], units: UnitSystem = UNIT_SYSTEM): TableRow[] {
+  const snowText = snowIn(units);
+  const water2 = (value: Value) =>
+    value === null ? null : length(value, { system: units, kind: "water", rounding: "hundredths" });
   const first = days[0]?.byModel ?? [];
   const rows: TableRow[] = byName(first.map((b) => b.model)).map((model) => {
     const of = (d: SnowDay) => d.byModel.find((b) => b.model.id === model.id);
@@ -463,24 +489,82 @@ export function isSideways(dx: number, dy: number): boolean {
   return Math.abs(dx) >= 6 && Math.abs(dx) > Math.abs(dy);
 }
 
-/** Labelled snow gridlines above 0: every 5 in, or wider steps for a bigger storm. */
-export function snowTicks(top: number): number[] {
-  const step = top < 20 ? 5 : top < 50 ? 10 : 20;
-  return Array.from({ length: Math.floor(top / step) }, (_, k) => (k + 1) * step);
+/** Steps between the labelled snow gridlines: the first whose `under` the scale's top is under. */
+const SNOW_STEPS: Record<UnitSystem, { under: number; step: number }[]> = {
+  imperial: [
+    { under: 20, step: 5 },
+    { under: 50, step: 10 },
+    { under: Infinity, step: 20 },
+  ],
+  metric: [
+    { under: 50, step: 10 },
+    { under: 125, step: 25 },
+    { under: 300, step: 50 },
+    { under: Infinity, step: 100 },
+  ],
+};
+
+/** Labelled snow gridlines above 0, as inches: every 5 in or 10 cm, or wider steps for a bigger storm. */
+export function snowTicks(top: number, units: UnitSystem = UNIT_SYSTEM): number[] {
+  // To hundredths, so 50 cm that went to inches and back is 50.
+  const high = Number(measureIn("snow", top, units).toFixed(2));
+  const { step } = SNOW_STEPS[units].find(({ under }) => high < under)!;
+  return Array.from({ length: Math.floor(high / step) }, (_, k) =>
+    measureFrom("snow", (k + 1) * step, units),
+  );
 }
 
-/** Top of the snow scale: 10 in, or more for a bigger storm, in whole inches. */
-export function snowTop(highs: number[]): number {
-  const high = Math.max(0, ...highs);
-  return high <= 10 ? 10 : Math.ceil(high / 2) * 2;
+/** Top of the snow scale, as inches: 10 in or 25 cm, or more for a bigger storm, in steps of 2 in or 5 cm. */
+export function snowTop(highs: number[], units: UnitSystem = UNIT_SYSTEM): number {
+  const high = Number(measureIn("snow", Math.max(0, ...highs), units).toFixed(6));
+  const scale = units === "metric" ? { least: 25, step: 5 } : { least: 10, step: 2 };
+  const top = high <= scale.least ? scale.least : Math.ceil(high / scale.step) * scale.step;
+  return measureFrom("snow", top, units);
+}
+
+/** The marks on the stake's pole from 0 to the scale's top, as inches: one an inch, or one every 5 cm. */
+export function poleMarks(top: number, units: UnitSystem = UNIT_SYSTEM): number[] {
+  const step = units === "metric" ? 5 : 1;
+  const count = Math.round(measureIn("snow", top, units) / step);
+  return Array.from({ length: count + 1 }, (_, k) => measureFrom("snow", k * step, units));
 }
 
 /**
- * The snow depth row's scale: from 0 to a round number at or above the deepest model, at least
- * 10 in, so a thin pack doesn't fill the row. Steps of 5, 10, 20, 50 or 100 in up to 200 in and past.
+ * A snow depth scale, as inches: from 0 to a round number at or above the deepest value, at least 10 in
+ * or 25 cm, so a thin pack doesn't fill it. Steps of 5, 10, 20, 50 or 100 up to 200 and past.
  */
-export function depthDomain(highs: number[]): { domain: [number, number]; ticks: number[] } {
-  return niceDomain(0, Math.max(10, ...highs), 3);
+export function depthDomain(
+  highs: number[],
+  units: UnitSystem = UNIT_SYSTEM,
+): { domain: [number, number]; ticks: number[] } {
+  const least = units === "metric" ? measureFrom("snow", 25, units) : 10;
+  return roundDomain("snow", 0, Math.max(least, ...highs), 3, units);
+}
+
+const TEMPERATURE: Record<UnitSystem, { freezing: number; step: number; clear: number }> = {
+  imperial: { freezing: 32, step: 10, clear: 12 },
+  metric: { freezing: 0, step: 5, clear: 5 },
+};
+
+/**
+ * The temperature row's scale, as °F: whole tens of °F or fives of °C, so the lines fill the row. Its
+ * gridlines stay clear of the freezing line's own label.
+ */
+export function temperatureScale(
+  values: number[],
+  units: UnitSystem = UNIT_SYSTEM,
+): { domain: [number, number]; ticks: number[] } {
+  const { freezing, step, clear } = TEMPERATURE[units];
+  const shown = values.map((v) => measureIn("temperature", v, units));
+  const low = Math.floor(Math.min(freezing, ...shown) / step) * step;
+  const high = Math.ceil(Math.max(freezing, ...shown) / step) * step;
+  // Every second step, but every step on a narrow scale in °C, where 10 and -10 can both be off it.
+  const every = units === "metric" && high - low < 20 ? step : 2 * step;
+  const ticks = Array.from({ length: (high - low) / step }, (_, k) => low + (k + 1) * step).filter(
+    (t) => t % every === 0 && Math.abs(t - freezing) >= clear,
+  );
+  const back = (t: number) => measureFrom("temperature", t, units);
+  return { domain: [back(low), back(high)], ticks: ticks.map(back) };
 }
 
 /**
@@ -491,6 +575,8 @@ export function depthDomain(highs: number[]): { domain: [number, number]; ticks:
  * its width is measured again.
  */
 const SCALE_LABEL_WIDTH = 58;
+/** "100 km/h" and "200 km/h" are 62 (measured 2027-01-02). The other metric labels are narrower than these. */
+const KMH_LABEL_WIDTH = 66;
 const FREEZING_LABEL_WIDTH = 100;
 const ELEVATION_LABEL_WIDTH = 160;
 /** The snow total's notes, longest first: the first with room is drawn (the long one never on phones). */
@@ -502,21 +588,25 @@ export const SOLID_NOTES = [
 export const LABEL_INSET = 4;
 
 const SCALE_ROOM = LABEL_INSET + SCALE_LABEL_WIDTH;
+const WIND_ROOM: Record<UnitSystem, number> = {
+  imperial: SCALE_ROOM,
+  metric: LABEL_INSET + KMH_LABEL_WIDTH,
+};
 
 /**
  * The room each chart's labels take at its edges (MEDI-622). Every label keeps one edge, whatever
  * hour is chosen: the scale's on the right, or on the left where the freezing label has the right;
  * line names on the right; the sky's row names on the left.
  */
-export const EDGE_ROOM: Readonly<Record<ChartId, EdgeRoom>> = {
+export const edgeRoom = (units: UnitSystem = UNIT_SYSTEM): Readonly<Record<ChartId, EdgeRoom>> => ({
   snow: { left: 0, right: SCALE_ROOM },
   snowfall: { left: 0, right: SCALE_ROOM },
   temperature: { left: SCALE_ROOM, right: LABEL_INSET + FREEZING_LABEL_WIDTH },
   freezing: { left: SCALE_ROOM, right: LABEL_INSET + ELEVATION_LABEL_WIDTH },
-  wind: { left: 0, right: SCALE_ROOM },
+  wind: { left: 0, right: WIND_ROOM[units] },
   sky: { left: NAME_ROOM, right: 0 },
   depth: { left: 0, right: SCALE_ROOM },
-};
+});
 
 /**
  * The right edge for the snow total's note, "Every model has at least this much": the rightmost

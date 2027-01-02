@@ -7,7 +7,7 @@ import {
   alertTypeLabel,
   isCanadian,
   lookUpTownForecast,
-  milesText,
+  townDistance,
   townShown,
   type TownForecastResult,
 } from "./town-forecast";
@@ -118,7 +118,7 @@ describe("what the page shows", () => {
     [0.4, "under 1 mile"],
     [2000, "1,243 miles"],
   ])("GivenADistanceOf%sKm_WhenWritten_ThenReads%s", (km, text) => {
-    expect(milesText(km)).toBe(text);
+    expect(townDistance(km)).toBe(text);
   });
 
   it("GivenAnAlertType_WhenLabelled_ThenStartsWithACapital", () => {

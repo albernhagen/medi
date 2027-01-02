@@ -165,8 +165,10 @@ describe("/forecast with a place", () => {
       }),
     );
     const page = await ForecastPage({ searchParams: Promise.resolve(searchParams) });
-    // The page is inside the elevation choices (MEDI-653).
-    const screen = (page.props as { children: { props: object } }).children;
+    // The page is inside the units (MEDI-898) and the elevation choices (MEDI-653).
+    const inside = (node: object) =>
+      (node as { props: { children: { props: object } } }).props.children;
+    const screen = inside(inside(page));
     return (screen.props as { remember?: { props: object } | null }).remember?.props;
   }
 
