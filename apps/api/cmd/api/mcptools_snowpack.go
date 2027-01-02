@@ -165,7 +165,7 @@ func init() {
 			Name:  "get_snowpack",
 			Title: "Snowpack against normal",
 			Description: "Returns the measured snowpack now for 1 to 10 places in the US and Canada in one call: percent of normal, percent of the usual peak, snow water and snow depth, " +
-				"each from the nearest snow station within 50 miles that has a recent reading and a normal. Percent of normal compares snow water, the water held in the snow, not depth. " +
+				"each from the nearest snow station within 50 miles that has a recent reading and a normal. Use it for how the snowpack compares with a usual year. Percent of normal compares snow water, the water held in the snow, not depth. " +
 				"Name the station and its reading time with the numbers. A place that failed has status failed and the others still come back.",
 			Annotations: readOnly,
 		}, app.mcpGetSnowpack)
@@ -173,14 +173,14 @@ func init() {
 			Name:  "get_snow_season",
 			Title: "Snow season so far",
 			Description: "Returns one place's season of snow water against normal and past seasons, the same values as the season chart on Medi's site. " +
-				"One entry a week from October 1, plus the newest reading; give from and to for every day of a range in this season. Past seasons are lined up with those days by calendar date.",
+				"Use it for how the season went or how it compares with other years; get_snowpack has today alone, for several places. One entry a week from October 1, plus the newest reading; give from and to for every day of a range in this season. Past seasons are lined up with those days by calendar date.",
 			Annotations: readOnly,
 		}, app.mcpGetSnowSeason)
 		mcp.AddTool(server, &mcp.Tool{
 			Name:  "list_snow_stations",
 			Title: "Snow stations near a place",
 			Description: "Lists the snow stations within 50 miles of a place in the US or British Columbia, nearest first, with their latest snow depth, new snow, snow water and air temperature. " +
-				"Alberta's stations are not in it; get_snowpack and get_snow_season use them.",
+				"Use it for what was measured on the ground and where, such as last night's new snow. Alberta's stations are not in it; get_snowpack and get_snow_season use them.",
 			Annotations: readOnly,
 		}, app.mcpListSnowStations)
 	})

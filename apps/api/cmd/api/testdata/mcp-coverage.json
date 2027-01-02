@@ -1,0 +1,111 @@
+{
+  "routes": {
+    "GET /me": { "tools": ["whoami"] },
+    "PUT /me/units": { "reason": "changes a setting" },
+    "GET /invites": { "reason": "other people's emails, which Claude never gets" },
+    "POST /invites": { "reason": "changes the invite list" },
+    "POST /invites/welcome": { "reason": "sends an email" },
+    "POST /invites/remove": { "reason": "changes the invite list" },
+    "POST /invites/caic-discussion": { "reason": "changes who reads CAIC's text" },
+    "GET /admin/status": { "tools": ["get_admin_status"] },
+
+    "GET /location/forecast-point": { "tools": ["find_place"] },
+    "GET /places/search": { "tools": ["find_place"] },
+    "GET /places/around": { "tools": ["find_place"] },
+    "GET /places/nearby": { "tools": ["find_place"] },
+    "GET /places/official": { "tools": ["find_place"] },
+
+    "GET /weather/forecast": { "tools": ["get_forecast"] },
+    "GET /weather/probabilities": { "tools": ["get_snow_chances"] },
+    "GET /weather/discussion": { "tools": ["get_forecast_discussion"] },
+    "GET /weather/town-forecast": { "tools": ["get_forecast_discussion", "get_weather_warnings"] },
+    "GET /weather/alerts": { "tools": ["get_weather_warnings"] },
+
+    "GET /snow/depth": { "tools": ["list_snow_stations", "get_area_history"] },
+    "GET /snow/stations": { "tools": ["list_snow_stations"] },
+    "GET /snow/stations/map": { "tools": ["list_snow_stations"] },
+    "GET /snow/season": { "tools": ["get_snowpack", "get_snow_season"] },
+    "GET /snow/map/:layer/:z/:x/:y": {
+      "reason": "a picture; get_estimated_snow has its numbers at a place"
+    },
+    "GET /snow/map/point": { "tools": ["get_estimated_snow"] },
+
+    "GET /history": { "tools": ["get_area_history"] },
+
+    "GET /avalanche/forecast": { "tools": ["get_avalanche_forecast"] },
+    "GET /avalanche/reports": { "tools": ["list_nearby_avalanches"] },
+    "GET /avalanche/activity": { "tools": ["list_nearby_avalanches"] },
+    "GET /avalanche/map": {
+      "reason": "needs a large tool of its own, a follow-up ticket of MEDI-837 in epic MEDI-485; list_nearby_avalanches has the last 30 days within 31 miles of a place"
+    },
+    "GET /avalanche/zones": { "tools": ["list_avalanche_danger"] },
+    "GET /avalanche/discussion": { "tools": ["get_regional_discussion"] },
+
+    "GET /areas": { "tools": ["list_areas"] },
+    "POST /areas": { "tools": ["save_area"] },
+    "PATCH /areas/:id": { "reason": "changes a saved area; Claude can only add one" },
+    "DELETE /areas/:id": { "reason": "deletes a saved area; Claude can only add one" },
+    "PUT /areas/:id/elevations": { "reason": "changes a saved area; Claude can only add one" },
+    "GET /areas/:id/elevations/suggested": {
+      "reason": "a starting point for the form that changes an area's elevations, worked out from the elevation list_areas has"
+    },
+    "GET /areas/alert-choices": { "tools": ["list_areas"] },
+    "PUT /areas/alert-choices": { "reason": "changes a setting" },
+    "PUT /areas/:id/alert-choices": { "reason": "changes a setting" },
+    "GET /areas/:id/glance": { "tools": ["compare_areas"] },
+    "GET /areas/:id/summary": { "tools": ["get_area_summary"] },
+    "GET /areas/:id/video-summary": { "tools": ["get_area_summary"] },
+    "GET /areas/:id/forecast-scores": { "tools": ["get_forecast_scores"] },
+    "GET /forecast-scores/benchmark": { "tools": ["get_forecast_scores"] },
+
+    "GET /push/key": { "reason": "the key a browser needs to sign up for notifications" },
+    "GET /push/devices": { "reason": "which devices get notifications: a setting, not mountain data" },
+    "POST /push/devices": { "reason": "changes a setting" },
+    "DELETE /push/devices/:id": { "reason": "changes a setting" },
+    "POST /push/devices/:id/test": { "reason": "sends a notification" },
+
+    "GET /oauth/request": { "reason": "the page that connects Claude" },
+    "POST /oauth/approve": { "reason": "the page that connects Claude" }
+  },
+  "hosts": {
+    "tiles.openfreemap.org": { "reason": "the background map's pictures" },
+    "elevation-tiles-prod.s3.amazonaws.com": {
+      "reason": "the map's shaded terrain; find_place has a point's elevation"
+    },
+    "openfreemap.org": { "reason": "credit for the background map" },
+    "www.openmaptiles.org": { "reason": "credit for the background map" },
+    "github.com": { "reason": "credit for the shaded terrain" },
+    "www.openstreetmap.org": { "tools": ["find_place"] },
+    "photon.komoot.io": { "tools": ["find_place"] },
+    "apps.nationalmap.gov": { "tools": ["find_place"] },
+
+    "open-meteo.com": { "tools": ["get_forecast", "get_snow_chances", "compare_areas"] },
+    "creativecommons.org": { "reason": "the licence of Open-Meteo's data" },
+    "www.weather.gov": { "tools": ["get_forecast_discussion", "get_weather_warnings"] },
+    "forecast.weather.gov": {
+      "reason": "a link to the National Weather Service's own forecast page; Medi doesn't read it"
+    },
+    "weather.gc.ca": { "tools": ["get_forecast_discussion", "get_weather_warnings"] },
+    "eccc-msc.github.io": { "tools": ["get_forecast_discussion", "get_weather_warnings"] },
+
+    "avalanche.org": { "tools": ["get_avalanche_forecast", "list_avalanche_danger"] },
+    "avalanche.ca": { "tools": ["get_avalanche_forecast", "list_nearby_avalanches"] },
+    "avalanche.state.co.us": { "tools": ["get_regional_discussion", "list_nearby_avalanches"] },
+
+    "www.nohrsc.noaa.gov": { "tools": ["get_estimated_snow"] },
+    "nwcc-apps.sc.egov.usda.gov": { "tools": ["list_snow_stations"] },
+    "aqrt.nrs.gov.bc.ca": { "tools": ["list_snow_stations"] },
+
+    "accounts.google.com": { "reason": "signing in to the site" },
+    "oauth2.googleapis.com": { "reason": "signing in to the site" },
+    "identitytoolkit.googleapis.com": { "reason": "signing in to the site" },
+    "securetoken.googleapis.com": { "reason": "signing in to the site" },
+    "metadata.google.internal": { "reason": "how the web server signs in to the API" },
+    "medi.andybernhagen.com": { "reason": "Medi's own address" },
+    "medi.invalid": { "reason": "a made-up address for checking a path" },
+    "claude.ai": { "reason": "where the page that connects Claude goes back to" },
+    "claude.com": { "reason": "where the page that connects Claude goes back to" },
+    "localhost": { "reason": "where the page that connects Claude goes back to" },
+    "127.0.0.1": { "reason": "where the page that connects Claude goes back to" }
+  }
+}

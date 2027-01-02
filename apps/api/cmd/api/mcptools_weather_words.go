@@ -47,14 +47,14 @@ func init() {
 			Name:  "get_weather_warnings",
 			Title: "Weather warnings",
 			Description: "Returns the weather warnings and watches in force at one place, in the source's own words, with their times and links: the National Weather Service's in the US, Environment Canada's in Canada. " +
-				"An error means it isn't known whether there are any, never that there are none. Avalanche danger is in get_avalanche_forecast.",
+				"Use it when the person asks about storms or hazards, or plans a trip for the next days. An error means it isn't known whether there are any, never that there are none. Avalanche danger is in get_avalanche_forecast.",
 			Annotations: readOnly,
 		}, app.mcpGetWeatherWarnings)
 		mcp.AddTool(server, &mcp.Tool{
 			Name:  "get_forecast_discussion",
 			Title: "Forecasters' discussion",
 			Description: "Returns what the local forecasters wrote for one place, with its issue time and link: in the US the National Weather Service office's Area Forecast Discussion, which gives the reasoning and how sure they are; " +
-				"in Canada, which has no discussion, Environment Canada's text forecast for the nearest town, in the valley. Numbers for the place itself are in get_forecast.",
+				"in Canada, which has no discussion, Environment Canada's text forecast for the nearest town, in the valley. Use it for why the forecast is what it is; the numbers for the place itself are in get_forecast.",
 			Annotations: readOnly,
 		}, app.mcpGetForecastDiscussion)
 	})

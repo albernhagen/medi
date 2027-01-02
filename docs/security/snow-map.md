@@ -4,11 +4,12 @@ Covers `GET /snow/map/{layer}/{z}/{x}/{y}` and `GET /snow/map/point` in the Go A
 
 ## Entry points
 
-| Entry point                                      | Who can reach it         | Authn/authz                                                           | Note                                                    |
-| ------------------------------------------------ | ------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------- |
-| `GET /snow/map/{layer}/{z}/{x}/{y}`              | Signed-in, invited users | Firebase ID token for an invited email, the one middleware (ADR-0062) | One of two words and three numbers in; a PNG out        |
-| `GET /snow/map/point`                            | Signed-in, invited users | The same                                                              | Two numbers in                                          |
-| Outbound calls to `mapservices.weather.noaa.gov` | Only the API process     | HTTPS, no credentials                                                 | 5-second timeout, at most 2 at once and 5,000 a UTC day |
+| Entry point                                      | Who can reach it                     | Authn/authz                                                           | Note                                                      |
+| ------------------------------------------------ | ------------------------------------ | --------------------------------------------------------------------- | --------------------------------------------------------- |
+| `GET /snow/map/{layer}/{z}/{x}/{y}`              | Signed-in, invited users             | Firebase ID token for an invited email, the one middleware (ADR-0062) | One of two words and three numbers in; a PNG out          |
+| `GET /snow/map/point`                            | Signed-in, invited users             | The same                                                              | Two numbers in                                            |
+| Claude's `get_estimated_snow` on `/mcp`          | Claude, for a person who approved it | `/mcp`'s token and invite check                                       | 1 to 10 points a call ([tools](claude-snowpack-tools.md)) |
+| Outbound calls to `mapservices.weather.noaa.gov` | Only the API process                 | HTTPS, no credentials                                                 | 5-second timeout, at most 2 at once and 5,000 a UTC day   |
 
 ## Mitigations in place
 
@@ -20,4 +21,4 @@ Covers `GET /snow/map/{layer}/{z}/{x}/{y}` and `GET /snow/map/point` in the Go A
 
 ## Open risks
 
-- [R-MEDI-809](risks/R-MEDI-809.md): one person can use up the day's calls to NOAA.
+- [R-MEDI-809](risks/R-MEDI-809.md): one person, or their Claude, can use up the day's calls to NOAA.

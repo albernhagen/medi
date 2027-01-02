@@ -172,6 +172,29 @@ func TestParse_GivenAWrongEntry_ThenAnErrorThatNamesItAndTheReason(t *testing.T)
 	}
 }
 
+func TestInState_GivenANameOrItsLetters_ThenThatStatesPlacesOnly(t *testing.T) {
+	list := load(t)
+	total := 0
+	for name, state := range states {
+		want, err := list.InState(name)
+		if err != nil || len(want) == 0 || slices.ContainsFunc(want, func(p Place) bool { return p.State != name }) {
+			t.Fatalf("%s: %d places, %v", name, len(want), err)
+		}
+		total += len(want)
+		if got, err := list.InState(" " + strings.ToUpper(state.code) + " "); err != nil || len(got) != len(want) {
+			t.Errorf("%s by its letters: %d places, %v; want %d", name, len(got), err, len(want))
+		}
+	}
+	if total != len(list.All()) {
+		t.Errorf("the states have %d places, the list %d", total, len(list.All()))
+	}
+	for _, state := range []string{"", "Texas"} {
+		if got, err := list.InState(state); !errors.Is(err, ErrUnknownState) || got != nil {
+			t.Errorf("%q: %v, %v", state, got, err)
+		}
+	}
+}
+
 func TestNear_GivenAPoint_ThenThePlacesWithinTheRadiusNearestFirst(t *testing.T) {
 	list := load(t)
 	near, err := list.Near(37.898, -107.713, DefaultRadiusMiles)

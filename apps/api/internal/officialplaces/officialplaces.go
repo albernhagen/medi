@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -120,6 +121,9 @@ var states = map[string]struct {
 	"Alberta":          {"ab", "CA", 48.9, 60.1, -120.1, -109.9},
 }
 
+// ErrUnknownState means the list doesn't cover the state or province.
+var ErrUnknownState = fmt.Errorf("the list of well-known places covers only %s", strings.Join(slices.Sorted(maps.Keys(states)), ", "))
+
 var slug = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // validate checks every entry and returns all that is wrong with them.
@@ -197,6 +201,18 @@ func (l *List) All() []Place { return slices.Clone(l.places) }
 
 // ValidRadius reports whether miles is a number above 0 and at most MaxRadiusMiles.
 func ValidRadius(miles float64) bool { return miles > 0 && miles <= MaxRadiusMiles }
+
+// InState returns the places in a state or province, by its full name or its two letters, in the file's order.
+// Case doesn't count. It returns ErrUnknownState for one the list doesn't cover.
+func (l *List) InState(state string) ([]Place, error) {
+	state = strings.TrimSpace(state)
+	for name, s := range states {
+		if strings.EqualFold(state, name) || strings.EqualFold(state, s.code) {
+			return slices.DeleteFunc(l.All(), func(p Place) bool { return p.State != name }), nil
+		}
+	}
+	return nil, ErrUnknownState
+}
 
 // Near returns the places within miles of a point in a straight line, nearest first. It returns
 // ErrInvalidPoint or ErrInvalidRadius for a point or a radius out of range.

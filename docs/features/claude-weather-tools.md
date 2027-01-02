@@ -10,10 +10,11 @@ A missing value is always `null`, never 0. The unit is in each field's name, exc
 
 ### `find_place`
 
-Takes a `name`, or a `latitude` and `longitude`.
+Takes a `name`, a `latitude` and `longitude`, or a `state`.
 
 - **A name** gives the [search box's places](place-search.md), at most 8, with their kind and region: those on Medi's own list first, marked `official`. When the map can't be searched, `unavailable` says so and the official places still come back.
-- **A point** gives its elevation, county and time zone, the peaks, passes and ski areas within 10 miles, and the [official places](official-places.md) within a mile. It never gives a place a person saved. A part that failed is named in `unavailable`.
+- **A point** gives its elevation, county and time zone, the peaks, passes and ski areas within 10 miles, and the [official places](official-places.md) within a mile. `radiusMiles`, up to 100, looks further for official places. It never gives a place a person saved. A part that failed is named in `unavailable`.
+- **A state or province**, in full or as two letters, gives every official place there, such as all 35 in Utah. Any other state is refused with the nine the list covers.
 
 ### `get_forecast`
 

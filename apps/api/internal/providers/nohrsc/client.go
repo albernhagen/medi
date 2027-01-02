@@ -41,9 +41,6 @@ const (
 	valueField = "Service Pixel Value"
 )
 
-// ErrDailyCap means the day's calls are used up; none is made until the next UTC day.
-var ErrDailyCap = errors.New("reached the daily cap of calls to NOAA's snow service")
-
 // serviceLayer is where the service keeps one of the analysis's maps.
 type serviceLayer struct {
 	// image is the layer with the picture and values, and footprint the one with the valid time.
@@ -245,7 +242,7 @@ func (c *Client) ask(ctx context.Context, path string, q url.Values, maxBytes in
 		}
 		// The query holds the point someone opened: keep it out of the log and the error.
 		err = fmt.Errorf("NOAA's snow service, %s: %w", path, err)
-		if ctx.Err() != nil || errors.Is(err, ErrDailyCap) {
+		if ctx.Err() != nil || errors.Is(err, snowmap.ErrDailyCap) {
 			break
 		}
 		c.logger.Warn("a request to NOAA's snow service failed", "path", path, "error", err)
@@ -298,7 +295,7 @@ func (c *Client) take() error {
 		c.day, c.used = day, 0
 	}
 	if c.used >= DailyCallCap {
-		return fmt.Errorf("%w (%d)", ErrDailyCap, DailyCallCap)
+		return fmt.Errorf("%w (%d)", snowmap.ErrDailyCap, DailyCallCap)
 	}
 	c.used++
 	if c.used == DailyCallCap {

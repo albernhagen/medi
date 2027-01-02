@@ -1,6 +1,6 @@
 # Snow map: depth and water over an area
 
-The API serves pictures of snow depth and snow water over an area, and both numbers at a point, from NOAA's daily snow analysis (MEDI-809). The area page's [Maps view](area-maps.md) draws them on Medi's map.
+The API serves pictures of snow depth and snow water over an area, and both numbers at a point, from NOAA's daily snow analysis (MEDI-809). The area page's [Maps view](area-maps.md) draws them on Medi's map. Claude reads the numbers with [`get_estimated_snow`](claude-snowpack-tools.md#get_estimated_snow) (MEDI-837).
 
 One in, one out: this adds two API endpoints and replaces nothing. The other snow routes answer for stations only.
 

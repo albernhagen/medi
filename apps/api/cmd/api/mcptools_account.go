@@ -20,7 +20,7 @@ func init() {
 		mcp.AddTool(server, &mcp.Tool{
 			Name:        "whoami",
 			Title:       "Who is signed in",
-			Description: "Returns the email of the Medi account this connection is signed in to, and whether it is Medi's owner.",
+			Description: "Returns the email of the Medi account this connection is signed in to, and whether it is Medi's owner. Use it when the person asks which account is connected.",
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(bool)},
 		}, app.mcpWhoAmI)
 	})

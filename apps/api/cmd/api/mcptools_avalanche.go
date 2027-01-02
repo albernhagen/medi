@@ -222,7 +222,7 @@ func init() {
 			Name:  "get_avalanche_forecast",
 			Title: "Avalanche forecast",
 			Description: "Returns the avalanche center's forecast for 1 to 10 places in the US and Canada in one call: danger by elevation band for today and tomorrow, problems, bottom line, " +
-				"warnings in effect, issue and expiry times and the center's link. Ask with fullText for one place to get everything the center wrote. " +
+				"warnings in effect, issue and expiry times and the center's link. Use it for any question about the danger at a place. Ask with fullText for one place to get everything the center wrote. " +
 				"When expiredNotice is there, say first that the forecast has expired. A place without a forecast is not a place without danger." + avalancheToolRules,
 			Annotations: readOnly,
 		}, app.mcpGetAvalancheForecast)
@@ -230,14 +230,14 @@ func init() {
 			Name:  "list_avalanche_danger",
 			Title: "Avalanche danger by zone",
 			Description: "Lists the US and Canadian avalanche forecast zones in a region or a box on the map, each with its single danger rating for today, or for the day in ratingDate. Give region, box or both. " +
-				"Use get_avalanche_forecast for the danger by elevation and the problems. When expiredNotice is there, say it first." + avalancheToolRules,
+				"Use it to compare zones or to see a whole state or range; get_avalanche_forecast has the danger by elevation and the problems. When expiredNotice is there, say it first." + avalancheToolRules,
 			Annotations: readOnly,
 		}, app.mcpListAvalancheDanger)
 		mcp.AddTool(server, &mcp.Tool{
 			Name:  "list_nearby_avalanches",
 			Title: "Avalanches reported near a place",
 			Description: "Lists the avalanches and field reports within 31 miles of a place in the last 30 days, newest first, each with its date, distance, source and link. " +
-				"Medi has public reports for Canada and, for some accounts, the Colorado Avalanche Information Center's for Colorado. It has none for other places, so an empty list says nothing about them. " +
+				"Use it for what slid or what people saw lately. Medi has public reports for Canada and, for some accounts, the Colorado Avalanche Information Center's for Colorado. It has none for other places, so an empty list says nothing about them. " +
 				"When limited is there, say that some records are limited." + avalancheToolRules,
 			Annotations: readOnly,
 		}, app.mcpListNearbyAvalanches)
@@ -245,7 +245,7 @@ func init() {
 			Name:  "get_regional_discussion",
 			Title: "CAIC's Regional Discussion",
 			Description: "Returns the Colorado Avalanche Information Center's (CAIC's) Regional Discussion for a place in Colorado, with its issue and expiry times, for the accounts that may read it in Medi. " +
-				"Any other account gets status link_only: give the link, and don't look for the text elsewhere. When expiredNotice is there, say first that it has expired." + avalancheToolRules,
+				"Use it for the reasoning behind Colorado's danger; get_avalanche_forecast has the danger itself. Any other account gets status link_only: give the link, and don't look for the text elsewhere. When expiredNotice is there, say first that it has expired." + avalancheToolRules,
 			Annotations: readOnly,
 		}, app.mcpGetRegionalDiscussion)
 	})

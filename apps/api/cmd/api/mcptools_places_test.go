@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -93,6 +94,70 @@ func TestFindPlace_GivenAPoint_ThenItsElevationAndTheNamedPlacesAsTheSiteHasThem
 	}
 }
 
+// siteOfficialPlaces are the places GET /places/official answers.
+func siteOfficialPlaces(t *testing.T, tools *snowTools, query string) []OfficialPlace {
+	t.Helper()
+	w := tools.send(http.MethodGet, "/places/official"+query, tools.firebaseToken("friend@example.com"), "", "")
+	var body OfficialPlacesResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("the site: %d %s", w.Code, w.Body)
+	}
+	return body.Places
+}
+
+// wantOfficialPlaces checks that find_place gave the site's places, in its order.
+func wantOfficialPlaces(t *testing.T, got map[string]any, want []OfficialPlace) {
+	t.Helper()
+	places, _ := got["officialPlaces"].([]any)
+	if len(places) != len(want) || len(want) == 0 {
+		t.Fatalf("%d places, the site has %d", len(places), len(want))
+	}
+	for i, p := range want {
+		place := places[i].(map[string]any)
+		wantFields(t, place, map[string]any{"name": p.Name, "kind": p.Kind, "latitude": p.Latitude, "longitude": p.Longitude,
+			"elevationFeet": p.ElevationFeet, "region": p.Region, "state": p.State})
+		if also, _ := place["alsoCalled"].([]any); len(also) != len(p.AlsoCalled) {
+			t.Errorf("%s is also called %v, the site has %v", p.Name, also, p.AlsoCalled)
+		}
+		if distance, ok := place["distanceMiles"].(float64); ok != (p.DistanceMiles != nil) || ok && distance != round2(*p.DistanceMiles) {
+			t.Errorf("%s: distance = %v", p.Name, place["distanceMiles"])
+		}
+	}
+}
+
+func TestFindPlace_GivenAState_ThenEveryOfficialPlaceTheSiteHasThere(t *testing.T) {
+	// The search is down and there is no point lookup: the list needs neither.
+	tools := placeTools(t, &placeProvider{err: errors.New("down")}, nil)
+	byState := map[string][]OfficialPlace{}
+	for _, p := range siteOfficialPlaces(t, tools, "") {
+		byState[p.State] = append(byState[p.State], p)
+	}
+	byState["ut"] = byState["Utah"]
+	for state, want := range byState {
+		// call fails the test over 60,000 characters.
+		got, failure := tools.call(t, "find_place", `{"state":"`+state+`"}`)
+		if failure != "" {
+			t.Fatalf("%s: %s", state, failure)
+		}
+		wantOfficialPlaces(t, got, want)
+	}
+}
+
+func TestFindPlace_GivenAPointAndARadius_ThenTheOfficialPlacesTheSiteHasThere(t *testing.T) {
+	tools := placeTools(t, &placeProvider{}, &stubLocationService{fp: testPoint()})
+	for _, miles := range []string{"25", "100"} {
+		got, failure := tools.call(t, "find_place", `{"latitude":37.812,"longitude":-107.6645,"radiusMiles":`+miles+`}`)
+		if failure != "" {
+			t.Fatal(failure)
+		}
+		wantOfficialPlaces(t, got, siteOfficialPlaces(t, tools, "?latitude=37.812&longitude=-107.6645&radiusMiles="+miles))
+	}
+	got, failure := tools.call(t, "find_place", `{"latitude":30,"longitude":-98,"radiusMiles":25}`)
+	if note, _ := got["note"].(string); failure != "" || got["officialPlaces"] != nil || !strings.Contains(note, "No place on Medi's checked list") {
+		t.Errorf("none in range: %v %q", got, failure)
+	}
+}
+
 func TestFindPlace_GivenAWrongQuestion_ThenTheReason(t *testing.T) {
 	down := &placeProvider{err: errors.New("photon is down at 10.0.0.1")}
 	for name, c := range map[string]struct {
@@ -102,6 +167,11 @@ func TestFindPlace_GivenAWrongQuestion_ThenTheReason(t *testing.T) {
 		"nothing":          {nil, `{}`, "give a name"},
 		"both":             {nil, `{"name":"Aspen","latitude":39,"longitude":-107}`, "give a name"},
 		"half a point":     {nil, `{"latitude":39}`, "both latitude and longitude"},
+		"state and name":   {nil, `{"name":"Aspen","state":"Colorado"}`, "state on its own"},
+		"state and point":  {nil, `{"state":"Colorado","latitude":39,"longitude":-107}`, "state on its own"},
+		"other state":      {nil, `{"state":"Texas"}`, "covers only Alberta, British Columbia, Colorado"},
+		"only a radius":    {nil, `{"radiusMiles":25}`, "needs a latitude and longitude"},
+		"too far":          {nil, `{"latitude":39,"longitude":-107,"radiusMiles":101}`, "at most 100"},
 		"one letter":       {nil, `{"name":"A"}`, "2 to 80"},
 		"the search fails": {nil, `{"name":"Moab"}`, searchUnavailableMessage},
 		"outside":          {&stubLocationService{err: location.ErrNotCovered}, `{"latitude":19,"longitude":-99}`, "outside the US and Canada"},

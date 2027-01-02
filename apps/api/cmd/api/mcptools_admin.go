@@ -15,7 +15,7 @@ func init() {
 			Name:  "get_admin_status",
 			Title: "Medi's jobs and daily caps",
 			Description: "For Medi's owner: when each daily job last finished and whether it worked, and how much of each daily cap is used today. " +
-				"A job with late true hasn't finished for over 26 hours. used is left out when the count can't be read.",
+				"Use it when they ask whether Medi itself is working. A job with late true hasn't finished for over 26 hours. used is left out when the count can't be read.",
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(bool)},
 		}, app.mcpGetAdminStatus)
 	})
