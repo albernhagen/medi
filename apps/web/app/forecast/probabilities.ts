@@ -6,7 +6,15 @@
 
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
-import { length, lengthRange } from "../../lib/units";
+import {
+  length,
+  lengthRange,
+  speed,
+  temperature,
+  UNIT_SYSTEM,
+  unitSuffix,
+  type UnitSystem,
+} from "../../lib/units";
 import { dayName, listWords, type ForecastFailure } from "./forecast";
 import { chancesTime, type Dated } from "./freshness";
 import { factorText } from "./terrain-adjustment";
@@ -418,6 +426,9 @@ export interface ChanceRow {
   cells: { date: string; chance: number | null }[];
 }
 
+/** What the API's 1, 6 and 12 inch chances are called in metric: the nearest round centimetres. */
+const CHANCE_CM: Record<(typeof SNOW_THRESHOLDS)[number], number> = { 1: 2.5, 6: 15, 12: 30 };
+
 /**
  * The chance of at least 1, 6 and 12 inches for each date the charts show, in the charts' order.
  * A date the ensemble has no day for, or doesn't cover, has a null chance: a dash.
@@ -425,11 +436,12 @@ export interface ChanceRow {
 export function chanceRows(
   days: Pick<ChanceDay, "date" | "chances">[],
   dates: string[],
+  units: UnitSystem = UNIT_SYSTEM,
 ): ChanceRow[] {
   const byDate = new Map(days.map((d) => [d.date, d]));
   return SNOW_THRESHOLDS.map((atLeast, k) => ({
     atLeast,
-    label: `${length(atLeast)} or more`,
+    label: `${units === "metric" ? CHANCE_CM[atLeast] + unitSuffix({ system: units }) : length(atLeast)} or more`,
     cells: dates.map((date) => ({ date, chance: byDate.get(date)?.chances[k] ?? null })),
   }));
 }
@@ -460,17 +472,17 @@ export function bandWords(
   };
 }
 
-const SNOW_TENTHS = { rounding: "tenths" } as const;
-export const snowWords = (band: Band | null) =>
+export const snowWords = (band: Band | null, system: UnitSystem = UNIT_SYSTEM) =>
   bandWords(
     band,
-    (v) => length(v, SNOW_TENTHS),
-    (low, high) => lengthRange(low, high, SNOW_TENTHS),
+    (v) => length(v, { system, rounding: "tenths" }),
+    (low, high) => lengthRange(low, high, { system, rounding: "tenths" }),
   );
-/** Gusts in whole mph and temperatures in whole °F: "18 to 27", "-5 to 3". */
-const wholeWords = (band: Band | null) => bandWords(band, (v) => String(Math.round(v)));
-export const gustWords = wholeWords;
-export const temperatureWords = wholeWords;
+/** Gusts in whole mph or km/h and temperatures in whole °F or °C: "18 to 27", "-5 to 3". */
+export const gustWords = (band: Band | null, units: UnitSystem = UNIT_SYSTEM) =>
+  bandWords(band, (v) => String(Number.parseInt(speed(v, units), 10)));
+export const temperatureWords = (band: Band | null, units: UnitSystem = UNIT_SYSTEM) =>
+  bandWords(band, (v) => temperature(v, units).replace("°", ""));
 
 /**
  * "35%", or "<1%" for a chance that rounds to 0 but isn't 0 (short, so a day's cell fits 360 px;

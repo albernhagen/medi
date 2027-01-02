@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
   type KeyboardEvent,
 } from "react";
+import { useUnits } from "../../components/account-units";
 import { Measure } from "../../components/measure";
 import { length, spokenLengths } from "../../lib/units";
 import { dangerLabel, type DangerLevel } from "../areas/areas-map";
@@ -25,7 +26,7 @@ import {
   type AlertType,
   type SaveOutcome,
 } from "./alerts";
-import { sessionFor, type AreaAlerts, type Note } from "./alerts-session";
+import { sessionFor, type AlertsSession, type AreaAlerts, type Note } from "./alerts-session";
 import { HasDevice } from "./devices-section";
 
 /** The server actions the list calls, passed in from the server. */
@@ -44,7 +45,9 @@ export function AlertsList({
   openArea: string | null;
   actions: AlertActions;
 }) {
-  const session = sessionFor(areas);
+  const before = useRef<AlertsSession>(undefined);
+  const session = sessionFor(areas, before.current);
+  before.current = session;
   const { choices, notes, copying } = useSyncExternalStore(
     session.subscribe,
     session.get,
@@ -129,7 +132,7 @@ function AreaRow({
         </button>
       </h2>
       <p id={words} className="muted">
-        <Measure text={choicesInWords(choices)} />
+        <Measure text={choicesInWords(choices, useUnits())} />
       </p>
       <div id={panel} hidden={!open}>
         <fieldset className="alerts-choices" disabled={copying}>
@@ -183,6 +186,7 @@ function AlertRow({
   phoneHint: string | undefined;
   onChange: (next: AlertChoices) => void;
 }) {
+  const system = useUnits();
   const set = (part: object) => onChange({ ...choices, [type]: { ...choices[type], ...part } });
   return (
     <div className="alert-choice" role="group" aria-labelledby={`${id}-name`}>
@@ -223,8 +227,12 @@ function AlertRow({
             onChange={(event) => set({ inches: Number(event.target.value) })}
           >
             {INCHES.map((inches) => (
-              <option key={inches} value={inches} aria-label={spokenLengths(length(inches))}>
-                {length(inches)}
+              <option
+                key={inches}
+                value={inches}
+                aria-label={spokenLengths(length(inches, { system }))}
+              >
+                {length(inches, { system })}
               </option>
             ))}
           </select>

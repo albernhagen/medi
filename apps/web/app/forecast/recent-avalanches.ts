@@ -6,7 +6,7 @@
 
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
-import { distance } from "../../lib/units";
+import { distance, UNIT_SYSTEM, type UnitSystem } from "../../lib/units";
 import {
   ASPECTS,
   avalancheShown,
@@ -364,10 +364,11 @@ function patternText(
   { avalanches, largestSize, personTriggered }: ApiActivity["summary"],
   places: readonly Place[],
   days: ActivityDays,
+  units: UnitSystem,
 ): string {
   const where = patternWords(places, places.length < avalanches);
   return [
-    `${avalanches} ${avalanches === 1 ? "avalanche" : "avalanches"} reported within ${distance(RADIUS_MILES)} in the last ${days} days.`,
+    `${avalanches} ${avalanches === 1 ? "avalanche" : "avalanches"} reported within ${distance(RADIUS_MILES, units)} in the last ${days} days.`,
     largestSize === null
       ? ""
       : avalanches === 1
@@ -386,6 +387,7 @@ function patternText(
 function fieldText(
   { reports, reportsWithCracking, reportsWithCollapsing }: ApiActivity["summary"],
   days: ActivityDays,
+  units: UnitSystem,
 ): string {
   if (reports === 0) return `No field reports nearby in the last ${days} days.`;
   const signs = [
@@ -395,7 +397,7 @@ function fieldText(
     .filter(Boolean)
     .join(" and ");
   return [
-    `${reports} field ${reports === 1 ? "report" : "reports"} within ${distance(RADIUS_MILES)} in the last ${days} days.`,
+    `${reports} field ${reports === 1 ? "report" : "reports"} within ${distance(RADIUS_MILES, units)} in the last ${days} days.`,
     signs ? `${signs}.` : "None noted cracking or collapsing.",
   ].join(" ");
 }
@@ -507,11 +509,12 @@ export function roseOf(rose: readonly ApiRoseCount[]): {
   };
 }
 
-/** What the block shows from one answer, with times written in the point's zone. */
+/** What the block shows from one answer, with times in the point's zone and distances in `units`. */
 export function recentShown(
   result: ActivityResult | null,
   days: ActivityDays,
   zone: string,
+  units: UnitSystem = UNIT_SYSTEM,
 ): RecentShown {
   if (result && !result.ok && "failure" in result) {
     return { kind: "rate_limited", retryAfterSeconds: result.retryAfterSeconds };
@@ -528,7 +531,7 @@ export function recentShown(
   );
   const pages = new Set(sources.map((s) => s.url));
   const rose = roseOf(summary.rose);
-  const away = (miles: number) => `${distance(miles)} away`;
+  const away = (miles: number) => `${distance(miles, units)} away`;
   return {
     kind: "shown",
     days,
@@ -537,6 +540,7 @@ export function recentShown(
       summary,
       found.map((f) => f.place),
       days,
+      units,
     ),
     rose: rose.cells,
     places: rose.places,
@@ -550,7 +554,7 @@ export function recentShown(
       original: !pages.has(report.url),
     })),
     fieldCount: summary.reports,
-    fieldSentence: fieldText(summary, days),
+    fieldSentence: fieldText(summary, days, units),
     fieldReports: reports.filter(isFieldReport).map((report) => ({
       source: report.source,
       id: report.id,

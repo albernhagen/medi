@@ -53,6 +53,13 @@ describe("choicesInWords", () => {
     );
   });
 
+  it("GivenAnAccountOnMetric_ThenTheSavedInchesReadInCentimetres (MEDI-901)", () => {
+    const snow = { email: true, phone: false, inches: 6 };
+    expect(choicesInWords({ ...none, snow }, "metric")).toBe(
+      "Email: 15 cm or more of snow in 24 hours",
+    );
+  });
+
   it("GivenNothingOn_ThenSaysNoAlerts", () => {
     expect(choicesInWords(none)).toBe("No alerts");
   });

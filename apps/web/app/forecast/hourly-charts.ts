@@ -3,7 +3,16 @@
 // blocks, the readings and the words are unit tested here. A missing value is never drawn or read
 // as 0: a model with no value is left out of the chart and its reading.
 
-import { length, lengthRange } from "../../lib/units";
+import {
+  elevation,
+  elevationUnit,
+  length,
+  lengthRange,
+  measureIn,
+  temperature,
+  UNIT_SYSTEM,
+  type UnitSystem,
+} from "../../lib/units";
 import { listWords, mean, type HourlyForecast, type ModelSeries, type Value } from "./forecast";
 
 /** Hours in a block of the snowfall chart, and in a cell of the sky chart. */
@@ -102,7 +111,6 @@ export function snowBlocks(hourly: HourlyForecast): SnowBlock[] {
   });
 }
 
-const WATER = { kind: "water", rounding: "hundredths" } as const;
 const roundsToZero = (value: number, digits: number) => Number(value.toFixed(digits)) === 0;
 
 export interface SnowBlockWords {
@@ -115,28 +123,33 @@ export interface SnowBlockWords {
 }
 
 /** The snowfall chart's reading for one block. */
-export function snowBlockWords(block: SnowBlock | null): SnowBlockWords {
+export function snowBlockWords(
+  block: SnowBlock | null,
+  units: UnitSystem = UNIT_SYSTEM,
+): SnowBlockWords {
   if (!block) return { range: null, water: null, rain: null };
+  const waterMark = (inches: number) =>
+    length(inches, { system: units, kind: "water", rounding: "hundredths" });
   const range =
     block.low === null || block.high === null
       ? null
-      : lengthRange(block.low, block.high, { rounding: "tenths" });
+      : lengthRange(block.low, block.high, { system: units, rounding: "tenths" });
   const water =
     block.water === null || roundsToZero(block.water, 2)
       ? null
-      : `Water in it: about ${length(block.water, WATER)}${
+      : `Water in it: about ${waterMark(block.water)}${
           block.ratio === null ? "" : `, at ${Math.round(block.ratio)} to 1`
         }`;
   const rain =
     block.rain === null || roundsToZero(block.rain, 2)
       ? null
-      : `rain up to ${length(block.rain, WATER)}`;
+      : `rain up to ${waterMark(block.rain)}`;
   return { range, water, rain };
 }
 
 /** "feels like 16°", or null when the point has no feels-like value for the hour. */
-export function feelsLikeText(value: Value): string | null {
-  return value === null ? null : `feels like ${Math.round(value)}°`;
+export function feelsLikeText(value: Value, units: UnitSystem = UNIT_SYSTEM): string | null {
+  return value === null ? null : `feels like ${temperature(value, units)}`;
 }
 
 /** The models that send a value for `pick` at some hour, in the API's order. */
@@ -154,16 +167,16 @@ export const freezingModels = (hourly: HourlyForecast) =>
 /** The models whose gusts the chart draws: every model but the two AI models today. */
 export const gustModels = (hourly: HourlyForecast) => modelsWith(hourly, (h) => h.gust);
 
-const feetFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-
-/** Feet to the nearest 100, with a thousands comma: "9,800 ft". */
-export function feetText(feet: number): string {
-  return `${feetFormat.format(Math.round(feet / 100) * 100)} ft`;
+/** A freezing level to the nearest 100 ft or 50 m, with a thousands comma: "9,800 ft", "3,000 m". */
+export function levelText(feet: number, units: UnitSystem = UNIT_SYSTEM): string {
+  const step = units === "metric" ? 50 : 100;
+  const level = Math.round(measureIn("elevation", feet, units) / step) * step;
+  return `${level.toLocaleString("en-US")} ${elevationUnit(units)}`;
 }
 
 /** The dashed line's label: "This point, 11,122 ft", the point's own elevation, not rounded. */
-export function elevationLabel(feet: number): string {
-  return `This point, ${feetFormat.format(Math.round(feet))} ft`;
+export function elevationLabel(feet: number, units: UnitSystem = UNIT_SYSTEM): string {
+  return `This point, ${elevation(feet, units)}`;
 }
 
 /**
@@ -216,13 +229,18 @@ export function skyWord(low: Value, mid: Value, high: Value): string | null {
 
 const FEET_PER_MILE = 5280;
 
-/** Visibility in feet as miles: "10 mi or more", "6 mi", "0.4 mi". Null when unknown. */
-export function visibilityText(feet: Value): string | null {
+/**
+ * Visibility in feet as miles or kilometres: "10 mi or more", "6 mi", "0.4 mi", or "16 km or more", "10 km",
+ * "0.6 km". Null when unknown.
+ */
+export function visibilityText(feet: Value, units: UnitSystem = UNIT_SYSTEM): string | null {
   if (feet === null) return null;
   const miles = feet / FEET_PER_MILE;
-  if (miles >= 10) return "10 mi or more";
-  if (miles >= 1) return `${Math.round(miles)} mi`;
-  return `${Number(miles.toFixed(1))} mi`;
+  const metric = units === "metric";
+  const unit = metric ? "km" : "mi";
+  if (miles >= 10) return `${metric ? 16 : 10} ${unit} or more`;
+  const far = metric ? measureIn("elevation", feet, units) / 1000 : miles;
+  return `${far >= 1 ? Math.round(far) : Number(far.toFixed(1))} ${unit}`;
 }
 
 /** The sky chart's reading at one hour, each part null when the point has no value. */
@@ -233,14 +251,18 @@ export interface SkyReading {
   visibility: string | null;
 }
 
-export function skyReading(hourly: HourlyForecast, hour: number): SkyReading {
+export function skyReading(
+  hourly: HourlyForecast,
+  hour: number,
+  units: UnitSystem = UNIT_SYSTEM,
+): SkyReading {
   const at = (values: Value[]) => values[hour] ?? null;
   const percent = (v: Value) => (v === null ? null : `${Math.round(v)}%`);
   return {
     word: skyWord(at(hourly.cloudLow), at(hourly.cloudMid), at(hourly.cloudHigh)),
     precipChance: percent(at(hourly.precipChance)),
     humidity: percent(at(hourly.humidity)),
-    visibility: visibilityText(at(hourly.visibility)),
+    visibility: visibilityText(at(hourly.visibility), units),
   };
 }
 

@@ -13,6 +13,7 @@ import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
 import RootLayout from "../layout";
 import { saveAlertsAction } from "../notifications/actions";
 import NotificationsPage from "../notifications/page";
+import { saveUnitsAction } from "../shell/units-actions";
 import {
   addNearbyAction,
   addPlaceAction,
@@ -42,7 +43,10 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
 }));
 vi.mock("next/font/local", () => ({ default: () => ({ variable: "font" }) }));
-vi.mock("next/cache", () => ({ revalidatePath: (path: string) => revalidated.push(path) }));
+vi.mock("next/cache", () => ({
+  revalidatePath: (path: string, type?: string) =>
+    revalidated.push(type ? `${path} ${type}` : path),
+}));
 vi.mock("next/navigation", async (actual) => ({
   ...(await actual<typeof import("next/navigation")>()),
   useRouter: () => ({ push: () => {}, refresh: () => {} }),
@@ -277,7 +281,7 @@ describe("API requests per page and action (MEDI-487)", () => {
 
   it("GivenMakeDefault_WhenItIsSaved_ThenOneRequestAndTheForecastPageLoadsOnceMore (MEDI-653)", async () => {
     api.save("Mesa Lakes");
-    expect((await setDefaultElevationAction("a1", 12000)).saved).toBe(true);
+    expect((await setDefaultElevationAction("a1", 12000, "imperial")).saved).toBe(true);
     expect(api.calls).toEqual(["PATCH /areas/a1"]);
     expect(revalidated).toEqual(["/areas", "/forecast"]);
   });
@@ -285,7 +289,7 @@ describe("API requests per page and action (MEDI-487)", () => {
   it("GivenMakeDefault_WhenItFails_ThenNothingIsReadAgain (MEDI-653)", async () => {
     api = countingApi({ "/areas/a1": () => reply({ code: "areas_unavailable" }, 503) });
     vi.stubGlobal("fetch", api.fetch);
-    expect((await setDefaultElevationAction("a1", 12000)).saved).toBe(false);
+    expect((await setDefaultElevationAction("a1", 12000, "imperial")).saved).toBe(false);
     expect(revalidated).toEqual([]);
   });
 
@@ -449,6 +453,29 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect((await saveAlertsAction("a1", choices)).status).toBe("saved");
     expect(api.calls).toEqual(["PUT /areas/a1/alert-choices"]);
     expect(revalidated).toEqual([]);
+  });
+
+  it("GivenTheOtherUnits_WhenTheySave_ThenOneRequestAndThePageLoadsOnceMoreWithItsFooter (MEDI-901)", async () => {
+    api = countingApi({ "/me/units": () => reply({ units: "metric" }) });
+    vi.stubGlobal("fetch", api.fetch);
+    expect(await saveUnitsAction("metric")).toEqual({ saved: true });
+    expect(api.calls).toEqual(["PUT /me/units"]);
+    expect(revalidated).toEqual(["/ layout"]);
+  });
+
+  it("GivenTheOtherUnits_WhenTheyDontSave_ThenNothingIsReadAgain (MEDI-901)", async () => {
+    api = countingApi({ "/me/units": () => reply({ code: "units_unavailable" }, 503) });
+    vi.stubGlobal("fetch", api.fetch);
+    expect((await saveUnitsAction("metric")).saved).toBe(false);
+    expect(revalidated).toEqual([]);
+  });
+
+  it("GivenNoSession_WhenUnitsAreChosen_ThenItGoesToSignInAndCallsNothing (MEDI-901)", async () => {
+    session.token = null;
+    await expect(saveUnitsAction("metric")).rejects.toMatchObject({
+      digest: expect.stringContaining("/sign-in"),
+    });
+    expect(api.calls).toEqual([]);
   });
 
   it("GivenTheAreasMap_WhenTheUserClicksAPlace_ThenOneLocationLookup", async () => {

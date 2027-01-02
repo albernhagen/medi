@@ -12,6 +12,7 @@ const forecastSource = [
   "shell/app-shell.tsx",
   "shell/nav.tsx",
   "shell/theme-switch.tsx",
+  "shell/units-switch.tsx",
 ]
   .map((f) => readFileSync(join(__dirname, f), "utf8"))
   .join("\n");
